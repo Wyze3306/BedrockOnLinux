@@ -95,12 +95,15 @@ AGE_GROUP_PATCH = (
 MAPPED_IMAGE_READ_PATCH = (
     DELTA / "0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
 )
+FULLSCREEN_FRAME_PATCH = (
+    DELTA / "0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
-                MAPPED_IMAGE_READ_PATCH)
+                MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -142,6 +145,8 @@ CHANGED_FILES = {
     "dlls/windows.storage/tests/storage.c",
     "dlls/windows.storage/vector.c",
     "dlls/winewayland.drv/wayland.c",
+    "dlls/winex11.drv/window.c",
+    "dlls/winex11.drv/x11drv.h",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.h",
     "dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c",
@@ -1179,6 +1184,44 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                 self.assertEqual(
                     digest,
                     re.search(r'^readonly VENDORED_CALL_FLAGS_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn(digest, PACKAGER.read_text())
+
+    def test_fullscreen_switches_keep_the_frame_and_place(self):
+        # #324: under GNOME's Mutter, F11 left Minecraft maximized under the
+        # top bar, minimized for a moment, lower by its title bar each time it
+        # left fullscreen, or without the keyboard focus.
+        self.assertEqual(self._changed_files(FULLSCREEN_FRAME_PATCH),
+                         {"dlls/winex11.drv/window.c",
+                          "dlls/winex11.drv/x11drv.h"})
+        additions = self._additions(FULLSCREEN_FRAME_PATCH)
+        # A mapped fullscreen window keeps the decorations it had: Mutter
+        # unframes or remanages a window whose decorations change.
+        self.assertIn("if (data->is_fullscreen && data->pending_state.wm_state "
+                      "!= WithdrawnState &&", additions)
+        self.assertIn("mwm_hints.decorations = "
+                      "data->desired_state.mwm_hints.decorations;", additions)
+        # The windowed rect reported before the window covers the monitor is
+        # not the window's.
+        self.assertIn("if ((data->current_state.net_wm_state & "
+                      "(1 << NET_WM_STATE_FULLSCREEN)) &&", additions)
+        # Leaving fullscreen, the window manager restores the rect the window
+        # had; it is not asked for again, and the rects in between are not
+        # taken as the window's until it has a size of its own.
+        self.assertIn("else data->fullscreen_restore_rect = "
+                      "data->current_state.rect;", additions)
+        self.assertIn("EqualRect( new_rect, &data->fullscreen_restore_rect )",
+                      additions)
+        self.assertIn("if (data->leaving_fullscreen) return 0;", additions)
+        self.assertIn("(answer || value->right - value->left != "
+                      "data->fullscreen_rect.right - "
+                      "data->fullscreen_rect.left ||", additions)
+        digest = hashlib.sha256(FULLSCREEN_FRAME_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="([^"]+)"',
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn(digest, PACKAGER.read_text())
 

@@ -368,6 +368,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0021-xgameruntime-use-preauth-without-oauth-refresh.patch
   0022-xgameruntime-read-the-age-group-claim-it-matches.patch
   0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch
+  0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
 )
 
 verify_sha256() {
@@ -516,6 +517,9 @@ verify_winegdk_source_provenance() {
     "$native_root/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch" \
     "d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40" \
     "WineGDK ntdll mapped main image read-back"
+    "$native_root/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch" \
+    "ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7" \
+    "WineGDK winex11 fullscreen frame"
 }
 
 has_marker() {
@@ -1024,6 +1028,7 @@ for relative_root, names in (
         "native5/0021-xgameruntime-use-preauth-without-oauth-refresh.patch",
         "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
         "native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
+        "native5/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

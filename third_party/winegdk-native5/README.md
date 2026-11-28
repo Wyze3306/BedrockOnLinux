@@ -304,3 +304,24 @@ mapped main image, or without `/proc`, nothing changes. Checked with a test
 program packed by Themida's demo with anti-file patching on, run through the
 encrypted-launch path: the stock engine shows the same dialog, this one starts
 it.
+
+`0030` keeps a window's frame and place when it goes fullscreen and back.
+Minecraft's F11 and its fullscreen setting drop the window's caption and
+cover the monitor, then take the caption back and restore the window. Under
+GNOME's Mutter about every other switch went wrong (issue #324): the window
+stayed maximized under the top bar, was minimized for a moment, came back
+lower and smaller by its title bar's height, or lost the keyboard focus, so
+that the next F11 went nowhere. winex11 now keeps the decorations of a mapped
+window while it is fullscreen, since window managers draw none then anyway:
+Mutter took the frame away, or unmanaged the window and managed it again, at
+each change. It no longer takes as the window's the windowed rect Mutter
+still reports for a frame after it has set the fullscreen state. Leaving
+fullscreen, it lets the window manager put the window back at the rect it
+had instead of asking for that rect again while Mutter still counts no frame,
+and it waits for a size of the window's own before following the window
+manager: Openbox first moves the window at the monitor's size, which the
+Win32 side clamped and then asked for. Checked with a test program that
+switches as Minecraft does, eight switches in a row, on GNOME 49 (Mutter and
+Xwayland), KWin 6.7 (Xwayland) and Openbox on Xvfb: every switch ends
+fullscreen or back at the windowed rect, with the keyboard focus. The stock
+engine failed on GNOME and on Openbox.
