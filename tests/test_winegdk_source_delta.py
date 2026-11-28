@@ -98,12 +98,16 @@ MAPPED_IMAGE_READ_PATCH = (
 FULLSCREEN_FRAME_PATCH = (
     DELTA / "0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
 )
+DEVICE_NAME_PATCH = (
+    DELTA / "0031-winevulkan-name-the-device-a-program-creates.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
-                MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH)
+                MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
+                DEVICE_NAME_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -144,6 +148,7 @@ CHANGED_FILES = {
     "dlls/windows.storage/savepicker.c",
     "dlls/windows.storage/tests/storage.c",
     "dlls/windows.storage/vector.c",
+    "dlls/winevulkan/loader.c",
     "dlls/winewayland.drv/wayland.c",
     "dlls/winex11.drv/window.c",
     "dlls/winex11.drv/x11drv.h",
@@ -1243,6 +1248,43 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                     re.search(r'^readonly VENDORED_SHELL_BROWSER_PATCH_SHA256="([^"]+)"',
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn(digest, PACKAGER.read_text())
+
+    def test_winevulkan_names_the_device_it_creates(self):
+        # #333: on a laptop with two cards nothing said which one the game
+        # rendered on. The launcher turns the channel on and doctor reads the
+        # line back, so the patch, the launcher and the parser must agree.
+        additions = self._additions(DEVICE_NAME_PATCH)
+        self.assertIn("WINE_DECLARE_DEBUG_CHANNEL(vkdevice);", additions)
+        self.assertIn("else if (TRACE_ON(vkdevice))", additions)
+        self.assertIn('"%s, vendor %#x, device %#x, driver %#x.\\n"',
+                      additions)
+        self.assertEqual(self._changed_files(DEVICE_NAME_PATCH),
+                         {"dlls/winevulkan/loader.c"})
+        digest = hashlib.sha256(DEVICE_NAME_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_DEVICE_NAME_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn('"vendor %#x, device %#x, driver %#x."',
+                      PACKAGER.read_text())
+        self.assertIn('_RENDERED_ON_CHANNEL = "+vkdevice"',
+                      (ROOT / "bol" / "launch.py").read_text())
+
+        from bol.gpus import _RENDERED_ON
+        # What the engine printed on 2026-11-28, on both kinds of card.
+        for line, name, vendor, device in (
+            (b'00d4:trace:vkdevice:vkCreateDevice "NVIDIA GeForce RTX 4060", '
+             b'vendor 0x10de, device 0x2882, driver 0x89a8c040.',
+             b"NVIDIA GeForce RTX 4060", b"0x10de", b"0x2882"),
+            (b'00d4:trace:vkdevice:vkCreateDevice "llvmpipe (LLVM 19.1.7, '
+             b'256 bits)", vendor 0x10005, device 0, driver 0x1.',
+             b"llvmpipe (LLVM 19.1.7, 256 bits)", b"0x10005", b"0"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(_RENDERED_ON.search(line).groups(),
+                                 (name, vendor, device))
 
     def test_game_events_reach_the_launcher(self):
         # #152: QueryApiImpl refused this class with E_NOTIMPL, XSAPI dropped

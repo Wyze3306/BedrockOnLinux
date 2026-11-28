@@ -325,3 +325,15 @@ switches as Minecraft does, eight switches in a row, on GNOME 49 (Mutter and
 Xwayland), KWin 6.7 (Xwayland) and Openbox on Xvfb: every switch ends
 fullscreen or back at the windowed rect, with the keyboard focus. The stock
 engine failed on GNOME and on Openbox.
+
+`0031` makes `vkCreateDevice` print one line on a debug channel of its own,
+`vkdevice`, for each device it creates: the device's name, vendor and device
+IDs and driver version. On a laptop with two graphics cards nothing said which
+one the game rendered on (issue #333): Proton turns DXVK's log off,
+vkd3d-proton's info log does not name the device, and the `vulkan` channel
+prints thousands of lines. The launcher runs every game with
+`WINEDEBUG=-all,+vkdevice`, which costs one line per device, and `doctor`
+reads it back from the last launch log. Measured on 2026-11-28 with
+`tools/dxr-probe.c`: the line named the RTX 4060 the D3D12 device was created
+on, and llvmpipe when `VKD3D_FILTER_DEVICE_NAME` chose it. The packager
+refuses a `winevulkan.dll` without the line in either architecture.

@@ -92,6 +92,8 @@ readonly VENDORED_MAPPED_IMAGE_READ_PATCH="$PROJECT_ROOT/third_party/winegdk-nat
 readonly VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256="d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40"
 readonly VENDORED_FULLSCREEN_FRAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
 readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7"
+readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0031-winevulkan-name-the-device-a-program-creates.patch"
+readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -423,6 +425,15 @@ echo "== Applying the winex11 fullscreen frame fix"
 git -C "$SRC" apply --check "$VENDORED_FULLSCREEN_FRAME_PATCH" \
   || { echo "!! winex11 fullscreen frame patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_FULLSCREEN_FRAME_PATCH"
+echo "== Applying the winevulkan device name line"
+[ -f "$VENDORED_DEVICE_NAME_PATCH" ] \
+  || { echo "!! missing winevulkan device name patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_DEVICE_NAME_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_DEVICE_NAME_PATCH_SHA256" ] \
+  || { echo "!! winevulkan device name patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_DEVICE_NAME_PATCH" \
+  || { echo "!! winevulkan device name patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_DEVICE_NAME_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

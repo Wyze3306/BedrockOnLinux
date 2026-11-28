@@ -369,6 +369,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0022-xgameruntime-read-the-age-group-claim-it-matches.patch
   0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch
   0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
+  0031-winevulkan-name-the-device-a-program-creates.patch
 )
 
 verify_sha256() {
@@ -520,6 +521,9 @@ verify_winegdk_source_provenance() {
     "$native_root/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch" \
     "ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7" \
     "WineGDK winex11 fullscreen frame"
+    "$native_root/0031-winevulkan-name-the-device-a-program-creates.patch" \
+    "3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028" \
+    "WineGDK winevulkan device name"
 }
 
 has_marker() {
@@ -811,6 +815,10 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK native interface diagnostics missing for $arch" >&2; exit 1; }
   has_text "$xgdk" "short write of an event record" || {
     echo "!! WineGDK XGameEvent runtime class (0017) missing for $arch" >&2; exit 1; }
+  # doctor names the card the game rendered on from this line (#333).
+  has_text "$STAGED_ENGINE/files/lib/wine/$arch/winevulkan.dll" \
+    "vendor %#x, device %#x, driver %#x." || {
+    echo "!! WineGDK winevulkan device name line (0031) missing for $arch" >&2; exit 1; }
   # Its names are wide strings, which strings(1) only lists with -el.
   jscript="$STAGED_ENGINE/files/lib/wine/$arch/jscript.dll"
   LC_ALL=C strings -a -el "$jscript" | grep -Fx getCanonicalLocales >/dev/null || {
@@ -1029,6 +1037,7 @@ for relative_root, names in (
         "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
         "native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
         "native5/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
+        "native5/0031-winevulkan-name-the-device-a-program-creates.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

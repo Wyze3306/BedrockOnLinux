@@ -73,6 +73,8 @@ readonly VENDORED_MAPPED_IMAGE_READ_PATCH="$PROJECT_ROOT/third_party/winegdk-nat
 readonly VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256="d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40"
 readonly VENDORED_FULLSCREEN_FRAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
 readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7"
+readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0031-winevulkan-name-the-device-a-program-creates.patch"
+readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -676,6 +678,11 @@ fi
 [[ "$(sha256sum "$VENDORED_FULLSCREEN_FRAME_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_FULLSCREEN_FRAME_PATCH_SHA256" ]] ||
   die "vendored winex11 fullscreen frame patch SHA-256 mismatch"
+[[ -f "$VENDORED_DEVICE_NAME_PATCH" ]] ||
+  die "vendored winevulkan device name patch is missing"
+[[ "$(sha256sum "$VENDORED_DEVICE_NAME_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_DEVICE_NAME_PATCH_SHA256" ]] ||
+  die "vendored winevulkan device name patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -740,6 +747,7 @@ vendored_preauth_bypass_patch_sha256=$VENDORED_PREAUTH_BYPASS_PATCH_SHA256
 vendored_age_group_patch_sha256=$VENDORED_AGE_GROUP_PATCH_SHA256
 vendored_mapped_image_read_patch_sha256=$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256
 vendored_fullscreen_frame_patch_sha256=$VENDORED_FULLSCREEN_FRAME_PATCH_SHA256
+vendored_device_name_patch_sha256=$VENDORED_DEVICE_NAME_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -887,6 +895,11 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_FULLSCREEN_FRAME_PATCH" ||
   die "vendored winex11 fullscreen frame patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_FULLSCREEN_FRAME_PATCH" ||
   die "could not apply vendored winex11 fullscreen frame patch"
+printf '==> Applying the winevulkan device name line\n'
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_DEVICE_NAME_PATCH" ||
+  die "vendored winevulkan device name patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_DEVICE_NAME_PATCH" ||
+  die "could not apply vendored winevulkan device name patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||
