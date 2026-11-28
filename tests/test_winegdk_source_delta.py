@@ -92,11 +92,15 @@ PREAUTH_BYPASS_PATCH = (
 AGE_GROUP_PATCH = (
     DELTA / "0022-xgameruntime-read-the-age-group-claim-it-matches.patch"
 )
+MAPPED_IMAGE_READ_PATCH = (
+    DELTA / "0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
-                SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH)
+                SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
+                MAPPED_IMAGE_READ_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -114,6 +118,7 @@ CHANGED_FILES = {
     "dlls/jscript/string.c",
     "dlls/kernelbase/debug.c",
     "dlls/ntdll/Makefile.in",
+    "dlls/ntdll/unix/file.c",
     "dlls/ntdll/unix/fsync.c",
     "dlls/ntdll/unix/fsync.h",
     "dlls/ntdll/unix/loader.c",
@@ -1092,6 +1097,52 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
     def _changed_files(path):
         return set(re.findall(r"^diff --git a/(\S+) b/\1$", path.read_text(),
                               re.MULTILINE))
+
+    def test_a_store_title_reads_its_own_executable_as_it_was_mapped(self):
+        # #383: the Store keeps the executable encrypted on disk and Windows
+        # decrypts it on every read. Here only the mapped image was plaintext,
+        # so a title checksumming its own file -- Themida's anti-file
+        # patching -- read ciphertext and stopped on "File corrupted!".
+        self.assertEqual(self._changed_files(MAPPED_IMAGE_READ_PATCH), {
+            "dlls/ntdll/unix/file.c", "dlls/ntdll/unix/loader.c",
+            "dlls/ntdll/unix/unix_private.h"})
+        additions = self._additions(MAPPED_IMAGE_READ_PATCH)
+        # The image is a named file object, so GetMappedFileName() and the
+        # process image name give the executable; the nameless handle is
+        # only the fallback.
+        self.assertIn('"/proc/%d/fd/%d"', additions)
+        self.assertIn(
+            "status = open_fd_as_file( &handle, opened, GENERIC_READ | "
+            "SYNCHRONIZE, &attr,", additions)
+        self.assertIn(
+            "if (status) status = wine_server_fd_to_handle( opened, ",
+            additions)
+        # The opened descriptor is the one it was asked for, nothing else.
+        self.assertIn("got.st_dev == want.st_dev && got.st_ino == "
+                      "want.st_ino", additions)
+        # Only a plain read of that same inode is redirected; a write, a
+        # delete, a directory or another file still reach the disk.
+        for guard in (
+            "if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF) "
+            "return FALSE;",
+            "if (options & (FILE_DIRECTORY_FILE | FILE_DELETE_ON_CLOSE)) "
+            "return FALSE;",
+            "if (!(access & data_access) || (access & ~read_access)) "
+            "return FALSE;",
+            "st->st_dev == mapped_image_dev && st->st_ino == "
+            "mapped_image_ino",
+        ):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, additions)
+        self.assertNotIn("FILE_WRITE_DATA", additions)
+        # Unreachable /proc falls back to the file on disk, as before.
+        self.assertIn("/proc out of reach: the file on disk, as before",
+                      additions)
+        # The size by name is the executable's, not the padded ciphertext's.
+        self.assertIn("st.st_size = plain.st_size;", additions)
+        # The descriptor is kept only once the image is mapped.
+        self.assertIn("set_mapped_main_image( unix_name, image_fd );",
+                      additions)
 
     def test_jscript_has_the_intl_object_ie11_had(self):
         # #351: the Microsoft account page Minecraft Education opens reads

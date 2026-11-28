@@ -69,6 +69,8 @@ readonly VENDORED_AGE_GROUP_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/002
 readonly VENDORED_AGE_GROUP_PATCH_SHA256="fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly SOURCE_SHA256SUMS_SHA256="8af336d6d3ab6994d2db78517c54522380ad41832d201e067ce16a6a40c582b6"
+readonly VENDORED_MAPPED_IMAGE_READ_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
+readonly VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256="d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -662,6 +664,11 @@ fi
 [[ "$(sha256sum "$VENDORED_AGE_GROUP_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_AGE_GROUP_PATCH_SHA256" ]] ||
   die "vendored xgameruntime age group patch SHA-256 mismatch"
+[[ -f "$VENDORED_MAPPED_IMAGE_READ_PATCH" ]] ||
+  die "vendored ntdll mapped image read patch is missing"
+[[ "$(sha256sum "$VENDORED_MAPPED_IMAGE_READ_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256" ]] ||
+  die "vendored ntdll mapped image read patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -724,6 +731,7 @@ vendored_call_flags_patch_sha256=$VENDORED_CALL_FLAGS_PATCH_SHA256
 vendored_shell_browser_patch_sha256=$VENDORED_SHELL_BROWSER_PATCH_SHA256
 vendored_preauth_bypass_patch_sha256=$VENDORED_PREAUTH_BYPASS_PATCH_SHA256
 vendored_age_group_patch_sha256=$VENDORED_AGE_GROUP_PATCH_SHA256
+vendored_mapped_image_read_patch_sha256=$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -861,6 +869,11 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_AGE_GROUP_PATCH" ||
   die "vendored xgameruntime age group patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_AGE_GROUP_PATCH" ||
   die "could not apply vendored xgameruntime age group patch"
+printf '==> Applying the ntdll mapped main image read-back fix\n'
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_MAPPED_IMAGE_READ_PATCH" ||
+  die "vendored ntdll mapped image read patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_MAPPED_IMAGE_READ_PATCH" ||
+  die "could not apply vendored ntdll mapped image read patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

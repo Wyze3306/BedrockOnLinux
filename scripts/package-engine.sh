@@ -367,6 +367,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch
   0021-xgameruntime-use-preauth-without-oauth-refresh.patch
   0022-xgameruntime-read-the-age-group-claim-it-matches.patch
+  0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch
 )
 
 verify_sha256() {
@@ -512,6 +513,9 @@ verify_winegdk_source_provenance() {
     "$native_root/0022-xgameruntime-read-the-age-group-claim-it-matches.patch" \
     "fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77" \
     "WineGDK xgameruntime age group claim"
+    "$native_root/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch" \
+    "d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40" \
+    "WineGDK ntdll mapped main image read-back"
 }
 
 has_marker() {
@@ -1019,6 +1023,7 @@ for relative_root, names in (
         "native5/0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch",
         "native5/0021-xgameruntime-use-preauth-without-oauth-refresh.patch",
         "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
+        "native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

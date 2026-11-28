@@ -88,6 +88,8 @@ readonly VENDORED_PREAUTH_BYPASS_PATCH="$PROJECT_ROOT/third_party/winegdk-native
 readonly VENDORED_PREAUTH_BYPASS_PATCH_SHA256="8150133ce0f6bb7ac6d4c8076730539ee8a66d4e764a0990ae194f46731e9fe4"
 readonly VENDORED_AGE_GROUP_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch"
 readonly VENDORED_AGE_GROUP_PATCH_SHA256="fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77"
+readonly VENDORED_MAPPED_IMAGE_READ_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
+readonly VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256="d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -401,6 +403,15 @@ echo "== Applying the xgameruntime age group fix"
 git -C "$SRC" apply --check "$VENDORED_AGE_GROUP_PATCH" \
   || { echo "!! xgameruntime age group patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_AGE_GROUP_PATCH"
+echo "== Applying the ntdll mapped main image read-back fix"
+[ -f "$VENDORED_MAPPED_IMAGE_READ_PATCH" ] \
+  || { echo "!! missing ntdll mapped image read patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_MAPPED_IMAGE_READ_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256" ] \
+  || { echo "!! ntdll mapped image read patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_MAPPED_IMAGE_READ_PATCH" \
+  || { echo "!! ntdll mapped image read patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_MAPPED_IMAGE_READ_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

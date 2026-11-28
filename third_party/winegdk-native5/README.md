@@ -284,3 +284,23 @@ returned true on a match, so every account landed in the wrong group:
 as unknown. The pre-auth path already read `xbl_age_group` correctly. This is
 not what turns Minecraft's profanity filter back on at each launch (issue
 #398): measured with the pre-auth's correct `Adult`, the game does that too.
+
+`0025` lets a title read its own executable back as Windows would show it.
+The Store package keeps the executable encrypted at rest and, on Windows, its
+file system decrypts it on every read; here `0007` and `0008` map the main
+image from the plaintext the launcher decrypts once, while the file under the
+executable's name stays ciphertext. A title that checks itself then finds a
+file that is not its own: Minecraft Dungeons stopped on "File corrupted!. This
+application has been manipulated", the Themida packer's anti-file-patching
+message (issue #383). The loader now opens the plaintext descriptor as a file
+object named after the executable, through its `/proc/<pid>/fd` entry, so
+`GetMappedFileName()` and the process image name give the executable as on
+Windows instead of failing; it keeps that descriptor, and `NtCreateFile` gives
+a plain read-only open of the executable's inode the plaintext.
+`NtQueryFullAttributesFile` reports the plaintext's size rather than the
+ciphertext's, which is padded to whole pages. A write, a delete, a
+metadata-only open and every other file still reach the disk, and without a
+mapped main image, or without `/proc`, nothing changes. Checked with a test
+program packed by Themida's demo with anti-file patching on, run through the
+encrypted-launch path: the stock engine shows the same dialog, this one starts
+it.
