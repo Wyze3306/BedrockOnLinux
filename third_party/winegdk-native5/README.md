@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0020`. The Bullseye builder applies
+native5 delta and its follow-ups through `0022`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0020`, then verifies the complete resulting
+always applies `0002` through `0022`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -275,3 +275,12 @@ browser's window instead of `E_NOTIMPL`. OneAuth, which signs Minecraft
 Education in, asks for that window right after the e-mail address, to hook
 the browser's thread. Both calls failed, and sign-in ended on "Something went
 wrong [9zj22]" (issue #351). native27 is the first engine built with it.
+
+`0022` makes `RequestXstsToken` read the age group claim of the XSTS token
+the engine gets when it signs the player in by itself, without the
+launcher's pre-auth. It compared the claim with `wcsncmp` as though that
+returned true on a match, so every account landed in the wrong group:
+`XUserGetAgeGroup` reported an adult as a child, a child as a teen and a teen
+as unknown. The pre-auth path already read `xbl_age_group` correctly. This is
+not what turns Minecraft's profanity filter back on at each launch (issue
+#398): measured with the pre-auth's correct `Adult`, the game does that too.

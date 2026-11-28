@@ -89,11 +89,14 @@ SHELL_BROWSER_PATCH = (
 PREAUTH_BYPASS_PATCH = (
     DELTA / "0021-xgameruntime-use-preauth-without-oauth-refresh.patch"
 )
+AGE_GROUP_PATCH = (
+    DELTA / "0022-xgameruntime-read-the-age-group-claim-it-matches.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
-                SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH)
+                SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -1027,6 +1030,28 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
             line[1:] for line in path.read_text().splitlines()
             if line.startswith("+") and not line.startswith("+++")
         )
+
+    def test_age_group_claim_is_matched_word_for_word(self):
+        # wcsncmp is 0 on a match: read as a boolean it made every adult
+        # signed in without the launcher's pre-auth a child, every child a
+        # teen and every teen of unknown age.
+        text = AGE_GROUP_PATCH.read_text()
+        additions = self._additions(AGE_GROUP_PATCH)
+        removals = "\n".join(
+            line[1:] for line in text.splitlines()
+            if line.startswith("-") and not line.startswith("---"))
+        for word in ("Adult", "Teen", "Child"):
+            with self.subTest(claim=word):
+                self.assertIn(
+                    f"agg_len == {len(word)} && "
+                    f'!wcsncmp( agg_str, L"{word}", {len(word)} )',
+                    additions)
+                self.assertIn(f'wcsncmp( agg_str, L"{word}"', removals)
+        self.assertNotRegex(additions, r"[^!]wcsncmp\( agg_str")
+        self.assertIn("WindowsDeleteString( agg );", additions)
+        self.assertEqual(self._changed_files(AGE_GROUP_PATCH),
+                         {"dlls/xgameruntime/GDKComponent/System/User/"
+                          "Token.c"})
 
     def test_own_memory_counters_cost_one_read(self):
         # Minecraft asks for its memory counters every frame: an open, stdio

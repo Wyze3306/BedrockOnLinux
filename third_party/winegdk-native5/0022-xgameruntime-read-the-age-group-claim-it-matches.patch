@@ -1,0 +1,37 @@
+From 5c2e9f9f02a8cbbfd2e9a2eac2dbf1c300c98349 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Fri, 27 Nov 2026 18:31:55 +0100
+Subject: [PATCH] xgameruntime: read the age group claim it matches
+
+RequestXstsToken compared the XSTS agg claim with wcsncmp as though it
+returned true on a match. Every account fell into the wrong bucket: an
+adult was reported as a child, a child as a teen, a teen as unknown.
+Titles apply child-account restrictions from XUserGetAgeGroup, so an
+adult signed in through this path was treated as a child.
+---
+ dlls/xgameruntime/GDKComponent/System/User/Token.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/Token.c b/dlls/xgameruntime/GDKComponent/System/User/Token.c
+index adee4cc..43f1f37 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/Token.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/Token.c
+@@ -725,11 +725,15 @@ HRESULT RequestXstsToken( HSTRING user_token, HSTRING *token, UINT64 *xuid, XUse
+         return hr;
+     }
+ 
++    /* wcsncmp returns 0 on a match, and the claim is the whole word: test
++     * for equality, or "Adult" reads as Child, "Child" as Teen and "Teen" as
++     * Unknown, and the title locks child-account settings on an adult. */
+     agg_str = WindowsGetStringRawBuffer( agg, &agg_len );
+-    if (agg_len >= 5 && wcsncmp( agg_str, L"Child", 5 )) *age_group = XUserAgeGroup_Child;
+-    else if (agg_len >= 4 && wcsncmp( agg_str, L"Teen", 4 )) *age_group = XUserAgeGroup_Teen;
+-    else if (agg_len >= 5 && wcsncmp( agg_str, L"Adult", 5 )) *age_group = XUserAgeGroup_Adult;
++    if (agg_len == 5 && !wcsncmp( agg_str, L"Adult", 5 )) *age_group = XUserAgeGroup_Adult;
++    else if (agg_len == 4 && !wcsncmp( agg_str, L"Teen", 4 )) *age_group = XUserAgeGroup_Teen;
++    else if (agg_len == 5 && !wcsncmp( agg_str, L"Child", 5 )) *age_group = XUserAgeGroup_Child;
+     else *age_group = XUserAgeGroup_Unknown;
++    WindowsDeleteString( agg );
+ 
+     /* Extract gamertag if available */
+     if (gamertag && gamertag_size > 0)

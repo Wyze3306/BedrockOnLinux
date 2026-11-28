@@ -366,6 +366,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch
   0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch
   0021-xgameruntime-use-preauth-without-oauth-refresh.patch
+  0022-xgameruntime-read-the-age-group-claim-it-matches.patch
 )
 
 verify_sha256() {
@@ -418,10 +419,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "4413fceb6f16fbb2c6b75fee9ca6a393cbcebe67de200e7e81602ce0559f743c" \
+    "5d5b05f704f36c27dd46132498146fb064af2a9e80274f8363f798281d6c6955" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "1ca76fabc4d841432d58fb7c4faaab7a0eb972b7b7a450e633b21e991135904c" \
+    "8af336d6d3ab6994d2db78517c54522380ad41832d201e067ce16a6a40c582b6" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -507,6 +508,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0021-xgameruntime-use-preauth-without-oauth-refresh.patch" \
     "8150133ce0f6bb7ac6d4c8076730539ee8a66d4e764a0990ae194f46731e9fe4" \
     "WineGDK xgameruntime preauth bypass"
+  verify_sha256 \
+    "$native_root/0022-xgameruntime-read-the-age-group-claim-it-matches.patch" \
+    "fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77" \
+    "WineGDK xgameruntime age group claim"
 }
 
 has_marker() {
@@ -1013,6 +1018,7 @@ for relative_root, names in (
         "native5/0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch",
         "native5/0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch",
         "native5/0021-xgameruntime-use-preauth-without-oauth-refresh.patch",
+        "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):
