@@ -372,6 +372,41 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertIn("it is not published", said)
         self.assertIn(f"recommended one ({self.REV})", said)
 
+    def test_another_revision_is_an_update_not_a_damaged_engine(self):
+        """Switching to or from a chosen engine, or a launcher update, says
+        which engine replaces which, without a warning."""
+        self._write_engine(self.engine, "chosen")
+        (self.engine / "engine-manifest.json").write_text(
+            '{"schema": 1, "build_rev": "%s"}' % self.CHOSEN,
+            encoding="utf-8")
+        archive = self._archive(name=f"GDK-Proton-xuser-{self.REV}.tar.gz",
+                                marker="pinned")
+
+        def validate(root, rev, **_kwargs):
+            if root == self.engine and \
+                    (root / "proton").read_text() == "chosen":
+                raise BolError("Game engine revision mismatch")
+
+        self.validator.side_effect = validate
+
+        def fetch(_url, dest, _label, **_kwargs):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(archive, dest)
+
+        with mock.patch.object(winegdk, "download", side_effect=fetch), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "save_settings"), \
+                mock.patch.object(winegdk, "patch_proton"), \
+                mock.patch.object(winegdk, "info") as info, \
+                mock.patch.object(winegdk, "warn") as warn:
+            winegdk.ensure_winegdk()
+
+        self.assertEqual((self.engine / "proton").read_text(), "pinned")
+        warn.assert_not_called()
+        said = [call.args[0] for call in info.call_args_list]
+        self.assertIn(
+            f"Updating the game engine {self.CHOSEN} → {self.REV} …", said)
+
     def test_the_archives_of_the_pinned_and_chosen_engines_are_kept(self):
         with mock.patch.object(winegdk, "load_settings",
                                return_value={"engine_rev": self.CHOSEN}):

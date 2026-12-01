@@ -565,6 +565,7 @@ def _ensure_engine(eng, force=False, progress=None, required=True):
     ``required`` is False and it could not be installed."""
     s = load_settings()
     installed_current = False
+    replaced = None
     out = eng.out
     rev = eng.build_rev
     stamp_key = ("winegdk_arm64_built" if eng.arch == engine_arch.ARM64EC
@@ -584,7 +585,14 @@ def _ensure_engine(eng, force=False, progress=None, required=True):
                 _validate_engine_candidate(out, eng)
                 installed_current = True
             except Exception as exc:  # invalid candidates auto-heal
-                warn("Installed game engine needs replacement (%s)." % exc)
+                had = engine_arch.installed_rev(out)
+                if had and had != rev:
+                    # Another revision, not a damaged one: a launcher
+                    # update, or a switch to or from one chosen in Settings.
+                    replaced = had
+                else:
+                    warn("Installed game engine needs replacement (%s)." %
+                         exc)
     if not force and installed_current:
         expected_stamp = "prebuilt:" + rev
         if s.get(stamp_key) != expected_stamp:
@@ -593,7 +601,8 @@ def _ensure_engine(eng, force=False, progress=None, required=True):
         info(f"WineGDK engine ready ({rev}).")
         return _wire_winegdk(eng)
     if installed:
-        info(f"Updating the game engine → {rev} …")
+        info(f"Updating the game engine {replaced} → {rev} …" if replaced
+             else f"Updating the game engine → {rev} …")
     if _install_prebuilt_winegdk(progress, force=force, eng=eng):
         s = load_settings()
         s[stamp_key] = "prebuilt:" + rev
