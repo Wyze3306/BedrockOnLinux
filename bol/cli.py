@@ -365,6 +365,57 @@ def _cmd_network(a):
         print("Data file: none fetched yet")
 
 
+def _cmd_engine(a):
+    """Show, list or choose the x86-64 game engine revision (Settings ▸
+    Advanced ▸ Game engine)."""
+    from . import engine_arch
+    from .config import WINEGDK_BUILD_REV
+    from .util import load_settings, save_settings
+    if a.action == "list":
+        from .winegdk import published_engines
+        engines = published_engines(ignore_cache=True)
+        if not engines:
+            print("No published game engine found.")
+        chosen = engine_arch.chosen_rev()
+        for item in engines:
+            notes = []
+            if item["pinned"]:
+                notes.append("recommended, what Automatic uses")
+            elif item["newer"]:
+                notes.append("newer, not tested with this launcher")
+            else:
+                notes.append("older")
+            if item["rev"] == chosen:
+                notes.append("chosen")
+            print(f"  {item['rev']:<28} {item['date']}  ({', '.join(notes)})")
+        return
+    if a.action == "use":
+        if not a.rev:
+            die(f"Say which engine: {APP} engine use auto, or a revision "
+                f"from {APP} engine list.")
+        s = load_settings()
+        if a.rev in ("auto", "automatic", WINEGDK_BUILD_REV):
+            s.pop(engine_arch.REV_SETTING, None)
+            save_settings(s)
+            ok(f"Game engine: Automatic ({WINEGDK_BUILD_REV}).")
+            return
+        rev = engine_arch.valid_rev(a.rev)
+        if not rev:
+            die(f"Not an engine revision: {a.rev!r}.")
+        s[engine_arch.REV_SETTING] = rev
+        save_settings(s)
+        ok(f"Game engine: {rev}, at the next PLAY instead of "
+           f"{WINEGDK_BUILD_REV}. {APP} engine use auto goes back.")
+        return
+    chosen = engine_arch.chosen_rev()
+    print("Game engine: " + (f"{chosen} (chosen; Automatic would be "
+                             f"{WINEGDK_BUILD_REV})" if chosen
+                             else f"Automatic ({WINEGDK_BUILD_REV})"))
+    print(f"  {APP} engine list         published engines")
+    print(f"  {APP} engine use <rev>    play with another one")
+    print(f"  {APP} engine use auto     back to this launcher's own")
+
+
 def _cmd_update(a):
     """Check now. Asking for it is the consent for this one check; the
     first time, the list of hosts is shown before anything is contacted."""
@@ -685,6 +736,15 @@ def main():
                     help="auto: check at startup; ask: only on request; "
                          "off: never")
 
+    ep = sub.add_parser(
+        "engine",
+        help="show or choose the game engine revision (Automatic follows "
+             "the launcher)")
+    ep.add_argument("action", nargs="?", choices=("list", "use"),
+                    help="list: published engines; use: choose one")
+    ep.add_argument("rev", nargs="?",
+                    help="with use: a revision from the list, or auto")
+
     rp = sub.add_parser(
         "report",
         help="report a problem: system information and logs, with personal "
@@ -870,6 +930,8 @@ def main():
             _cmd_update(a)
         elif a.cmd == "network":
             _cmd_network(a)
+        elif a.cmd == "engine":
+            _cmd_engine(a)
         elif a.cmd == "report":
             _cmd_report(a)
         elif a.cmd == "import":

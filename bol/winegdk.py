@@ -1,8 +1,10 @@
 """Install and validate the reviewed prebuilt WineGDK engine."""
 # SPDX-License-Identifier: MIT
 
+import dataclasses
 import os
 import posixpath
+import re
 import shutil
 import sys
 import tarfile
@@ -21,6 +23,7 @@ from .config import (
     WINEGDK_OUT,
     WINEGDK_PREBUILT_REPO,
 )
+from .config import FILES_TAG
 from .engine_arch import Engine
 from .engine_lock import managed_engine_lock
 from .log import die, info, ok, warn
@@ -30,6 +33,7 @@ from .util import (
     download,
     download_first,
     files_url,
+    gh_releases,
     load_settings,
     release_asset_url,
     remove_path,
@@ -89,24 +93,78 @@ def _extract_archive(archive, destination: Path):
         archive.extractall(destination, members=members)
 
 
-def engine_for(arch):
+def engine_for(arch, chosen=True, settings=None):
     """The managed engine of ``arch``, from the pins of this module.
 
     Both engines share PROTON_DIR, the cache and the one engine lock; each
     has its own directory, archive name and rollback, so installing one
-    never touches the other's tree.
+    never touches the other's tree. The x86-64 one is the revision the
+    player chose in Settings when there is one (bol.engine_arch.chosen_rev),
+    unless ``chosen`` is False.
     """
     if arch == engine_arch.ARM64EC:
         return Engine(engine_arch.ARM64EC, WINEGDK_ARM64_BUILD_REV,
                       WINEGDK_ARM64_ARCHIVE_SHA256, WINEGDK_ARM64_OUT)
+    if chosen:
+        return engine_arch.x86_engine(
+            WINEGDK_BUILD_REV, WINEGDK_ARCHIVE_SHA256, WINEGDK_OUT,
+            settings=load_settings() if settings is None else settings)
     return Engine(engine_arch.X86_64, WINEGDK_BUILD_REV,
                   WINEGDK_ARCHIVE_SHA256, WINEGDK_OUT)
 
 
 def active_engine(settings=None):
     """The managed engine this computer runs now (bol.engine_arch)."""
-    return engine_for(engine_arch.active(
-        load_settings() if settings is None else settings))
+    settings = load_settings() if settings is None else settings
+    return engine_for(engine_arch.active(settings), settings=settings)
+
+
+_ENGINE_ASSET_RE = re.compile(r"GDK-Proton-xuser-(.+)\.tar\.gz")
+
+
+def _rev_order(rev):
+    """Sorts ``wow64-archs-native9`` before ``wow64-archs-native28``."""
+    return [int(part) if part.isdigit() else part
+            for part in re.split(r"(\d+)", rev)]
+
+
+def published_engines(ignore_cache=False):
+    """The x86-64 engine revisions this repository published, newest first.
+
+    Each is ``{"rev", "date", "pinned", "newer"}``: ``pinned`` is the one
+    this launcher was made with, ``newer`` one published after it that a
+    later launcher may pin. Only engines with their SHA-256 published beside
+    them are listed: a chosen revision is checked against it. Read from the
+    launcher's file store and from the engine-<rev> releases made before it.
+    """
+    found = {}
+    for release in gh_releases(WINEGDK_PREBUILT_REPO, fetch_all=True,
+                               ignore_cache=ignore_cache):
+        tag = release.get("tag_name") or ""
+        if release.get("draft") or not (tag == FILES_TAG
+                                        or tag.startswith("engine-")):
+            continue
+        assets = {a.get("name"): a for a in release.get("assets") or ()
+                  if isinstance(a, dict)}
+        for name, asset in assets.items():
+            match = _ENGINE_ASSET_RE.fullmatch(name or "")
+            if not match or name + ".sha256" not in assets:
+                continue
+            rev = engine_arch.valid_rev(match.group(1))
+            if (not rev or rev.startswith("arm64ec")
+                    or rev == WINEGDK_ARM64_BUILD_REV):
+                continue
+            if tag != FILES_TAG and tag != "engine-" + rev:
+                continue
+            date = (asset.get("created_at") or release.get("published_at")
+                    or "")[:10]
+            if rev not in found or date > found[rev]:
+                found[rev] = date
+    pinned = _rev_order(WINEGDK_BUILD_REV)
+    return [{"rev": rev, "date": found[rev],
+             "pinned": rev == WINEGDK_BUILD_REV,
+             "newer": _rev_order(rev) > pinned}
+            for rev in sorted(found, key=_rev_order, reverse=True)]
 
 
 def _verify_engine_archive(path: Path, eng=None):
@@ -158,7 +216,8 @@ def _validate_engine_candidate(root: Path, eng=None):
     from .vkd3d import validate_engine_manifest
     eng = eng or engine_for(engine_arch.X86_64)
     validate_engine_manifest(
-        root, eng.build_rev, enforce_pins=True, arch=eng.manifest_arch)
+        root, eng.build_rev, enforce_pins=eng.reviewed,
+        arch=eng.manifest_arch, reviewed=eng.reviewed)
 
 
 def _recover_interrupted_engine_swap_locked(eng=None):
@@ -324,10 +383,24 @@ def _install_prebuilt_winegdk(progress=None, force=False, eng=None):
 
 
 def _current_archive_names():
-    """The archive of each engine revision this launcher pins."""
-    return {eng.asset for eng in (engine_for(engine_arch.X86_64),
+    """The archive of each engine revision this launcher pins, and of the
+    one chosen in Settings: going back to Automatic needs no download."""
+    return {eng.asset for eng in (engine_for(engine_arch.X86_64, False),
+                                  engine_for(engine_arch.X86_64),
                                   engine_for(engine_arch.ARM64EC))
             if eng.build_rev}
+
+
+def _published_sha256(sidecar: Path):
+    """The SHA-256 a ``.sha256`` sidecar gives (``sha256sum`` format)."""
+    try:
+        text = sidecar.read_text(encoding="ascii", errors="replace")
+    except OSError as exc:
+        raise ValueError(f"unreadable checksum file ({exc})") from exc
+    word = (text.split() or [""])[0].lower()
+    if len(word) != 64 or any(c not in "0123456789abcdef" for c in word):
+        raise ValueError("the published checksum file holds no SHA-256")
+    return word
 
 
 def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
@@ -378,9 +451,30 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
             remove_path(archive)
             remove_path(archive.with_suffix(archive.suffix + ".part"))
         _prune_stale_engine_archives(_current_archive_names() | {asset})
+        if not eng.reviewed:
+            # A revision chosen in Settings has no pin here: its archive is
+            # checked against the SHA-256 published beside it, fetched anew
+            # each time from where the archive comes from.
+            sidecar = CACHE / (asset + ".sha256")
+            remove_path(sidecar)
+            try:
+                download_first([u + ".sha256" for u in urls], sidecar,
+                               "Game engine checksum", fetch=download)
+                eng = dataclasses.replace(
+                    eng, archive_sha256=_published_sha256(sidecar))
+            except AssetMissing as e:
+                warn(f"Game engine {eng.build_rev} is not published ({e}).")
+                _UNPUBLISHED_REVS.add(eng.build_rev)
+                return False
+            except Exception as e:
+                warn(f"Game engine checksum download failed ({e}).")
+                return False
+            finally:
+                remove_path(sidecar)
         if not archive.exists():
             info("Downloading the %s (prebuilt, one-time) …" %
                  ("ARM game engine" if eng.arch == engine_arch.ARM64EC
+                  else "game engine %s" % eng.build_rev if not eng.reviewed
                   else "game engine"))
             try:
                 download_first(urls, archive, "Game engine",
@@ -400,7 +494,10 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
     PROTON_DIR.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=".xuser-dl-", dir=PROTON_DIR))
     try:
-        _verify_engine_archive(archive, eng)
+        # An archive the player supplied for a revision they chose has no
+        # SHA-256 to be held to: its manifest is still checked below.
+        if eng.reviewed or not local_archive:
+            _verify_engine_archive(archive, eng)
         with tarfile.open(archive) as t:
             _extract_archive(t, tmp)
         root = tmp if (tmp / "proton").is_file() else next(
@@ -424,12 +521,15 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
 
 def ensure_winegdk(force=False, progress=None):
     """Provide the WineGDK engine (XUser + request signing) and wire it in:
-    install only the reviewed, manifest-pinned compatibility archive.
+    install the reviewed, manifest-pinned compatibility archive, or the
+    published revision the player chose in Settings instead.
 
     Which engine follows bol.engine_arch: the x86-64 one everywhere, or the
     experimental ARM64EC one on an ARM computer whose player chose it. When
     that one cannot be had -- not published yet, refused, offline on first
     use -- the x86-64 engine is installed or kept instead, never nothing.
+    A chosen x86-64 revision that cannot be had gives way to the pinned one
+    the same way, and says so.
     """
     settings = load_settings()
     notice = engine_arch.fallback_notice(settings)
@@ -442,7 +542,21 @@ def ensure_winegdk(force=False, progress=None):
             return wired
         warn("The ARM game engine could not be installed; using the x86-64 "
              "engine this time.")
-        eng = engine_for(engine_arch.X86_64)
+        eng = engine_for(engine_arch.X86_64, settings=settings)
+    if not eng.reviewed:
+        info(f"Game engine chosen in Settings: {eng.build_rev} (instead of "
+             f"{WINEGDK_BUILD_REV}).")
+        wired = _ensure_engine(eng, force, progress, required=False)
+        if wired is not None:
+            return wired
+        why = ("it is not published"
+               if eng.build_rev in _UNPUBLISHED_REVS
+               else "it could not be installed")
+        warn(f"The game engine chosen in Settings ({eng.build_rev}) is not "
+             f"used: {why}. Playing with the recommended one "
+             f"({WINEGDK_BUILD_REV}) this time; choose Automatic in Settings "
+             "▸ Advanced ▸ Game engine to stop this message.")
+        eng = engine_for(engine_arch.X86_64, chosen=False)
     return _ensure_engine(eng, force, progress)
 
 

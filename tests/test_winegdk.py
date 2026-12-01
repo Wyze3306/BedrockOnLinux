@@ -286,6 +286,99 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertIn("/releases", message)
         self.assertNotIn("Connect to the network", message)
 
+    CHOSEN = "wow64-archs-r13"
+
+    def _chosen_download(self, archive, checksum=None, missing=False):
+        """A fake download of the chosen revision and its sidecar."""
+        asset = f"GDK-Proton-xuser-{self.CHOSEN}.tar.gz"
+        digest = checksum or hashlib.sha256(archive.read_bytes()).hexdigest()
+        urls = []
+
+        def fetch(url, dest, _label, missing_ok=False, **_kwargs):
+            urls.append(url)
+            if missing:
+                raise util.AssetMissing(url)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if url.endswith(".sha256"):
+                dest.write_text(f"{digest}  {asset}\n", encoding="ascii")
+            else:
+                shutil.copyfile(archive, dest)
+        return fetch, urls, asset
+
+    def test_a_chosen_engine_is_checked_against_its_published_sha256(self):
+        archive = self._archive(marker="chosen")
+        fetch, urls, asset = self._chosen_download(archive)
+        settings = {"engine_rev": self.CHOSEN}
+        eng = winegdk.engine_for("x86_64", settings=settings)
+        self.assertFalse(eng.reviewed)
+
+        with mock.patch.object(winegdk, "download", side_effect=fetch):
+            installed = winegdk._install_prebuilt_winegdk(eng=eng)
+
+        self.assertTrue(installed)
+        base = ("https://github.com/Wyze3306/BedrockOnLinux/releases/"
+                "download/files/")
+        self.assertEqual(urls, [base + asset + ".sha256", base + asset])
+        self.assertEqual((self.engine / "proton").read_text(), "chosen")
+        self.assertEqual(self.validator.call_args.args[1], self.CHOSEN)
+        self.assertFalse(self.validator.call_args.kwargs["enforce_pins"])
+        self.assertFalse(self.validator.call_args.kwargs["reviewed"])
+        self.assertFalse((self.cache / (asset + ".sha256")).exists())
+
+    def test_a_chosen_engine_unlike_its_checksum_is_refused(self):
+        self._write_engine(self.engine, "pinned")
+        archive = self._archive(marker="tampered")
+        fetch, _urls, asset = self._chosen_download(archive,
+                                                    checksum="1" * 64)
+        eng = winegdk.engine_for("x86_64",
+                                 settings={"engine_rev": self.CHOSEN})
+
+        with mock.patch.object(winegdk, "download", side_effect=fetch), \
+                mock.patch.object(winegdk, "warn") as warn:
+            installed = winegdk._install_prebuilt_winegdk(eng=eng)
+
+        self.assertFalse(installed)
+        self.assertIn("SHA-256 mismatch", warn.call_args.args[0])
+        self.assertEqual((self.engine / "proton").read_text(), "pinned")
+        self.assertFalse((self.cache / asset).exists())
+
+    def test_a_chosen_engine_that_cannot_be_had_gives_way_to_the_pinned(self):
+        """The player is never left without an engine, and is told."""
+        self._write_engine(self.engine, "pinned")
+        fetch, _urls, _asset = self._chosen_download(self.base / "none",
+                                                     checksum="1" * 64,
+                                                     missing=True)
+
+        def validate(_root, rev, **_kwargs):
+            if rev != self.REV:
+                raise BolError("Game engine revision mismatch")
+
+        self.validator.side_effect = validate
+        settings = {"engine_rev": self.CHOSEN}
+        with mock.patch.object(winegdk, "download", side_effect=fetch), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings",
+                                  return_value=settings), \
+                mock.patch.object(winegdk, "save_settings"), \
+                mock.patch.object(winegdk, "patch_proton"), \
+                mock.patch.object(winegdk, "info"), \
+                mock.patch.object(winegdk, "warn") as warn:
+            wired = winegdk.ensure_winegdk()
+
+        self.assertEqual(wired, self.engine)
+        self.assertEqual((self.engine / "proton").read_text(), "pinned")
+        said = " ".join(call.args[0] for call in warn.call_args_list)
+        self.assertIn(f"chosen in Settings ({self.CHOSEN}) is not used", said)
+        self.assertIn("it is not published", said)
+        self.assertIn(f"recommended one ({self.REV})", said)
+
+    def test_the_archives_of_the_pinned_and_chosen_engines_are_kept(self):
+        with mock.patch.object(winegdk, "load_settings",
+                               return_value={"engine_rev": self.CHOSEN}):
+            names = winegdk._current_archive_names()
+        self.assertIn(f"GDK-Proton-xuser-{self.REV}.tar.gz", names)
+        self.assertIn(f"GDK-Proton-xuser-{self.CHOSEN}.tar.gz", names)
+
     def test_an_unreachable_engine_still_asks_to_retry(self):
         def offline(url, _dest, _label, **_kwargs):
             raise OSError("Network is unreachable")

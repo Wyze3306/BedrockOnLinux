@@ -344,7 +344,7 @@ The launcher side is written; it stays dormant until the engine is pinned.
 
 - **Choice:** `bol/engine_arch.py`. The setting `engine_arch` (`x86_64`, the
   default, or `arm64ec`) and the `BOL_ENGINE_ARCH` override. The switch in
-  Settings ▸ Advanced ▸ Engine is shown only on aarch64 with 4 KiB pages
+  Settings ▸ Advanced ▸ ARM engine is shown only on aarch64 with 4 KiB pages
   (inside muvm counts) and a non-empty `WINEGDK_ARM64_BUILD_REV`. Whenever the
   ARM engine cannot be installed or run, the x86-64 one is used instead.
 - **Pins:** `WINEGDK_ARM64_*` in `bol/config.py`; the aarch64 expectations

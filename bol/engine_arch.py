@@ -19,10 +19,21 @@ honoured the x86-64 engine runs, so a player is never left without one.
 
 The setting is ``engine_arch`` ("x86_64", the default, or "arm64ec");
 ``BOL_ENGINE_ARCH`` overrides it for one run, either way.
+
+Which revision of the x86-64 engine runs is the launcher's own pin unless
+the player chose another one in Settings ▸ Advanced ▸ Game engine: the
+``engine_rev`` setting, or ``BOL_ENGINE_REV`` for one run. Empty is
+"Automatic", the pin, which moves with each launcher update. A chosen
+revision is any engine this repository published, newer or older: it is
+downloaded beside its published SHA-256 and checked against its own
+manifest, but not against the reviewed hashes this launcher pins, which
+belong to one revision only (``Engine.reviewed``).
 """
 # SPDX-License-Identifier: MIT
 
+import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +44,12 @@ ARM64EC = "arm64ec"
 CHOICES = (X86_64, ARM64EC)
 SETTING = "engine_arch"
 ENV = "BOL_ENGINE_ARCH"
+# The x86-64 engine revision the player chose instead of the launcher's pin.
+REV_SETTING = "engine_rev"
+REV_ENV = "BOL_ENGINE_REV"
+# A revision names a release tag (engine-<rev>) and a file
+# (GDK-Proton-xuser-<rev>.tar.gz): nothing that could leave either.
+_REV_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 
 # How the ARM64EC engine is started (bol.prefix.proton_umu_cmd): "direct"
 # runs its proton script on this system, "umu" through umu-launcher and the
@@ -184,6 +201,11 @@ class Engine:
     build_rev: str
     archive_sha256: str
     out: Path
+    # False for a revision the player chose (chosen_rev): its archive is
+    # checked against the SHA-256 published beside it, its tree against its
+    # own manifest, and the pins this launcher carries for its own revision
+    # do not apply to it.
+    reviewed: bool = True
 
     @property
     def manifest_arch(self):
@@ -205,14 +227,69 @@ class Engine:
         return "ARM64EC" if self.arch == ARM64EC else "x86-64"
 
 
+def valid_rev(value):
+    """``value`` as an engine revision, or None when it cannot be one."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if _REV_RE.fullmatch(value) else None
+
+
+def chosen_rev(settings=None, environ=None, pinned=None):
+    """The x86-64 engine revision the player chose instead of the pinned
+    one, or None for Automatic. Choosing the pinned revision is Automatic."""
+    environ = os.environ if environ is None else environ
+    value = valid_rev(environ.get(REV_ENV, ""))
+    if value is None:
+        if settings is None:
+            from .util import load_settings
+            settings = load_settings()
+        value = valid_rev(settings.get(REV_SETTING))
+    pinned = config.WINEGDK_BUILD_REV if pinned is None else pinned
+    return value if value and value != pinned else None
+
+
+def x86_engine(pinned_rev, archive_sha256, out, settings=None, environ=None):
+    """The x86-64 engine at ``out``: the pinned revision, or the one the
+    player chose instead (chosen_rev)."""
+    chosen = chosen_rev(settings, environ, pinned=pinned_rev)
+    if chosen:
+        return Engine(X86_64, chosen, "", out, reviewed=False)
+    return Engine(X86_64, pinned_rev, archive_sha256, out)
+
+
+def installed_rev(root):
+    """The revision the engine tree at ``root`` says it is, or None."""
+    try:
+        payload = json.loads((Path(root) / "engine-manifest.json")
+                             .read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return valid_rev(payload.get("build_rev")) if isinstance(payload, dict) \
+        else None
+
+
+def x86_engine_at(out, pinned_rev, archive_sha256=""):
+    """The x86-64 engine installed at ``out``: the revision its manifest
+    names, which is what will run, whatever the setting says now; the one
+    the setting asks for while there is no readable tree."""
+    rev = installed_rev(out)
+    if rev is None:
+        return x86_engine(pinned_rev, archive_sha256, out)
+    if rev == pinned_rev:
+        return Engine(X86_64, rev, archive_sha256, out)
+    return Engine(X86_64, rev, "", out, reviewed=False)
+
+
 def engine(arch=X86_64):
-    """The managed engine of ``arch``, from the pins this launcher carries."""
+    """The managed engine of ``arch``, from the pins this launcher carries
+    and the x86-64 revision the player may have chosen."""
     if arch == ARM64EC:
         return Engine(ARM64EC, config.WINEGDK_ARM64_BUILD_REV,
                       config.WINEGDK_ARM64_ARCHIVE_SHA256,
                       config.WINEGDK_ARM64_OUT)
-    return Engine(X86_64, config.WINEGDK_BUILD_REV,
-                  config.WINEGDK_ARCHIVE_SHA256, config.WINEGDK_OUT)
+    return x86_engine(config.WINEGDK_BUILD_REV, config.WINEGDK_ARCHIVE_SHA256,
+                      config.WINEGDK_OUT)
 
 
 def _same_path(a, b):
@@ -232,7 +309,9 @@ def engine_for_path(path, x86_out=None, arm_out=None):
     if not path:
         return None
     if _same_path(path, x86_out or config.WINEGDK_OUT):
-        return engine(X86_64)
+        return x86_engine_at(x86_out or config.WINEGDK_OUT,
+                             config.WINEGDK_BUILD_REV,
+                             config.WINEGDK_ARCHIVE_SHA256)
     if build_available() and _same_path(path, arm_out or config.WINEGDK_ARM64_OUT):
         return engine(ARM64EC)
     return None
@@ -246,7 +325,10 @@ def summary(settings=None, environ=None):
                else "umu and Steam Linux Runtime 4 (arm64)")
         return (f"ARM64EC {config.WINEGDK_ARM64_BUILD_REV} (experimental): "
                 f"native Wine, FEX-Emu inside the prefix; started through {how}")
-    text = f"x86-64 {config.WINEGDK_BUILD_REV}"
+    chosen = chosen_rev(settings, environ)
+    text = (f"x86-64 {chosen}, chosen in Settings instead of "
+            f"{config.WINEGDK_BUILD_REV}" if chosen
+            else f"x86-64 {config.WINEGDK_BUILD_REV}")
     if hostarch.machine() in _ARM_MACHINES:
         text += ", all of it through the x86-64 emulator"
         if offered():

@@ -474,7 +474,8 @@ def validate_engine_manifest(
         engine_root: Path, build_rev: str,
         required_variant: Optional[str] = None,
         enforce_pins: bool = False,
-        arch: str = "x86_64") -> ValidatedEngineManifest:
+        arch: str = "x86_64",
+        reviewed: bool = True) -> ValidatedEngineManifest:
     """Validate the engine manifest, once per process for unchanged files.
 
     One PLAY asks three times: setup, the launch that follows it, and the
@@ -482,13 +483,21 @@ def validate_engine_manifest(
     all eight vkd3d DLLs again. An answer already given stands for as long
     as every file it covered still has the size, time, inode and mode it had
     then; anything else, a failure included, is validated in full.
+
+    ``reviewed`` False is an engine revision the player chose instead of
+    the pinned one (bol.engine_arch.chosen_rev): its own manifest must hold
+    for every file it lists, and it must have what this launcher runs
+    (critical files, executables, runtime links, the vkd3d slots), but the
+    components and sources it was built from are its own.
     """
     root = Path(engine_root)
     expect = engine_expectations(arch)
+    if not reviewed:
+        enforce_pins = False
     key = (str(root), build_rev,
            None if required_variant is None
            else _normalise_variant(required_variant), bool(enforce_pins),
-           arch)
+           arch, bool(reviewed))
     known = _VALIDATED.get(key)
     if known is not None:
         try:
@@ -498,7 +507,7 @@ def validate_engine_manifest(
             pass
         del _VALIDATED[key]
     manifest = _validate_engine_manifest(
-        root, build_rev, required_variant, enforce_pins, expect)
+        root, build_rev, required_variant, enforce_pins, expect, reviewed)
     try:
         _VALIDATED[key] = (manifest,
                            _manifest_signature(root, manifest, expect))
@@ -511,7 +520,8 @@ def _validate_engine_manifest(
         engine_root: Path, build_rev: str,
         required_variant: Optional[str] = None,
         enforce_pins: bool = False,
-        expect: Optional[EngineExpectations] = None
+        expect: Optional[EngineExpectations] = None,
+        reviewed: bool = True
         ) -> ValidatedEngineManifest:
     """Validate schema 1 and every variant payload hash.
 
@@ -524,6 +534,11 @@ def _validate_engine_manifest(
     root = Path(engine_root)
     expect = expect or engine_expectations()
     pinned_rev = expect.variant_hashes_build_rev
+    if not reviewed:
+        enforce_pins = False
+    # The pinned revision is checked against its pins however it is asked
+    # for: a chosen revision can never be the pinned one under another flag.
+    pins_apply = enforce_pins or build_rev == pinned_rev
     if enforce_pins or (expect.arch != "x86_64" and pinned_rev
                         and build_rev == pinned_rev):
         missing_pin = _incomplete_expectations(expect)
@@ -572,6 +587,45 @@ def _validate_engine_manifest(
     components = payload.get("components")
     if not isinstance(components, dict):
         raise BolError("Invalid engine manifest: components must be an object.")
+    provenance = payload.get("provenance")
+    if not isinstance(provenance, dict):
+        raise BolError("Invalid engine manifest: provenance must be an object.")
+    winegdk = provenance.get("winegdk")
+    universal = provenance.get("vkd3d_universal")
+    gdk_proton_base = provenance.get("gdk_proton_base")
+    if reviewed or pins_apply:
+        _check_reviewed_provenance(expect, components, winegdk, universal,
+                                   gdk_proton_base, provenance.get("build"))
+    for section, label in ((winegdk, "provenance.winegdk"),
+                           (universal, "provenance.vkd3d_universal"),
+                           (gdk_proton_base, "provenance.gdk_proton_base")):
+        if not isinstance(section, dict):
+            raise BolError("Invalid engine manifest: %s must be an object."
+                           % label)
+
+    winegdk_distribution = _validated_distribution_files(
+        root, winegdk, "provenance.winegdk")
+    if reviewed or pins_apply:
+        actual_source_manifest = winegdk_distribution.get(
+            REQUIRED_WINEGDK_SOURCE_MANIFEST_PATH)
+        if actual_source_manifest != WINEGDK_SOURCE_MANIFEST_SHA256:
+            raise BolError(
+                "Game engine WineGDK source-manifest mismatch: manifest has "
+                "%r, expected '%s'." %
+                (actual_source_manifest, WINEGDK_SOURCE_MANIFEST_SHA256))
+    vkd3d_distribution = _validated_distribution_files(
+        root, universal, "provenance.vkd3d_universal")
+    gdk_proton_distribution = _validated_distribution_files(
+        root, gdk_proton_base, "provenance.gdk_proton_base")
+    return _validate_engine_files(
+        root, payload, manifest_rev, raw_variants, components, expect,
+        required_variant, pins_apply, winegdk_distribution,
+        vkd3d_distribution, gdk_proton_distribution)
+
+
+def _check_reviewed_provenance(expect, components, winegdk, universal,
+                               gdk_proton_base, build):
+    """What the pinned revision was reviewed as being built from."""
     for component, expected_version in expect.components.items():
         actual_version = components.get(component)
         if actual_version != expected_version:
@@ -579,31 +633,23 @@ def _validate_engine_manifest(
                 "Game engine component mismatch for %s: manifest has %r, "
                 "expected '%s'." %
                 (component, actual_version, expected_version))
-
-    provenance = payload.get("provenance")
-    if not isinstance(provenance, dict):
-        raise BolError("Invalid engine manifest: provenance must be an object.")
-    winegdk = provenance.get("winegdk")
     if not isinstance(winegdk, dict) \
             or winegdk.get("commit") != WINEGDK_SOURCE_COMMIT:
         actual = winegdk.get("commit") if isinstance(winegdk, dict) else None
         raise BolError(
             "Game engine WineGDK source mismatch: manifest has %r, expected "
             "'%s'." % (actual, WINEGDK_SOURCE_COMMIT))
-    universal = provenance.get("vkd3d_universal")
     if not isinstance(universal, dict) \
             or universal.get("base_commit") != expect.vkd3d_base_commit \
             or universal.get("restored_by_reverting") != expect.vkd3d_revert:
         raise BolError("Game engine vkd3d source provenance does not match the "
                        "reviewed universal DGC build.")
-    gdk_proton_base = provenance.get("gdk_proton_base")
     if not isinstance(gdk_proton_base, dict) or any(
             gdk_proton_base.get(key) != expected
             for key, expected in expect.base_fields.items()):
         raise BolError(
             "Game engine GDK-Proton base provenance does not match the "
             "reviewed %s archive." % expect.base_label)
-    build = provenance.get("build")
     if not isinstance(build, dict) \
             or build.get("glibc_max") != expect.glibc_max:
         actual = build.get("glibc_max") if isinstance(build, dict) else None
@@ -611,20 +657,12 @@ def _validate_engine_manifest(
             "Game engine ABI mismatch: manifest glibc_max is %r, expected "
             "'%s'." % (actual, expect.glibc_max))
 
-    winegdk_distribution = _validated_distribution_files(
-        root, winegdk, "provenance.winegdk")
-    actual_source_manifest = winegdk_distribution.get(
-        REQUIRED_WINEGDK_SOURCE_MANIFEST_PATH)
-    if actual_source_manifest != WINEGDK_SOURCE_MANIFEST_SHA256:
-        raise BolError(
-            "Game engine WineGDK source-manifest mismatch: manifest has %r, "
-            "expected '%s'." %
-            (actual_source_manifest, WINEGDK_SOURCE_MANIFEST_SHA256))
-    vkd3d_distribution = _validated_distribution_files(
-        root, universal, "provenance.vkd3d_universal")
-    gdk_proton_distribution = _validated_distribution_files(
-        root, gdk_proton_base, "provenance.gdk_proton_base")
 
+def _validate_engine_files(root, payload, manifest_rev, raw_variants,
+                           components, expect, required_variant, pins_apply,
+                           winegdk_distribution, vkd3d_distribution,
+                           gdk_proton_distribution):
+    """Every file the manifest lists, and what this launcher runs."""
     raw_critical_files = payload.get("critical_files")
     if not isinstance(raw_critical_files, dict) or not raw_critical_files:
         raise BolError(
@@ -657,7 +695,7 @@ def _validate_engine_manifest(
                 (relative, expected_hash, actual_hash))
         critical_files[relative] = expected_hash
 
-    if enforce_pins or manifest_rev == pinned_rev:
+    if pins_apply:
         for relative, pinned_hash in expect.pinned_critical_hashes.items():
             declared_hash = critical_files.get(relative)
             if declared_hash != pinned_hash:
@@ -728,7 +766,7 @@ def _validate_engine_manifest(
             raise BolError("Invalid engine manifest for %s: %s." %
                            (variant, detail))
 
-        if enforce_pins or manifest_rev == pinned_rev:
+        if pins_apply:
             pinned_files = expect.variant_hashes[variant]
             # Equality on the four required paths prevents a repackaged or
             # locally substituted DLL set from authenticating itself merely by
@@ -765,7 +803,8 @@ def _validate_engine_manifest(
             files[relative] = expected_hash
         validated[variant] = files
 
-    return ValidatedEngineManifest(path=path, build_rev=manifest_rev,
+    return ValidatedEngineManifest(path=root / "engine-manifest.json",
+                                   build_rev=manifest_rev,
                                    components=dict(components),
                                    critical_files=critical_files,
                                    variants=validated)
@@ -879,7 +918,8 @@ def _transactional_activate(
 
 def activate_vkd3d_variant(
         engine_root: Path, build_rev: str, variant: str,
-        enforce_pins: bool = True, arch: str = "x86_64") -> bool:
+        enforce_pins: bool = True, arch: str = "x86_64",
+        reviewed: bool = True) -> bool:
     """Transactionally activate a verified variant; return whether it changed.
 
     Each live DLL is replaced with ``os.replace`` from the same directory, and
@@ -892,7 +932,7 @@ def activate_vkd3d_variant(
     with _engine_lock(root):
         manifest = validate_engine_manifest(
             root, build_rev, required_variant=variant,
-            enforce_pins=enforce_pins, arch=arch)
+            enforce_pins=enforce_pins, arch=arch, reviewed=reviewed)
         variant_files = manifest.variants[variant]
         operations = []
         all_targets = []
@@ -920,7 +960,8 @@ def prepare_universal_vkd3d(
         engine_root: Path, build_rev: str,
         environ: Optional[Mapping[str, str]] = None,
         enforce_pins: bool = True,
-        arch: str = "x86_64") -> Tuple[str, bool]:
+        arch: str = "x86_64",
+        reviewed: bool = True) -> Tuple[str, bool]:
     """Validate/activate the universal payload without opening Vulkan.
 
     The reviewed r12 EXT and NV slots are byte-identical: the DLL contains both
@@ -939,5 +980,5 @@ def prepare_universal_vkd3d(
                if override.strip() else EXT_DGC)
     changed = activate_vkd3d_variant(
         engine_root, build_rev, variant, enforce_pins=enforce_pins,
-        arch=arch)
+        arch=arch, reviewed=reviewed)
     return variant, changed

@@ -569,6 +569,8 @@ def _collect_components(settings):
     from . import engine_arch
     rows = [
         ("engine pinned", WINEGDK_BUILD_REV),
+        ("engine chosen", _safely(
+            lambda: engine_arch.chosen_rev(settings) or "automatic")),
         ("engine arch", _safely(lambda: engine_arch.summary(settings))),
         ("engine installed", f"{rev or 'no manifest'} ({engine_name}, "
                              f"source {settings.get('proton_source') or '?'})"),

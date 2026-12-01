@@ -101,6 +101,15 @@ Good to know:
   the same place opens it.
 - The launcher works with a controller: d-pad or left stick to move, **A** to
   select, **B** to go back, **Start** to play.
+- **Settings ▸ Advanced ▸ Game engine** stays on *Automatic*: the engine this
+  version was made with, which moves with each update. **Find engines** lists
+  the other published ones, a newer engine to try before it is the default or
+  an older one if a newer one broke something. A chosen engine is downloaded
+  at the next PLAY and checked against the SHA-256 published with it; if it
+  cannot be installed, the usual one plays and the launcher says so.
+  `bedrock-on-linux engine list` and `bedrock-on-linux engine use
+  <revision>|auto` do the same, and `BOL_ENGINE_REV` picks one for a single
+  run.
 
 ## What you need
 
@@ -128,7 +137,7 @@ checkout with `git clone https://github.com/Wyze3306/BedrockOnLinux` and
 `bedrock-on-linux doctor` shows on its `cpu` line which emulator is used.
 
 **ARM engine (experimental).** Once a build of it is published, Settings ▸
-Advanced ▸ Engine offers a second game engine on ARM computers with 4 KiB
+Advanced ▸ ARM engine offers a second game engine on ARM computers with 4 KiB
 pages (Apple silicon counts, inside muvm). Wine, the graphics and the GPU
 driver then run as native ARM code, and FEX-Emu, carried inside the engine,
 translates only the game. It is off by default and needs glibc 2.41 or newer

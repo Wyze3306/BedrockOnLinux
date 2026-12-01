@@ -89,8 +89,9 @@ def managed_engine(engine):
     if engine is None:
         return None
     if _same_path(engine, WINEGDK_OUT):
-        return engine_arch.Engine(engine_arch.X86_64, WINEGDK_BUILD_REV, "",
-                                  WINEGDK_OUT)
+        # The revision the tree says it is: the pinned one, or one chosen
+        # in Settings (bol.engine_arch.chosen_rev).
+        return engine_arch.x86_engine_at(WINEGDK_OUT, WINEGDK_BUILD_REV)
     if WINEGDK_ARM64_BUILD_REV and _same_path(engine, WINEGDK_ARM64_OUT):
         return engine_arch.Engine(engine_arch.ARM64EC, WINEGDK_ARM64_BUILD_REV,
                                   "", WINEGDK_ARM64_OUT)

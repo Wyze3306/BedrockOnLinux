@@ -36,8 +36,9 @@ from PySide6.QtWidgets import (
 from .auth import (NativeAuth, msa_logout, msa_signed_in, msa_gamertag,
                    msa_signed_out_by_update)
 from .config import (
-    APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, get_install_location,
-    clear_install_location, default_install_location, is_relocation_allowed,
+    APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, WINEGDK_BUILD_REV,
+    get_install_location, clear_install_location, default_install_location,
+    is_relocation_allowed,
 )
 from .relocation import migrate_data, paths_overlap, DIRS_TO_MOVE, FILES_TO_MOVE
 from .content import game_content_dir, import_content
@@ -4607,6 +4608,7 @@ class MainWindow(QMainWindow):
 
         graphics.addLayout(self._gpu_choice_row())
 
+        self._build_engine_choice_card(v)
         self._build_engine_card(v)
 
         env = card_section(v, "Environment")
@@ -4633,6 +4635,132 @@ class MainWindow(QMainWindow):
         v.addStretch(1)
         return w
 
+    def _build_engine_choice_card(self, v):
+        """Settings ▸ Advanced ▸ Game engine: Automatic, the revision this
+        launcher pins and moves to with each update, or another published
+        one the player chooses (bol.engine_arch.chosen_rev)."""
+        card = card_section(
+            v, "Game engine",
+            "Automatic plays with the engine this version of BedrockOnLinux "
+            "was made with, and moves to the next one with each update. "
+            "Choose another published engine to try a newer one before it "
+            "is the default, or to go back to an older one. It is downloaded "
+            "at the next PLAY and checked against the SHA-256 published "
+            "with it.")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Engine:"))
+        combo = SettingComboBox()
+        combo.setToolTip("Find engines asks GitHub which ones are published.")
+        self.engine_rev_combo = combo
+        self._fill_engine_choices(None)
+        combo.currentIndexChanged.connect(self._save_engine_rev)
+        row.addWidget(combo, 1)
+        find = btn("Find engines", self._find_engines, kind="ghost", w=112,
+                   h=30, tip="Ask GitHub which game engines are published.")
+        self.engine_find_btn = find
+        row.addWidget(find)
+        card.addLayout(row)
+        note = QLabel("")
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{self.theme.gold}; font-size:11px;")
+        self.engine_rev_note = note
+        card.addWidget(note)
+        self._update_engine_note()
+        return combo
+
+    @staticmethod
+    def _engine_name(rev):
+        """``native29`` for ``wow64-archs-native29``: the part that moves."""
+        prefix = "wow64-archs-"
+        return rev[len(prefix):] if rev.startswith(prefix) else rev
+
+    def _fill_engine_choices(self, engines):
+        """Automatic, then each published engine but the pinned one (it is
+        Automatic), newest first; the chosen one stays listed when GitHub
+        has not been asked or no longer has it."""
+        combo = self.engine_rev_combo
+        chosen = engine_arch.chosen_rev(self.settings, environ={})
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(f"Automatic — {self._engine_name(WINEGDK_BUILD_REV)}"
+                          " (recommended)", "")
+            listed = set()
+            for item in engines or ():
+                if item["pinned"]:
+                    continue
+                how = ("newer than this version's" if item["newer"]
+                       else "older")
+                when = f", published {item['date']}" if item["date"] else ""
+                combo.addItem(f"{self._engine_name(item['rev'])} — {how}"
+                              f"{when}", item["rev"])
+                combo.setItemData(combo.count() - 1, item["rev"],
+                                  Qt.ItemDataRole.ToolTipRole)
+                listed.add(item["rev"])
+            if chosen and chosen not in listed:
+                combo.addItem(f"{self._engine_name(chosen)} — chosen"
+                              + (", not published any more"
+                                 if engines is not None else ""), chosen)
+            index = combo.findData(chosen or "")
+            combo.setCurrentIndex(max(index, 0))
+        finally:
+            combo.blockSignals(False)
+
+    def _save_engine_rev(self, index):
+        rev = self.engine_rev_combo.itemData(index) or ""
+        self.settings = load_settings()
+        if rev:
+            self.settings[engine_arch.REV_SETTING] = rev
+        else:
+            self.settings.pop(engine_arch.REV_SETTING, None)
+        save_settings(self.settings)
+        self._update_engine_note()
+
+    def _update_engine_note(self):
+        note = getattr(self, "engine_rev_note", None)
+        if not _alive(note):
+            return
+        chosen = engine_arch.chosen_rev(self.settings, environ={})
+        note.setText(
+            f"⚠ {self._engine_name(chosen)} is not the engine this version "
+            "was made with. It takes effect at the next PLAY. If Minecraft "
+            "does not start or does not sign in, choose Automatic again."
+            if chosen else "")
+        note.setVisible(bool(chosen))
+
+    def _find_engines(self):
+        from .winegdk import published_engines
+        find = self.engine_find_btn
+        find.setEnabled(False)
+        find.setText("Looking…")
+
+        def finish():
+            if _alive(find):
+                find.setEnabled(True)
+                find.setText("Find engines")
+
+        def done(engines):
+            if not _alive(self) or not _alive(self.engine_rev_combo):
+                return
+            finish()
+            self._fill_engine_choices(engines)
+            others = sum(1 for item in engines if not item["pinned"])
+            self.set_status(
+                f"{others} other published game engine(s) found."
+                if others else "No other published game engine found.")
+
+        def failed(message):
+            if not _alive(self):
+                return
+            finish()
+            self.set_status(f"Could not list the game engines: {message}",
+                            self.theme.red)
+
+        w = Worker(published_engines, ignore_cache=True)
+        w.done.connect(done)
+        w.failed.connect(failed)
+        self._start_worker("engine-list", w)
+
     def _build_engine_card(self, v):
         """The ARM engine switch: shown only on an ARM computer with 4 KiB
         pages, and only once this launcher pins a published ARM64EC engine
@@ -4641,7 +4769,7 @@ class MainWindow(QMainWindow):
             return None
         problem = engine_arch.problem()
         engine = card_section(
-            v, "Engine",
+            v, "ARM engine",
             problem or "Wine and the graphics run natively on this ARM "
             "computer, and FEX-Emu translates only the game. Turn it off to "
             "go back to the x86-64 engine.")

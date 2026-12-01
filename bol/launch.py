@@ -262,6 +262,11 @@ def _prepare_graphics_engine():
         if eng is not None and eng.arch == engine_arch.ARM64EC:
             variant, changed = prepare_universal_vkd3d(
                 engine, eng.build_rev, arch=eng.manifest_arch)
+        elif eng is not None and not eng.reviewed:
+            # A revision chosen in Settings: its own manifest, not the pins
+            # of this launcher's revision (bol.engine_arch).
+            variant, changed = prepare_universal_vkd3d(
+                engine, eng.build_rev, enforce_pins=False, reviewed=False)
         else:
             variant, changed = prepare_universal_vkd3d(
                 engine, WINEGDK_BUILD_REV)

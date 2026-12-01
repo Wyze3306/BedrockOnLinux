@@ -89,7 +89,7 @@ try it.
   applies.
 
 - **ARM engine, experimental (#250).** On an ARM computer with 4 KiB pages
-  (Apple silicon counts, inside muvm), Settings ▸ Advanced ▸ Engine can switch
+  (Apple silicon counts, inside muvm), Settings ▸ Advanced ▸ ARM engine can switch
   to an ARM64EC build of the game engine: Wine, vkd3d-proton, DXVK and the GPU
   driver run natively, and FEX-Emu, loaded into the Wine process, translates
   only the x86-64 game. The launcher downloads, verifies and activates it
@@ -236,6 +236,20 @@ try it.
   microVM's GPU, and a count of zero refuses PLAY. Without muvm,
   setup now says to install it. `BOL_NO_MUVM=1` keeps the launcher on the
   host (#250).
+
+- **Settings ▸ Advanced ▸ Game engine chooses the engine.** It stays on
+  Automatic, the engine this version was made with (native28), which moves
+  with each launcher update. Find engines lists every other engine published
+  here, newest first: a newer one can be tried before a launcher makes it the
+  default, and an older one played again when a newer one broke something.
+  A chosen engine is downloaded at the next PLAY and checked against the
+  SHA-256 published beside it and against its own manifest, which must still
+  list everything the launcher runs; the prefix is then refreshed for it. If
+  it cannot be had, the usual engine plays and the launcher says why.
+  `bedrock-on-linux engine list`, `engine use <revision>` and `engine use
+  auto` do the same from a terminal, and `BOL_ENGINE_REV` picks one for a
+  single run. On ARM computers the ARM engine switch is now its own card,
+  Settings ▸ Advanced ▸ ARM engine.
 
 ### Changed
 
