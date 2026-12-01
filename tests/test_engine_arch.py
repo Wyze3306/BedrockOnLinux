@@ -195,8 +195,10 @@ class ArmManifestTests(FakeHost, unittest.TestCase):
         self.addCleanup(stack.close)
         source_manifest = ("critical:" +
                            vkd3d.REQUIRED_WINEGDK_SOURCE_MANIFEST_PATH).encode()
-        stack.enter_context(mock.patch.object(
-            vkd3d, "WINEGDK_SOURCE_MANIFEST_SHA256", _digest(source_manifest)))
+        for name in ("WINEGDK_SOURCE_MANIFEST_SHA256",
+                     "WINEGDK_ARM64_SOURCE_MANIFEST_SHA256"):
+            stack.enter_context(mock.patch.object(
+                vkd3d, name, _digest(source_manifest)))
         root.mkdir(parents=True)
         variants, variant_hashes = {}, {}
         for variant in vkd3d.VARIANTS:

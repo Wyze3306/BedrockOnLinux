@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from .config import (
+    WINEGDK_ARM64_SOURCE_MANIFEST_SHA256,
     WINEGDK_SOURCE_COMMIT,
     WINEGDK_SOURCE_MANIFEST_SHA256,
 )
@@ -253,6 +254,7 @@ class EngineExpectations:
     base_fields: Mapping[str, str]
     base_label: str
     glibc_max: str
+    source_manifest: str
     critical_file_paths: Tuple[str, ...]
     executable_file_paths: Tuple[str, ...]
     runtime_link_targets: Mapping[str, str]
@@ -284,6 +286,7 @@ def engine_expectations(arch: str = "x86_64") -> EngineExpectations:
             },
             base_label=REQUIRED_ARM64_PROTON_BASE_ARCHIVE,
             glibc_max=REQUIRED_ARM64_ENGINE_GLIBC_MAX,
+            source_manifest=WINEGDK_ARM64_SOURCE_MANIFEST_SHA256,
             critical_file_paths=REQUIRED_ARM64_CRITICAL_FILE_PATHS,
             executable_file_paths=REQUIRED_ARM64_EXECUTABLE_FILE_PATHS,
             runtime_link_targets=REQUIRED_ARM64_RUNTIME_LINK_TARGETS,
@@ -308,6 +311,7 @@ def engine_expectations(arch: str = "x86_64") -> EngineExpectations:
         },
         base_label="release10-32",
         glibc_max=REQUIRED_ENGINE_GLIBC_MAX,
+        source_manifest=WINEGDK_SOURCE_MANIFEST_SHA256,
         critical_file_paths=REQUIRED_CRITICAL_FILE_PATHS,
         executable_file_paths=REQUIRED_EXECUTABLE_FILE_PATHS,
         runtime_link_targets=REQUIRED_RUNTIME_LINK_TARGETS,
@@ -609,11 +613,11 @@ def _validate_engine_manifest(
     if reviewed or pins_apply:
         actual_source_manifest = winegdk_distribution.get(
             REQUIRED_WINEGDK_SOURCE_MANIFEST_PATH)
-        if actual_source_manifest != WINEGDK_SOURCE_MANIFEST_SHA256:
+        if actual_source_manifest != expect.source_manifest:
             raise BolError(
                 "Game engine WineGDK source-manifest mismatch: manifest has "
                 "%r, expected '%s'." %
-                (actual_source_manifest, WINEGDK_SOURCE_MANIFEST_SHA256))
+                (actual_source_manifest, expect.source_manifest))
     vkd3d_distribution = _validated_distribution_files(
         root, universal, "provenance.vkd3d_universal")
     gdk_proton_distribution = _validated_distribution_files(
