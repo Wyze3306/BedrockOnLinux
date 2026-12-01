@@ -71,6 +71,19 @@ by a person, one at a time, never by a workflow:
   and xodus-cli, the WebKitGTK runtime and the XCurl set by looking their
   names up in the release list. A release that one of them pins goes once
   no supported launcher pins it.
+
+  Read what a published launcher pins from its own assets, not from the
+  branch it was built from: a pre-release can be rebuilt under the same
+  version with newer pins. The 3.0.0 pre-release of 2026-11-15 pinned
+  native27 while notes said native23, and removing native24 to native27
+  stopped every new 3.0.0 install (#400). For each `v*` release and the
+  nightly:
+
+  ```sh
+  gh release download v3.0.0 -p 'bedrock-on-linux-*.pyz'
+  unzip -p bedrock-on-linux-3.0.0.pyz bol/config.py \
+    | grep -E '^(WINEGDK_BUILD_REV|WINEGDK_ARM64_BUILD_REV|XODUS_REV) ='
+  ```
 - Other projects download from them by URL. These are never removed:
 
   | Release | Used by |

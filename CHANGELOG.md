@@ -135,6 +135,13 @@
 
 ### Fixed
 
+- **A launcher whose game engine is gone says to update it (#400).** When
+  neither the file store nor the engine's own release has the engine a
+  launcher pins (HTTP 404), retrying never helps, yet the error said to
+  check the network. It now says that this version's engine is not
+  published any more and links the newest version, which keeps worlds,
+  accounts and settings.
+
 - **The launcher is BedrockOnLinux in taskbars, not python3 (#405).** The
   window now gives Wayland compositors the `.desktop` file's name, so GNOME
   groups it under the launcher's icon, its X11 class matches the desktop

@@ -266,6 +266,37 @@ class WineGDKInstallTests(unittest.TestCase):
         ])
         self.assertEqual((self.engine / "proton").read_text(), "fresh")
 
+    def test_an_engine_published_nowhere_asks_for_a_newer_launcher(self):
+        """A pinned engine removed from GitHub never comes back by retrying,
+        so the player is told to update the launcher, not to check the
+        network (#400)."""
+        def gone(url, _dest, _label, **_kwargs):
+            raise util.AssetMissing(url)
+
+        with mock.patch.object(winegdk, "download", side_effect=gone), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "warn"):
+            with self.assertRaises(BolError) as raised:
+                winegdk.ensure_winegdk()
+
+        message = str(raised.exception)
+        self.assertIn("not published any more", message)
+        self.assertIn("Update BedrockOnLinux", message)
+        self.assertIn("/releases", message)
+        self.assertNotIn("Connect to the network", message)
+
+    def test_an_unreachable_engine_still_asks_to_retry(self):
+        def offline(url, _dest, _label, **_kwargs):
+            raise OSError("Network is unreachable")
+
+        with mock.patch.object(winegdk, "download", side_effect=offline), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "warn"):
+            with self.assertRaisesRegex(BolError, "Connect to the network"):
+                winegdk.ensure_winegdk()
+
     def test_download_prunes_the_archives_of_other_engine_revisions(self):
         """An update must not need room for every engine it ever installed."""
         fresh = self._archive(name="fresh.tar.gz", marker="fresh")

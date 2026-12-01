@@ -19,12 +19,14 @@ from .config import (
     WINEGDK_ARM64_OUT,
     WINEGDK_BUILD_REV,
     WINEGDK_OUT,
+    WINEGDK_PREBUILT_REPO,
 )
 from .engine_arch import Engine
 from .engine_lock import managed_engine_lock
 from .log import die, info, ok, warn
 from .proton import patch_proton
 from .util import (
+    AssetMissing,
     download,
     download_first,
     files_url,
@@ -302,6 +304,11 @@ def _prune_stale_engine_archives(keep):
              f"({freed / 1024 ** 3:.1f} GiB).")
 
 
+# Engine revisions this process found missing from every address it is
+# published at (HTTP 404), as opposed to unreachable.
+_UNPUBLISHED_REVS = set()
+
+
 def _install_prebuilt_winegdk(progress=None, force=False, eng=None):
     """Install while holding the stable engine lock for the whole transaction.
 
@@ -378,6 +385,13 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
             try:
                 download_first(urls, archive, "Game engine",
                                progress=progress, fetch=download)
+            except AssetMissing as e:
+                # Neither the store nor the engine's own release has it: it
+                # is not coming back by retrying, only with a launcher that
+                # pins an engine that is published (#400).
+                warn(f"Game engine download failed ({e}).")
+                _UNPUBLISHED_REVS.add(eng.build_rev)
+                return False
             except Exception as e:
                 warn(f"Game engine download failed ({e}).")
                 return False
@@ -480,6 +494,12 @@ def _ensure_engine(eng, force=False, progress=None, required=True):
         return _wire_winegdk(eng)
     if not required:
         return None
+    if rev in _UNPUBLISHED_REVS:
+        die("The game engine this version of BedrockOnLinux needs (%s) is "
+            "not published any more, so retrying will not download it. "
+            "Update BedrockOnLinux: install the newest version from "
+            "https://github.com/%s/releases over this one. Your worlds, "
+            "accounts and settings are kept." % (rev, WINEGDK_PREBUILT_REPO))
     if installed:
         die("Required game engine %s could not be installed. The previous "
             "engine was preserved but is incompatible with this launcher. "
