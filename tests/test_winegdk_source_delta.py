@@ -784,6 +784,24 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                 if line.rstrip().endswith("\\\\"):
                     self.fail(f"{script.name}:{number} ends in '\\\\'")
 
+    def test_every_pinned_file_line_belongs_to_a_command(self):
+        """A file argument whose command was lost runs as a command.
+
+        Merging three patches at one insertion point dropped the
+        `verify_sha256 \\` line above each of them: `bash -n` accepts the
+        result, and the package job died trying to execute the first patch
+        ("Permission denied", exit 126).
+        """
+        argument = re.compile(r'\s+"\$\{?\w+\}?/[^"]+" \\$')
+        for script in (SCRIPT, CONTAINER_SCRIPT, PACKAGER):
+            lines = script.read_text().splitlines()
+            for number, line in enumerate(lines[1:], start=2):
+                if argument.fullmatch(line):
+                    with self.subTest(script=script.name, line=number):
+                        self.assertTrue(
+                            lines[number - 2].rstrip().endswith("\\"),
+                            f"{script.name}:{number} continues no command")
+
     def test_every_packager_pin_matches_the_file_it_names(self):
         """Each verify_sha256 pin must be the digest of its own file.
 
