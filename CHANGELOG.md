@@ -11,7 +11,7 @@ the download and Xbox Live, with a Rich Presence friends can join from, and
 the UWP releases of Minecraft for Windows and an experimental ARM engine
 join the games it runs. Minecraft runs on Debian 12, Ubuntu 22.04 and
 Fedora 39 and on Apple silicon under Asahi Linux, starts sooner after PLAY,
-and unlocks achievements. The engine (native28) spends less CPU between
+and unlocks achievements. The engine (native29) spends less CPU between
 frames and keeps its speed on kernels without ntsync, and the camera follows
 the mouse sooner on Wayland desktops. Several profiles can play at once, a
 game can run hidden for tools that drive it, and "Report a problem" files a
@@ -238,7 +238,7 @@ try it.
   host (#250).
 
 - **Settings ▸ Advanced ▸ Game engine chooses the engine.** It stays on
-  Automatic, the engine this version was made with (native28), which moves
+  Automatic, the engine this version was made with (native29), which moves
   with each launcher update. Find engines lists every other engine published
   here, newest first: a newer one can be tried before a launcher makes it the
   default, and an older one played again when a newer one broke something.

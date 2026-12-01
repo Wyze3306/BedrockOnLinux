@@ -233,7 +233,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native29"
 # Minecraft Dungeons' self-check passes (0023, #383), keeps a window's frame
 # and place across fullscreen switches on GNOME (0024, #324), and names the
 # Vulkan device the game renders on in the launch log (0025, #333).
-WINEGDK_ARCHIVE_SHA256 = "1dfbacaced7a2a3e3fcc4e23a1727ee82b3a98f0fa88fc6bcf0675c7c9c66fb0"
+WINEGDK_ARCHIVE_SHA256 = "bbcfee11075f679daf2faa13bc506dd2550739a1718a33e4f6871b6ea34e4419"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "4e0fa65f0d5070dd063d5005c827390234931f28bbdd89fff6d6b6dd9f6829d1"
 
