@@ -135,6 +135,12 @@
 
 ### Fixed
 
+- **The launcher is BedrockOnLinux in taskbars, not python3 (#405).** The
+  window now gives Wayland compositors the `.desktop` file's name, so GNOME
+  groups it under the launcher's icon, its X11 class matches the desktop
+  entries' `StartupWMClass`, and system monitors list the process as
+  BedrockOnLinux. Contributed by @xiaoyueyoqwq.
+
 - **Turning off "Keep the mouse inside the window" always removes its
   virtual desktop.** The launcher remembered that it had set Wine's virtual
   desktop in settings.json, and any stale write of the settings could reset

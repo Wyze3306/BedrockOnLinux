@@ -6116,7 +6116,9 @@ def gui():
 
     app = QApplication.instance() or QApplication(_qt_argv(sys.argv))
     app.setApplicationName(PRETTY)
-    app.setApplicationDisplayName(PRETTY)
+    # No setApplicationDisplayName: Qt's xcb and Wayland windows append an
+    # explicit display name to every title that does not end with it, so the
+    # updates window would read "BedrockOnLinux: updates — BedrockOnLinux".
     app.setDesktopFileName(_desktop_file_name())
     app.setStyle("Fusion")
     # "Close the launcher when Minecraft starts" closes the window while the
