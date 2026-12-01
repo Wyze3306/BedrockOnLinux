@@ -235,7 +235,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native29"
 # Vulkan device the game renders on in the launch log (0025, #333).
 WINEGDK_ARCHIVE_SHA256 = "1dfbacaced7a2a3e3fcc4e23a1727ee82b3a98f0fa88fc6bcf0675c7c9c66fb0"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "fb562934c3974c58f7b1676d1a2fc1e408128280b846e6caeb7f6beb2add881e"
+WINEGDK_PREFIX_SHA256 = "4e0fa65f0d5070dd063d5005c827390234931f28bbdd89fff6d6b6dd9f6829d1"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
