@@ -367,9 +367,9 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch
   0021-xgameruntime-use-preauth-without-oauth-refresh.patch
   0022-xgameruntime-read-the-age-group-claim-it-matches.patch
-  0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch
-  0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
-  0031-winevulkan-name-the-device-a-program-creates.patch
+  0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch
+  0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
+  0025-winevulkan-name-the-device-a-program-creates.patch
 )
 
 verify_sha256() {
@@ -422,10 +422,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "5d5b05f704f36c27dd46132498146fb064af2a9e80274f8363f798281d6c6955" \
+    "303534bad90843b21589ab338c6ed06d0e096fb2eed724ece3512ce6a288559f" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "8af336d6d3ab6994d2db78517c54522380ad41832d201e067ce16a6a40c582b6" \
+    "a36052a0cc9f3e31d2138b81badadb016a0f86dfe3dc0786b77a5facfeaabeed" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -515,13 +515,13 @@ verify_winegdk_source_provenance() {
     "$native_root/0022-xgameruntime-read-the-age-group-claim-it-matches.patch" \
     "fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77" \
     "WineGDK xgameruntime age group claim"
-    "$native_root/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch" \
+    "$native_root/0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch" \
     "d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40" \
     "WineGDK ntdll mapped main image read-back"
-    "$native_root/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch" \
+    "$native_root/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch" \
     "ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7" \
     "WineGDK winex11 fullscreen frame"
-    "$native_root/0031-winevulkan-name-the-device-a-program-creates.patch" \
+    "$native_root/0025-winevulkan-name-the-device-a-program-creates.patch" \
     "3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028" \
     "WineGDK winevulkan device name"
 }
@@ -818,7 +818,7 @@ for arch in "${ARCHES[@]}"; do
   # doctor names the card the game rendered on from this line (#333).
   has_text "$STAGED_ENGINE/files/lib/wine/$arch/winevulkan.dll" \
     "vendor %#x, device %#x, driver %#x." || {
-    echo "!! WineGDK winevulkan device name line (0031) missing for $arch" >&2; exit 1; }
+    echo "!! WineGDK winevulkan device name line (0025) missing for $arch" >&2; exit 1; }
   # Its names are wide strings, which strings(1) only lists with -el.
   jscript="$STAGED_ENGINE/files/lib/wine/$arch/jscript.dll"
   LC_ALL=C strings -a -el "$jscript" | grep -Fx getCanonicalLocales >/dev/null || {
@@ -1035,9 +1035,9 @@ for relative_root, names in (
         "native5/0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch",
         "native5/0021-xgameruntime-use-preauth-without-oauth-refresh.patch",
         "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
-        "native5/0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
-        "native5/0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
-        "native5/0031-winevulkan-name-the-device-a-program-creates.patch",
+        "native5/0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
+        "native5/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
+        "native5/0025-winevulkan-name-the-device-a-program-creates.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

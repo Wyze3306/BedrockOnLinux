@@ -154,13 +154,13 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "8af336d6d3ab6994d2db78517c54522380ad41832d201e067ce16a6a40c582b6"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "a36052a0cc9f3e31d2138b81badadb016a0f86dfe3dc0786b77a5facfeaabeed"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
 # installs Wine's modules without their debugging sections.
 WINEGDK_PREFIX_RECIPE = "stripped"
-WINEGDK_BUILD_REV = "wow64-archs-native28"
+WINEGDK_BUILD_REV = "wow64-archs-native29"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -227,6 +227,12 @@ WINEGDK_BUILD_REV = "wow64-archs-native28"
 # Xbox Live session is Xodus's now (#386), so there is no OAuth refresh
 # token for the engine to trade, and the title token the pre-auth carries is
 # what lets the game publish its own presence.
+#
+# native29 reads the XSTS age group claim word for word (0022), lets a Store
+# title read its own executable back decrypted, as Windows shows it, so
+# Minecraft Dungeons' self-check passes (0023, #383), keeps a window's frame
+# and place across fullscreen switches on GNOME (0024, #324), and names the
+# Vulkan device the game renders on in the launch log (0025, #333).
 WINEGDK_ARCHIVE_SHA256 = "1dfbacaced7a2a3e3fcc4e23a1727ee82b3a98f0fa88fc6bcf0675c7c9c66fb0"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "fb562934c3974c58f7b1676d1a2fc1e408128280b846e6caeb7f6beb2add881e"

@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0022`. The Bullseye builder applies
+native5 delta and its follow-ups through `0025`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0022`, then verifies the complete resulting
+always applies `0002` through `0025`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -285,7 +285,7 @@ as unknown. The pre-auth path already read `xbl_age_group` correctly. This is
 not what turns Minecraft's profanity filter back on at each launch (issue
 #398): measured with the pre-auth's correct `Adult`, the game does that too.
 
-`0025` lets a title read its own executable back as Windows would show it.
+`0023` lets a title read its own executable back as Windows would show it.
 The Store package keeps the executable encrypted at rest and, on Windows, its
 file system decrypts it on every read; here `0007` and `0008` map the main
 image from the plaintext the launcher decrypts once, while the file under the
@@ -305,7 +305,7 @@ program packed by Themida's demo with anti-file patching on, run through the
 encrypted-launch path: the stock engine shows the same dialog, this one starts
 it.
 
-`0030` keeps a window's frame and place when it goes fullscreen and back.
+`0024` keeps a window's frame and place when it goes fullscreen and back.
 Minecraft's F11 and its fullscreen setting drop the window's caption and
 cover the monitor, then take the caption back and restore the window. Under
 GNOME's Mutter about every other switch went wrong (issue #324): the window
@@ -326,7 +326,7 @@ Xwayland), KWin 6.7 (Xwayland) and Openbox on Xvfb: every switch ends
 fullscreen or back at the windowed rect, with the keyboard focus. The stock
 engine failed on GNOME and on Openbox.
 
-`0031` makes `vkCreateDevice` print one line on a debug channel of its own,
+`0025` makes `vkCreateDevice` print one line on a debug channel of its own,
 `vkdevice`, for each device it creates: the device's name, vendor and device
 IDs and driver version. On a laptop with two graphics cards nothing said which
 one the game rendered on (issue #333): Proton turns DXVK's log off,
@@ -337,3 +337,5 @@ reads it back from the last launch log. Measured on 2026-11-28 with
 `tools/dxr-probe.c`: the line named the RTX 4060 the D3D12 device was created
 on, and llvmpipe when `VKD3D_FILTER_DEVICE_NAME` chose it. The packager
 refuses a `winevulkan.dll` without the line in either architecture.
+
+native29 is the first engine built with `0022` to `0025`.

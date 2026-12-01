@@ -310,6 +310,29 @@ try it.
 
 ### Fixed
 
+- **Minecraft Dungeons: "File corrupted!" at start (#383).** Dungeons checks
+  its own executable, and two things made it look tampered with. The
+  launcher gave it Minecraft's larger stack (#27), which edits the
+  executable's header; that is now for Minecraft alone. And a game the Store
+  keeps encrypted on disk read its own file back still encrypted, where
+  Windows decrypts it on every read; engine patch `0023` (native29) gives
+  the game the decrypted bytes it runs from, and its own name and size.
+  Checked with a test program protected the same way, not yet with Dungeons
+  itself.
+- **F11 and the fullscreen setting now switch cleanly on GNOME (#324).**
+  Under GNOME on Wayland, going fullscreen and back went wrong about every
+  other time: the game stayed maximized under the top bar, flashed
+  minimized, came back a title bar lower and smaller each time, or lost the
+  keyboard, so the next F11 did nothing until the window was clicked. The
+  engine's X11 driver now keeps the window's frame while it is fullscreen
+  and lets the desktop put the window back where it was (engine patch
+  `0024`, native29).
+- **An account's age group is read right when the engine signs in by
+  itself.** Without the launcher's pre-auth, the engine compared the Xbox
+  Live age group as though a match were a difference, so an adult was
+  reported as a child, a child as a teen and a teen as unknown (engine patch
+  `0022`, native29).
+
 - **A launcher whose game engine is gone says to update it (#400).** When
   neither the file store nor the engine's own release has the engine a
   launcher pins (HTTP 404), retrying never helps, yet the error said to
@@ -404,7 +427,7 @@ try it.
   said the opposite; the warning now only comes with the Legacy renderer,
   which does start on the card the screen runs on. `doctor` and the problem
   report gain a "rendered on" line, read from the last launch log, once the
-  engine names the device it creates (patch `0031`). A `VK_DRIVER_FILES`,
+  engine names the device it creates (patch `0025`, native29). A `VK_DRIVER_FILES`,
   `VK_ICD_FILENAMES` or `VK_ADD_DRIVER_FILES` in the custom environment that
   names a file which does not exist, such as `/usr/share/vulkan/icd.d/
   nvidia_icd.json` inside the Flatpak, left the game with no Vulkan driver

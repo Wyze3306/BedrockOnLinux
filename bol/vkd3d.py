@@ -58,8 +58,9 @@ REQUIRED_COMPONENTS = {
 # architectures again and d3d12.dll stays byte for byte the same. native24
 # strips Wine's own modules and leaves the payload, already built stripped,
 # as it was. native25 only adds jscript's Intl object, native26 a jscript
-# call fix, native27 an ieframe fix, native28 an XUser fix.
-REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native28"
+# call fix, native27 an ieframe fix, native28 an XUser fix, and native29
+# fixes in xgameruntime, ntdll, winex11 and winevulkan.
+REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native29"
 REQUIRED_ENGINE_GLIBC_MAX = "2.31"
 REQUIRED_VKD3D_BASE_COMMIT = "3b10bd7a7ec6a7347e616cf8bea59333afec2255"
 REQUIRED_VKD3D_REVERT = "76c11d2e2b90b0a46dc894508e67e2aaacc2c04d"

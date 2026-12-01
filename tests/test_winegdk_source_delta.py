@@ -93,13 +93,13 @@ AGE_GROUP_PATCH = (
     DELTA / "0022-xgameruntime-read-the-age-group-claim-it-matches.patch"
 )
 MAPPED_IMAGE_READ_PATCH = (
-    DELTA / "0025-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
+    DELTA / "0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
 )
 FULLSCREEN_FRAME_PATCH = (
-    DELTA / "0030-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
+    DELTA / "0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
 )
 DEVICE_NAME_PATCH = (
-    DELTA / "0031-winevulkan-name-the-device-a-program-creates.patch"
+    DELTA / "0025-winevulkan-name-the-device-a-program-creates.patch"
 )
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
