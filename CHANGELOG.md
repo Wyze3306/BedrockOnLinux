@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 3.0.0 — 2026-12-01 (pre-release)
+
+A pre-release of the next major version. Add-ons, maps and texture packs
+install in one click from MCPEDL and CurseForge, LeviLamina mods have their
+own page, and the launcher has a new layout. One Microsoft sign-in covers
+the download and Xbox Live, with a Rich Presence friends can join from, and
+the UWP releases of Minecraft for Windows and an experimental ARM engine
+join the games it runs. Minecraft runs on Debian 12, Ubuntu 22.04 and
+Fedora 39 and on Apple silicon under Asahi Linux, starts sooner after PLAY,
+and unlocks achievements. The engine (native28) spends less CPU between
+frames and keeps its speed on kernels without ntsync, and the camera follows
+the mouse sooner on Wayland desktops. Several profiles can play at once, a
+game can run hidden for tools that drive it, and "Report a problem" files a
+GitHub issue with the logs, with nothing personal in it. Stable 2.3.x
+installs are not offered this version: download it from this release to
+try it.
+
 ### Added
 
 - **Discord shows "Playing BedrockOnLinux", with a button to GitHub.**
@@ -132,6 +149,150 @@
   to the app menu only. From the command line: `bedrock-on-linux shortcuts
   list|create|edit|remove|run|command|refresh`; `shortcuts command` prints
   the line to give Steam.
+
+- **Several games at once, one per profile.** Profiles no longer take turns:
+  each can run its own Minecraft while the others play. The Profiles page
+  lists every running game, whichever window, shortcut or terminal started
+  it, with Hide, Show and Close, and `bedrock-on-linux instances` does the
+  same from a terminal. See [docs/INSTANCES.md](docs/INSTANCES.md).
+- **Hidden games.** "Play hidden" on a profile, or `play --hidden`, starts
+  Minecraft with its window kept off the screen, for a tool that drives the
+  game rather than a player. It can be shown at any time.
+- **Fixes without a new release.** The launcher can fetch a small signed
+  data file with what used to need a release: anchors for a Minecraft build
+  that rearranged its menus, a rebuilt downloader or sign-in runtime, and
+  notices when Microsoft's services are down. It is accepted only when its
+  signature matches a key built into the launcher, a downgraded file is
+  refused, every download it names is checked against a signed SHA-256, and
+  without it the launcher runs on what it shipped with. PLAY never waits on
+  it.
+- **You are told what the launcher connects to, and you choose.** Before the
+  first connection a notice lists every host, what is sent there and why,
+  and asks how updates are checked: automatically, only when you ask, or
+  never. Settings has a Network tab with the same list, `bedrock-on-linux
+  network` prints it, and the README has it too. No telemetry or identifier
+  is sent, to anyone.
+- **A release channel setting**: stable, or pre-releases as well.
+- **The version list shows what is already installed**
+  ([#376](https://github.com/Wyze3306/BedrockOnLinux/issues/376)). A build
+  on disk carries an *Installed* mark in the picker next to PLAY, read from
+  the game folders each time the list opens, so you can tell which versions
+  start at once and which would be downloaded.
+- **Report a problem.** A button at the foot of the menu, in Settings ▸
+  Tools and on the error shown when a launch fails, and `bedrock-on-linux
+  report` in a terminal. You write a title and a comment; the launcher adds
+  its version and install type, the pinned and installed components, your
+  Minecraft build, distribution, kernel, session, GPU and drivers, the
+  settings that change behaviour and the end of the logs. Every part goes
+  through one privacy pass that removes your user name and home folder,
+  host name, gamertag, XUID, e-mail, IP and MAC addresses, serial numbers,
+  tokens, and the names of your worlds, servers and profiles; a line that
+  might still name you is dropped. The window shows exactly what will be
+  sent, with a box to leave each part out, and names where it goes. Nothing
+  is sent before you press Send. Send files the issue in one click through
+  the project's report relay, `reports.linesia.net`, which keeps no copy and
+  does not log your address; GitHub's own issue form in your browser stays
+  available, and is the fallback when the relay cannot be reached. See
+  [docs/report-relay.md](docs/report-relay.md).
+- `bedrock-on-linux --version`.
+- **Add-ons, maps, texture packs and skins from MCPEDL and CurseForge.** A
+  new Add-ons & Maps page searches both (they are one catalogue now: every
+  CurseForge Bedrock project is mirrored on MCPEDL under the same name),
+  sorts by this week's or this month's popularity, downloads, updates or
+  date, and installs a project's file in one click, straight into the
+  folders the game reads. A pasted MCPEDL or CurseForge link opens that
+  project. Files come over HTTPS from MCPEDL's and CurseForge's servers
+  only; projects whose author hosts files elsewhere get a button to open
+  that link in the browser instead. The Library tab lists every pack and
+  world the game will find, whoever put it there, and removes them into a
+  trash kept for 30 days rather than deleting them.
+- **A new layout.** Every page is now one click away in a menu on the left
+  (Play, Add-ons & Maps, Mods, Profiles, Settings, What's New), with the
+  page shown lit up and named above it; the profile and the accounts sit at
+  its foot. It folds down to its icons, and folds by itself in a narrow
+  window. Pages sit flat on the window with one level of cards, and every
+  button looks like one. The game or edition is one pill next to PLAY,
+  with a badge per edition, opening a menu of them all. The home page has shortcuts to content, mods, importing a file
+  and the game folder, and shows this week's popular add-ons, maps and
+  texture packs (Settings > General turns that off).
+- **LeviLamina mods.** A Mods page browses the levimc.org catalogue and
+  installs, updates, imports and turns off mods per Minecraft build.
+- **`bedrock-on-linux inject` loads more DLLs into a running game.** Settings
+  injects one DLL automatically; `inject DLL…` adds others (a second tool, a
+  test harness such as [BedrockMCP](https://github.com/alvin0319/BedrockMCP))
+  without touching that setting. With `--wait` it follows a `play` started in
+  the background and injects once the main menu is up, the moment a player
+  injects by hand. See [docs/BEDROCKMCP.md](docs/BEDROCKMCP.md).
+
+- **Apple silicon under Asahi Linux.** Asahi's kernel uses 16 KiB memory
+  pages, and Wine and FEX-Emu need 4 KiB ones. With muvm installed, the
+  launcher now starts itself inside a muvm microVM, where muvm registers
+  FEX-Emu, and everything it runs from there gets 4 KiB pages, the host's
+  GPU, controllers and display, as Steam does on Asahi. Before, setup looked
+  for FEX-Emu on the host, found none (muvm registers it only inside the
+  microVM) and told the player to install what they already had. Inside
+  muvm the graphics check no longer counts RandR providers: the display it
+  reaches there is the host's, whose providers say nothing about the
+  microVM's GPU, and a count of zero refuses PLAY. Without muvm,
+  setup now says to install it. `BOL_NO_MUVM=1` keeps the launcher on the
+  host (#250).
+
+### Changed
+
+- **The Releases page lists the launcher's versions again.** Every file the
+  launcher downloads by itself (the game engines, xodus-cli and its
+  WebKitGTK runtime, the online sign-in set, and the WineGDK prefixes and
+  vkd3d-proton payloads the engines are built from) is now published to one
+  release, "Launcher files (not a launcher version)", which GitHub lists
+  last, instead of a pre-release of its own each. The launcher downloads
+  from it first and from the old releases after, so earlier versions and
+  other projects that download from those keep working. The launcher's
+  release notes list its own versions only, and the daily test build is
+  named "Daily test build, not for playing". How it works:
+  `docs/release-files.md`.
+
+- **The game engine is less than half its size** (engine native24, not
+  published yet). Wine's modules are installed without their debugging
+  sections, which were two thirds of them, and Wine Mono, which nothing the
+  launcher runs uses, is left out with the import libraries. The code is
+  native23's.
+- **Minecraft gets back the memory of a second copy of itself.** A Store
+  build is decrypted into memory at every start and handed to Wine as a
+  staged copy; the first copy stayed open in the launch wrapper for the whole
+  session: 324 MB with 1.26.60, 423 MB with Preview 1.26.70, which could not
+  even be swapped out where the game is kept out of swap. It is closed once
+  the staged copy exists.
+- **The launcher no longer reads every process on the machine every two
+  seconds while the game runs.** It did so to find what the game's WebView2
+  leaves behind once Minecraft closes, and that reading includes the game's
+  own process. While the game is up, only the game is looked at.
+- **PLAY checks the game engine once instead of three times.** Setup, the
+  launch after it and the graphics payload each hashed the Wine runtime and
+  the vkd3d DLLs again; a check already made in the same run stands for as
+  long as none of those files has changed on disk.
+- **The six Xbox Live tokens of a sign-in are requested together.** On a
+  start with no session left from earlier, they were asked for one after the
+  other. `BOL_PREAUTH_SERIAL=1` goes back to one request at a time.
+- **A .deb, .rpm or Flatpak install keeps its compiled Python.** Those
+  installs are read-only and ship no bytecode, so each start compiled the
+  whole launcher again; it is now kept in the user's cache directory
+  (0.32 s down to 0.16 s to load the window's code on the development
+  machine).
+- **The previous boot's kernel log is read once per boot** by the graphics
+  safety check, not at every PLAY, once it has been found clean. The current
+  boot's is still read every time.
+- The offline registry updates of a launch only look for running Wine
+  processes when they have something to write.
+- **The Profiles page was rebuilt.** One card per profile with its Xbox
+  account, build and folder, Play and Play hidden in view, and Folder,
+  Rename and Delete in a menu.
+- **Launcher updates are checked, tried and reversible.** Every install kind
+  now goes through the same steps: the download must match its SHA-256 (a
+  release that states none is refused), the new launcher is started once
+  before it replaces anything, and an AppImage or .pyz keeps the previous
+  file and returns to it if the new one does not start. An AppImage uses a
+  delta download when `appimageupdatetool` is installed. A Nix install is
+  pointed at its flake instead of at a download.
 
 ### Fixed
 
@@ -310,170 +471,6 @@
   Proton script then deleted Steam's list. The game got the physical
   controller as well, on which nothing remapped in Steam Input exists and a
   Steam Deck's back buttons mean nothing to it. Steam's list now counts too.
-
-### Changed
-
-- **The Releases page lists the launcher's versions again.** Every file the
-  launcher downloads by itself (the game engines, xodus-cli and its
-  WebKitGTK runtime, the online sign-in set, and the WineGDK prefixes and
-  vkd3d-proton payloads the engines are built from) is now published to one
-  release, "Launcher files (not a launcher version)", which GitHub lists
-  last, instead of a pre-release of its own each. The launcher downloads
-  from it first and from the old releases after, so earlier versions and
-  other projects that download from those keep working. The launcher's
-  release notes list its own versions only, and the daily test build is
-  named "Daily test build, not for playing". How it works:
-  `docs/release-files.md`.
-
-## 3.0.0 — 2026-11-14 (pre-release)
-
-A pre-release of the next major version. Add-ons, maps and texture packs
-install in one click from MCPEDL and CurseForge, LeviLamina mods have their
-own page, and the launcher has a new layout. Minecraft runs on Debian 12,
-Ubuntu 22.04 and Fedora 39 and on Apple silicon under Asahi Linux, starts
-sooner after PLAY, and unlocks achievements. The engine (native24, built on
-native23) spends less CPU between frames and keeps its speed on kernels
-without ntsync, and the camera follows the mouse sooner on Wayland desktops.
-Several profiles can play at once, a game can run hidden for tools that
-drive it, and "Report a problem" files a GitHub issue with the logs, with
-nothing personal in it. Stable 2.3.x installs are not
-offered this version: download it from this release to try it.
-
-### Added
-
-- **Several games at once, one per profile.** Profiles no longer take turns:
-  each can run its own Minecraft while the others play. The Profiles page
-  lists every running game, whichever window, shortcut or terminal started
-  it, with Hide, Show and Close, and `bedrock-on-linux instances` does the
-  same from a terminal. See [docs/INSTANCES.md](docs/INSTANCES.md).
-- **Hidden games.** "Play hidden" on a profile, or `play --hidden`, starts
-  Minecraft with its window kept off the screen, for a tool that drives the
-  game rather than a player. It can be shown at any time.
-- **Fixes without a new release.** The launcher can fetch a small signed
-  data file with what used to need a release: anchors for a Minecraft build
-  that rearranged its menus, a rebuilt downloader or sign-in runtime, and
-  notices when Microsoft's services are down. It is accepted only when its
-  signature matches a key built into the launcher, a downgraded file is
-  refused, every download it names is checked against a signed SHA-256, and
-  without it the launcher runs on what it shipped with. PLAY never waits on
-  it.
-- **You are told what the launcher connects to, and you choose.** Before the
-  first connection a notice lists every host, what is sent there and why,
-  and asks how updates are checked: automatically, only when you ask, or
-  never. Settings has a Network tab with the same list, `bedrock-on-linux
-  network` prints it, and the README has it too. No telemetry or identifier
-  is sent, to anyone.
-- **A release channel setting**: stable, or pre-releases as well.
-- **The version list shows what is already installed**
-  ([#376](https://github.com/Wyze3306/BedrockOnLinux/issues/376)). A build
-  on disk carries an *Installed* mark in the picker next to PLAY, read from
-  the game folders each time the list opens, so you can tell which versions
-  start at once and which would be downloaded.
-- **Report a problem.** A button at the foot of the menu, in Settings ▸
-  Tools and on the error shown when a launch fails, and `bedrock-on-linux
-  report` in a terminal. You write a title and a comment; the launcher adds
-  its version and install type, the pinned and installed components, your
-  Minecraft build, distribution, kernel, session, GPU and drivers, the
-  settings that change behaviour and the end of the logs. Every part goes
-  through one privacy pass that removes your user name and home folder,
-  host name, gamertag, XUID, e-mail, IP and MAC addresses, serial numbers,
-  tokens, and the names of your worlds, servers and profiles; a line that
-  might still name you is dropped. The window shows exactly what will be
-  sent, with a box to leave each part out, and names where it goes. Nothing
-  is sent before you press Send. Send files the issue in one click through
-  the project's report relay, `reports.linesia.net`, which keeps no copy and
-  does not log your address; GitHub's own issue form in your browser stays
-  available, and is the fallback when the relay cannot be reached. See
-  [docs/report-relay.md](docs/report-relay.md).
-- `bedrock-on-linux --version`.
-- **Add-ons, maps, texture packs and skins from MCPEDL and CurseForge.** A
-  new Add-ons & Maps page searches both (they are one catalogue now: every
-  CurseForge Bedrock project is mirrored on MCPEDL under the same name),
-  sorts by this week's or this month's popularity, downloads, updates or
-  date, and installs a project's file in one click, straight into the
-  folders the game reads. A pasted MCPEDL or CurseForge link opens that
-  project. Files come over HTTPS from MCPEDL's and CurseForge's servers
-  only; projects whose author hosts files elsewhere get a button to open
-  that link in the browser instead. The Library tab lists every pack and
-  world the game will find, whoever put it there, and removes them into a
-  trash kept for 30 days rather than deleting them.
-- **A new layout.** Every page is now one click away in a menu on the left
-  (Play, Add-ons & Maps, Mods, Profiles, Settings, What's New), with the
-  page shown lit up and named above it; the profile and the accounts sit at
-  its foot. It folds down to its icons, and folds by itself in a narrow
-  window. Pages sit flat on the window with one level of cards, and every
-  button looks like one. The game or edition is one pill next to PLAY,
-  with a badge per edition, opening a menu of them all. The home page has shortcuts to content, mods, importing a file
-  and the game folder, and shows this week's popular add-ons, maps and
-  texture packs (Settings > General turns that off).
-- **LeviLamina mods.** A Mods page browses the levimc.org catalogue and
-  installs, updates, imports and turns off mods per Minecraft build.
-- **`bedrock-on-linux inject` loads more DLLs into a running game.** Settings
-  injects one DLL automatically; `inject DLL…` adds others (a second tool, a
-  test harness such as [BedrockMCP](https://github.com/alvin0319/BedrockMCP))
-  without touching that setting. With `--wait` it follows a `play` started in
-  the background and injects once the main menu is up, the moment a player
-  injects by hand. See [docs/BEDROCKMCP.md](docs/BEDROCKMCP.md).
-
-- **Apple silicon under Asahi Linux.** Asahi's kernel uses 16 KiB memory
-  pages, and Wine and FEX-Emu need 4 KiB ones. With muvm installed, the
-  launcher now starts itself inside a muvm microVM, where muvm registers
-  FEX-Emu, and everything it runs from there gets 4 KiB pages, the host's
-  GPU, controllers and display, as Steam does on Asahi. Before, setup looked
-  for FEX-Emu on the host, found none (muvm registers it only inside the
-  microVM) and told the player to install what they already had. Inside
-  muvm the graphics check no longer counts RandR providers: the display it
-  reaches there is the host's, whose providers say nothing about the
-  microVM's GPU, and a count of zero refuses PLAY. Without muvm,
-  setup now says to install it. `BOL_NO_MUVM=1` keeps the launcher on the
-  host (#250).
-
-### Changed
-
-- **The game engine is less than half its size** (engine native24, not
-  published yet). Wine's modules are installed without their debugging
-  sections, which were two thirds of them, and Wine Mono, which nothing the
-  launcher runs uses, is left out with the import libraries. The code is
-  native23's.
-- **Minecraft gets back the memory of a second copy of itself.** A Store
-  build is decrypted into memory at every start and handed to Wine as a
-  staged copy; the first copy stayed open in the launch wrapper for the whole
-  session: 324 MB with 1.26.60, 423 MB with Preview 1.26.70, which could not
-  even be swapped out where the game is kept out of swap. It is closed once
-  the staged copy exists.
-- **The launcher no longer reads every process on the machine every two
-  seconds while the game runs.** It did so to find what the game's WebView2
-  leaves behind once Minecraft closes, and that reading includes the game's
-  own process. While the game is up, only the game is looked at.
-- **PLAY checks the game engine once instead of three times.** Setup, the
-  launch after it and the graphics payload each hashed the Wine runtime and
-  the vkd3d DLLs again; a check already made in the same run stands for as
-  long as none of those files has changed on disk.
-- **The six Xbox Live tokens of a sign-in are requested together.** On a
-  start with no session left from earlier, they were asked for one after the
-  other. `BOL_PREAUTH_SERIAL=1` goes back to one request at a time.
-- **A .deb, .rpm or Flatpak install keeps its compiled Python.** Those
-  installs are read-only and ship no bytecode, so each start compiled the
-  whole launcher again; it is now kept in the user's cache directory
-  (0.32 s down to 0.16 s to load the window's code on the development
-  machine).
-- **The previous boot's kernel log is read once per boot** by the graphics
-  safety check, not at every PLAY, once it has been found clean. The current
-  boot's is still read every time.
-- The offline registry updates of a launch only look for running Wine
-  processes when they have something to write.
-- **The Profiles page was rebuilt.** One card per profile with its Xbox
-  account, build and folder, Play and Play hidden in view, and Folder,
-  Rename and Delete in a menu.
-- **Launcher updates are checked, tried and reversible.** Every install kind
-  now goes through the same steps: the download must match its SHA-256 (a
-  release that states none is refused), the new launcher is started once
-  before it replaces anything, and an AppImage or .pyz keeps the previous
-  file and returns to it if the new one does not start. An AppImage uses a
-  delta download when `appimageupdatetool` is installed. A Nix install is
-  pointed at its flake instead of at a download.
-
-### Fixed
 
 - **Minecraft Education's sign-in window shows the form.** It stayed an empty
   card. Education signs in through Wine's Internet Explorer, and two bugs in
