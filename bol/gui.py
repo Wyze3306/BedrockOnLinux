@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import html
 import inspect
 import os
@@ -35,8 +36,8 @@ from PySide6.QtWidgets import (
 from .auth import (NativeAuth, msa_logout, msa_signed_in, msa_gamertag,
                    msa_signed_out_by_update)
 from .config import (
-    GAMES, LOGS, PRETTY, VERSION, get_install_location, clear_install_location,
-    default_install_location, is_relocation_allowed,
+    APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, get_install_location,
+    clear_install_location, default_install_location, is_relocation_allowed,
 )
 from .relocation import migrate_data, paths_overlap, DIRS_TO_MOVE, FILES_TO_MOVE
 from .content import game_content_dir, import_content
@@ -237,6 +238,57 @@ def _resolve_gui_display(environ=None, socket_dir=None, uid=None,
             environ["DISPLAY"] = candidate
             return candidate
     return current
+
+
+def _desktop_file_name(environ=None, flatpak_info="/.flatpak-info") -> str:
+    """Desktop entry basename for Qt's Wayland app_id / desktop integration.
+
+    Flatpak ships ``io.github.wyze3306.BedrockOnLinux.desktop``; every other
+    packaging layout ships ``bedrock-on-linux.desktop``. Leaving
+    ``QGuiApplication.desktopFileName`` unset makes Qt fall back to
+    ``argv[0]`` (often ``python3``), breaking taskbar grouping and icons on
+    Wayland desktops such as GNOME.
+    """
+    source = os.environ if environ is None else environ
+    flatpak_id = str(source.get("FLATPAK_ID") or "").strip()
+    if flatpak_id:
+        return flatpak_id
+    if Path(flatpak_info).is_file():
+        return FLATPAK_APP_ID
+    return APP
+
+
+def _qt_argv(argv=None) -> list[str]:
+    """Build QApplication argv with ``PRETTY`` as argv[0].
+
+    On X11 Qt derives ``WM_CLASS`` from ``argv[0]`` during QApplication
+    construction; passing ``sys.argv`` directly leaves ``WM_CLASS`` as
+    ``python3`` or the script filename instead of ``BedrockOnLinux``, which
+    our desktop entries advertise in ``StartupWMClass``.
+    """
+    args = list(sys.argv if argv is None else argv)
+    return [PRETTY, *args[1:]]
+
+
+def _set_process_name(name: str = PRETTY) -> bool:
+    """Set the Linux process comm name (best-effort) so monitors show the app
+    name instead of ``python3``."""
+    if not sys.platform.startswith("linux"):
+        return False
+    raw = str(name or "").encode("utf-8")[:15]
+    if not raw:
+        return False
+    try:
+        libc = ctypes.CDLL(None)
+        prctl = libc.prctl
+        prctl.argtypes = (
+            ctypes.c_int, ctypes.c_char_p,
+            ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+        )
+        prctl.restype = ctypes.c_int
+        return prctl(15, raw, 0, 0, 0) == 0  # PR_SET_NAME
+    except Exception:
+        return False
 
 
 def icon_candidates(module_file=None):
@@ -6060,9 +6112,12 @@ def gui():
     from .deps import ensure_gui_deps
     ensure_gui_deps()
     _resolve_gui_display(os.environ)
+    _set_process_name(PRETTY)
 
-    app = QApplication.instance() or QApplication(sys.argv)
+    app = QApplication.instance() or QApplication(_qt_argv(sys.argv))
     app.setApplicationName(PRETTY)
+    app.setApplicationDisplayName(PRETTY)
+    app.setDesktopFileName(_desktop_file_name())
     app.setStyle("Fusion")
     # "Close the launcher when Minecraft starts" closes the window while the
     # launch thread is still supervising the game; the process itself exits
