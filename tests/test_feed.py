@@ -329,10 +329,20 @@ class ContentTests(_Sandboxed):
 
 class ToolTests(unittest.TestCase):
     def test_the_signing_key_is_refused_inside_a_repository(self):
-        repo = Path(__file__).resolve().parent.parent
-        with self.assertRaises(SystemExit), \
-                mock.patch("sys.stderr"):
-            tool.key_path(str(repo / "feed" / "signing.key"))
+        # A repository of its own: the source tree under test need not be a
+        # git checkout (a Guix build is not, #404).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / ".git").mkdir()
+            with self.assertRaises(SystemExit), \
+                    mock.patch("sys.stderr"):
+                tool.key_path(str(repo / "feed" / "signing.key"))
+
+    def test_the_signing_key_is_accepted_outside_every_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "keys" / "signing.key"
+            with mock.patch.object(tool, "in_git_tree", return_value=False):
+                self.assertEqual(tool.key_path(str(key)), key)
 
     def test_a_key_file_others_can_read_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,8 +395,11 @@ class ToolTests(unittest.TestCase):
 
     def test_no_private_key_material_is_in_the_repository(self):
         """Nothing tracked looks like a signing key or a PEM private key."""
+        import shutil
         import subprocess
         root = Path(__file__).resolve().parent.parent
+        if not shutil.which("git") or not (root / ".git").exists():
+            self.skipTest("needs a git checkout and the git command")
         listed = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"],
             capture_output=True, check=False).stdout.decode().split("\0")

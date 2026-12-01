@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import os
+import shutil
 import stat
 import tempfile
 import time
@@ -15,6 +16,9 @@ from unittest import mock
 
 from bol import games, launch, uwp, xodus
 from bol.log import BolError
+
+# Where sh is: a build sandbox such as Guix's has no /bin/sh (#404).
+SH = shutil.which("sh") or "/bin/sh"
 
 UWP = xodus.edition("uwp")
 UWP_MANIFEST = ('<Package><Identity Name="Microsoft.MinecraftUWP" '
@@ -157,7 +161,7 @@ class LicenceTests(unittest.TestCase):
 
     def _cli(self, td, script):
         binary = Path(td) / "xodus-cli"
-        binary.write_text("#!/bin/sh\n" + script)
+        binary.write_text(f"#!{SH}\n" + script)
         binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
         record = Path(td) / "called"
         env = dict(os.environ, RECORD=str(record))

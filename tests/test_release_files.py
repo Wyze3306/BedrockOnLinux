@@ -236,9 +236,12 @@ class StoreScriptTests(unittest.TestCase):
         create = (self.releases / "files.json").read_text()
         self.assertIn('"--prerelease"', create)
         self.assertIn('"--latest=false"', create)
+        # Outside a git checkout (a Guix build, #404) there is no root
+        # commit to compare with.
         root = subprocess.run(
             ["git", "-C", str(ROOT), "rev-list", "--max-parents=0", "HEAD"],
-            stdout=subprocess.PIPE, text=True, check=False).stdout.split()
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            check=False).stdout.split() if shutil.which("git") else []
         target = re.search(r'"--target", "([0-9a-f]{40})"', create).group(1)
         if root:
             self.assertIn(target, root)

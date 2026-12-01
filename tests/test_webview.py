@@ -616,8 +616,11 @@ class OldGlibcTests(unittest.TestCase):
     def test_the_bundle_is_not_downloaded_for_an_old_glibc(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "xodus-cli"
+            # Shell builtins only: PATH is /usr/bin, which a build sandbox
+            # such as Guix's does not have (#404).
             binary.write_text(
-                f"#!{SH}\ncat >&2 <<'EOF'\n" + _OLD_GLIBC + "EOF\nexit 1\n")
+                f"#!{SH}\nwhile IFS= read -r line; do printf '%s\\n' "
+                "\"$line\"; done >&2 <<'EOF'\n" + _OLD_GLIBC + "EOF\nexit 1\n")
             binary.chmod(0o755)
             env = {"PATH": "/usr/bin"}
 

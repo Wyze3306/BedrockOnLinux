@@ -49,6 +49,11 @@ class CollectionCase(unittest.TestCase):
                                    return_value="580.95.05")
         nvidia.start()
         self.addCleanup(nvidia.stop)
+        # Likewise Mesa: a build sandbox (Guix, #404) has none installed.
+        mesa = mock.patch.object(report, "mesa_version",
+                                 return_value="25.2.8")
+        mesa.start()
+        self.addCleanup(mesa.stop)
         self.report = report.collect(
             activity_log=TRAPPED, settings=dict(SETTINGS),
             logs_dir=self.logs, identity=list(KNOWN))
