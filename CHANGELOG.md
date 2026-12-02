@@ -108,29 +108,31 @@ try it.
   an earlier version installed. With the ARM engine as well, nothing the
   launcher starts needs an x86-64 emulator registered with the kernel any
   more.
-- **A Servers tab of our own.** The game's Servers tab becomes one page of
-  big tiles framed the way the game draws its own, built for the mouse and
-  the controller alike: your servers, BedrockOnLinux's partner (Linesia),
-  the featured experiences (the servers the game features, The Hive,
-  CubeCraft, MegaSMP and the others, in big tiles with their picture and
-  player count), the most played ones (in your language first), one row per
-  category, then every server of the community list
+- **A Servers tab of our own, drawn by the game.** Minecraft's newer Servers
+  page, the one of banners and grids of server cards some accounts get, now
+  shows for everyone, filled by the launcher instead of by Microsoft: a
+  search bar (name, address, category or any word of a description) with a
+  language and a game mode choice, BedrockOnLinux's partner (Linesia) in the
+  game's big banner, your servers, the servers the game features (The Hive,
+  CubeCraft and the others, with their banner and player count), the most
+  played ones (in your language first), one row per category, then every
+  server of the community list
   [Wyze3306/bedrock-servers-list](https://github.com/Wyze3306/bedrock-servers-list),
-  with the logo, cover and pictures it stores for each.
-  A tile opens the server's own page: its big picture, description,
-  activities and other pictures, with Play, Add to my servers and Back.
-  The spotlight at the top describes the tile you are on and joins it in
-  one press. The player counts come from a status ping at each launch, so
-  the most played servers come first; many networks (Linesia among them)
-  never answer that ping, so the ones that stayed silent still show, last
-  and marked "No answer". Search by name, address, category or any word of
-  a description, and filter by language and by game mode. The page speaks
+  with the cover, screenshot or logo it stores for each and a "Show more"
+  button under every grid. A card opens the game's own server page: its
+  banner, logo, description in paragraphs, message of the day and Play,
+  which adds the server to your list and joins it through the game's usual
+  warning screen. Everything on the page is the game's own (cards, pages,
+  scrolling, mouse and controller), so it clicks, scrolls and fits the
+  window like the rest of the game, in a window or fullscreen, on the
+  release and on Preview 1.26.70. The player counts come from a status ping
+  at each launch, so the most played servers come first. The page speaks
   the game's language (English, French, German, Spanish, Italian,
   Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Korean,
   Chinese, Indonesian, Vietnamese, Czech and Swedish; English for the
-  others) and follows it the moment you change it in the settings.
-  Settings ▸ General ▸ In the game turns it off to get the game's own tab
-  back.
+  others). Settings ▸ General ▸ In the game turns it off to get the game's
+  own tab back. A game folder patched by an earlier 3.0.0 build is patched
+  afresh from the game's own copy at the next launch.
 - **Shortcuts to a game, a version and a profile (#392).** A new Shortcuts
   page makes as many app menu and desktop shortcuts as you like, one per
   thing you play: Minecraft Bedrock (Latest), Preview 1.26.70.24, Education,

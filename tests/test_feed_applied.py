@@ -141,6 +141,14 @@ class HbuiAnchorTests(unittest.TestCase):
         self.assertEqual(fixups._hbui_gate_patch(data)[1], "already")
         self.assertEqual(fixups._hbui_link_patch(data)[1], "already")
 
+    def test_a_bundle_patched_afresh_gets_both_patches(self):
+        feed.refresh(fetch=serve(signed(manifest(
+            minecraft={"hbui": [_RULE]}))))
+        both = fixups._hbui_link_patch(
+            fixups._hbui_gate_patch(_REBUNDLED)[0])[0]
+        self.assertEqual(fixups.hbui_signin_patched(_REBUNDLED), both)
+        self.assertEqual(fixups.hbui_signin_patched(both), both)
+
     def test_a_feed_cannot_choose_what_is_inserted(self):
         rule = dict(_RULE, insert="alert(1)", gate=dict(
             _RULE["gate"], replacement="evil()"))
