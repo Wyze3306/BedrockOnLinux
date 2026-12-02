@@ -18,15 +18,20 @@ import queue
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPixmap
+from PySide6.QtCore import QEvent, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea,
-    QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSizeGrip, QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import catalog
+from .mc_style import (
+    OreAsyncImage, OreBlockLoader, OreDialogTitleBar, OreMessageBox,
+    OreScrollArea, OreSkeletonCard, OreSkeletonRow, OreSkeletonText,
+    fade_in_widget, make_block_pixmap,
+)
 
 CARD_WIDTH = 236
 THUMB_HEIGHT = 128
@@ -36,10 +41,13 @@ ICON_SIZE = 44
 # ---------------------------------------------------------------- pictures
 
 class ImageLoader(QThread):
-    """Fetch pictures from a shared queue; stops after a quiet moment."""
-    loaded = Signal(str, bytes)
+    """Fetch, decode, and pre-scale pictures off the UI thread (zero GUI stall)."""
+    loaded = Signal(str, object)
+    failed = Signal(str)
 
     IDLE_SECONDS = 4.0
+    MAX_DECODE_W = 480
+    MAX_DECODE_H = 270
 
     def __init__(self, pending: queue.Queue):
         super().__init__()
@@ -51,36 +59,43 @@ class ImageLoader(QThread):
                 url = self._pending.get(timeout=self.IDLE_SECONDS)
             except queue.Empty:
                 return
-            data = catalog.image(url)
-            if data:
-                self.loaded.emit(url, data)
+            try:
+                data = catalog.image(url)
+            except Exception:
+                data = None
+            if not data:
+                self.failed.emit(url)
+                continue
+            img = QImage()
+            if not img.loadFromData(data) or img.isNull():
+                self.failed.emit(url)
+                continue
+            if img.width() > self.MAX_DECODE_W or img.height() > self.MAX_DECODE_H:
+                img = img.scaled(
+                    self.MAX_DECODE_W, self.MAX_DECODE_H,
+                    Qt.KeepAspectRatio, Qt.SmoothTransformation,
+                )
+            self.loaded.emit(url, img)
 
 
-def _cover(pixmap, width, height, radius=12):
-    """``pixmap`` scaled to fill ``width``×``height``, cropped, rounded."""
+def _cover(pixmap, width, height, radius=0):
+    """``pixmap`` scaled to fill ``width``×``height``, center-cropped (0px Ore UI)."""
     scaled = pixmap.scaled(width, height, Qt.KeepAspectRatioByExpanding,
                            Qt.SmoothTransformation)
     out = QPixmap(width, height)
     out.fill(Qt.transparent)
     painter = QPainter(out)
-    painter.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(0, 0, width, height, radius, radius)
-    painter.setClipPath(path)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     painter.drawPixmap((width - scaled.width()) // 2,
                        (height - scaled.height()) // 2, scaled)
     painter.end()
     return out
 
 
-def _placeholder(width, height, color, text="", radius=12):
+def _placeholder(width, height, color, text="", radius=0):
     out = QPixmap(width, height)
-    out.fill(Qt.transparent)
+    out.fill(QColor(color))
     painter = QPainter(out)
-    painter.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(0, 0, width, height, radius, radius)
-    painter.fillPath(path, QColor(color))
     if text:
         font = painter.font()
         font.setBold(True)
@@ -197,27 +212,28 @@ class ContentCard(QFrame):
         self.setFixedWidth(width)
         self.setToolTip(item.get("summary") or item.get("title"))
         v = QVBoxLayout(self)
-        v.setContentsMargins(8, 8, 8, 10)
-        v.setSpacing(4)
-        # 16:9-ish, but never taller than the shelf on the home page has
-        # room for.
-        self._thumb_size = (width - 16, thumb_height or
-                            min(150, int((width - 16) * 0.56)))
-        self.thumb = QLabel()
-        self.thumb.setFixedSize(*self._thumb_size)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        # Edge-to-edge 0px Ore-UI async thumbnail frame at the top of the card
+        self._thumb_size = (width - 2, thumb_height or
+                            min(150, int((width - 2) * 0.56)))
+        self.thumb = OreAsyncImage(*self._thumb_size, theme=page.win.theme)
         v.addWidget(self.thumb)
         self.set_image()
 
+        body = QVBoxLayout()
+        body.setContentsMargins(10, 8, 10, 10)
+        body.setSpacing(4)
         title = QLabel(_two_lines(item.get("title") or item.get("slug"),
-                                  width - 16))
+                                  width - 22))
         title.setStyleSheet("font-weight:700; font-size:13px;")
         title.setWordWrap(True)
         title.setFixedHeight(36)
         title.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        v.addWidget(title)
+        body.addWidget(title)
         author = QLabel(f"by {item.get('author') or '?'}")
         author.setObjectName("Muted")
-        v.addWidget(author)
+        body.addWidget(author)
         foot = QHBoxLayout()
         foot.setSpacing(6)
         stats = QLabel("   ·   ".join(_stats(item).split("   ·   ")[:2]))
@@ -227,16 +243,25 @@ class ContentCard(QFrame):
         foot.addStretch(1)
         self.badge = _chip("✓ Installed", page.win.theme.accent)
         foot.addWidget(self.badge)
-        v.addLayout(foot)
-        # As tall as its contents: a grid row or a shelf with room to spare
-        # leaves it below the card, not between its lines.
+        body.addLayout(foot)
+        v.addLayout(body)
+        # Deterministic height matching OreSkeletonCard so QGridLayout never
+        # compresses rows during fast cache/skeleton swaps.
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setFixedSize(width, self._thumb_size[1] + 106)
         self.refresh()
 
     def set_image(self):
         w, h = self._thumb_size
-        self.thumb.setPixmap(self.page.picture(self.item.get("image"), w, h,
-                                               self.item.get("title")))
+        url = self.item.get("image")
+        title = self.item.get("title") or self.item.get("slug") or ""
+        state, pm = self.page.image_state(url, w, h)
+        if state == "loaded" and pm is not None:
+            self.thumb.set_pixmap(pm, animate=True)
+        elif state == "loading":
+            self.thumb.set_loading()
+        else:
+            self.thumb.set_fallback(_initials(title), animate=True)
 
     def refresh(self):
         self.badge.setVisible(self.item.get("slug") in self.page.installed)
@@ -262,11 +287,14 @@ class LibraryRow(QFrame):
         icon.setFixedSize(ICON_SIZE, ICON_SIZE)
         pixmap = QPixmap()
         if entry.get("icon") and pixmap.load(entry["icon"]):
-            icon.setPixmap(_cover(pixmap, ICON_SIZE, ICON_SIZE, 9))
+            icon.setPixmap(_cover(pixmap, ICON_SIZE, ICON_SIZE, 0))
+        elif entry.get("sub") in ("minecraftWorlds", "world_templates") or \
+                str(entry.get("kind") or "").lower().startswith("world"):
+            icon.setPixmap(make_block_pixmap(ICON_SIZE, preview=False))
         else:
             icon.setPixmap(_placeholder(ICON_SIZE, ICON_SIZE,
                                         page.win.theme.card3,
-                                        _initials(entry["name"]), 9))
+                                        _initials(entry["name"]), 0))
         row.addWidget(icon)
         body = QVBoxLayout()
         body.setSpacing(1)
@@ -299,71 +327,120 @@ class LibraryRow(QFrame):
 # ---------------------------------------------------------------- details
 
 class ContentDetails(QDialog):
-    """A project's page: pictures, description, files to install, links."""
+    """Custom Ore-UI frameless detail dialog: smooth async cover, skeletons, files, description."""
 
     def __init__(self, page, item):
-        super().__init__(page.win)
+        super().__init__(page.win, Qt.Dialog | Qt.FramelessWindowHint)
         self.page = page
         self.item = dict(item)
         self.detail = None
-        self.setWindowTitle(item.get("title") or item.get("slug"))
-        self.resize(820, 620)
+        self._detail_loading = True
+        title_str = item.get("title") or item.get("slug") or "Add-on"
+        self.setWindowTitle(title_str)
+        self.resize(840, 640)
+        self.setMinimumSize(640, 480)
         theme = page.win.theme
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(12)
 
-        head = QHBoxLayout()
-        head.setSpacing(16)
-        self.cover = QLabel()
-        self.cover.setFixedSize(220, 124)
+        root_lay = QVBoxLayout(self)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+
+        frame = QFrame()
+        frame.setObjectName("OreDialogFrame")
+        root_lay.addWidget(frame)
+
+        shell = QVBoxLayout(frame)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+
+        # Custom Ore-UI dark title bar (replaces GNOME white CSD)
+        self.title_bar = OreDialogTitleBar(
+            title_str, theme, subtitle="MCPEDL · CurseForge", parent=frame
+        )
+        self.title_bar.close_requested.connect(self.close)
+        shell.addWidget(self.title_bar)
+
+        # Layered Ore-UI header band (cover image + metadata + links)
+        head_band = QFrame()
+        head_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(head_band)
+        head.setContentsMargins(24, 18, 24, 18)
+        head.setSpacing(18)
+
+        self.cover = OreAsyncImage(240, 135, theme=theme)
         head.addWidget(self.cover, 0, Qt.AlignTop)
+
         titles = QVBoxLayout()
-        titles.setSpacing(4)
-        title = QLabel(item.get("title") or item.get("slug"))
-        title.setObjectName("Title")
-        title.setStyleSheet("font-size:20px;")
-        title.setWordWrap(True)
-        titles.addWidget(title)
+        titles.setContentsMargins(0, 0, 0, 0)
+        titles.setSpacing(5)
+        self.title_label = QLabel(title_str)
+        self.title_label.setObjectName("Title")
+        self.title_label.setStyleSheet("font-size:19px;")
+        self.title_label.setWordWrap(True)
+        titles.addWidget(self.title_label)
+
         self.byline = QLabel(f"by {item.get('author') or '?'}   ·   "
                              + _stats(item))
         self.byline.setObjectName("Muted")
         titles.addWidget(self.byline)
-        summary = QLabel(item.get("summary") or "")
-        summary.setObjectName("Sub")
-        summary.setWordWrap(True)
-        titles.addWidget(summary)
+
+        self.summary_label = QLabel(item.get("summary") or "")
+        self.summary_label.setObjectName("Sub")
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setVisible(bool(item.get("summary")))
+        titles.addWidget(self.summary_label)
+
         self.chips = QHBoxLayout()
-        self.chips.setSpacing(5)
+        self.chips.setSpacing(6)
         titles.addLayout(self.chips)
         titles.addStretch(1)
         head.addLayout(titles, 1)
+
         links = QVBoxLayout()
         links.setSpacing(6)
-        links.addWidget(_button("MCPEDL", "GhostSmall",
-                                lambda: page.open_url(item.get("url")),
-                                width=110, tip=item.get("url")))
-        self.cf_button = _button("CurseForge", "GhostSmall",
+        links.addWidget(_button("MCPEDL ↗", "GhostSmall",
+                                lambda: page.open_url(self.item.get("url")),
+                                width=114, height=30, tip=item.get("url")))
+        self.cf_button = _button("CurseForge ↗", "GhostSmall",
                                  lambda: page.open_url(
                                      (self.detail or {}).get("curseforge")),
-                                 width=110)
+                                 width=114, height=30)
         self.cf_button.hide()
         links.addWidget(self.cf_button)
         links.addStretch(1)
         head.addLayout(links)
-        outer.addLayout(head)
+        shell.addWidget(head_band)
+
+        # Scrollable body area (single smooth vertical scroll: FILES + DESCRIPTION)
+        # Avoids crushing file rows or description on 6+ file projects and prevents
+        # awkward nested scrollbars.
+        self.body_scroll = OreScrollArea()
+
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(24, 18, 24, 20)
+        bv.setSpacing(10)
 
         files_title = QLabel("FILES")
-        files_title.setObjectName("Muted")
-        outer.addWidget(files_title)
+        files_title.setObjectName("SectionTitle")
+        bv.addWidget(files_title)
+
         self.files_host = QWidget()
         self.files_layout = QVBoxLayout(self.files_host)
         self.files_layout.setContentsMargins(0, 0, 0, 0)
-        self.files_layout.setSpacing(6)
-        loading = QLabel("Loading the project's page…")
-        loading.setObjectName("Sub")
-        self.files_layout.addWidget(loading)
-        outer.addWidget(self.files_host)
+        self.files_layout.setSpacing(8)
+        for _ in range(2):
+            self.files_layout.addWidget(OreSkeletonRow(height=48, theme=theme))
+        bv.addWidget(self.files_host)
+
+        desc_title = QLabel("DESCRIPTION")
+        desc_title.setObjectName("SectionTitle")
+        bv.addSpacing(8)
+        bv.addWidget(desc_title)
+
+        self.desc_skeleton = OreSkeletonText(theme=theme)
+        self.desc_skeleton.setMinimumHeight(180)
+        bv.addWidget(self.desc_skeleton)
 
         from .gui import _guard_links  # noqa: PLC0415 - avoids a cycle
         # The description is the project author's HTML: web links only.
@@ -373,50 +450,117 @@ class ContentDetails(QDialog):
         palette.setColor(QPalette.Base, QColor(theme.card))
         self.text.setPalette(palette)
         self.text.viewport().setPalette(palette)
+        self.text.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.text.setStyleSheet(
             f"QTextBrowser {{ color: {theme.fg}; background: {theme.card};"
-            f" border: 1px solid {theme.border}; border-radius: 10px;"
-            " padding: 10px; }")
-        outer.addWidget(self.text, 1)
+            f" border: 1px solid {theme.border}; border-radius: 0px;"
+            " padding: 14px; }")
+        self.text.setMinimumHeight(160)
+        self.text.hide()
+        bv.addWidget(self.text)
+        bv.addStretch(1)
 
-        foot = QHBoxLayout()
+        self.body_scroll.setWidget(body)
+        shell.addWidget(self.body_scroll, 1)
+
+        # Bottom footer bar with status + Close + QSizeGrip
+        footer = QFrame()
+        footer.setObjectName("OreDialogFooter")
+        foot = QHBoxLayout(footer)
+        foot.setContentsMargins(24, 10, 10, 10)
+        foot.setSpacing(10)
         self.op_label = QLabel("")
         self.op_label.setObjectName("Muted")
         foot.addWidget(self.op_label, 1)
-        close = _button("Close", "Ghost", self.close)
+        close = _button("Close", "Ghost", self.close, width=96, height=32)
         foot.addWidget(close)
-        outer.addLayout(foot)
+        grip = QSizeGrip(self)
+        grip.setFixedSize(14, 14)
+        foot.addWidget(grip, 0, Qt.AlignBottom | Qt.AlignRight)
+        shell.addWidget(footer)
+
+        self._center_on_parent()
         self.set_image()
-        page.load_details(item["slug"], self.show_detail)
+        page.load_details(item["slug"], self.show_detail, on_error=self.show_error)
+
+    def _center_on_parent(self):
+        parent = self.parentWidget()
+        if parent is not None and parent.isVisible():
+            pg = parent.frameGeometry()
+            x = pg.x() + (pg.width() - self.width()) // 2
+            y = pg.y() + (pg.height() - self.height()) // 2
+            self.move(max(0, x), max(0, y))
 
     def set_image(self):
-        self.cover.setPixmap(self.page.picture(self.item.get("image"), 220,
-                                               124, self.item.get("title")))
+        url = self.item.get("image")
+        title = self.item.get("title") or self.item.get("slug") or ""
+        if not url and self._detail_loading:
+            # Opened by slug before detail JSON has returned the cover URL
+            self.cover.set_loading()
+            return
+        state, pm = self.page.image_state(url, 240, 135)
+        if state == "loaded" and pm is not None:
+            self.cover.set_pixmap(pm, animate=True)
+        elif state == "loading":
+            self.cover.set_loading()
+        else:
+            self.cover.set_fallback(_initials(title), animate=True)
 
     def _clear(self, layout):
         while layout.count():
             child = layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
+            w = child.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
             elif child.layout():
                 self._clear(child.layout())
 
+    def show_error(self, message: str):
+        """Graceful offline/network fallback inside the dialog (no infinite spinners)."""
+        self._detail_loading = False
+        self.set_image()
+        self._clear(self.files_layout)
+        err_lbl = QLabel(f"Could not load project details: {message}")
+        err_lbl.setObjectName("Sub")
+        err_lbl.setWordWrap(True)
+        self.files_layout.addWidget(err_lbl)
+        self.desc_skeleton.hide()
+        self.text.setPlainText(
+            self.item.get("summary")
+            or "Offline or unable to reach MCPEDL right now."
+        )
+        self.text.show()
+        self._fit_description_height()
+
     def show_detail(self, detail):
+        self._detail_loading = False
         self.detail = detail
-        self.item.update({k: detail[k] for k in ("image", "kind")
+        self.item.update({k: detail[k] for k in ("image", "kind", "title", "url")
                           if detail.get(k)})
+        title_str = self.item.get("title") or self.item.get("slug") or "Add-on"
+        self.setWindowTitle(title_str)
+        self.title_bar.set_title(title_str)
+        self.title_label.setText(title_str)
+        if detail.get("summary") and not self.summary_label.text():
+            self.summary_label.setText(detail["summary"])
+            self.summary_label.show()
+        self.set_image()
+
         theme = self.page.win.theme
         self.byline.setText(f"by {detail.get('author') or '?'}   ·   "
                             + _stats(detail))
         self._clear(self.chips)
         self.chips.addWidget(_chip(catalog.KINDS.get(
             detail.get("kind"), ("Content",))[0]))
-        for tag in (detail.get("tags") or [])[:4]:
+        for tag in (detail.get("tags") or [])[:2]:
             self.chips.addWidget(_chip(tag))
         version = self.page.game_version()
         fits = catalog.supports(detail, version)
         if detail.get("versions"):
-            text = "Minecraft " + ", ".join(detail["versions"][:3])
+            vers = detail["versions"][:2]
+            text = "MC " + ", ".join(vers) + ("+" if len(detail["versions"]) > 2 else "")
             color = theme.accent if fits else theme.gold
             chip = _chip(text, color)
             if fits is False:
@@ -440,15 +584,33 @@ class ContentDetails(QDialog):
         text = detail.get("description") or detail.get("summary") or ""
         if detail.get("installation"):
             text += "\n\nInstallation\n" + detail["installation"]
+        self.desc_skeleton.hide()
         self.text.setPlainText(text)
+        self.text.show()
+        self._fit_description_height()
         self.refresh()
+
+    def _fit_description_height(self):
+        if not self.text.isVisible():
+            return
+        doc = self.text.document()
+        w = max(200, self.body_scroll.viewport().width() - 76)
+        doc.setTextWidth(w)
+        h = int(doc.size().height()) + 34
+        self.text.setFixedHeight(max(160, h))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_description_height()
 
     def _file_row(self, file, latest):
         row = QFrame()
         row.setObjectName("CardFlat")
+        row.setFixedHeight(48)
+        row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         h = QHBoxLayout(row)
-        h.setContentsMargins(12, 6, 8, 6)
-        h.setSpacing(10)
+        h.setContentsMargins(14, 0, 10, 0)
+        h.setSpacing(12)
         name = QLabel(file.get("label") or file["name"])
         name.setStyleSheet("font-weight:600;")
         name.setToolTip(file["name"])
@@ -463,32 +625,37 @@ class ContentDetails(QDialog):
         if file.get("installable"):
             action = _button("Install", "Primary" if latest else "Ghost",
                              lambda: self.page.install(self.item, file, self),
-                             width=96)
+                             width=96, height=32)
             action.setProperty("file_row", True)
         else:
             action = _button("Download", "Ghost",
                              lambda: self.page.open_url(file["url"]),
-                             width=96, tip="Not a file the game imports: "
-                                           "open it in the browser")
+                             width=96, height=32,
+                             tip="Not a file the game imports: open it in the browser")
+        action.setStyleSheet("padding: 0px 12px;")
         h.addWidget(action)
         return row
 
     def _link_row(self, link):
         row = QFrame()
         row.setObjectName("CardFlat")
+        row.setFixedHeight(48)
+        row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         h = QHBoxLayout(row)
-        h.setContentsMargins(12, 6, 8, 6)
+        h.setContentsMargins(14, 0, 10, 0)
+        h.setSpacing(12)
         name = QLabel(link["name"])
         name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         h.addWidget(name, 1)
         host = QLabel(f"external link · {link.get('host') or '?'}")
         host.setObjectName("Muted")
         h.addWidget(host)
-        h.addWidget(_button("Open ↗", "Ghost",
-                            lambda: self.page.open_url(link["url"]),
-                            width=96, tip="The author hosts this file "
-                                          "elsewhere: open it in the "
-                                          "browser"))
+        open_btn = _button("Open ↗", "Ghost",
+                           lambda: self.page.open_url(link["url"]),
+                           width=96, height=32,
+                           tip="The author hosts this file elsewhere: open it in the browser")
+        open_btn.setStyleSheet("padding: 0px 12px;")
+        h.addWidget(open_btn)
         return row
 
     def refresh(self):
@@ -575,6 +742,7 @@ class ContentPage(QFrame):
         self._loaded = False
         self._query = ""
         self._images = {}
+        self._failed_images = set()
         self._scaled = {}
         self._pending_images = queue.Queue()
         self._requested = set()
@@ -582,27 +750,46 @@ class ContentPage(QFrame):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(10)
+        outer.setSpacing(0)
 
-        head = QHBoxLayout()
-        sub = QLabel("Add-ons, maps, texture packs and skins from MCPEDL "
-                     "and CurseForge, installed straight into the game.")
-        sub.setObjectName("Sub")
-        head.addWidget(sub)
-        head.addStretch(1)
+        # Layered Ore-UI top header band (aligned to the 24px global keyline)
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
+        head.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel("Add-ons & Maps")
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
+        sub = QLabel("Browse MCPEDL & CurseForge, or manage installed packs and worlds.")
+        sub.setObjectName("Muted")
+        title_col.addWidget(sub)
+        head.addLayout(title_col, 1)
+
         head.addWidget(_button("Import file…", "Ghost", self.import_files,
-                               tip=IMPORT_HINT))
+                               height=34, tip=IMPORT_HINT))
         head.addWidget(_button("Game folder", "Ghost", self._open_game_folder,
-                               tip="The game's com.mojang folder"))
-        outer.addLayout(head)
+                               height=34, tip="The game's com.mojang folder"))
+        outer.addWidget(header_band)
+
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(24, 12, 24, 0)
+        bv.setSpacing(0)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_discover(), "Discover")
         self.tabs.addTab(self._build_library(), "Library")
         self.tabs.currentChanged.connect(self._on_tab)
-        outer.addWidget(self.tabs, 1)
+        bv.addWidget(self.tabs, 1)
 
-        foot = QHBoxLayout()
+        self.foot_bar = QWidget()
+        foot = QHBoxLayout(self.foot_bar)
+        foot.setContentsMargins(0, 6, 0, 8)
         foot.setSpacing(10)
         self.op_label = QLabel("")
         self.op_label.setObjectName("Muted")
@@ -613,7 +800,10 @@ class ContentPage(QFrame):
         self.op_bar.setTextVisible(False)
         self.op_bar.hide()
         foot.addWidget(self.op_bar)
-        outer.addLayout(foot)
+        self.foot_bar.hide()
+        bv.addWidget(self.foot_bar)
+
+        outer.addWidget(body, 1)
         # Files and folders dropped anywhere on the page are imported.
         self.setAcceptDrops(True)
 
@@ -634,15 +824,18 @@ class ContentPage(QFrame):
             self.import_files(paths)
 
     # ------------------------------------------------------------ layout
+    GRID_GAP = 16
+
     def _build_discover(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 10, 0, 0)
-        v.setSpacing(8)
+        v.setContentsMargins(0, 16, 0, 0)
+        v.setSpacing(14)
 
         bar = QHBoxLayout()
-        bar.setSpacing(8)
+        bar.setSpacing(10)
         self.search = QLineEdit()
+        self.search.setFixedHeight(36)
         self.search.setPlaceholderText(
             "Search MCPEDL and CurseForge, or paste a link…")
         self.search.setClearButtonEnabled(True)
@@ -651,17 +844,19 @@ class ContentPage(QFrame):
         bar.addWidget(self.search, 1)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.sort = SettingComboBox()
+        self.sort.setFixedHeight(36)
+        self.sort.setMinimumWidth(148)
         for key, (label, _api) in catalog.SORTS.items():
             self.sort.addItem(label, key)
         self.sort.currentIndexChanged.connect(lambda _: self.load())
         bar.addWidget(self.sort)
         refresh = _button("↻", "IconBtn", lambda: self.load(refresh=True),
-                          width=34, tip="Reload from MCPEDL")
+                          width=36, height=36, tip="Reload from MCPEDL")
         bar.addWidget(refresh)
         v.addLayout(bar)
 
         kinds = QHBoxLayout()
-        kinds.setSpacing(6)
+        kinds.setSpacing(8)
         self.kind_group = QButtonGroup(self)
         self.kind_group.setExclusive(True)
         self.kind_buttons = {}
@@ -670,7 +865,7 @@ class ContentPage(QFrame):
             b.setObjectName("Toggle")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.setFixedHeight(28)
+            b.setFixedHeight(30)
             b.clicked.connect(lambda _=False, k=key: self.show_kind(k))
             self.kind_group.addButton(b)
             self.kind_buttons[key] = b
@@ -682,43 +877,49 @@ class ContentPage(QFrame):
         kinds.addWidget(self.count_label)
         v.addLayout(kinds)
 
-        self.area = QScrollArea()
-        self.area.setWidgetResizable(True)
-        self.area.setFrameShape(QFrame.NoFrame)
-        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area = OreScrollArea()
         host = QWidget()
         hv = QVBoxLayout(host)
-        hv.setContentsMargins(0, 0, 6, 0)
-        hv.setSpacing(10)
+        hv.setContentsMargins(0, 4, 10, 20)
+        hv.setSpacing(18)
         self.grid_host = QWidget()
+        self.grid_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.grid = QGridLayout(self.grid_host)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(10)
+        self.grid.setHorizontalSpacing(self.GRID_GAP)
+        self.grid.setVerticalSpacing(self.GRID_GAP)
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         hv.addWidget(self.grid_host)
         self.more_btn = _button("Load more", "Ghost", self.load_more,
-                                width=160)
+                                width=180, height=36)
         self.more_btn.hide()
         hv.addWidget(self.more_btn, 0, Qt.AlignHCenter)
         hv.addStretch(1)
         self.area.setWidget(host)
+        self.area.viewport_resized.connect(lambda _vw: self._schedule_relayout())
+        self._relayout_pending = False
         v.addWidget(self.area, 1)
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(450)
         self._search_timer.timeout.connect(self._search_now)
+        self._skeleton_timer = QTimer(self)
+        self._skeleton_timer.setSingleShot(True)
+        self._skeleton_timer.setInterval(120)
+        self._skeleton_timer.timeout.connect(self._render_skeletons)
+        self._loading_search = False
         return page
 
     def _build_library(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 10, 0, 0)
-        v.setSpacing(8)
+        v.setContentsMargins(0, 16, 0, 0)
+        v.setSpacing(14)
         bar = QHBoxLayout()
-        bar.setSpacing(8)
+        bar.setSpacing(10)
         self.library_filter = QLineEdit()
+        self.library_filter.setFixedHeight(36)
         self.library_filter.setPlaceholderText("Filter by name…")
         self.library_filter.setClearButtonEnabled(True)
         self.library_filter.textChanged.connect(
@@ -726,6 +927,8 @@ class ContentPage(QFrame):
         bar.addWidget(self.library_filter, 1)
         from .gui import SettingComboBox  # noqa: PLC0415
         self.library_kind = SettingComboBox()
+        self.library_kind.setFixedHeight(36)
+        self.library_kind.setMinimumWidth(148)
         self.library_kind.addItem("Everything", "")
         for sub, label in catalog.LIBRARY_KINDS.items():
             self.library_kind.addItem(label + "s", sub)
@@ -733,9 +936,9 @@ class ContentPage(QFrame):
             lambda _: self._paint_library())
         bar.addWidget(self.library_kind)
         bar.addWidget(_button("Trash", "Ghost", self._open_trash,
-                              tip="Removed content, kept 30 days"))
-        bar.addWidget(_button("↻", "IconBtn", self.load_library, width=34,
-                              tip="Look again"))
+                              height=36, tip="Removed content, kept 30 days"))
+        bar.addWidget(_button("↻", "IconBtn", self.load_library,
+                              width=36, height=36, tip="Look again"))
         v.addLayout(bar)
         hint = QLabel("Your own add-ons: drop .mcpack, .mcaddon, .mcworld, "
                       ".mctemplate, .mcskin or .zip files (or an unpacked "
@@ -750,8 +953,8 @@ class ContentPage(QFrame):
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         host = QWidget()
         self.library_layout = QVBoxLayout(host)
-        self.library_layout.setContentsMargins(0, 0, 6, 0)
-        self.library_layout.setSpacing(6)
+        self.library_layout.setContentsMargins(0, 4, 10, 20)
+        self.library_layout.setSpacing(10)
         self.library_layout.setAlignment(Qt.AlignTop)
         area.setWidget(host)
         v.addWidget(area, 1)
@@ -813,12 +1016,56 @@ class ContentPage(QFrame):
             return
         self.sort.setEnabled(not self._query)
         self.count_label.setText("Loading…")
+        self._loading_search = True
+        # Brief grace period: fast cache hits skip the skeleton flash completely
+        self._skeleton_timer.start()
         query, kind, sort = self._query, self.kind, self.sort.currentData()
         self._run("content-search",
                   lambda: catalog.search(query, kind, sort, 1, refresh),
                   lambda result: self._loaded_page(result, (query, kind,
                                                             sort)),
                   quiet=True)
+
+    def _clear_grid(self):
+        while self.grid.count():
+            child = self.grid.takeAt(0)
+            w_old = child.widget()
+            if w_old is not None:
+                w_old.setParent(None)
+                w_old.deleteLater()
+
+    def _lock_grid_height(self, count: int, cols: int, card_h: int):
+        if count <= 0:
+            self.grid_host.setMinimumHeight(0)
+            self.grid_host.setMaximumHeight(16777215)
+            return
+        rows = (count + cols - 1) // cols
+        total_h = rows * card_h + max(0, rows - 1) * self.GRID_GAP
+        self.grid_host.setFixedHeight(total_h)
+
+    def _render_skeletons(self):
+        if not self._loading_search:
+            return
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_grid()
+            self._cards = []
+            self.more_btn.hide()
+            cols = self._column_count()
+            gap = self.GRID_GAP
+            avail = self._grid_available_width()
+            w = max(180, (avail - gap * (cols - 1)) // cols)
+            thumb_h = min(150, int((w - 2) * 0.56))
+            count = cols * 3
+            for idx in range(count):
+                sk = OreSkeletonCard(width=w, thumb_height=thumb_h,
+                                     theme=self.win.theme)
+                self.grid.addWidget(sk, idx // cols, idx % cols)
+            self._lock_grid_height(count, cols, thumb_h + 106)
+            self.grid.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        fade_in_widget(self.grid_host, 150)
 
     def load_more(self):
         if self.page_no >= self.pages:
@@ -836,6 +1083,8 @@ class ContentPage(QFrame):
     def _loaded_page(self, result, key, append=False):
         if key != (self._query, self.kind, self.sort.currentData()):
             return          # the search changed while this one ran
+        self._loading_search = False
+        self._skeleton_timer.stop()
         seen = {i["slug"] for i in self.items} if append else set()
         new = [i for i in result["items"] if i["slug"] not in seen]
         self.items = (self.items if append else []) + new
@@ -856,53 +1105,90 @@ class ContentPage(QFrame):
             self.area.verticalScrollBar().setValue(0)
         self._request_images(i.get("image") for i in new)
 
-    def _column_count(self):
-        width = max(1, self.area.viewport().width() - 6)
-        return max(1, width // (CARD_WIDTH + 10))
+    def _grid_available_width(self):
+        return max(1, self.area.viewport().width() - 14)
 
-    def _render(self):
-        while self.grid.count():
-            child = self.grid.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
-        self._cards = []
-        self._columns = self._column_count()
-        viewport = max(CARD_WIDTH, self.area.viewport().width() - 6)
-        self._card_width = max(CARD_WIDTH, (viewport - 10 * (
-            self._columns - 1)) // self._columns)
-        if not self.items:
-            empty = QLabel("Nothing found. Try other words, or another kind."
-                           if self._query else
-                           "MCPEDL cannot be reached right now.")
-            empty.setObjectName("Sub")
-            empty.setAlignment(Qt.AlignCenter)
-            self.grid.addWidget(empty, 0, 0)
-            return
-        self._add_cards(self.items)
+    def _column_count(self):
+        gap = self.GRID_GAP
+        width = self._grid_available_width()
+        return max(1, (width + gap) // (CARD_WIDTH + gap))
+
+    def _render(self, animate: bool = True):
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_grid()
+            self._cards = []
+            self._columns = self._column_count()
+            gap = self.GRID_GAP
+            avail = self._grid_available_width()
+            self._card_width = max(180, (avail - gap * (
+                self._columns - 1)) // self._columns)
+            if not self.items:
+                self._lock_grid_height(0, self._columns, 0)
+                empty = QLabel("Nothing found. Try other words, or another kind."
+                               if self._query else
+                               "MCPEDL cannot be reached right now.")
+                empty.setObjectName("Sub")
+                empty.setAlignment(Qt.AlignCenter)
+                self.grid.addWidget(empty, 0, 0)
+                self.grid.activate()
+                return
+            self._add_cards(self.items)
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        if animate:
+            fade_in_widget(self.grid_host, 180)
 
     def _add_cards(self, items):
-        for item in items:
-            index = len(self._cards)
-            card = ContentCard(self, item, getattr(self, "_card_width",
-                                                   CARD_WIDTH))
-            self._cards.append(card)
-            self.grid.addWidget(card, index // self._columns,
-                                index % self._columns)
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            w = getattr(self, "_card_width", CARD_WIDTH)
+            thumb_h = min(150, int((w - 2) * 0.56))
+            for item in items:
+                index = len(self._cards)
+                card = ContentCard(self, item, w, thumb_h)
+                self._cards.append(card)
+                self.grid.addWidget(card, index // self._columns,
+                                    index % self._columns)
+            self._lock_grid_height(len(self._cards), self._columns, thumb_h + 106)
+            self.grid.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+
+    def _sync_grid_layout(self):
+        self._relayout_pending = False
+        if self._loading_search and not self._cards and self.grid.count() > 0:
+            self._render_skeletons()
+            return
+        if not self._cards:
+            return
+        cols = self._column_count()
+        gap = self.GRID_GAP
+        target_w = max(180, (self._grid_available_width()
+                             - gap * (cols - 1)) // cols)
+        if cols != self._columns or abs(self._cards[0].width() - target_w) > 2:
+            self._render(animate=False)
+
+    def _schedule_relayout(self):
+        if not self._relayout_pending:
+            self._relayout_pending = True
+            QTimer.singleShot(0, self._sync_grid_layout)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_relayout()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._cards and self._column_count() != self._columns:
-            self._render()
-        elif self._cards and abs(self._cards[0].width() - (
-                (max(CARD_WIDTH, self.area.viewport().width() - 6)
-                 - 10 * (self._columns - 1)) // self._columns)) > 2:
-            self._render()
+        self._schedule_relayout()
 
     # ------------------------------------------------------------ pictures
     def _request_images(self, urls):
         added = False
+        failed = getattr(self, "_failed_images", set())
         for url in urls:
-            if url and url not in self._images and url not in self._requested:
+            if (url and url not in self._images and url not in self._requested
+                    and url not in failed):
                 self._requested.add(url)
                 self._pending_images.put(url)
                 added = True
@@ -917,37 +1203,71 @@ class ContentPage(QFrame):
             return
         loader = ImageLoader(self._pending_images)
         loader.loaded.connect(self._image_loaded)
+        loader.failed.connect(self._image_failed)
         # Whatever was queued as it stopped is fetched by the next one.
         loader.finished.connect(self._ensure_loader)
         self.win._start_worker("content-images", loader)
 
-    def _image_loaded(self, url, data):
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(data):
-            return
-        self._images[url] = pixmap
-        self._scaled = {k: v for k, v in self._scaled.items() if k[0] != url}
+    def _notify_image(self, url):
         for card in self._cards:
             if card.item.get("image") == url:
                 card.set_image()
-        if self._details is not None and \
+        if getattr(self, "_details", None) is not None and \
                 self._details.item.get("image") == url:
             self._details.set_image()
+
+    def _image_loaded(self, url, data):
+        if isinstance(data, QImage):
+            pixmap = QPixmap.fromImage(data)
+        else:
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(data):
+                self._image_failed(url)
+                return
+        if pixmap.isNull():
+            self._image_failed(url)
+            return
+        self._failed_images.discard(url)
+        self._images[url] = pixmap
+        self._scaled = {k: v for k, v in self._scaled.items() if k[0] != url}
+        self._notify_image(url)
+
+    def _image_failed(self, url):
+        self._failed_images.add(url)
+        self._requested.discard(url)
+        self._notify_image(url)
+
+    def image_state(self, url, width, height):
+        """Return ('loaded', pixmap) | ('loading', None) | ('fallback', None)."""
+        if not url:
+            return "fallback", None
+        key = (url, width, height)
+        if key in self._scaled:
+            return "loaded", self._scaled[key]
+        source = self._images.get(url)
+        if source is None:
+            # Share already-loaded cover images from the Play page FeaturedShelf
+            featured = getattr(self.win, "featured", None)
+            if featured is not None and featured is not self:
+                source = featured._images.get(url)
+                if source is not None:
+                    self._images[url] = source
+        if source is not None:
+            self._scaled[key] = _cover(source, width, height)
+            return "loaded", self._scaled[key]
+        if url in getattr(self, "_failed_images", set()):
+            return "fallback", None
+        self._request_images([url])
+        return "loading", None
 
     def picture(self, url, width, height, title=""):
         """The picture at ``url`` for a ``width``×``height`` slot, or a tile
         with the project's initials until it has loaded."""
-        key = (url, width, height)
-        if key in self._scaled:
-            return self._scaled[key]
-        source = self._images.get(url)
-        if source is None:
-            if url:
-                self._request_images([url])
-            return _placeholder(width, height, self.win.theme.card3,
-                                _initials(title))
-        self._scaled[key] = _cover(source, width, height)
-        return self._scaled[key]
+        state, pm = self.image_state(url, width, height)
+        if state == "loaded" and pm is not None:
+            return pm
+        return _placeholder(width, height, self.win.theme.card3,
+                            _initials(title))
 
     # ------------------------------------------------------------ details
     def open_details(self, item):
@@ -960,11 +1280,14 @@ class ContentPage(QFrame):
     def _details_closed(self, *_):
         self._details = None
 
-    def load_details(self, slug, then):
+    def load_details(self, slug, then, on_error=None):
         def failed(message):
+            if on_error is not None and self._details is not None:
+                on_error(message)
+                return
             if self._details is not None:
                 self._details.close()
-            QMessageBox.warning(self.win, "Add-ons & Maps", message)
+            OreMessageBox.warning(self.win, "Add-ons & Maps", message)
 
         self._run("content-detail", lambda: catalog.details(slug), then,
                   on_fail=failed)
@@ -998,7 +1321,7 @@ class ContentPage(QFrame):
         def failed(message):
             self._set_busy(False)
             self._set_op(message)
-            QMessageBox.warning(self.win, f"Could not install {title}",
+            OreMessageBox.warning(self.win, f"Could not install {title}",
                                 message)
 
         if self._run("content-install", work, done, on_fail=failed):
@@ -1015,7 +1338,7 @@ class ContentPage(QFrame):
                        self.import_files)
             return
         if self.busy:
-            QMessageBox.information(self.win, "Import",
+            OreMessageBox.information(self.win, "Import",
                                     "Wait for the current install to finish, "
                                     "then import again.")
             return
@@ -1038,7 +1361,7 @@ class ContentPage(QFrame):
                 self.win.refresh_versions()
             self._set_op(f"Imported {len(done)} item(s)." if done
                          else "Nothing imported.")
-            QMessageBox.information(self.win, "Import",
+            OreMessageBox.information(self.win, "Import",
                                     import_summary(done, errors, running))
             self.load_library()
 
@@ -1084,7 +1407,7 @@ class ContentPage(QFrame):
         self.tabs.setTabText(1, f"Library ({count})" if count else "Library")
 
     def remove(self, entry):
-        answer = QMessageBox.question(
+        answer = OreMessageBox.question(
             self.win, "Remove from the game",
             f"Take “{entry['name']}” ({entry['kind'].lower()}) out of the "
             "game?\n\nIt is moved to the launcher's trash and kept there for "
@@ -1111,6 +1434,8 @@ class ContentPage(QFrame):
         return self.win._start_worker(slot, worker)
 
     def _failed(self, message, quiet):
+        self._loading_search = False
+        self._skeleton_timer.stop()
         self._set_busy(False)
         self._set_op(message)
         if self.count_label.text() == "Loading…":
@@ -1118,7 +1443,7 @@ class ContentPage(QFrame):
             if not self.items:
                 self._render()
         if not quiet:
-            QMessageBox.warning(self.win, "Add-ons & Maps", message)
+            OreMessageBox.warning(self.win, "Add-ons & Maps", message)
 
     def _progress(self, got, total):
         if total > 0:
@@ -1128,6 +1453,7 @@ class ContentPage(QFrame):
     def _set_op(self, text):
         self.op_text = str(text)[:200]
         self.op_label.setText(self.op_text)
+        self.foot_bar.setVisible(self.busy or bool(self.op_text.strip()))
         if self._details is not None:
             self._details.refresh()
 
@@ -1136,6 +1462,7 @@ class ContentPage(QFrame):
         self.op_bar.setVisible(on)
         if on:
             self.op_bar.setRange(0, 0)
+        self.foot_bar.setVisible(on or bool(self.op_text.strip()))
         if self._details is not None:
             self._details.refresh()
 
@@ -1173,23 +1500,25 @@ class FeaturedShelf(QFrame):
 
     KINDS = ("addons", "maps", "textures")
     VISIBLE = 4
+    ROWS = 3
 
     def __init__(self, win):
         super().__init__()
         self.win = win
-        self.setObjectName("Card")
+        self.setObjectName("FeaturedSection")
         self.kind = "addons"
         self.installed = set()
         self.shelves = {}
         self._images = {}
+        self._failed_images = set()
         self._scaled = {}
         self._pending_images = queue.Queue()
         self._requested = set()
         self._cards = []
         self._loading = False
         v = QVBoxLayout(self)
-        v.setContentsMargins(18, 14, 18, 14)
-        v.setSpacing(10)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(6)
         title = QLabel("Popular this week")
@@ -1216,29 +1545,87 @@ class FeaturedShelf(QFrame):
                                tip="Browse everything on MCPEDL and "
                                    "CurseForge"))
         v.addLayout(head)
-        self.row = QHBoxLayout()
-        self.row.setSpacing(10)
+        self.grid_host = QWidget()
+        self.grid_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        # Reserve steady 3-row height from frame 0 so PlayScroll never jumps
+        # height or toggles its scrollbar mid-load during cold startup.
+        self.grid_host.setFixedHeight(self.ROWS * 240 + (self.ROWS - 1) * 12)
+        self.row = QGridLayout(self.grid_host)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setHorizontalSpacing(10)
+        self.row.setVerticalSpacing(12)
         self.row.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        v.addLayout(self.row)
+        v.addWidget(self.grid_host)
         v.addStretch(1)
-        self.note = QLabel("Loading from MCPEDL…")
-        self.note.setObjectName("Sub")
-        self.row.addWidget(self.note)
+        self.note = None
+        self._skeleton_key = None
+        self._relayout_pending = False
+        self._available_w = 0
+        self._skeleton_timer = QTimer(self)
+        self._skeleton_timer.setSingleShot(True)
+        self._skeleton_timer.setInterval(120)
+        self._skeleton_timer.timeout.connect(self._render_skeletons)
+
+    def _clear_row(self):
+        while self.row.count():
+            child = self.row.takeAt(0)
+            w_old = child.widget()
+            if w_old is not None:
+                w_old.setParent(None)
+                w_old.deleteLater()
+
+    def _lock_grid_height(self, count: int, cols: int, card_h: int):
+        if count <= 0:
+            self.grid_host.setMinimumHeight(0)
+            self.grid_host.setMaximumHeight(16777215)
+            return
+        rows = (count + cols - 1) // cols
+        total_h = rows * card_h + max(0, rows - 1) * 12
+        self.grid_host.setFixedHeight(total_h)
+
+    def _render_skeletons(self):
+        if self.shelves or not self._loading:
+            return
+        cols = self._columns()
+        width, thumb = self._card_size()
+        key = (cols, width, thumb)
+        if self._skeleton_key == key and self.row.count() > 0:
+            return
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_row()
+            self._cards = []
+            self.note = None
+            self._skeleton_key = key
+            count = cols * self.ROWS
+            for idx in range(count):
+                sk = OreSkeletonCard(width=width, thumb_height=thumb,
+                                     theme=self.win.theme)
+                self.row.addWidget(sk, idx // cols, idx % cols)
+            self._lock_grid_height(count, cols, thumb + 106)
+            self.row.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        fade_in_widget(self.grid_host, 150)
 
     def load(self, refresh=False):
         if self._loading:
             return
         self._loading = True
+        if not self.shelves:
+            self._skeleton_timer.start()
         from .gui import Worker  # noqa: PLC0415
-        worker = Worker(lambda: catalog.featured(self.KINDS, self.VISIBLE + 2,
-                                                 refresh))
+        count = (self.VISIBLE + 2) * self.ROWS
+        worker = Worker(lambda: catalog.featured(self.KINDS, count, refresh))
         worker.done.connect(self._loaded)
         worker.failed.connect(self._failed)
         if not self.win._start_worker("home-featured", worker):
             self._loading = False
+            self._skeleton_timer.stop()
 
     def _loaded(self, shelves):
         self._loading = False
+        self._skeleton_timer.stop()
         self.shelves = shelves
         self.installed = catalog.installed_slugs()
         self._render()
@@ -1247,69 +1634,120 @@ class FeaturedShelf(QFrame):
 
     def _failed(self, _message):
         self._loading = False
-        self.note.setText("MCPEDL cannot be reached right now.")
+        self._skeleton_timer.stop()
+        self._skeleton_key = None
+        self._clear_row()
+        self._lock_grid_height(0, 1, 0)
+        self.note = QLabel("MCPEDL cannot be reached right now.")
+        self.note.setObjectName("Sub")
+        self.row.addWidget(self.note, 0, 0)
 
     def show_kind(self, kind):
         self.kind = kind
         self.buttons[kind].setChecked(True)
         self._render()
 
-    def _visible(self):
-        width = max(1, self.width() - 36)
+    def _avail_width(self):
+        """True available width from PlayScroll's viewport (never inflated by children)."""
+        hero = getattr(self.win, "hero_page", None)
+        if hero is not None and hasattr(hero, "viewport"):
+            vw = hero.viewport().width() - 48
+            if vw > 100:
+                return vw
+        if self._available_w > 100:
+            return self._available_w
+        return max(1, self.width() - 2)
+
+    def sync_to_width(self, available_w: int):
+        if available_w > 0:
+            self._available_w = available_w
+        if not self._relayout_pending:
+            self._relayout_pending = True
+            QTimer.singleShot(0, self._deferred_relayout)
+
+    def _columns(self):
+        width = max(1, self._avail_width() - 2)
         return max(1, min(self.VISIBLE + 2, (width + 10) // (CARD_WIDTH + 10)))
 
-    def _render(self):
-        while self.row.count():
-            child = self.row.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
-        self._cards = []
-        self.note = None
-        items = self.shelves.get(self.kind) or []
-        if not items:
-            note = QLabel("MCPEDL cannot be reached right now."
-                          if self.shelves else "Loading from MCPEDL…")
-            note.setObjectName("Sub")
-            self.row.addWidget(note)
-            self.note = note
-            return
-        width, thumb = self._card_size()
-        for item in items[:self._visible()]:
-            card = ContentCard(self, item, width, thumb)
-            self._cards.append(card)
-            self.row.addWidget(card)
-        self.row.addStretch(1)
+    def _visible(self):
+        return self._columns() * self.ROWS
+
+    def _render(self, animate: bool = True):
+        self._skeleton_key = None
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_row()
+            self._cards = []
+            self.note = None
+            items = self.shelves.get(self.kind) or []
+            if not items:
+                self._lock_grid_height(0, 1, 0)
+                note = QLabel("MCPEDL cannot be reached right now."
+                              if self.shelves else "Loading from MCPEDL…")
+                note.setObjectName("Sub")
+                self.row.addWidget(note, 0, 0)
+                self.note = note
+                self.row.activate()
+                return
+            cols = self._columns()
+            width, thumb = self._card_size()
+            shown = items[:cols * self.ROWS]
+            for idx, item in enumerate(shown):
+                card = ContentCard(self, item, width, thumb)
+                self._cards.append(card)
+                self.row.addWidget(card, idx // cols, idx % cols)
+            self._lock_grid_height(len(shown), cols, thumb + 106)
+            self.row.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        if animate:
+            fade_in_widget(self.grid_host, 180)
 
     # Header row, margins, and a card's title, author and stats lines.
     _CHROME_HEIGHT = 64
     _CARD_TEXT_HEIGHT = 112
 
     def _card_size(self):
-        """Card width filling the row, and a picture height the shelf has
-        room for: a short window takes it from the pictures, not the text."""
-        capacity = self._visible()
-        width = max(CARD_WIDTH, (self.width() - 36 - 10 * (capacity - 1))
-                    // capacity)
-        room = self.height() - self._CHROME_HEIGHT - self._CARD_TEXT_HEIGHT
-        thumb = max(64, min(150, int((width - 16) * 0.56), room))
+        """Card width strictly fitting inside available viewport width."""
+        cols = self._columns()
+        avail = max(1, self._avail_width() - 2)
+        width = max(180, (avail - 10 * (cols - 1)) // cols)
+        thumb = max(96, min(150, int((width - 2) * 0.56)))
         return width, thumb
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
+    def _deferred_relayout(self):
+        self._relayout_pending = False
         if not self._cards:
+            if not self.shelves and self.note is None and self._loading:
+                self._render_skeletons()
             return
         width, thumb = self._card_size()
         if (len(self._cards) != min(self._visible(),
                                     len(self.shelves.get(self.kind) or []))
                 or abs(self._cards[0].width() - width) > 2
                 or abs(self._cards[0]._thumb_size[1] - thumb) > 2):
-            self._render()
+            self._render(animate=False)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.sync_to_width(self._avail_width())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.sync_to_width(self._avail_width())
 
     def open_details(self, item):
-        self.win.open_content(slug=item.get("slug"))
+        self.win.open_content()
+        if self.win.content_page is not None:
+            url = item.get("image")
+            if url and url in self._images:
+                self.win.content_page._images[url] = self._images[url]
+            self.win.content_page.open_details(item)
 
     # The picture machinery is ContentPage's, with its own queue.
     _request_images = ContentPage._request_images
+    _notify_image = ContentPage._notify_image
+    image_state = ContentPage.image_state
     picture = ContentPage.picture
 
     def _ensure_loader(self):
@@ -1320,15 +1758,27 @@ class FeaturedShelf(QFrame):
             return
         loader = ImageLoader(self._pending_images)
         loader.loaded.connect(self._image_loaded)
+        loader.failed.connect(self._image_failed)
         loader.finished.connect(self._ensure_loader)
         self.win._start_worker("home-images", loader)
 
     def _image_loaded(self, url, data):
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(data):
+        if isinstance(data, QImage):
+            pixmap = QPixmap.fromImage(data)
+        else:
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(data):
+                self._image_failed(url)
+                return
+        if pixmap.isNull():
+            self._image_failed(url)
             return
+        self._failed_images.discard(url)
         self._images[url] = pixmap
         self._scaled = {k: v for k, v in self._scaled.items() if k[0] != url}
-        for card in self._cards:
-            if card.item.get("image") == url:
-                card.set_image()
+        self._notify_image(url)
+
+    def _image_failed(self, url):
+        self._failed_images.add(url)
+        self._requested.discard(url)
+        self._notify_image(url)

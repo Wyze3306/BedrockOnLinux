@@ -218,10 +218,9 @@ class ClosingWithWorkRunningTests(unittest.TestCase):
         # harness has to keep that off the disk, and the tab has to be the
         # thing that asks for it.
         with headless_window() as window:
-            window.toggle_settings()
-            window.settings_tabs.setCurrentIndex(window._versions_tab)
+            window.open_installations()
             worker = window._workers.get("builds")
-            self.assertIsNotNone(worker, "the Versions tab started no scan")
+            self.assertIsNotNone(worker, "the Installations page started no scan")
             self.assertTrue(worker.wait(10000))
             gui.installed_builds.assert_called()
 

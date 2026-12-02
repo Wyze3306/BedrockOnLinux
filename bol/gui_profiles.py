@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, instances
+from .mc_style import OreScrollArea
 from .gui_mods import _initials_pixmap
 from .profiles import (
     current_profile_info, list_profiles, open_profile_window,
@@ -461,33 +462,42 @@ class ProfilesPage(QFrame):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(12)
+        outer.setSpacing(0)
 
-        head = QHBoxLayout()
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
         head.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel("Profiles")
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
         self.intro = QLabel(
             "Each profile has its own Xbox sign-in, worlds and settings, and "
             "its own game: several profiles can play at the same time.")
-        self.intro.setObjectName("Sub")
+        self.intro.setObjectName("Muted")
         self.intro.setWordWrap(True)
-        head.addWidget(self.intro, 1)
+        title_col.addWidget(self.intro)
+        head.addLayout(title_col, 1)
+
         self.new_button = action_button(
             "New profile", window._prompt_create_profile_and_refresh,
             kind="Primary",
             tip="Add a profile with its own Xbox account, worlds and "
                 "settings")
         self.new_button.setIcon(icons.pixmap("plus", "#ffffff", 16))
-        head.addWidget(self.new_button, 0, Qt.AlignTop)
-        outer.addLayout(head)
+        head.addWidget(self.new_button, 0, Qt.AlignVCenter)
+        outer.addWidget(header_band)
 
-        self.area = QScrollArea()
-        self.area.setWidgetResizable(True)
-        self.area.setFrameShape(QFrame.NoFrame)
-        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area = OreScrollArea()
         self.content = QWidget()
         self.column = QVBoxLayout(self.content)
-        self.column.setContentsMargins(0, 0, 6, 0)
-        self.column.setSpacing(10)
+        self.column.setContentsMargins(24, 16, 24, 20)
+        self.column.setSpacing(12)
         self.area.setWidget(self.content)
         outer.addWidget(self.area, 1)
 
@@ -673,6 +683,7 @@ class ProfilesPage(QFrame):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._apply_compact()
         self.timer.start()
 
     def hideEvent(self, event):

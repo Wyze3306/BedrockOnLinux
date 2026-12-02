@@ -3,6 +3,8 @@
 
 import argparse
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,6 +39,7 @@ from .profiles import (
     write_profile_shortcut,
 )
 from .update import check_for_update, self_update, update_kind
+from .util import load_settings, save_settings
 from . import supervision
 
 
@@ -168,6 +171,122 @@ def _prefer_x11_on_chromeos(environ=None, root=Path("/")):
     return True
 
 
+GUI_DISPLAY_BACKEND_KEY = "gui_display_backend"
+GUI_DISPLAY_BACKENDS = ("wayland", "xcb")
+
+_GNOME_LOGICAL_MONITOR_RE = re.compile(
+    r"\(\s*-?\d+\s*,\s*-?\d+\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*uint32\s+\d+\s*,\s*(?:true|false)\b"
+)
+_KSCREEN_SCALE_RE = re.compile(r"\bScale:\s*([0-9]+(?:\.[0-9]+)?)\b")
+_XFT_DPI_RE = re.compile(r"^\s*Xft\.dpi\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$", re.MULTILINE)
+
+
+def _is_fractional_scale(scale: float) -> bool:
+    """True when ``scale`` is a valid non-integer scaling factor (e.g. 1.25, 1.5)."""
+    return scale > 0.0 and abs(scale - round(scale)) > 0.01
+
+
+def _has_fractional_scale(scales) -> bool:
+    return any(_is_fractional_scale(s) for s in scales)
+
+
+def _parse_gnome_display_scales(text: str) -> list[float]:
+    return [float(m.group(1)) for m in _GNOME_LOGICAL_MONITOR_RE.finditer(text or "")]
+
+
+def _run_probe(cmd: list[str], timeout: float = 1.5) -> str:
+    try:
+        res = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        return res.stdout if res.returncode == 0 else ""
+    except OSError:
+        return ""
+    except subprocess.SubprocessError:
+        return ""
+
+
+def _detect_display_scales(environ=None, runner=_run_probe) -> list[float]:
+    """Best-effort probe of active desktop display scale factors before Qt starts."""
+    env = os.environ if environ is None else environ
+
+    # 1. GNOME Mutter DisplayConfig (Wayland & X11)
+    out = runner([
+        "gdbus", "call", "--session",
+        "--dest", "org.gnome.Mutter.DisplayConfig",
+        "--object-path", "/org/gnome/Mutter/DisplayConfig",
+        "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState",
+    ])
+    scales = _parse_gnome_display_scales(out)
+    if scales:
+        return scales
+
+    # 2. KDE Plasma kscreen-doctor
+    out = runner(["kscreen-doctor", "-o"])
+    scales = [float(m.group(1)) for m in _KSCREEN_SCALE_RE.finditer(out or "")]
+    if scales:
+        return scales
+
+    # 3. Explicit toolkit scale env vars
+    env_scales = []
+    for key in ("QT_SCALE_FACTOR", "GDK_DPI_SCALE"):
+        raw = (env.get(key) or "").strip()
+        if raw:
+            try:
+                env_scales.append(float(raw))
+            except ValueError:
+                pass
+    if env_scales:
+        return env_scales
+
+    # 4. Xresources Xft.dpi (e.g. 120 -> 1.25, 144 -> 1.5)
+    out = runner(["xrdb", "-query"])
+    m = _XFT_DPI_RE.search(out or "")
+    if m:
+        dpi = float(m.group(1))
+        if dpi > 0:
+            return [dpi / 96.0]
+
+    return []
+
+
+def _apply_gui_display_backend(
+    environ=None,
+    load_fn=load_settings,
+    save_fn=save_settings,
+    scale_detector=None,
+):
+    """Apply saved GUI display backend, auto-detecting once on first run.
+
+    On first initialization (when ``gui_display_backend`` is not yet stored in
+    settings), fractional display scaling (such as 125% / 150% on laptops)
+    defaults to ``xcb`` (XWayland) to avoid blurry Qt Wayland scaling, while
+    standard integer scaling (100%, 200%, ...) defaults to ``wayland``.
+    Once written, subsequent launches strictly respect the saved preference
+    and never override user changes.
+    """
+    env = os.environ if environ is None else environ
+    settings = load_fn()
+    backend = (settings.get(GUI_DISPLAY_BACKEND_KEY) or "").strip().lower()
+    if backend not in GUI_DISPLAY_BACKENDS:
+        detector = scale_detector or (lambda: _detect_display_scales(env))
+        scales = detector()
+        backend = "xcb" if _has_fractional_scale(scales) else "wayland"
+        settings[GUI_DISPLAY_BACKEND_KEY] = backend
+        try:
+            save_fn(settings)
+        except Exception:
+            pass
+
+    if (env.get("QT_QPA_PLATFORM") or "").strip():
+        return backend
+    if backend == "xcb" and (env.get("DISPLAY") or "").strip():
+        env["QT_QPA_PLATFORM"] = "xcb"
+    elif backend == "wayland" and (env.get("WAYLAND_DISPLAY") or "").strip():
+        env["QT_QPA_PLATFORM"] = "wayland"
+    return backend
+
+
 def _open_gui():
     """Open the launcher window, loading Qt only when it is actually asked for.
 
@@ -203,6 +322,7 @@ def _open_gui():
     deps.fill_qt_library_gaps()
     # Qt picks its platform when it starts, so before bol.gui is imported.
     _prefer_x11_on_chromeos()
+    _apply_gui_display_backend()
     # And a plugin it cannot load is not an exception but an abort, with
     # nothing on screen when the menu started the launcher: Ubuntu and Mint
     # install no libxcb-cursor0, which a pip PySide6 needs.

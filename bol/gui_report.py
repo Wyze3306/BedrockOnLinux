@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from . import report as problem
 from .gui import Worker, _alive, _park_worker, btn
+from .mc_style import OreScrollArea, wrap_ore_dialog
 
 MESSAGE_KEY = "message"
 
@@ -94,9 +95,6 @@ class ReportDialog(QDialog):
                  comment="", collect=None, send=None, open_in_browser=None):
         super().__init__(parent)
         self.setObjectName("Root")
-        self.setWindowTitle("Report a problem")
-        if theme is not None:
-            self.setStyleSheet(theme.qss())
         self.theme = theme
         self.report = None
         self.rows = {}
@@ -111,15 +109,15 @@ class ReportDialog(QDialog):
         self._open_in_browser = open_in_browser or problem.open_in_browser
         self.relay = problem.relay_url()
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(10)
+        _frame, _tb, outer = wrap_ore_dialog(
+            self, "Report a problem", theme
+        )
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
         self.pages.addWidget(self._build_form(title, comment))
         self.pages.addWidget(self._build_done())
-        self.resize(720, 700)
-        self.setMinimumSize(460, 420)
+        self.resize(740, 700)
+        self.setMinimumSize(480, 440)
         self._start_collecting()
 
     # ---------------------------------------------------------------- form
@@ -168,10 +166,7 @@ class ReportDialog(QDialog):
         self.list.setContentsMargins(0, 0, 6, 0)
         self.list.setSpacing(6)
         self.list.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll = OreScrollArea()
         scroll.setWidget(self.list_host)
         scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         v.addWidget(scroll, 1)

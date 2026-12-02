@@ -68,6 +68,8 @@ def headless_window(store_signed_in=False, **settings):
         mock.patch.object(storeart, "logos", return_value={}),
         mock.patch.object(catalog, "image", return_value=None),
         mock.patch.object(catalog, "installed_slugs", return_value=set()),
+        mock.patch.object(gui.MainWindow, "refresh_hero_artwork",
+                          return_value=None),
     ]
     with ExitStack() as stack:
         for patch in patches:

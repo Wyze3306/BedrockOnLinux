@@ -15,15 +15,19 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QPainter, QPainterPath, QPalette,
-                           QPixmap, QTextDocument)
+from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPainterPath,
+                           QPalette, QPixmap, QTextDocument)
 from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea,
-    QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSizeGrip, QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import mods
+from .mc_style import (
+    OreDialogTitleBar, OreMessageBox, OreScrollArea, OreSkeletonRow,
+    OreSkeletonText, fade_in_widget, make_levilamina_pixmap,
+)
 
 LOGO_SIZE = 52
 
@@ -34,8 +38,8 @@ class _Bridge(QObject):
 
 
 class LogoLoader(QThread):
-    """Fetch the logos of a list of mods, one signal per logo."""
-    loaded = Signal(str, bytes)
+    """Fetch, decode, and pre-scale mod logos off the UI thread."""
+    loaded = Signal(str, object)
 
     def __init__(self, urls):
         super().__init__()
@@ -45,19 +49,27 @@ class LogoLoader(QThread):
         for url in self._urls:
             if self.isInterruptionRequested():
                 return
-            data = mods.logo(url)
-            if data:
-                self.loaded.emit(url, data)
+            try:
+                data = mods.logo(url)
+            except Exception:
+                continue
+            if not data:
+                continue
+            img = QImage()
+            if not img.loadFromData(data) or img.isNull():
+                continue
+            if img.width() > 96 or img.height() > 96:
+                img = img.scaled(96, 96, Qt.KeepAspectRatio,
+                                 Qt.SmoothTransformation)
+            self.loaded.emit(url, img)
 
 
 def _initials_pixmap(name, color, size=LOGO_SIZE):
     pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(QColor(color))
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(0, 0, size, size, size * 0.24, size * 0.24)
-    painter.fillPath(path, QColor(color))
+    painter.setPen(QColor("#0c0c0c"))
+    painter.drawRect(0, 0, size - 1, size - 1)
     font = QFont()
     font.setBold(True)
     font.setPixelSize(int(size * 0.42))
@@ -71,17 +83,17 @@ def _initials_pixmap(name, color, size=LOGO_SIZE):
 
 
 def _rounded(pixmap, size=LOGO_SIZE):
-    scaled = pixmap.scaled(size, size, Qt.KeepAspectRatio,
+    """Scale ``pixmap`` into a sharp 0px Ore-UI square logo frame."""
+    scaled = pixmap.scaled(size, size, Qt.KeepAspectRatioByExpanding,
                            Qt.SmoothTransformation)
     out = QPixmap(size, size)
-    out.fill(Qt.transparent)
+    out.fill(QColor("#242424"))
     painter = QPainter(out)
-    painter.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.addRoundedRect(0, 0, size, size, size * 0.24, size * 0.24)
-    painter.setClipPath(path)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     painter.drawPixmap((size - scaled.width()) // 2,
                        (size - scaled.height()) // 2, scaled)
+    painter.setPen(QColor("#0c0c0c"))
+    painter.drawRect(0, 0, size - 1, size - 1)
     painter.end()
     return out
 
@@ -162,11 +174,11 @@ class ModCard(QFrame):
         self.mod = mod
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(122)
-        self.setMinimumWidth(320)
+        self.setFixedHeight(124)
+        self.setMinimumWidth(260)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 10, 12, 10)
+        row.setContentsMargins(14, 12, 14, 12)
         row.setSpacing(12)
 
         self.logo = QLabel()
@@ -213,7 +225,8 @@ class ModCard(QFrame):
         side.setSpacing(6)
         self.action = QPushButton()
         self.action.setCursor(Qt.PointingHandCursor)
-        self.action.setFixedSize(96, 30)
+        self.action.setFixedSize(98, 32)
+        self.action.setStyleSheet("padding: 0px 10px;")
         self.action.clicked.connect(self._act)
         side.addWidget(self.action, 0, Qt.AlignRight)
         self.badge = QLabel()
@@ -355,28 +368,54 @@ class InstalledRow(QFrame):
 
 
 class ModDetails(QDialog):
-    """A mod's page: description, README, versions, links."""
+    """Custom Ore-UI frameless mod detail dialog: metadata, README, versions, links."""
 
     def __init__(self, page, mod):
-        super().__init__(page.win)
+        super().__init__(page.win, Qt.Dialog | Qt.FramelessWindowHint)
         self.page = page
         self.mod = mod
-        self.setWindowTitle(mod.get("name") or mod["id"])
-        self.resize(760, 560)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(12)
+        theme = page.win.theme
+        title_str = mod.get("name") or mod["id"]
+        self.setWindowTitle(title_str)
+        self.resize(800, 600)
+        self.setMinimumSize(620, 460)
 
-        head = QHBoxLayout()
-        head.setSpacing(14)
+        root_lay = QVBoxLayout(self)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+
+        frame = QFrame()
+        frame.setObjectName("OreDialogFrame")
+        root_lay.addWidget(frame)
+
+        shell = QVBoxLayout(frame)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+
+        self.title_bar = OreDialogTitleBar(
+            title_str, theme, subtitle="LeviLamina · levimc.org", parent=frame
+        )
+        self.title_bar.close_requested.connect(self.close)
+        shell.addWidget(self.title_bar)
+
+        head_band = QFrame()
+        head_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(head_band)
+        head.setContentsMargins(24, 18, 24, 18)
+        head.setSpacing(16)
+
         self.logo = QLabel()
+        self.logo.setFixedSize(72, 72)
         self.logo.setPixmap(page.logo_for(mod, 72))
         head.addWidget(self.logo, 0, Qt.AlignTop)
+
         titles = QVBoxLayout()
-        titles.setSpacing(3)
-        title = QLabel(mod.get("name") or mod["id"])
+        titles.setContentsMargins(0, 0, 0, 0)
+        titles.setSpacing(4)
+        title = QLabel(title_str)
         title.setObjectName("Title")
-        title.setStyleSheet("font-size:20px;")
+        title.setStyleSheet("font-size:19px;")
+        title.setWordWrap(True)
         titles.addWidget(title)
         owner = QLabel(f"by {mod.get('owner') or '?'}   ·   ★ "
                        f"{mod.get('stars', 0)}   ·   updated "
@@ -390,13 +429,15 @@ class ModDetails(QDialog):
         desc.setObjectName("Sub")
         titles.addWidget(desc)
         chips = QHBoxLayout()
-        chips.setSpacing(5)
-        for tag in _tags(mod)[:6]:
+        chips.setSpacing(6)
+        for tag in _tags(mod)[:4]:
             chips.addWidget(_chip(tag))
         lines = mod.get("gameVersions") or []
         if lines:
-            chips.addWidget(_chip("Minecraft " + ", ".join(lines[:3]),
-                                  page.win.theme.accent))
+            vers = lines[:2]
+            chips.addWidget(_chip(
+                "MC " + ", ".join(vers) + ("+" if len(lines) > 2 else ""),
+                theme.accent))
         chips.addStretch(1)
         titles.addLayout(chips)
         head.addLayout(titles, 1)
@@ -404,29 +445,39 @@ class ModDetails(QDialog):
         actions = QVBoxLayout()
         actions.setSpacing(6)
         self.install_btn = QPushButton()
-        self.install_btn.setFixedSize(130, 34)
+        self.install_btn.setFixedSize(124, 34)
+        self.install_btn.setStyleSheet("padding: 0px 12px;")
         self.install_btn.setCursor(Qt.PointingHandCursor)
         self.install_btn.clicked.connect(self._install_or_remove)
         actions.addWidget(self.install_btn)
-        for text, url in (("GitHub", f"https://{mod['id']}"),
-                          ("levimc.org", mod.get("url") or mods.SITE_URL)):
+        for text, url in (("GitHub ↗", f"https://{mod['id']}"),
+                          ("levimc.org ↗", mod.get("url") or mods.SITE_URL)):
             link = QPushButton(text)
             link.setObjectName("GhostSmall")
+            link.setFixedHeight(28)
             link.setCursor(Qt.PointingHandCursor)
             link.clicked.connect(lambda _=False, u=url: page.open_url(u))
             actions.addWidget(link)
         actions.addStretch(1)
         head.addLayout(actions)
-        outer.addLayout(head)
+        shell.addWidget(head_band)
 
-        self.info = QLabel("Loading the mod's page…")
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(24, 16, 24, 16)
+        bv.setSpacing(10)
+
+        self.info = QLabel("Loading mod details…")
         self.info.setObjectName("Muted")
         self.info.setWordWrap(True)
-        outer.addWidget(self.info)
+        bv.addWidget(self.info)
+
+        self.readme_skeleton = OreSkeletonText(theme=theme)
+        bv.addWidget(self.readme_skeleton, 1)
+
         from .gui import _guard_links  # noqa: PLC0415 - avoids a cycle
         # The README is the mod author's, off the network: web links only.
         self.readme = _guard_links(QTextBrowser())
-        theme = page.win.theme
         palette = self.readme.palette()
         palette.setColor(QPalette.Text, QColor(theme.fg))
         palette.setColor(QPalette.Base, QColor(theme.card))
@@ -435,20 +486,41 @@ class ModDetails(QDialog):
         self.readme.viewport().setPalette(palette)
         self.readme.setStyleSheet(
             f"QTextBrowser {{ color: {theme.fg}; background: {theme.card};"
-            f" border: 1px solid {theme.border}; border-radius: 10px;"
-            " padding: 10px; }")
-        outer.addWidget(self.readme, 1)
+            f" border: 1px solid {theme.border}; border-radius: 0px;"
+            " padding: 14px; }")
+        self.readme.hide()
+        bv.addWidget(self.readme, 1)
+        shell.addWidget(body, 1)
 
-        foot = QHBoxLayout()
+        footer = QFrame()
+        footer.setObjectName("OreDialogFooter")
+        foot = QHBoxLayout(footer)
+        foot.setContentsMargins(24, 10, 10, 10)
+        foot.setSpacing(10)
         foot.addStretch(1)
         close = QPushButton("Close")
         close.setObjectName("Ghost")
-        close.setFixedHeight(30)
+        close.setFixedSize(96, 32)
+        close.setStyleSheet("padding: 0px 12px;")
+        close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.close)
         foot.addWidget(close)
-        outer.addLayout(foot)
+        grip = QSizeGrip(self)
+        grip.setFixedSize(14, 14)
+        foot.addWidget(grip, 0, Qt.AlignBottom | Qt.AlignRight)
+        shell.addWidget(footer)
+
+        self._center_on_parent()
         self.refresh()
         page.load_detail(mod["id"], self._show_detail)
+
+    def _center_on_parent(self):
+        parent = self.parentWidget()
+        if parent is not None and parent.isVisible():
+            pg = parent.frameGeometry()
+            x = pg.x() + (pg.width() - self.width()) // 2
+            y = pg.y() + (pg.height() - self.height()) // 2
+            self.move(max(0, x), max(0, y))
 
     def refresh(self):
         installed = self.page.installed_ids.get(self.mod["id"])
@@ -470,8 +542,11 @@ class ModDetails(QDialog):
             self.page.install([self.mod["id"]], self.mod.get("name"))
 
     def _show_detail(self, document):
+        self.readme_skeleton.hide()
+        self.readme.show()
         if document is None:
             self.info.setText("levimc.org has no page for this mod.")
+            self.readme.setPlainText(self.mod.get("description") or "")
             return
         versions = document.get("versions") or []
         latest = (document.get("latest") or {}).get("version")
@@ -513,6 +588,12 @@ class ModsPage(QFrame):
         self.setObjectName("Page")
         self.state = {}
         self.builds = []
+        self._supported_builds = []
+        self._builds_loading = False
+        self._builds_pending = False
+        self._describe_loading = False
+        self._describe_pending = False
+        self._describe_req_id = 0
         self.catalogue = []
         self.catalogue_by_id = {}
         self.installed_ids = {}
@@ -528,32 +609,52 @@ class ModsPage(QFrame):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(10)
+        outer.setSpacing(0)
 
-        head = QHBoxLayout()
-        sub = QLabel("LeviLamina mods from levimc.org, installed per "
-                     "Minecraft build.")
-        sub.setObjectName("Sub")
-        head.addWidget(sub)
-        head.addStretch(1)
-        build_label = QLabel("Build")
+        # Layered Ore-UI top header band (aligned to the 24px global keyline)
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
+        head.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel("Mods")
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
+        sub = QLabel("LeviLamina mods from levimc.org, installed per Minecraft build.")
+        sub.setObjectName("Muted")
+        title_col.addWidget(sub)
+        head.addLayout(title_col, 1)
+
+        build_label = QLabel("Build:")
         build_label.setObjectName("Sub")
         head.addWidget(build_label)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.build_combo = SettingComboBox()
-        self.build_combo.setMinimumWidth(230)
+        self.build_combo.setFixedHeight(34)
+        self.build_combo.setMinimumWidth(210)
         self.build_combo.currentIndexChanged.connect(self._on_build)
         head.addWidget(self.build_combo)
-        outer.addLayout(head)
+        outer.addWidget(header_band)
 
-        outer.addWidget(self._build_status())
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(24, 14, 24, 0)
+        bv.setSpacing(12)
+
+        bv.addWidget(self._build_status())
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_browse(), "Browse")
         self.tabs.addTab(self._build_installed(), "Installed")
-        outer.addWidget(self.tabs, 1)
+        bv.addWidget(self.tabs, 1)
 
-        foot = QHBoxLayout()
+        self.foot_bar = QWidget()
+        foot = QHBoxLayout(self.foot_bar)
+        foot.setContentsMargins(0, 6, 0, 8)
         foot.setSpacing(10)
         self.op_label = QLabel("")
         self.op_label.setObjectName("Muted")
@@ -564,36 +665,66 @@ class ModsPage(QFrame):
         self.op_bar.setTextVisible(False)
         self.op_bar.hide()
         foot.addWidget(self.op_bar)
-        outer.addLayout(foot)
+        self.foot_bar.hide()
+        bv.addWidget(self.foot_bar)
+
+        outer.addWidget(body, 1)
 
     # ------------------------------------------------------------ layout
     def _build_status(self):
         card = QFrame()
         card.setObjectName("CardFlat")
-        row = QHBoxLayout(card)
-        row.setContentsMargins(14, 10, 14, 10)
-        row.setSpacing(12)
+        col = QVBoxLayout(card)
+        col.setContentsMargins(14, 12, 14, 12)
+        col.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
         self.ll_logo = QLabel()
-        self.ll_logo.setFixedSize(44, 44)
-        row.addWidget(self.ll_logo)
+        self.ll_logo.setFixedSize(40, 40)
+        self.ll_logo.setPixmap(make_levilamina_pixmap(40))
+        top.addWidget(self.ll_logo, 0, Qt.AlignTop)
+
         text = QVBoxLayout()
         text.setSpacing(2)
         self.status_title = QLabel("Loading…")
         self.status_title.setStyleSheet("font-weight:700; font-size:14px;")
         self.status_title.setWordWrap(True)
+        self.status_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text.addWidget(self.status_title)
         self.status_detail = QLabel("")
         self.status_detail.setObjectName("Sub")
         self.status_detail.setWordWrap(True)
         self.status_detail.setStyleSheet("font-size:12px;")
+        self.status_detail.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text.addWidget(self.status_detail)
-        row.addLayout(text, 1)
+        top.addLayout(text, 1)
+
+        btns = QHBoxLayout()
+        btns.setSpacing(8)
+        self.play_build_btn = self._small("Play this build", "Ghost",
+                                          self._play_this_build, height=32)
+        btns.addWidget(self.play_build_btn)
+        self.ll_action = self._small("Install LeviLamina", "Primary",
+                                     self._ll_action, height=32)
+        self.ll_action.setMinimumWidth(140)
+        btns.addWidget(self.ll_action)
+        self.ll_remove = self._small("Uninstall", "DangerSmall",
+                                     self._ll_remove, height=32)
+        btns.addWidget(self.ll_remove)
+        top.addLayout(btns)
+        col.addLayout(top)
+
+        # Second compact row for switches so the status card never forces window width
+        sw_row = QHBoxLayout()
+        sw_row.setContentsMargins(52, 0, 0, 0)
+        sw_row.setSpacing(20)
         self.mods_switch = self.win._switch(
             "Load mods", True,
             "Start this build with LeviLamina and its mods. Off: the game "
             "starts vanilla, the mods stay installed.")
         self.mods_switch.switch.toggled.connect(self._toggle_all)
-        row.addWidget(self.mods_switch)
+        sw_row.addWidget(self.mods_switch)
         self.force_switch = self.win._switch(
             "Try anyway", False,
             "Use the LeviLamina of the nearest build it supports on this "
@@ -601,47 +732,41 @@ class ModsPage(QFrame):
             "exact build, so on another build it may close or freeze the "
             "game at start. Turn it off to play this build vanilla again.")
         self.force_switch.switch.toggled.connect(self._toggle_force)
-        row.addWidget(self.force_switch)
-        self.play_build_btn = self._small("Play this build", "Ghost",
-                                          self._play_this_build)
-        row.addWidget(self.play_build_btn)
-        self.ll_action = self._small("Install LeviLamina", "Primary",
-                                     self._ll_action)
-        # A minimum, not a fixed width: with larger fonts or a HiDPI scale
-        # a fixed 150 px cut "Install LeviLamina" to "nstall LeviLamin".
-        self.ll_action.setMinimumWidth(150)
-        row.addWidget(self.ll_action)
-        self.ll_remove = self._small("Uninstall", "DangerSmall",
-                                     self._ll_remove)
-        row.addWidget(self.ll_remove)
+        sw_row.addWidget(self.force_switch)
+        sw_row.addStretch(1)
+        col.addLayout(sw_row)
         return card
 
-    def _small(self, text, kind, slot):
+    def _small(self, text, kind, slot, height=32):
         button = QPushButton(text)
         button.setObjectName(kind)
         button.setCursor(Qt.PointingHandCursor)
-        button.setFixedHeight(30)
+        button.setFixedHeight(height)
+        button.setStyleSheet("padding: 0px 12px;")
         button.clicked.connect(slot)
         return button
 
     def _build_browse(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 10, 0, 0)
-        v.setSpacing(8)
+        v.setContentsMargins(0, 14, 0, 0)
+        v.setSpacing(12)
         bar = QHBoxLayout()
-        bar.setSpacing(8)
+        bar.setSpacing(10)
         self.search = QLineEdit()
+        self.search.setFixedHeight(36)
         self.search.setPlaceholderText("Search mods…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._filter_soon())
         bar.addWidget(self.search, 1)
         from .gui import SettingComboBox  # noqa: PLC0415
         self.category = SettingComboBox()
+        self.category.setFixedHeight(36)
         self.category.addItem("All categories", "")
         self.category.currentIndexChanged.connect(lambda _: self._render())
         bar.addWidget(self.category)
         self.sort = SettingComboBox()
+        self.sort.setFixedHeight(36)
         for label, key in (("Most popular", "stars"),
                            ("Recently updated", "updated"),
                            ("Name", "name")):
@@ -654,11 +779,11 @@ class ModsPage(QFrame):
             "version")
         self.compat_switch.switch.toggled.connect(lambda _: self._render())
         bar.addWidget(self.compat_switch)
-        # IconBtn: no padding, which on a 34 px button left no room for
-        # the glyph and pushed it past the edge.
         refresh = self._small("↻", "IconBtn",
-                              lambda: self.load_catalogue(refresh=True))
-        refresh.setFixedWidth(34)
+                              lambda: self.load_catalogue(refresh=True),
+                              height=36)
+        refresh.setFixedWidth(36)
+        refresh.setStyleSheet("padding: 0px;")
         refresh.setToolTip("Reload the catalogue from levimc.org")
         bar.addWidget(refresh)
         v.addLayout(bar)
@@ -667,68 +792,72 @@ class ModsPage(QFrame):
         self.count_label.setObjectName("Muted")
         v.addWidget(self.count_label)
 
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.browse_area = OreScrollArea()
         self.grid_host = QWidget()
+        self.grid_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.grid = QGridLayout(self.grid_host)
-        self.grid.setContentsMargins(0, 0, 6, 0)
-        self.grid.setHorizontalSpacing(10)
-        self.grid.setVerticalSpacing(10)
+        self.grid.setContentsMargins(0, 2, 10, 20)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(14)
         self.grid.setAlignment(Qt.AlignTop)
-        area.setWidget(self.grid_host)
-        v.addWidget(area, 1)
+        self.browse_area.setWidget(self.grid_host)
+        self.browse_area.viewport_resized.connect(lambda _vw: self._sync_columns())
+        v.addWidget(self.browse_area, 1)
+
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(180)
         self._filter_timer.timeout.connect(self._render)
+        self._skeleton_timer = QTimer(self)
+        self._skeleton_timer.setSingleShot(True)
+        self._skeleton_timer.setInterval(120)
+        self._skeleton_timer.timeout.connect(self._render_skeletons)
+        self._loading_cat = False
         return page
 
     def _build_installed(self):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 10, 0, 0)
-        v.setSpacing(8)
+        v.setContentsMargins(0, 14, 0, 0)
+        v.setSpacing(12)
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.import_btn = self._small("+ Import mod…", "Primary",
-                                      self._import)
+                                      self._import, height=34)
         self.import_btn.setToolTip(
             "Add a mod of your own: a .zip with a LeviLamina manifest.json, "
             "a mod folder, or a lone .dll. A LeviLamina release .zip from "
             "GitHub installs LeviLamina itself.")
         bar.addWidget(self.import_btn)
         self.import_dir_btn = self._small("Import folder…", "Ghost",
-                                          lambda: self._import(folder=True))
+                                          lambda: self._import(folder=True),
+                                          height=34)
         bar.addWidget(self.import_dir_btn)
-        self.update_btn = self._small("Update all", "Ghost", self._update_all)
+        self.update_btn = self._small("Update all", "Ghost", self._update_all,
+                                      height=34)
         bar.addWidget(self.update_btn)
         bar.addStretch(1)
         self.folder_btn = self._small("Open mods folder", "Ghost",
-                                      self._open_mods)
+                                      self._open_mods, height=34)
         bar.addWidget(self.folder_btn)
-        # Injected DLLs are not LeviLamina mods, and the folder above is not
-        # where they keep their settings: players looking for
-        # ForceCloseOreUI's config.json came here first (#399).
         from .gui import DLL_SETTINGS_TIP  # noqa: PLC0415 - avoids a cycle
         self.dll_settings_btn = self._small(
-            "DLL settings", "Ghost", lambda: self.win.open_dll_settings())
+            "DLL settings", "Ghost", lambda: self.win.open_dll_settings(),
+            height=34)
         self.dll_settings_btn.setToolTip(DLL_SETTINGS_TIP)
         bar.addWidget(self.dll_settings_btn)
-        self.log_btn = self._small("Loader log", "Ghost", self._show_log)
+        self.log_btn = self._small("Loader log", "Ghost", self._show_log,
+                                   height=34)
         self.log_btn.setToolTip("What the loader wrote the last time the "
                                 "game started")
         bar.addWidget(self.log_btn)
         v.addLayout(bar)
 
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
+        area = OreScrollArea()
         host = QWidget()
         self.installed_layout = QVBoxLayout(host)
-        self.installed_layout.setContentsMargins(0, 0, 6, 0)
-        self.installed_layout.setSpacing(8)
+        self.installed_layout.setContentsMargins(0, 2, 10, 20)
+        self.installed_layout.setSpacing(10)
         self.installed_layout.setAlignment(Qt.AlignTop)
         area.setWidget(host)
         v.addWidget(area, 1)
@@ -736,22 +865,51 @@ class ModsPage(QFrame):
 
     # ------------------------------------------------------------ data
     def opened(self):
-        """The page is shown: load what it shows."""
-        self._make_room()
+        """The page is shown: load what it shows without resizing the window."""
         self.refresh_builds()
         if not self._loaded:
             self._loaded = True
             self.load_catalogue()
 
     def refresh_builds(self):
-        # Through bol.gui, where the window (and its tests) take it from.
+        """Scan installed playable builds off the UI thread."""
         from .gui import installed_builds  # noqa: PLC0415
-        try:
-            builds = [b for b in installed_builds(with_size=False)
-                      if b.get("playable")]
-        except Exception as exc:  # noqa: BLE001
-            builds = []
+
+        def work():
+            return [b for b in installed_builds(with_size=False)
+                    if b.get("playable")]
+
+        def finish():
+            self._builds_loading = False
+            if self._builds_pending:
+                self._builds_pending = False
+                self.refresh_builds()
+
+        def done(builds):
+            self._builds_loading = False
+            self._apply_builds(builds)
+            if self._builds_pending:
+                self._builds_pending = False
+                self.refresh_builds()
+
+        def failed(exc):
+            self._builds_loading = False
+            self._apply_builds([])
             self._set_op(f"The builds could not be listed: {exc}")
+            if self._builds_pending:
+                self._builds_pending = False
+                self.refresh_builds()
+
+        if self._builds_loading:
+            self._builds_pending = True
+            return
+        self._builds_loading = True
+        if not self.builds and not self.state:
+            self._paint_status()
+        if not self._run("mods-builds", work, done, quiet=True, on_fail=failed):
+            finish()
+
+    def _apply_builds(self, builds):
         current = self.current_dir()
         self.builds = builds
         self.build_combo.blockSignals(True)
@@ -787,31 +945,8 @@ class ModsPage(QFrame):
             bool(picked.get("beta")) == (build.get("edition") == "preview")
 
     def _make_room(self):
-        """Grow a small window to fit the catalogue.
-
-        The launcher opens at 1000x660, sized for PLAY; with its header, the
-        LeviLamina bar and the filters, that left room for one row of mods.
-        A maximized or already large window is left alone, and it never
-        grows past the screen."""
-        win = self.win
-        if win.isMaximized() or win.isFullScreen():
-            return
-        screen = win.screen()
-        if screen is None:
-            return
-        room = screen.availableGeometry()
-        width = min(max(win.width(), 1120), room.width() - 40)
-        height = min(max(win.height(), 820), room.height() - 60)
-        if (width, height) == (win.width(), win.height()):
-            return
-        frame = win.frameGeometry()
-        win.resize(width, height)
-        # Keep it on screen: grow from where it is, moved back if needed.
-        x = min(max(room.left(), frame.left()),
-                room.right() - width - (frame.width() - win.width()))
-        y = min(max(room.top(), frame.top()),
-                room.bottom() - height - (frame.height() - win.height()))
-        win.move(x, y)
+        """No-op: never forcibly resize the user's launcher window."""
+        return
 
     def current_dir(self):
         data = self.build_combo.currentData()
@@ -819,34 +954,101 @@ class ModsPage(QFrame):
 
     def _on_build(self, *_):
         game_dir = self.current_dir()
+        self._describe_req_id += 1
+        req_id = self._describe_req_id
         if game_dir is None:
+            self._describe_loading = False
+            self._describe_pending = False
             self.state = {}
+            self.installed_items = []
+            self.installed_ids = {}
             self._paint_status()
+            self._paint_installed()
+            if self.catalogue:
+                self._render()
             return
-        self._run("mods-describe", lambda: (mods.describe(game_dir),
-                                            mods.installed(game_dir)),
-                  self._described, quiet=True)
+
+        def work():
+            state = mods.describe(game_dir)
+            items = mods.installed(game_dir)
+            pkgs = mods.packages(game_dir)
+            try:
+                supported = mods.supported_builds()
+            except Exception:  # noqa: BLE001
+                supported = []
+            return req_id, state, items, pkgs, supported
+
+        def on_fail(message):
+            self._describe_loading = False
+            if self._describe_pending:
+                self._describe_pending = False
+                self._on_build()
+                return
+            self._failed(message, quiet=True)
+            self._paint_status()
+            if self.catalogue:
+                self._render()
+
+        self._describe_loading = True
+        if not self._run("mods-describe", work, self._described,
+                         quiet=True, on_fail=on_fail):
+            # Another describe worker is in flight; re-run for the latest build
+            # as soon as it finishes instead of silently dropping this switch.
+            self._describe_pending = True
 
     def _described(self, result):
-        state, items = result
-        if self.current_dir() != Path(state["game_dir"]):
+        req_id, state, items, pkgs, supported = result
+        self._describe_loading = False
+        if self._describe_pending:
+            self._describe_pending = False
+            self._on_build()
+            return
+        if req_id != self._describe_req_id or self.current_dir() != Path(state["game_dir"]):
             return
         self.state = state
         self.installed_items = items
+        self._supported_builds = list(supported or [])
         self.installed_ids = {}
-        for key, record in mods.packages(state["game_dir"]).items():
+        for key, record in pkgs.items():
             self.installed_ids[record.get("id") or mods.split_key(key)[0]] = \
                 record.get("version")
         self._paint_status()
         self._paint_installed()
-        self._render()
+        if self.catalogue:
+            self._render()
 
     def load_catalogue(self, refresh=False):
         self.count_label.setText("Loading the catalogue from levimc.org…")
+        self._loading_cat = True
+        self._skeleton_timer.start()
         self._run("mods-catalogue", lambda: mods.catalogue(refresh),
                   self._catalogue_loaded, quiet=True)
 
+    def _clear_grid(self):
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+    def _render_skeletons(self):
+        if self._cards or not (self._loading_cat or self._builds_loading or self._describe_loading):
+            return
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_grid()
+            self._cards = []
+            for idx in range(4):
+                sk = OreSkeletonRow(height=84, theme=self.win.theme)
+                self.grid.addWidget(sk, idx, 0, 1, 2)
+            self.grid.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        fade_in_widget(self.grid_host, 150)
+
     def _catalogue_loaded(self, catalogue):
+        self._loading_cat = False
         self.catalogue = catalogue
         self.catalogue_by_id = {m["id"]: m for m in catalogue}
         tags = {}
@@ -863,16 +1065,23 @@ class ModsPage(QFrame):
         index = self.category.findData(wanted)
         self.category.setCurrentIndex(max(0, index))
         self.category.blockSignals(False)
-        self._render()
-        self._paint_status()
-        loader = LogoLoader([mods.levilamina_logo_url()] +
-                            [m.get("logo") for m in catalogue])
+        # Wait for the initial build/state scan before rendering the filtered
+        # list so we render ONCE with the exact compatibility filter (no double-flash).
+        if not (self._builds_loading or self._describe_loading):
+            self._render()
+            self._paint_status()
+        loader = LogoLoader([m.get("logo") for m in catalogue])
         loader.loaded.connect(self._logo_loaded)
         self.win._start_worker("mods-logos", loader)
 
     def _logo_loaded(self, url, data):
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(data):
+        if isinstance(data, QImage):
+            pixmap = QPixmap.fromImage(data)
+        else:
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(data):
+                return
+        if pixmap.isNull():
             return
         self._logos[url] = pixmap
         self._pixmaps = {k: v for k, v in self._pixmaps.items()
@@ -880,8 +1089,6 @@ class ModsPage(QFrame):
         for card in self._cards:
             if card.mod.get("logo") == url:
                 card.set_logo(self.logo_for(card.mod))
-        if url == mods.levilamina_logo_url():
-            self._paint_status()
         if any((self.catalogue_by_id.get(i.get("id") or "") or {})
                .get("logo") == url for i in self.installed_items):
             self._paint_installed()
@@ -919,9 +1126,7 @@ class ModsPage(QFrame):
     # ------------------------------------------------------------ painting
     def _paint_status(self):
         state = self.state
-        ll_mod = {"name": "LeviLamina", "id": mods.LEVILAMINA,
-                  "logo": mods.levilamina_logo_url()}
-        self.ll_logo.setPixmap(self.logo_for(ll_mod, 44))
+        self.ll_logo.setPixmap(make_levilamina_pixmap(40))
         version = state.get("game_version")
         installed = state.get("levilamina")
         latest = state.get("levilamina_latest")
@@ -940,13 +1145,21 @@ class ModsPage(QFrame):
         self.force_switch.switch.blockSignals(False)
         self.force_switch.setEnabled(not self.busy)
         self.status_detail.setStyleSheet("font-size:12px;")
-        if not self.builds:
+        if (self._builds_loading or self._describe_loading) and not state:
+            self.status_title.setText("Checking build & LeviLamina…")
+            self.status_detail.setText("")
+            self.ll_action.setVisible(False)
+            self.play_build_btn.setVisible(False)
+            self.mods_switch.setVisible(False)
+            self.force_switch.setVisible(False)
+            self.ll_remove.setVisible(False)
+        elif not self.builds:
             self.status_title.setText("No Minecraft build is installed")
             self.status_detail.setText("Install one with PLAY first; mods "
                                        "go into a build's folder.")
             self.ll_action.setVisible(False)
         elif not state:
-            self.status_title.setText("Reading this build…")
+            self.status_title.setText("Checking build & LeviLamina…")
             self.status_detail.setText("")
             self.ll_action.setVisible(False)
         elif state.get("error") and not state.get("supported"):
@@ -967,7 +1180,7 @@ class ModsPage(QFrame):
             if others:
                 text += f" You have {others[0]} installed: pick it above."
             else:
-                text += (" Install one of those from Settings ▸ Versions to "
+                text += (" Install one of those from Installations to "
                          "use mods.")
             if state.get("nearest"):
                 text += (" Or switch on \"Try anyway\" to use the one made "
@@ -1028,71 +1241,80 @@ class ModsPage(QFrame):
         self.ll_action.style().polish(self.ll_action)
 
     def _supported(self):
-        try:
-            return mods.supported_builds()
-        except Exception:  # noqa: BLE001
-            return []
+        """Cached LeviLamina supported builds (populated off the UI thread)."""
+        return self._supported_builds
 
     def _filter_soon(self):
         self._filter_timer.start()
 
-    def _render(self):
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        self._cards = []
-        if not self.catalogue:
-            return
-        query = self.search.text().strip().lower()
-        category = self.category.currentData() or ""
-        only_compatible = self.compat_switch.switch.isChecked() and \
-            bool(self.state.get("game_version"))
-        shown = []
-        for mod in self.catalogue:
-            if query and query not in " ".join(
-                    [mod.get("name") or "", mod.get("description") or "",
-                     mod.get("owner") or "", mod["id"]] + _tags(mod)).lower():
-                continue
-            if category and category not in _tags(mod):
-                continue
-            if only_compatible and not self.compatible(mod) and \
-                    not self.installed_ids.get(mod["id"]):
-                continue
-            if mod["id"] == mods.LEVILAMINA:
-                continue
-            shown.append(mod)
-        key = self.sort.currentData()
-        if key == "stars":
-            shown.sort(key=lambda m: -int(m.get("stars") or 0))
-        elif key == "updated":
-            shown.sort(key=lambda m: str(m.get("updated") or ""),
-                       reverse=True)
-        else:
-            shown.sort(key=lambda m: str(m.get("name") or "").lower())
-        total = len(self.catalogue)
-        line = mods.mc_line(self.state.get("target_version")
-                            or self.state.get("game_version"))
-        self.count_label.setText(
-            f"{len(shown)} of {total} client mods"
-            + (f" · for Minecraft {line}" if only_compatible and line else "")
-            + "  ·  source: levimc.org")
-        columns = 2 if self.width() > 1000 else 1
-        for column in range(2):
-            self.grid.setColumnStretch(column, 1 if column < columns else 0)
-        for index, mod in enumerate(shown):
-            card = ModCard(self, mod)
-            self._cards.append(card)
-            self.grid.addWidget(card, index // columns, index % columns)
-        if not shown:
-            empty = QLabel("No mod matches." if query or category else
-                           "No mod is listed for this build's Minecraft "
-                           "version yet. Turn off \"For this build\" to see "
-                           "them all.")
-            empty.setObjectName("Sub")
-            empty.setWordWrap(True)
-            empty.setAlignment(Qt.AlignCenter)
-            self.grid.addWidget(empty, 0, 0, 1, 2)
+    def _grid_columns(self):
+        vw = self.browse_area.viewport().width() if hasattr(self, "browse_area") else self.width()
+        return 2 if vw >= 880 else 1
+
+    def _render(self, animate: bool = True):
+        if hasattr(self, "_skeleton_timer"):
+            self._skeleton_timer.stop()
+        self.grid_host.setUpdatesEnabled(False)
+        try:
+            self._clear_grid()
+            self._cards = []
+            if not self.catalogue:
+                return
+            query = self.search.text().strip().lower()
+            category = self.category.currentData() or ""
+            only_compatible = self.compat_switch.switch.isChecked() and \
+                bool(self.state.get("game_version"))
+            shown = []
+            for mod in self.catalogue:
+                if query and query not in " ".join(
+                        [mod.get("name") or "", mod.get("description") or "",
+                         mod.get("owner") or "", mod["id"]] + _tags(mod)).lower():
+                    continue
+                if category and category not in _tags(mod):
+                    continue
+                if only_compatible and not self.compatible(mod) and \
+                        not self.installed_ids.get(mod["id"]):
+                    continue
+                if mod["id"] == mods.LEVILAMINA:
+                    continue
+                shown.append(mod)
+            key = self.sort.currentData()
+            if key == "stars":
+                shown.sort(key=lambda m: -int(m.get("stars") or 0))
+            elif key == "updated":
+                shown.sort(key=lambda m: str(m.get("updated") or ""),
+                           reverse=True)
+            else:
+                shown.sort(key=lambda m: str(m.get("name") or "").lower())
+            total = len(self.catalogue)
+            line = mods.mc_line(self.state.get("target_version")
+                                or self.state.get("game_version"))
+            self.count_label.setText(
+                f"{len(shown)} of {total} client mods"
+                + (f" · for Minecraft {line}" if only_compatible and line else "")
+                + "  ·  source: levimc.org")
+            columns = self._grid_columns()
+            self._columns = columns
+            for column in range(2):
+                self.grid.setColumnStretch(column, 1 if column < columns else 0)
+            for index, mod in enumerate(shown):
+                card = ModCard(self, mod)
+                self._cards.append(card)
+                self.grid.addWidget(card, index // columns, index % columns)
+            if not shown:
+                empty = QLabel("No mod matches." if query or category else
+                               "No mod is listed for this build's Minecraft "
+                               "version yet. Turn off \"For this build\" to see "
+                               "them all.")
+                empty.setObjectName("Sub")
+                empty.setWordWrap(True)
+                empty.setAlignment(Qt.AlignCenter)
+                self.grid.addWidget(empty, 0, 0, 1, 2)
+            self.grid.activate()
+        finally:
+            self.grid_host.setUpdatesEnabled(True)
+        if animate and self._cards:
+            fade_in_widget(self.grid_host, 180)
 
     def _paint_installed(self):
         layout = self.installed_layout
@@ -1114,30 +1336,48 @@ class ModsPage(QFrame):
         self.tabs.setTabText(1, f"Installed ({count})" if count
                              else "Installed")
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        columns = 2 if self.width() > 1000 else 1
+    def _sync_columns(self):
+        columns = self._grid_columns()
         if self._cards and columns != getattr(self, "_columns", columns):
-            self._render()
+            self._render(animate=False)
         self._columns = columns
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_columns()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_columns()
+
     # ------------------------------------------------------------ actions
-    def _run(self, slot, fn, then, quiet=False, label=None):
+    def _run(self, slot, fn, then, quiet=False, label=None, on_fail=None):
         """Run ``fn`` in a worker; ``then(result)`` on the UI thread."""
         from .gui import Worker  # noqa: PLC0415
         worker = Worker(fn)
         worker.done.connect(then)
-        worker.failed.connect(lambda message: self._failed(message, quiet))
+        worker.failed.connect(on_fail or (
+            lambda message: self._failed(message, quiet)))
         worker.progress.connect(self._progress)
         if not self.win._start_worker(slot, worker):
             return False
         return True
 
     def _failed(self, message, quiet):
+        self._loading_cat = False
+        if hasattr(self, "_skeleton_timer"):
+            self._skeleton_timer.stop()
+        if not self.catalogue and not self._cards:
+            self._clear_grid()
+            err_lbl = QLabel(f"Could not load mods: {message}")
+            err_lbl.setObjectName("Sub")
+            err_lbl.setWordWrap(True)
+            err_lbl.setAlignment(Qt.AlignCenter)
+            self.grid.addWidget(err_lbl, 0, 0, 1, 2)
         self._set_busy(False)
         self._set_op(message)
         if not quiet:
-            QMessageBox.warning(self.win, "Mods", message)
+            OreMessageBox.warning(self.win, "Mods", message)
 
     def _progress(self, got, total):
         if total > 0:
@@ -1148,13 +1388,16 @@ class ModsPage(QFrame):
         self._set_op(line)
 
     def _set_op(self, text):
-        self.op_label.setText(str(text)[:160])
+        msg = str(text)[:160]
+        self.op_label.setText(msg)
+        self.foot_bar.setVisible(self.busy or bool(msg.strip()))
 
     def _set_busy(self, on):
         self.busy = on
         self.op_bar.setVisible(on)
         if on:
             self.op_bar.setRange(0, 0)
+        self.foot_bar.setVisible(on or bool(self.op_label.text().strip()))
         self.build_combo.setEnabled(not on)
         for card in self._cards:
             card.refresh()
@@ -1208,7 +1451,7 @@ class ModsPage(QFrame):
     def _warn_problems(self, problems):
         lines = "\n".join(f"• {folder}: {reason}."
                           for folder, reason in problems.items())
-        QMessageBox.warning(
+        OreMessageBox.warning(
             self.win, "A mod cannot load",
             "These mods do not match the LeviLamina installed in this build "
             "and would stop Minecraft while it loads:\n\n" + lines +
@@ -1217,7 +1460,7 @@ class ModsPage(QFrame):
 
     def uninstall(self, package_id, name=None):
         name = name or package_id.rsplit("/", 1)[-1]
-        if QMessageBox.question(
+        if OreMessageBox.question(
                 self.win, "Remove mod",
                 f"Remove {name} from this build?") != QMessageBox.Yes:
             return
@@ -1228,7 +1471,7 @@ class ModsPage(QFrame):
     def remove(self, item):
         if item.get("package"):
             return self.uninstall(item["id"] or item["package"], item["name"])
-        if QMessageBox.question(
+        if OreMessageBox.question(
                 self.win, "Remove mod",
                 f"Delete the imported mod {item['name']} from this build?"
                 ) != QMessageBox.Yes:
@@ -1243,7 +1486,7 @@ class ModsPage(QFrame):
         try:
             mods.set_enabled(game_dir, item["folder"], on)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, "Mods", str(exc))
         self._on_build()
 
     def _toggle_all(self, on):
@@ -1253,14 +1496,14 @@ class ModsPage(QFrame):
         try:
             mods.set_mods_enabled(game_dir, on)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, "Mods", str(exc))
         self._on_build()
 
     def _toggle_force(self, on):
         game_dir = self.current_dir()
         if game_dir is None:
             return
-        if on and QMessageBox.question(
+        if on and OreMessageBox.question(
                 self.win, "Try LeviLamina anyway",
                 "LeviLamina is made for one exact Minecraft build: it finds "
                 "the game's code by where it sits in that build. On this "
@@ -1275,14 +1518,14 @@ class ModsPage(QFrame):
         try:
             mods.set_force_unsupported(game_dir, on)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, "Mods", str(exc))
         self._on_build()
 
     def _ll_action(self):
         self.install([mods.LEVILAMINA], "LeviLamina")
 
     def _ll_remove(self):
-        if QMessageBox.question(
+        if OreMessageBox.question(
                 self.win, "Uninstall LeviLamina",
                 "Uninstall LeviLamina from this build? Every mod installed "
                 "from levimc.org goes with it; imported mods stay in the "
@@ -1337,7 +1580,7 @@ class ModsPage(QFrame):
         self._operation(f"Importing {Path(path).name}…", work, success)
 
     def _import_overwrite(self, path):
-        if QMessageBox.question(
+        if OreMessageBox.question(
                 self.win, "Replace mod",
                 "A mod with this name is already in this build. Replace "
                 "it?") != QMessageBox.Yes:
@@ -1358,11 +1601,12 @@ class ModsPage(QFrame):
     def _show_log(self):
         game_dir = self.current_dir()
         text = mods.loader_log(game_dir) if game_dir else ""
-        box = QMessageBox(self.win)
-        box.setWindowTitle("Mod loader log")
-        box.setText(text.strip() or "The loader has not written anything "
-                    "yet: it writes when the game starts with mods on.")
-        box.exec()
+        OreMessageBox.information(
+            self.win,
+            "Mod loader log",
+            text.strip() or "The loader has not written anything "
+            "yet: it writes when the game starts with mods on.",
+        )
 
     def _play_this_build(self):
         game_dir = self.current_dir()
@@ -1372,7 +1616,7 @@ class ModsPage(QFrame):
             return
         if not self.win.select_build(build["version"],
                                      build.get("edition") == "preview"):
-            QMessageBox.information(
+            OreMessageBox.information(
                 self.win, "Mods",
                 f"Pick {build['version']} in the version list next to PLAY.")
             return

@@ -175,7 +175,10 @@ class MovementTests(RingTestCase):
         window = self.window()
         self.assertIs(self.press(window, "down"), window.play_btn)
         self.assertTrue(window.nav.is_showing())
-        self.assertIs(self.press(window, "left"), window.details_btn)
+        self.assertIs(self.press(window, "left"), window.ver_field)
+        self.assertIs(self.press(window, "right"), window.play_btn)
+        self.assertIs(self.press(window, "right"), window.prof_card)
+        self.assertIs(self.press(window, "right"), window.details_btn)
 
     def test_the_outline_follows_the_ring(self):
         window = self.window()

@@ -1,0 +1,619 @@
+"""bol.gui_installations — standalone Installations page (official Minecraft Launcher layout).
+
+Keeps installed Minecraft builds, installing new builds, and world backups in
+their own top-level Installations destination (no box-in-box, strict Ore UI).
+"""
+# SPDX-License-Identifier: MIT
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QProgressBar, QPushButton, QSizePolicy,
+    QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+)
+
+from . import saves
+from .gamesetup import setup_or_join
+from .log import Cancelled, is_fixable
+from .mc_style import (
+    OreMessageBox, OreScrollArea, OreSkeletonRow, make_block_pixmap,
+    wrap_ore_dialog,
+)
+
+
+class _CatalogueVersionDelegate(QStyledItemDelegate):
+    """Clean borderless Ore-UI row for picking a build to install."""
+
+    ROLE_PREVIEW = Qt.UserRole + 1
+    ROLE_INSTALLED = Qt.UserRole + 2
+    ROLE_SUB = Qt.UserRole + 3
+
+    def sizeHint(self, _option, _index):
+        return QSize(0, 48)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing, False)
+        rect = option.rect
+        theme = getattr(self.parent().window().parent(), "theme", None)
+        dark = getattr(theme, "dark", True)
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+
+        if selected:
+            bg = QColor("#383838" if dark else "#d4d4d4")
+        elif hovered:
+            bg = QColor("#2c2c2c" if dark else "#e4e4e4")
+        else:
+            bg = QColor("#1f1f1f" if dark else "#f2f2f2")
+        painter.fillRect(rect, bg)
+
+        if selected:
+            painter.setPen(QColor(getattr(theme, "accent", "#3c8527")))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(rect.adjusted(1, 1, -2, -2))
+
+        pm = make_block_pixmap(26, preview=bool(index.data(self.ROLE_PREVIEW)))
+        ix = rect.left() + 12
+        iy = rect.top() + (rect.height() - 26) // 2
+        painter.drawPixmap(ix, iy, pm)
+
+        tx = ix + 38
+        installed = bool(index.data(self.ROLE_INSTALLED))
+        right_reserve = 88 if installed else 14
+        tw = max(40, rect.right() - tx - right_reserve)
+
+        f = painter.font()
+        f.setBold(True)
+        f.setPointSizeF(10.0)
+        painter.setFont(f)
+        painter.setPen(QColor(getattr(theme, "fg", "#f2f2f2")))
+        painter.drawText(QRect(tx, rect.top() + 6, tw, 18),
+                         Qt.AlignLeft | Qt.AlignVCenter,
+                         str(index.data(Qt.DisplayRole) or ""))
+
+        f_sub = painter.font()
+        f_sub.setBold(False)
+        f_sub.setPointSizeF(8.5)
+        painter.setFont(f_sub)
+        painter.setPen(QColor(getattr(theme, "sub", "#9a9a9a")))
+        painter.drawText(QRect(tx, rect.top() + 24, tw, 16),
+                         Qt.AlignLeft | Qt.AlignVCenter,
+                         str(index.data(self.ROLE_SUB) or ""))
+
+        if installed:
+            f_tag = painter.font()
+            f_tag.setBold(True)
+            f_tag.setPointSizeF(8.5)
+            painter.setFont(f_tag)
+            painter.setPen(QColor(getattr(theme, "green", "#3c8527")))
+            painter.drawText(rect.adjusted(0, 0, -14, 0),
+                             Qt.AlignRight | Qt.AlignVCenter, "Installed")
+
+        # Subtle separator only between rows (never after the last row)
+        if index.model() is not None and index.row() < index.model().rowCount() - 1:
+            painter.fillRect(rect.left(), rect.bottom(), rect.width(), 1,
+                             QColor("#141414" if dark else "#d0d0d0"))
+        painter.restore()
+
+
+class NewInstallationDialog(QDialog):
+    """Frameless Ore-UI dialog to pick & download a new Minecraft version."""
+
+    def __init__(self, win, parent=None):
+        super().__init__(parent or win)
+        self.win = win
+        self.chosen_version: dict | None = None
+        self.chosen_label: str = ""
+        self._edition_filter = "all"
+        self._rows: list[tuple[str, dict]] = []
+
+        self.setModal(True)
+        self.resize(540, 560)
+        self.setMinimumSize(460, 440)
+
+        frame, _tb, body = wrap_ore_dialog(
+            self, "New installation", win.theme, subtitle="Download Minecraft build"
+        )
+
+        # Edition filter + search + refresh
+        top_filters = QHBoxLayout()
+        top_filters.setSpacing(6)
+        self._ed_group = QButtonGroup(self)
+        self._ed_group.setExclusive(True)
+        self._ed_btns = {}
+        for key, label in (("all", "All"), ("release", "Bedrock"), ("preview", "Preview")):
+            b = QPushButton(label)
+            b.setObjectName("Toggle")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(28)
+            b.clicked.connect(lambda _=False, k=key: self._set_edition(k))
+            self._ed_group.addButton(b)
+            self._ed_btns[key] = b
+            top_filters.addWidget(b)
+        self._ed_btns["all"].setChecked(True)
+        top_filters.addStretch(1)
+
+        self.refresh_btn = QPushButton("↻  Refresh index")
+        self.refresh_btn.setObjectName("GhostSmall")
+        self.refresh_btn.setCursor(Qt.PointingHandCursor)
+        self.refresh_btn.setFixedHeight(28)
+        self.refresh_btn.setToolTip("Re-check Microsoft's build catalogue past the 12-hour cache")
+        self.refresh_btn.clicked.connect(self._refresh_index)
+        top_filters.addWidget(self.refresh_btn)
+        body.addLayout(top_filters)
+
+        self.search = QLineEdit()
+        self.search.setFixedHeight(36)
+        self.search.setPlaceholderText("Filter version number (e.g. 26.60, 1.21)…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._apply_filter)
+        body.addWidget(self.search)
+
+        self.list = QListWidget()
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setStyleSheet(
+            "QListWidget { border: 1px solid #0e0e0e; background: #1f1f1f; padding: 0px; outline: none; }"
+            "QListWidget::item { padding: 0px; border: none; }"
+        )
+        self.list.setItemDelegate(_CatalogueVersionDelegate(self.list))
+        self.list.itemDoubleClicked.connect(lambda _it: self._confirm())
+        self.list.currentItemChanged.connect(self._on_selection)
+        body.addWidget(self.list, 1)
+
+        self.note_lbl = QLabel("")
+        self.note_lbl.setObjectName("Muted")
+        body.addWidget(self.note_lbl)
+
+        # Bottom action buttons
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        foot.addStretch(1)
+        cancel_b = QPushButton("Cancel")
+        cancel_b.setObjectName("Ghost")
+        cancel_b.setCursor(Qt.PointingHandCursor)
+        cancel_b.setFixedSize(96, 34)
+        cancel_b.setStyleSheet("padding: 0px 14px;")
+        cancel_b.clicked.connect(self.reject)
+        foot.addWidget(cancel_b)
+
+        self.install_btn = QPushButton("Install")
+        self.install_btn.setObjectName("Primary")
+        self.install_btn.setCursor(Qt.PointingHandCursor)
+        self.install_btn.setFixedSize(112, 34)
+        self.install_btn.setStyleSheet("padding: 0px 14px;")
+        self.install_btn.setDefault(True)
+        self.install_btn.setEnabled(False)
+        self.install_btn.clicked.connect(self._confirm)
+        foot.addWidget(self.install_btn)
+        body.addLayout(foot)
+
+        self._populate()
+
+    def _set_edition(self, key: str):
+        self._edition_filter = key
+        self._populate()
+
+    def _refresh_index(self):
+        self.refresh_btn.setEnabled(False)
+        self.note_lbl.setText("Refreshing Microsoft's build index…")
+
+        def _after():
+            try:
+                self.refresh_btn.setEnabled(True)
+                self._populate()
+            except RuntimeError:
+                pass
+
+        self.win.refresh_versions(ignore_cache=True, on_done=_after)
+
+    def _populate(self):
+        labels = list(self.win.ui_state.get("labels") or [])
+        versions = list(self.win.ui_state.get("versions") or [])
+        installed = self.win._installed_labels() if hasattr(self.win, "_installed_labels") else set()
+        self.list.clear()
+        self._rows = []
+
+        for lab, ver in zip(labels, versions):
+            ed = ver.get("edition")
+            ed_id = ed.get("id") if isinstance(ed, dict) else (
+                ed if isinstance(ed, str) else ("preview" if ver.get("beta") else "release")
+            )
+            if self._edition_filter != "all" and ed_id != self._edition_filter:
+                continue
+            is_beta = bool(ver.get("beta")) or ed_id == "preview"
+            sub = "Minecraft Preview" if is_beta else (
+                ed.get("name") if isinstance(ed, dict) else "Minecraft Bedrock Edition"
+            )
+            it = QListWidgetItem(lab)
+            it.setData(_CatalogueVersionDelegate.ROLE_PREVIEW, is_beta)
+            it.setData(_CatalogueVersionDelegate.ROLE_INSTALLED, lab in installed)
+            it.setData(_CatalogueVersionDelegate.ROLE_SUB, f"{sub}  ·  {ver.get('tag', '')}")
+            it.setData(Qt.UserRole + 10, (lab, ver))
+            self.list.addItem(it)
+            self._rows.append((lab, ver))
+
+        if not self._rows:
+            self.note_lbl.setText("No online versions loaded yet — check your connection or click Refresh index.")
+        else:
+            self.note_lbl.setText(f"{len(self._rows)} builds available.")
+        self._apply_filter()
+
+    def _apply_filter(self):
+        q = self.search.text().strip().lower()
+        first_visible = None
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            sub = str(it.data(_CatalogueVersionDelegate.ROLE_SUB) or "").lower()
+            hide = bool(q) and q not in it.text().lower() and q not in sub
+            it.setHidden(hide)
+            if not hide and first_visible is None:
+                first_visible = it
+        if first_visible is not None:
+            self.list.setCurrentItem(first_visible)
+        else:
+            self.list.setCurrentItem(None)
+        self._on_selection(self.list.currentItem(), None)
+
+    def _on_selection(self, current, _prev):
+        if current is None or current.isHidden():
+            self.install_btn.setEnabled(False)
+            return
+        already = bool(current.data(_CatalogueVersionDelegate.ROLE_INSTALLED))
+        self.install_btn.setText("Select" if already else "Install")
+        self.install_btn.setEnabled(True)
+
+    def _confirm(self):
+        it = self.list.currentItem()
+        if it is None or it.isHidden():
+            return
+        data = it.data(Qt.UserRole + 10)
+        if not data:
+            return
+        self.chosen_label, self.chosen_version = data
+        self.accept()
+
+
+class InstallationsPage(QWidget):
+    """Standalone Installations view mirroring the official Minecraft Launcher."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self._all_builds: list[dict] = []
+        self._installing = False
+        self._build_ui()
+
+    def _build_ui(self):
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Layered Ore-UI top header band (aligned to 24px global keyline)
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
+        head.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel("Installations")
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
+        sub = QLabel("Manage downloaded Minecraft versions, install new builds, and restore world backups.")
+        sub.setObjectName("Muted")
+        title_col.addWidget(sub)
+        head.addLayout(title_col, 1)
+
+        self.new_install_btn = QPushButton("+  New installation")
+        self.new_install_btn.setObjectName("Primary")
+        self.new_install_btn.setCursor(Qt.PointingHandCursor)
+        self.new_install_btn.setFixedHeight(34)
+        self.new_install_btn.setStyleSheet("padding: 0px 14px;")
+        self.new_install_btn.clicked.connect(self.open_new_install_dialog)
+        head.addWidget(self.new_install_btn)
+
+        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn.setObjectName("Ghost")
+        self.refresh_btn.setCursor(Qt.PointingHandCursor)
+        self.refresh_btn.setFixedHeight(34)
+        self.refresh_btn.setStyleSheet("padding: 0px 14px;")
+        self.refresh_btn.clicked.connect(self.opened)
+        head.addWidget(self.refresh_btn)
+        outer.addWidget(header_band)
+
+        # Inline installation progress banner (hidden when idle)
+        self.install_bar = QFrame()
+        self.install_bar.setObjectName("PlayBar")
+        ib = QHBoxLayout(self.install_bar)
+        ib.setContentsMargins(24, 10, 24, 10)
+        ib.setSpacing(12)
+        self.install_status = QLabel("")
+        self.install_status.setStyleSheet("font-weight: 600;")
+        ib.addWidget(self.install_status, 1)
+        self.install_progress = QProgressBar()
+        self.install_progress.setFixedWidth(220)
+        self.install_progress.setFixedHeight(8)
+        self.install_progress.setTextVisible(False)
+        ib.addWidget(self.install_progress)
+        self.cancel_install_btn = QPushButton("Cancel")
+        self.cancel_install_btn.setObjectName("DangerSmall")
+        self.cancel_install_btn.setCursor(Qt.PointingHandCursor)
+        self.cancel_install_btn.setFixedHeight(28)
+        self.cancel_install_btn.clicked.connect(self._cancel_install)
+        ib.addWidget(self.cancel_install_btn)
+        self.install_bar.hide()
+        outer.addWidget(self.install_bar)
+
+        # Scrollable content: flat layered sections (NO box-in-box!)
+        scroll = OreScrollArea()
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(24, 16, 24, 24)
+        bv.setSpacing(16)
+
+        # Search filter
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filter installed versions…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedHeight(36)
+        self.search.setMaximumWidth(360)
+        self.search.textChanged.connect(self._apply_filter)
+        bv.addWidget(self.search)
+
+        # Section 1: Installed builds (crisp matte Ore-UI rows, no divider clutter)
+        sec_head = QHBoxLayout()
+        t1 = QLabel("INSTALLED VERSIONS")
+        t1.setObjectName("SectionTitle")
+        sec_head.addWidget(t1)
+        sec_head.addStretch(1)
+        self.summary_label = QLabel("Scanning installed versions…")
+        self.summary_label.setObjectName("Muted")
+        sec_head.addWidget(self.summary_label)
+        bv.addLayout(sec_head)
+
+        self.rows_box = QWidget()
+        self.rows_layout = QVBoxLayout(self.rows_box)
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(8)
+        bv.addWidget(self.rows_box)
+
+        bv.addSpacing(12)
+
+        # Section 2: World Backups (separated by clean spacing, no redundant divider)
+        b_head = QHBoxLayout()
+        t2 = QLabel("WORLD BACKUPS")
+        t2.setObjectName("SectionTitle")
+        b_head.addWidget(t2)
+        b_head.addStretch(1)
+        self.backups_summary = QLabel("Reading backups…")
+        self.backups_summary.setObjectName("Muted")
+        b_head.addWidget(self.backups_summary)
+        bv.addLayout(b_head)
+
+        self.backups_layout = QVBoxLayout()
+        self.backups_layout.setContentsMargins(0, 0, 0, 0)
+        self.backups_layout.setSpacing(8)
+        bv.addLayout(self.backups_layout)
+
+        b_actions = QHBoxLayout()
+        b_actions.setSpacing(10)
+        copy_btn = QPushButton("Copy worlds to Preview")
+        copy_btn.setObjectName("Ghost")
+        copy_btn.setCursor(Qt.PointingHandCursor)
+        copy_btn.setFixedHeight(32)
+        copy_btn.setStyleSheet("padding: 0px 14px;")
+        copy_btn.clicked.connect(self.win._copy_to_preview)
+        b_actions.addWidget(copy_btn)
+        open_btn = QPushButton("Open backups folder")
+        open_btn.setObjectName("Ghost")
+        open_btn.setCursor(Qt.PointingHandCursor)
+        open_btn.setFixedHeight(32)
+        open_btn.setStyleSheet("padding: 0px 14px;")
+        open_btn.setToolTip(str(saves.BACKUPS))
+        open_btn.clicked.connect(self.win._open_backups)
+        b_actions.addWidget(open_btn)
+        b_actions.addStretch(1)
+        bv.addLayout(b_actions)
+
+        bv.addStretch(1)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+
+    def open_new_install_dialog(self):
+        """Open the New installation dialog to download or select a Minecraft build."""
+        if self._installing or self.win.ui_state.get("busy"):
+            OreMessageBox.information(
+                self.win, "Installation in progress",
+                "Wait for the current download or launch to finish before installing another build."
+            )
+            return
+        dlg = NewInstallationDialog(self.win, parent=self.win)
+        if dlg.exec() != QDialog.Accepted or not dlg.chosen_version:
+            return
+        ver = dlg.chosen_version
+        label = dlg.chosen_label
+        installed = self.win._installed_labels() if hasattr(self.win, "_installed_labels") else set()
+        if label in installed:
+            self.win.set_version(label)
+            self.win.go_home()
+            return
+        self._start_install_build(ver, label)
+
+    def _start_install_build(self, ver: dict, label: str):
+        from .gui import Worker  # noqa: PLC0415
+
+        self._installing = True
+        self.new_install_btn.setEnabled(False)
+        self.install_status.setText(f"Downloading & installing {label}…")
+        self.install_progress.setRange(0, 0)
+        self.install_bar.show()
+
+        def work(progress=None):
+            setup_or_join(ver["edition"], ver["tag"], progress=progress)
+            return label
+
+        def on_progress(got, total):
+            if total > 0:
+                self.install_progress.setRange(0, 1000)
+                self.install_progress.setValue(int(got * 1000 / total))
+            else:
+                self.install_progress.setRange(0, 0)
+
+        def on_done(installed_label):
+            self._installing = False
+            self.new_install_btn.setEnabled(True)
+            self.install_bar.hide()
+            self.win.set_version(installed_label)
+            self.win.refresh_builds()
+            self.win.set_status(f"Installed {installed_label} — ready to play.", self.win.theme.green)
+
+        def on_fail(message):
+            self._installing = False
+            self.new_install_btn.setEnabled(True)
+            self.install_bar.hide()
+            if "cancelled" in message.lower():
+                self.win.set_status("Installation cancelled.")
+                return
+            if "sign in" in message.lower() or "microsoft store" in message.lower():
+                if self.win._offer_store_account_link(message):
+                    self.win._link_store_account(
+                        then=lambda: self._start_install_build(ver, label)
+                    )
+                    return
+            OreMessageBox.warning(self.win, f"Could not install {label}", message[:2000])
+
+        worker = Worker(work)
+        worker.progress.connect(on_progress)
+        worker.done.connect(on_done)
+        worker.failed.connect(on_fail)
+        if not self.win._start_worker("install-build", worker):
+            self._installing = False
+            self.new_install_btn.setEnabled(True)
+            self.install_bar.hide()
+
+    def _cancel_install(self):
+        from .xodus import cancel_download  # noqa: PLC0415
+        cancel_download()
+        self.install_status.setText("Cancelling download…")
+
+    def opened(self):
+        """Refresh installed builds and world backups when the tab opens."""
+        if not self._all_builds:
+            self._clear_layout(self.rows_layout)
+            for _ in range(2):
+                self.rows_layout.addWidget(OreSkeletonRow(theme=self.win.theme))
+        self.win.refresh_builds()
+        self.win.refresh_backups()
+
+    def set_builds(self, builds: list[dict], summary: str):
+        self._all_builds = list(builds or [])
+        self.summary_label.setText(summary)
+        self._apply_filter()
+
+    def _clear_layout(self, layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+    def _apply_filter(self):
+        self._clear_layout(self.rows_layout)
+        q = self.search.text().strip().lower()
+        shown = [
+            b for b in self._all_builds
+            if not q or q in f"{b.get('name', '')} {b.get('version', '')}".lower()
+        ]
+        if not shown:
+            empty = QLabel(
+                "No installed builds match your search."
+                if q else "No Minecraft builds installed yet — click \"+ New installation\" above to download one."
+            )
+            empty.setObjectName("Sub")
+            empty.setContentsMargins(0, 14, 0, 14)
+            self.rows_layout.addWidget(empty)
+            return
+
+        for build in shown:
+            self.rows_layout.addWidget(self._make_build_row(build))
+
+    def _make_build_row(self, build: dict) -> QWidget:
+        row = QFrame()
+        row.setObjectName("ProfileCard")
+        row.setFixedHeight(66)
+        h = QHBoxLayout(row)
+        h.setContentsMargins(14, 10, 14, 10)
+        h.setSpacing(14)
+
+        is_beta = bool(build.get("beta", False)) or "preview" in str(build.get("name", "")).lower()
+        icon = QLabel()
+        icon.setFixedSize(34, 34)
+        icon.setPixmap(make_block_pixmap(34, preview=is_beta))
+        h.addWidget(icon)
+
+        meta = QVBoxLayout()
+        meta.setSpacing(2)
+        title = QLabel(f"{build.get('name', 'Minecraft')}  {build.get('version', '')}")
+        title.setStyleSheet("font-weight:700; font-size:14px;")
+        meta.addWidget(title)
+        size_str = self.win._fmt_size(build.get("size", 0)) if hasattr(self.win, "_fmt_size") else ""
+        sub = QLabel(f"{size_str}  ·  {build.get('path', '')}" if size_str else str(build.get("path", "")))
+        sub.setObjectName("Muted")
+        sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        meta.addWidget(sub)
+        h.addLayout(meta, 1)
+
+        play_b = QPushButton("Play")
+        play_b.setObjectName("Primary")
+        play_b.setCursor(Qt.PointingHandCursor)
+        play_b.setFixedSize(78, 32)
+        play_b.setStyleSheet("padding: 0px 12px;")
+        play_b.clicked.connect(lambda _=False, b=build: self._play_build(b))
+        h.addWidget(play_b)
+
+        folder_b = QPushButton("Folder")
+        folder_b.setObjectName("Ghost")
+        folder_b.setCursor(Qt.PointingHandCursor)
+        folder_b.setFixedHeight(32)
+        folder_b.setStyleSheet("padding: 0px 12px;")
+        folder_b.clicked.connect(lambda _=False, b=build: self.win._open_folder(b["path"]))
+        h.addWidget(folder_b)
+
+        rm_b = QPushButton("Remove")
+        rm_b.setObjectName("DangerSmall")
+        rm_b.setCursor(Qt.PointingHandCursor)
+        rm_b.setFixedHeight(32)
+        rm_b.setStyleSheet("padding: 0px 12px;")
+        rm_b.clicked.connect(lambda _=False, b=build: self.win._remove_build(b))
+        h.addWidget(rm_b)
+
+        return row
+
+    def _play_build(self, build: dict):
+        if hasattr(self.win, "select_build"):
+            is_beta = bool(build.get("beta", False)) or build.get("edition") == "preview"
+            self.win.select_build(build.get("version", ""), is_beta)
+        self.win.go_home()
+        self.win.do_play()
+
+    def set_backups(self, backups: list, summary: str):
+        self._clear_layout(self.backups_layout)
+        if not backups:
+            self.backups_summary.setText("0 backups")
+            empty = QLabel("No backups yet — worlds are backed up automatically before switching versions.")
+            empty.setObjectName("Muted")
+            self.backups_layout.addWidget(empty)
+            return
+        self.backups_summary.setText(summary)
+        for bk in backups:
+            self.backups_layout.addWidget(self.win._backup_row(bk))

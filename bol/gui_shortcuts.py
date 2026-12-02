@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, shortcuts
+from .mc_style import OreScrollArea, make_block_pixmap, wrap_ore_dialog
 from .gui_profiles import (
     COMPACT_BELOW, ElidedLabel, _Card, action_button, badge,
 )
@@ -46,6 +47,16 @@ START_TIMEOUT_MS = 90_000
 
 def _pixmap(item, size, art=None):
     """A shortcut's icon at ``size``, sharp on a HiDPI screen."""
+    icon_kind = item.get("icon") or shortcuts.ICON_EDITION
+    edition = item.get("edition") or "release"
+    if (
+        art is None
+        and icon_kind == shortcuts.ICON_EDITION
+        and not item.get("badge")
+        and edition in ("release", "preview")
+    ):
+        return make_block_pixmap(size, preview=(edition == "preview"))
+
     pixmap = QPixmap()
     path = shortcuts.icon_file(item)
     if art is None and path.is_file():
@@ -54,6 +65,8 @@ def _pixmap(item, size, art=None):
         try:
             pixmap.loadFromData(shortcuts.render_icon(item, art=art))
         except Exception:  # noqa: BLE001 - an empty square, not a failure
+            if edition in ("release", "preview"):
+                return make_block_pixmap(size, preview=(edition == "preview"))
             pixmap = QPixmap(size, size)
             pixmap.fill(Qt.transparent)
     ratio = 2
@@ -205,24 +218,42 @@ class SuggestionRow(_Card):
         self.edition_id = edition_id
         self.version = version
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(14)
         preview = dict(shortcuts.DEFAULTS, id="preview", edition=edition_id,
                        version=version)
         art = QLabel()
-        art.setFixedSize(32, 32)
-        try:
-            art.setPixmap(_pixmap(preview, 32,
-                                  art=shortcuts._art_bytes(preview)))
-        except Exception:  # noqa: BLE001
-            pass
-        body.addWidget(art)
+        art.setFixedSize(34, 34)
+        if edition_id in ("release", "preview"):
+            art.setPixmap(make_block_pixmap(34, preview=(edition_id == "preview")))
+        else:
+            try:
+                art.setPixmap(_pixmap(preview, 34,
+                                      art=shortcuts._art_bytes(preview)))
+            except Exception:  # noqa: BLE001
+                pass
+        body.addWidget(art, 0, Qt.AlignVCenter)
+
+        meta = QVBoxLayout()
+        meta.setContentsMargins(0, 0, 0, 0)
+        meta.setSpacing(2)
         self.label = ElidedLabel(
             shortcuts.default_name(edition_id, version), Qt.ElideRight)
-        self.label.setObjectName("Sub")
-        body.addWidget(self.label, 1)
+        self.label.setStyleSheet("font-weight: 700; font-size: 14px;")
+        meta.addWidget(self.label)
+        ver_note = (
+            "Tracks newest installed build"
+            if version == shortcuts.LATEST else f"Pinned to version {version}"
+        )
+        sub = ElidedLabel(
+            f"{shortcuts.game_name(edition_id)}  ·  {ver_note}",
+            Qt.ElideRight)
+        sub.setObjectName("Muted")
+        meta.addWidget(sub)
+        body.addLayout(meta, 1)
+
         self.finish(body)
         self.add = action_button(
-            "Add shortcut", lambda: page.add(edition_id, version),
+            "+ Add shortcut", lambda: page.add(edition_id, version),
             tip="Put a shortcut to it in the app menu; Edit changes it "
                 "afterwards")
         self.flow.addWidget(self.add)
@@ -238,32 +269,44 @@ class ShortcutsPage(QFrame):
         self.cards = []
         self.suggestions = []
         self._compact = False
+
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(12)
-        head = QHBoxLayout()
+        outer.setSpacing(0)
+
+        # Layered Ore-UI top header band (aligned to 24px global keyline)
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
         head.setSpacing(12)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel("Shortcuts")
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
         self.intro = QLabel(
-            "Each shortcut starts one Minecraft, as you set it up here: the "
-            "game, the version, the profile and how it starts. It appears "
-            "in your app menu or on your desktop.")
-        self.intro.setObjectName("Sub")
+            "Launch a specific Minecraft build and profile straight from your "
+            "app menu, desktop, or Steam.")
+        self.intro.setObjectName("Muted")
         self.intro.setWordWrap(True)
-        head.addWidget(self.intro, 1)
+        title_col.addWidget(self.intro)
+        head.addLayout(title_col, 1)
+
         self.new_button = action_button(
             "New shortcut", self.new, kind="Primary",
             tip="Make a shortcut to a game, a version and a profile")
         self.new_button.setIcon(icons.pixmap("plus", "#ffffff", 16))
-        head.addWidget(self.new_button, 0, Qt.AlignTop)
-        outer.addLayout(head)
+        self.new_button.setFixedHeight(34)
+        head.addWidget(self.new_button, 0, Qt.AlignVCenter)
+        outer.addWidget(header_band)
 
-        self.area = QScrollArea()
-        self.area.setWidgetResizable(True)
-        self.area.setFrameShape(QFrame.NoFrame)
-        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area = OreScrollArea()
         self.content = QWidget()
         self.column = QVBoxLayout(self.content)
-        self.column.setContentsMargins(0, 0, 6, 0)
+        self.column.setContentsMargins(24, 18, 24, 24)
         self.column.setSpacing(10)
         self.area.setWidget(self.content)
         outer.addWidget(self.area, 1)
@@ -309,7 +352,7 @@ class ShortcutsPage(QFrame):
         self.cards = []
         self.suggestions = []
 
-    def _section(self, title, count=None):
+    def _section(self, title, count=None, top_pad=0):
         row = QHBoxLayout()
         row.setSpacing(8)
         label = QLabel(title.upper())
@@ -320,7 +363,7 @@ class ShortcutsPage(QFrame):
         row.addStretch(1)
         holder = QWidget()
         holder.setLayout(row)
-        row.setContentsMargins(2, 6, 0, 0)
+        row.setContentsMargins(0, top_pad, 0, 2)
         self.column.addWidget(holder)
 
     def _hint(self, title, text, button=None):
@@ -378,7 +421,7 @@ class ShortcutsPage(QFrame):
             self.column.addWidget(note)
         missing = self._missing(items)
         if missing:
-            self._section("Installed, no shortcut yet", len(missing))
+            self._section("Installed, no shortcut yet", len(missing), top_pad=14)
             for edition_id, version in missing:
                 row = SuggestionRow(self, edition_id, version)
                 self.suggestions.append(row)
@@ -393,6 +436,10 @@ class ShortcutsPage(QFrame):
         self._compact = compact
         for card in self.cards + self.suggestions:
             card.set_compact(compact)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._apply_compact()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -493,7 +540,7 @@ class _ChoiceCard(QFrame):
 
     def set_on(self, on):
         self.on = on
-        self.title.setText(("●  " if on else "○  ") + self._title)
+        self.title.setText(("■  " if on else "□  ") + self._title)
         self.setProperty("active", "true" if on else "false")
         self.style().unpolish(self)
         self.style().polish(self)
@@ -524,21 +571,21 @@ class ShortcutDialog(QDialog):
             start.update(item)
         self.picture = None          # a picture chosen in this dialog
         self.icon_kind = start["icon"]
-        self.setWindowTitle("Edit shortcut" if item else "New shortcut")
-        self.setStyleSheet(window.theme.qss())
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(22, 20, 22, 18)
-        outer.setSpacing(12)
-        title = QLabel(self.windowTitle())
-        title.setObjectName("Title")
-        outer.addWidget(title)
+        dlg_title = "Edit shortcut" if item else "New shortcut"
+        _frame, _tb, outer = wrap_ore_dialog(
+            self, dlg_title, window.theme, subtitle="App menu & desktop entry"
+        )
 
         top = QHBoxLayout()
         top.setSpacing(16)
         icon_column = QVBoxLayout()
-        icon_column.setSpacing(6)
+        icon_column.setSpacing(8)
         self.icon = QLabel()
         self.icon.setFixedSize(96, 96)
+        self.icon.setAlignment(Qt.AlignCenter)
+        self.icon.setStyleSheet(
+            "background: #181818; border: 1px solid #303030; border-radius: 0px;"
+        )
         icon_column.addWidget(self.icon, 0, Qt.AlignHCenter)
         self.icon_button = action_button("Change icon…", self._icon_menu)
         icon_column.addWidget(self.icon_button)
@@ -550,9 +597,11 @@ class ShortcutDialog(QDialog):
         form.setVerticalSpacing(10)
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.name = QLineEdit(start["name"])
+        self.name.setFixedHeight(34)
         self.name.setMaxLength(80)
         form.addRow("Name", self.name)
         self.game = QComboBox()
+        self.game.setFixedHeight(34)
         from .games import list_editions
         for entry in list_editions(True):
             label = shortcuts.game_name(entry["id"])
@@ -563,8 +612,10 @@ class ShortcutDialog(QDialog):
         self.game.setCurrentIndex(max(0, index))
         form.addRow("Game", self.game)
         self.version = QComboBox()
+        self.version.setFixedHeight(34)
         form.addRow("Version", self.version)
         self.profile = QComboBox()
+        self.profile.setFixedHeight(34)
         self.profile.addItem("Default", "")
         for one in list_profiles():
             self.profile.addItem(str(one.get("name")), one.get("slug"))
@@ -748,6 +799,15 @@ class ShortcutDialog(QDialog):
 
     def _paint_icon(self):
         item = self._preview_item()
+        edition = item.get("edition") or "release"
+        if (
+            self.picture is None
+            and self.icon_kind == shortcuts.ICON_EDITION
+            and not item.get("badge")
+            and edition in ("release", "preview")
+        ):
+            self.icon.setPixmap(make_block_pixmap(76, preview=(edition == "preview")))
+            return
         art = None
         if self.picture is not None:
             try:
@@ -757,7 +817,7 @@ class ShortcutDialog(QDialog):
         try:
             if art is None:
                 art = shortcuts._art_bytes(item)
-            self.icon.setPixmap(_pixmap(item, 96, art=art or b""))
+            self.icon.setPixmap(_pixmap(item, 84, art=art or b""))
         except Exception:  # noqa: BLE001 - no preview, still a shortcut
             self.icon.clear()
 
