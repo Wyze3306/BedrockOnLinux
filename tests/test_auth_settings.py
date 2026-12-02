@@ -1202,6 +1202,7 @@ class NativeAuthCancellationTests(unittest.TestCase):
             fake_proc.communicate.side_effect = communicate
 
             with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.object(auth, "LOGS", root / "logs"), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
                     mock.patch.object(auth, "XBL_XODUS_HOME", xodus_home), \
                     mock.patch.object(auth, "XODUS_BIN", fake_bin), \
@@ -1250,6 +1251,7 @@ class NativeAuthCancellationTests(unittest.TestCase):
             fake_proc.communicate.side_effect = communicate
 
             with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.object(auth, "LOGS", root / "logs"), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
                     mock.patch.object(auth, "XBL_XODUS_HOME", xodus_home), \
                     mock.patch.object(auth, "XODUS_BIN", fake_bin), \
