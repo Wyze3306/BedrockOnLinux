@@ -21,13 +21,14 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QFontMetrics, QPainter
+from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QBoxLayout, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from . import icons, instances
+from .i18n import tr
 from .mc_style import OreScrollArea
 from .gui_mods import _initials_pixmap
 from .profiles import (
@@ -254,13 +255,10 @@ class InstanceRow(_Card):
         if instance.can_hide:
             if instance.hidden:
                 toggle = action_button(
-                    "Show", lambda: page.set_instance_hidden(instance, False),
-                    tip="Put this game's window back on the screen")
+                    "Show", lambda: page.set_instance_hidden(instance, False))
             else:
                 toggle = action_button(
-                    "Hide", lambda: page.set_instance_hidden(instance, True),
-                    tip="Take this game's window off the screen. It keeps "
-                        "running, for a tool that drives it")
+                    "Hide", lambda: page.set_instance_hidden(instance, True))
         else:
             toggle = action_button("Hide")
             toggle.setEnabled(False)
@@ -274,9 +272,7 @@ class InstanceRow(_Card):
         self.flow.addWidget(toggle)
         self.close_button = action_button(
             "Closing…" if closing else "Close",
-            lambda: page.close_instance(instance), kind="DangerGhost",
-            tip="Close this game. Its window is asked to close first, so "
-                "the open world is saved")
+            lambda: page.close_instance(instance), kind="DangerGhost")
         self.close_button.setEnabled(not closing)
         self.flow.addWidget(self.close_button)
         self.name.setStyleSheet(f"color:{theme.fg};")
@@ -306,10 +302,24 @@ class ProfileCard(_Card):
         body.setSpacing(14)
         avatar = QLabel()
         avatar.setFixedSize(AVATAR, AVATAR)
-        avatar.setPixmap(_initials_pixmap(
-            profile["name"],
-            theme.accent if active
-            else (theme.card3 if theme.dark else theme.muted), AVATAR))
+        xbl_pix = None
+        if profile["account"].get("signed_in"):
+            from .auth import cached_xbl_avatar  # noqa: PLC0415
+            av_path = cached_xbl_avatar(home=Path(profile["home"]))
+            if av_path is not None:
+                raw_pix = QPixmap(str(av_path))
+                if not raw_pix.isNull():
+                    scaled = raw_pix.scaled(
+                        AVATAR, AVATAR, Qt.KeepAspectRatioByExpanding,
+                        Qt.SmoothTransformation)
+                    cx = max(0, (scaled.width() - AVATAR) // 2)
+                    cy = max(0, (scaled.height() - AVATAR) // 2)
+                    xbl_pix = scaled.copy(cx, cy, AVATAR, AVATAR)
+        avatar.setPixmap(
+            xbl_pix if xbl_pix is not None else _initials_pixmap(
+                profile["name"],
+                theme.accent if active
+                else (theme.card3 if theme.dark else theme.muted), AVATAR))
         body.addWidget(avatar, 0, Qt.AlignTop)
 
         text = QVBoxLayout()
@@ -364,30 +374,23 @@ class ProfileCard(_Card):
         elif not profile["build"]:
             if active:
                 self.setup = action_button(
-                    "Choose a version", page.window_.go_home, kind="Primary",
-                    tip="Pick the Minecraft version this profile plays")
+                    "Choose a version", page.window_.go_home, kind="Primary")
             else:
                 self.setup = action_button(
                     "Set up", lambda: open_profile_window(path),
-                    kind="Primary",
-                    tip="Open this profile in a new window to sign in and "
-                        "install Minecraft")
+                    kind="Primary")
             self.flow.addWidget(self.setup)
         else:
             self.play = action_button(
                 "Play", lambda: page.play(profile, hidden=False),
-                kind="Primary", tip="Start Minecraft for this profile")
+                kind="Primary")
             self.play_hidden = action_button(
-                "Play hidden", lambda: page.play(profile, hidden=True),
-                tip="Start Minecraft with its window kept off the screen, "
-                    "for a tool that drives the game. Show it any time from "
-                    "\"Running now\"")
+                "Play hidden", lambda: page.play(profile, hidden=True))
             self.flow.addWidget(self.play)
             self.flow.addWidget(self.play_hidden)
         if not active:
             self.switch = action_button(
-                "Switch", lambda: page.window_._switch_profile_row(path),
-                tip="Make this window use this profile")
+                "Switch", lambda: page.window_._switch_profile_row(path))
             self.flow.addWidget(self.switch)
 
         self.more = QPushButton()
@@ -397,8 +400,6 @@ class ProfileCard(_Card):
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setMinimumHeight(32)
         self.more.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self.more.setToolTip("More: open in a new window, folder, rename, "
-                             "delete")
         self.more.setAccessibleName(f"More actions for {profile['name']}")
         self.more.clicked.connect(self.open_menu)
         self.flow.addWidget(self.more)
@@ -457,6 +458,9 @@ class ProfilesPage(QFrame):
         self._signature = None
         self._instances = []
         self._compact = False
+        self._refreshing = False
+        self._refresh_pending = False
+        self._refresh_pending_force = False
         self.profile_cards = []
         self.instance_rows = []
 
@@ -473,22 +477,19 @@ class ProfilesPage(QFrame):
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(3)
-        page_title = QLabel("Profiles")
+        page_title = QLabel(tr("Profiles"))
         page_title.setObjectName("Title")
         title_col.addWidget(page_title)
         self.intro = QLabel(
-            "Each profile has its own Xbox sign-in, worlds and settings, and "
-            "its own game: several profiles can play at the same time.")
+            tr("Each profile has its own Xbox sign-in, worlds and settings, and its own game: several profiles can play at the same time."))
         self.intro.setObjectName("Muted")
         self.intro.setWordWrap(True)
         title_col.addWidget(self.intro)
         head.addLayout(title_col, 1)
 
         self.new_button = action_button(
-            "New profile", window._prompt_create_profile_and_refresh,
-            kind="Primary",
-            tip="Add a profile with its own Xbox account, worlds and "
-                "settings")
+            tr("New profile"), window._prompt_create_profile_and_refresh,
+            kind="Primary")
         self.new_button.setIcon(icons.pixmap("plus", "#ffffff", 16))
         head.addWidget(self.new_button, 0, Qt.AlignVCenter)
         outer.addWidget(header_band)
@@ -508,7 +509,7 @@ class ProfilesPage(QFrame):
     # -- data ---------------------------------------------------------------
     def _profiles(self):
         active = current_profile_info().get("path")
-        rows = [{"name": "Default", "path": None, "slug": "default"}]
+        rows = [{"name": tr("Default"), "path": None, "slug": "default"}]
         rows += [{"name": p.get("name", ""), "path": p.get("path"),
                   "slug": p.get("slug", "")} for p in list_profiles()]
         for row in rows:
@@ -554,12 +555,14 @@ class ProfilesPage(QFrame):
                 del self._starting[home]
 
     # -- painting -----------------------------------------------------------
-    def refresh(self, force=True):
-        """Read everything again and rebuild the page if it changed."""
-        self._instances = self._running()
+    def _collect_snapshot(self):
+        """Gather running instances and profile metadata (safe off UI thread)."""
+        return self._running(), self._profiles()
+
+    def _apply_snapshot(self, running, profiles, force=True):
+        self._instances = running
         self.closing &= {item.id for item in self._instances}
         self._settle_starting()
-        profiles = self._profiles()
         signature = (
             tuple((p["name"], p["path"], p["active"], p["build"],
                    p["account"]["signed_in"], p["account"]["gamertag"],
@@ -576,8 +579,48 @@ class ProfilesPage(QFrame):
         self._signature = signature
         self._rebuild(profiles)
 
+    def refresh(self, force=True):
+        """Read everything again and rebuild the page if it changed."""
+        running, profiles = self._collect_snapshot()
+        self._apply_snapshot(running, profiles, force=force)
+
+    def refresh_async(self, force=False):
+        """Scan running instances and profiles off the UI thread."""
+        if self._refreshing:
+            self._refresh_pending = True
+            self._refresh_pending_force = self._refresh_pending_force or force
+            return
+        from .gui import Worker, _alive  # noqa: PLC0415 - gui imports this module
+        self._refreshing = True
+
+        def _finish():
+            self._refreshing = False
+            if self._refresh_pending:
+                pending_force = self._refresh_pending_force
+                self._refresh_pending = False
+                self._refresh_pending_force = False
+                if _alive(self):
+                    self.refresh_async(force=pending_force)
+
+        def _done(result):
+            if _alive(self) and _alive(self.window_):
+                running, profiles = result
+                self._apply_snapshot(running, profiles, force=force)
+            _finish()
+
+        def _failed(_msg):
+            _finish()
+
+        worker = Worker(self._collect_snapshot)
+        worker.done.connect(_done)
+        worker.failed.connect(_failed)
+        if not self.window_._start_worker("profiles-refresh", worker):
+            self._refreshing = False
+            self._refresh_pending = True
+            self._refresh_pending_force = self._refresh_pending_force or force
+
     def poll(self):
-        self.refresh(force=False)
+        self.refresh_async(force=False)
 
     def _clear(self):
         while self.column.count():
@@ -629,7 +672,7 @@ class ProfilesPage(QFrame):
     def _rebuild(self, profiles):
         self._clear()
         running = self._instances
-        self._section("Running now", len(running))
+        self._section(tr("Running now"), len(running))
         if running:
             for item in running:
                 row = InstanceRow(self, item)
@@ -637,12 +680,10 @@ class ProfilesPage(QFrame):
                 self.column.addWidget(row)
         else:
             self.empty_running = self._hint(
-                "No game is running",
-                "Press Play on a profile below. \"Play hidden\" starts the "
-                "game with no window on screen, for a tool that drives it; "
-                "it can be shown here at any time.")
+                tr("No game is running"),
+                tr("Press Play on a profile below. \"Play hidden\" starts the game with no window on screen, for a tool that drives it; it can be shown here at any time."))
 
-        self._section("Profiles", len(profiles))
+        self._section(tr("Profiles"), len(profiles))
         for profile in profiles:
             card = ProfileCard(
                 self, profile, self.running_for(profile["home"]),
@@ -657,15 +698,11 @@ class ProfilesPage(QFrame):
                 self.column.addWidget(note)
         if len(profiles) == 1:
             self.empty_profiles = self._hint(
-                "One profile so far",
-                "Add a profile to play with a second Xbox account, to keep "
-                "a separate set of worlds and settings, or to run two games "
-                "side by side.",
+                tr("One profile so far"),
+                tr("Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side."),
                 action_button(
-                    "New profile",
-                    self.window_._prompt_create_profile_and_refresh,
-                    tip="Add a profile with its own Xbox account, worlds "
-                        "and settings"))
+                    tr("New profile"),
+                    self.window_._prompt_create_profile_and_refresh))
         self.column.addStretch(1)
         self._apply_compact(force=True)
 

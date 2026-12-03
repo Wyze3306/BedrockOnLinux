@@ -794,9 +794,9 @@ def login(on_line=None):
             "linked. Open it again and finish signing in with the account "
             "that owns Minecraft.")
     raise XodusError(
-        _loader_failure(output) or
-        "Microsoft sign-in for the Minecraft download did not complete"
-        + (f": {tail[-1]}" if tail else ".")
+        _format_login_failure(
+            "Microsoft sign-in for the Minecraft download did not complete",
+            output, tail, log_path=LOGS / LOGIN_LOG_NAME)
     )
 
 
@@ -1647,6 +1647,42 @@ def _failure_line(tail):
             return message or line
     return next((line for line in reversed(lines)
                  if not line.startswith("note:")), "")
+
+
+_NETWORK_FAILURE_HINTS = (
+    "tls handshake",
+    "unexpectedeof",
+    "connection refused",
+    "connection reset",
+    "timed out",
+    "dns error",
+    "failed to lookup",
+    "network is unreachable",
+    "temporary failure in name resolution",
+    "reqwest::error",
+)
+
+
+def _format_login_failure(prefix, output, tail, log_path=None):
+    """Turn raw xodus login output into a clear, actionable error message."""
+    loader = _loader_failure(output or "")
+    if loader:
+        return f"{loader}\n\nDetails: {log_path}" if log_path else loader
+    from .i18n import tr
+    cause = _failure_line(tail)
+    low = (cause or output or "").lower()
+    parts = []
+    if any(token in low for token in _NETWORK_FAILURE_HINTS):
+        parts.append(
+            tr("Could not establish a secure network connection to Microsoft. "
+               "Check your internet connection or proxy settings and try again."))
+    else:
+        parts.append(tr(prefix))
+    if cause:
+        parts.append(cause)
+    if log_path is not None:
+        parts.append(tr("Log file: {path}").format(path=log_path))
+    return "\n\n".join(parts)
 
 
 def _drawable_term(env):

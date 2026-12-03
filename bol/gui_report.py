@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import report as problem
+from .i18n import tr
 from .gui import Worker, _alive, _park_worker, btn
 from .mc_style import OreScrollArea, wrap_ore_dialog
 
@@ -110,7 +111,7 @@ class ReportDialog(QDialog):
         self.relay = problem.relay_url()
 
         _frame, _tb, outer = wrap_ore_dialog(
-            self, "Report a problem", theme
+            self, tr("Report a problem"), theme
         )
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
@@ -127,12 +128,10 @@ class ReportDialog(QDialog):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
 
-        head = QLabel("Report a problem")
+        head = QLabel(tr("Report a problem"))
         head.setObjectName("Title")
         v.addWidget(head)
-        sub = QLabel("Say what goes wrong. The launcher adds the technical "
-                     "details below, with your name, your account, your "
-                     "addresses and your worlds removed.")
+        sub = QLabel(tr("Say what goes wrong. The launcher adds the technical details below, with your name, your account, your addresses and your worlds removed."))
         sub.setObjectName("Sub")
         sub.setWordWrap(True)
         v.addWidget(sub)
@@ -188,26 +187,18 @@ class ReportDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        self.save_btn = btn("Save to a file…", self._save_as, kind="ghost",
-                            tip="Write the full report to a file, send "
-                                "nothing")
+        self.save_btn = btn(tr("Save to a file…"), self._save_as, kind="ghost")
         buttons.addWidget(self.save_btn)
-        self.copy_btn = btn("Copy", self._copy, kind="ghost",
-                            tip="Copy the full report, send nothing")
+        self.copy_btn = btn(tr("Copy"), self._copy, kind="ghost")
         buttons.addWidget(self.copy_btn)
         buttons.addStretch(1)
-        buttons.addWidget(btn("Cancel", self.reject, kind="ghost"))
+        buttons.addWidget(btn(tr("Cancel"), self.reject, kind="ghost"))
         self.browser_btn = btn(
-            "Use my browser", self._send_by_browser, kind="ghost",
-            tip="Open GitHub's issue form in your browser instead of "
-                "sending through the relay")
+            tr("Use my browser"), self._send_by_browser, kind="ghost")
         self.browser_btn.setVisible(bool(self.relay))
         buttons.addWidget(self.browser_btn)
-        self.send_btn = btn("Send", self._send_clicked, kind="primary")
+        self.send_btn = btn(tr("Send"), self._send_clicked, kind="primary")
         self.send_btn.setMinimumWidth(110)
-        self.send_btn.setToolTip(
-            "File the report as a public issue" if self.relay else
-            "Save the report and open GitHub's issue form in your browser")
         buttons.addWidget(self.send_btn)
         v.addLayout(buttons)
         self._sync_buttons()

@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
 
 from . import saves
 from .gamesetup import setup_or_join
+from .i18n import tr
 from .log import Cancelled, is_fixable
 from .mc_style import (
     OreMessageBox, OreScrollArea, OreSkeletonRow, make_block_pixmap,
-    wrap_ore_dialog,
+    make_instant_press, wrap_ore_dialog,
 )
 
 
@@ -91,7 +92,7 @@ class _CatalogueVersionDelegate(QStyledItemDelegate):
             painter.setFont(f_tag)
             painter.setPen(QColor(getattr(theme, "green", "#3c8527")))
             painter.drawText(rect.adjusted(0, 0, -14, 0),
-                             Qt.AlignRight | Qt.AlignVCenter, "Installed")
+                             Qt.AlignRight | Qt.AlignVCenter, tr("Installed"))
 
         # Subtle separator only between rows (never after the last row)
         if index.model() is not None and index.row() < index.model().rowCount() - 1:
@@ -116,7 +117,7 @@ class NewInstallationDialog(QDialog):
         self.setMinimumSize(460, 440)
 
         frame, _tb, body = wrap_ore_dialog(
-            self, "New installation", win.theme, subtitle="Download Minecraft build"
+            self, tr("New installation"), win.theme, subtitle=tr("Download Minecraft build")
         )
 
         # Edition filter + search + refresh
@@ -125,31 +126,31 @@ class NewInstallationDialog(QDialog):
         self._ed_group = QButtonGroup(self)
         self._ed_group.setExclusive(True)
         self._ed_btns = {}
-        for key, label in (("all", "All"), ("release", "Bedrock"), ("preview", "Preview")):
+        for key, label in (("all", tr("All")), ("release", tr("Stable")), ("preview", tr("Preview"))):
             b = QPushButton(label)
             b.setObjectName("Toggle")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.setFixedHeight(28)
             b.clicked.connect(lambda _=False, k=key: self._set_edition(k))
+            make_instant_press(b)
             self._ed_group.addButton(b)
             self._ed_btns[key] = b
             top_filters.addWidget(b)
         self._ed_btns["all"].setChecked(True)
         top_filters.addStretch(1)
 
-        self.refresh_btn = QPushButton("↻  Refresh index")
+        self.refresh_btn = QPushButton("↻  " + tr("Refresh index"))
         self.refresh_btn.setObjectName("GhostSmall")
         self.refresh_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_btn.setFixedHeight(28)
-        self.refresh_btn.setToolTip("Re-check Microsoft's build catalogue past the 12-hour cache")
         self.refresh_btn.clicked.connect(self._refresh_index)
         top_filters.addWidget(self.refresh_btn)
         body.addLayout(top_filters)
 
         self.search = QLineEdit()
         self.search.setFixedHeight(36)
-        self.search.setPlaceholderText("Filter version number (e.g. 26.60, 1.21)…")
+        self.search.setPlaceholderText(tr("Filter version number (e.g. 26.60, 1.21)…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         body.addWidget(self.search)
@@ -175,7 +176,7 @@ class NewInstallationDialog(QDialog):
         foot = QHBoxLayout()
         foot.setSpacing(10)
         foot.addStretch(1)
-        cancel_b = QPushButton("Cancel")
+        cancel_b = QPushButton(tr("Cancel"))
         cancel_b.setObjectName("Ghost")
         cancel_b.setCursor(Qt.PointingHandCursor)
         cancel_b.setFixedSize(96, 34)
@@ -183,7 +184,7 @@ class NewInstallationDialog(QDialog):
         cancel_b.clicked.connect(self.reject)
         foot.addWidget(cancel_b)
 
-        self.install_btn = QPushButton("Install")
+        self.install_btn = QPushButton(tr("Install"))
         self.install_btn.setObjectName("Primary")
         self.install_btn.setCursor(Qt.PointingHandCursor)
         self.install_btn.setFixedSize(112, 34)
@@ -202,7 +203,7 @@ class NewInstallationDialog(QDialog):
 
     def _refresh_index(self):
         self.refresh_btn.setEnabled(False)
-        self.note_lbl.setText("Refreshing Microsoft's build index…")
+        self.note_lbl.setText(tr("Refreshing Microsoft's build index…"))
 
         def _after():
             try:
@@ -228,9 +229,14 @@ class NewInstallationDialog(QDialog):
             if self._edition_filter != "all" and ed_id != self._edition_filter:
                 continue
             is_beta = bool(ver.get("beta")) or ed_id == "preview"
-            sub = "Minecraft Preview" if is_beta else (
-                ed.get("name") if isinstance(ed, dict) else "Minecraft Bedrock Edition"
-            )
+            if is_beta:
+                sub = tr("Preview")
+            elif ed_id == "release":
+                sub = tr("Stable")
+            elif isinstance(ed, dict) and ed.get("name"):
+                sub = ed["name"]
+            else:
+                sub = tr("Stable")
             it = QListWidgetItem(lab)
             it.setData(_CatalogueVersionDelegate.ROLE_PREVIEW, is_beta)
             it.setData(_CatalogueVersionDelegate.ROLE_INSTALLED, lab in installed)
@@ -240,9 +246,9 @@ class NewInstallationDialog(QDialog):
             self._rows.append((lab, ver))
 
         if not self._rows:
-            self.note_lbl.setText("No online versions loaded yet — check your connection or click Refresh index.")
+            self.note_lbl.setText(tr("No online versions loaded yet — check your connection or click Refresh index."))
         else:
-            self.note_lbl.setText(f"{len(self._rows)} builds available.")
+            self.note_lbl.setText(tr("{count} builds available.", count=len(self._rows)))
         self._apply_filter()
 
     def _apply_filter(self):
@@ -266,7 +272,7 @@ class NewInstallationDialog(QDialog):
             self.install_btn.setEnabled(False)
             return
         already = bool(current.data(_CatalogueVersionDelegate.ROLE_INSTALLED))
-        self.install_btn.setText("Select" if already else "Install")
+        self.install_btn.setText(tr("Select") if already else tr("Install"))
         self.install_btn.setEnabled(True)
 
     def _confirm(self):
@@ -305,15 +311,15 @@ class InstallationsPage(QWidget):
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(3)
-        page_title = QLabel("Installations")
+        page_title = QLabel(tr("Installations"))
         page_title.setObjectName("Title")
         title_col.addWidget(page_title)
-        sub = QLabel("Manage downloaded Minecraft versions, install new builds, and restore world backups.")
+        sub = QLabel(tr("Manage downloaded Minecraft versions, install new builds, and restore world backups."))
         sub.setObjectName("Muted")
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
 
-        self.new_install_btn = QPushButton("+  New installation")
+        self.new_install_btn = QPushButton("+  " + tr("New installation"))
         self.new_install_btn.setObjectName("Primary")
         self.new_install_btn.setCursor(Qt.PointingHandCursor)
         self.new_install_btn.setFixedHeight(34)
@@ -321,7 +327,7 @@ class InstallationsPage(QWidget):
         self.new_install_btn.clicked.connect(self.open_new_install_dialog)
         head.addWidget(self.new_install_btn)
 
-        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn = QPushButton(tr("Refresh"))
         self.refresh_btn.setObjectName("Ghost")
         self.refresh_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_btn.setFixedHeight(34)
@@ -344,7 +350,7 @@ class InstallationsPage(QWidget):
         self.install_progress.setFixedHeight(8)
         self.install_progress.setTextVisible(False)
         ib.addWidget(self.install_progress)
-        self.cancel_install_btn = QPushButton("Cancel")
+        self.cancel_install_btn = QPushButton(tr("Cancel"))
         self.cancel_install_btn.setObjectName("DangerSmall")
         self.cancel_install_btn.setCursor(Qt.PointingHandCursor)
         self.cancel_install_btn.setFixedHeight(28)
@@ -362,7 +368,7 @@ class InstallationsPage(QWidget):
 
         # Search filter
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Filter installed versions…")
+        self.search.setPlaceholderText(tr("Filter installed versions…"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedHeight(36)
         self.search.setMaximumWidth(360)
@@ -371,11 +377,11 @@ class InstallationsPage(QWidget):
 
         # Section 1: Installed builds (crisp matte Ore-UI rows, no divider clutter)
         sec_head = QHBoxLayout()
-        t1 = QLabel("INSTALLED VERSIONS")
+        t1 = QLabel(tr("INSTALLED VERSIONS"))
         t1.setObjectName("SectionTitle")
         sec_head.addWidget(t1)
         sec_head.addStretch(1)
-        self.summary_label = QLabel("Scanning installed versions…")
+        self.summary_label = QLabel(tr("Scanning installed versions…"))
         self.summary_label.setObjectName("Muted")
         sec_head.addWidget(self.summary_label)
         bv.addLayout(sec_head)
@@ -390,11 +396,11 @@ class InstallationsPage(QWidget):
 
         # Section 2: World Backups (separated by clean spacing, no redundant divider)
         b_head = QHBoxLayout()
-        t2 = QLabel("WORLD BACKUPS")
+        t2 = QLabel(tr("WORLD BACKUPS"))
         t2.setObjectName("SectionTitle")
         b_head.addWidget(t2)
         b_head.addStretch(1)
-        self.backups_summary = QLabel("Reading backups…")
+        self.backups_summary = QLabel(tr("Reading backups…"))
         self.backups_summary.setObjectName("Muted")
         b_head.addWidget(self.backups_summary)
         bv.addLayout(b_head)
@@ -406,19 +412,18 @@ class InstallationsPage(QWidget):
 
         b_actions = QHBoxLayout()
         b_actions.setSpacing(10)
-        copy_btn = QPushButton("Copy worlds to Preview")
+        copy_btn = QPushButton(tr("Copy worlds to Preview"))
         copy_btn.setObjectName("Ghost")
         copy_btn.setCursor(Qt.PointingHandCursor)
         copy_btn.setFixedHeight(32)
         copy_btn.setStyleSheet("padding: 0px 14px;")
         copy_btn.clicked.connect(self.win._copy_to_preview)
         b_actions.addWidget(copy_btn)
-        open_btn = QPushButton("Open backups folder")
+        open_btn = QPushButton(tr("Open backups folder"))
         open_btn.setObjectName("Ghost")
         open_btn.setCursor(Qt.PointingHandCursor)
         open_btn.setFixedHeight(32)
         open_btn.setStyleSheet("padding: 0px 14px;")
-        open_btn.setToolTip(str(saves.BACKUPS))
         open_btn.clicked.connect(self.win._open_backups)
         b_actions.addWidget(open_btn)
         b_actions.addStretch(1)
@@ -512,7 +517,10 @@ class InstallationsPage(QWidget):
             for _ in range(2):
                 self.rows_layout.addWidget(OreSkeletonRow(theme=self.win.theme))
         self.win.refresh_builds()
-        self.win.refresh_backups()
+        if hasattr(self.win, "refresh_backups_async"):
+            self.win.refresh_backups_async()
+        else:
+            self.win.refresh_backups()
 
     def set_builds(self, builds: list[dict], summary: str):
         self._all_builds = list(builds or [])
@@ -536,8 +544,8 @@ class InstallationsPage(QWidget):
         ]
         if not shown:
             empty = QLabel(
-                "No installed builds match your search."
-                if q else "No Minecraft builds installed yet — click \"+ New installation\" above to download one."
+                tr("No installed builds match your search.")
+                if q else tr("No Minecraft builds installed yet — click \"+ New installation\" above to download one.")
             )
             empty.setObjectName("Sub")
             empty.setContentsMargins(0, 14, 0, 14)
@@ -573,7 +581,7 @@ class InstallationsPage(QWidget):
         meta.addWidget(sub)
         h.addLayout(meta, 1)
 
-        play_b = QPushButton("Play")
+        play_b = QPushButton(tr("Play"))
         play_b.setObjectName("Primary")
         play_b.setCursor(Qt.PointingHandCursor)
         play_b.setFixedSize(78, 32)
@@ -581,7 +589,7 @@ class InstallationsPage(QWidget):
         play_b.clicked.connect(lambda _=False, b=build: self._play_build(b))
         h.addWidget(play_b)
 
-        folder_b = QPushButton("Folder")
+        folder_b = QPushButton(tr("Folder"))
         folder_b.setObjectName("Ghost")
         folder_b.setCursor(Qt.PointingHandCursor)
         folder_b.setFixedHeight(32)
@@ -589,7 +597,7 @@ class InstallationsPage(QWidget):
         folder_b.clicked.connect(lambda _=False, b=build: self.win._open_folder(b["path"]))
         h.addWidget(folder_b)
 
-        rm_b = QPushButton("Remove")
+        rm_b = QPushButton(tr("Remove"))
         rm_b.setObjectName("DangerSmall")
         rm_b.setCursor(Qt.PointingHandCursor)
         rm_b.setFixedHeight(32)
@@ -609,8 +617,8 @@ class InstallationsPage(QWidget):
     def set_backups(self, backups: list, summary: str):
         self._clear_layout(self.backups_layout)
         if not backups:
-            self.backups_summary.setText("0 backups")
-            empty = QLabel("No backups yet — worlds are backed up automatically before switching versions.")
+            self.backups_summary.setText(tr("0 backups"))
+            empty = QLabel(tr("No backups yet — worlds are backed up automatically before switching versions."))
             empty.setObjectName("Muted")
             self.backups_layout.addWidget(empty)
             return

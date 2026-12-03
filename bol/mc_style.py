@@ -8,23 +8,26 @@ reserved for the 3D PLAY button and animated title splash text.
 
 from __future__ import annotations
 
+import html
 import math
 from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, Qt, QTimer,
-    QVariantAnimation, Signal,
+    QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize,
+    Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontDatabase, QLinearGradient, QPainter, QPen, QPixmap,
-    QRadialGradient,
+    QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPen,
+    QPixmap, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizeGrip, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QTabBar, QTabWidget, QToolTip, QVBoxLayout, QWidget,
 )
+
+from .i18n import tr
 
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
@@ -301,23 +304,25 @@ _BE_PREVIEW_8X8 = (
     ("#66412c", "#805539", "#998f8b", "#805539", "#805539", "#976746", "#66412c", "#ad7a54"),
 )
 
-_CHEST_8X8 = (
-    "oooooooo",
-    "oWWWWWWo",
-    "owwwwwwo",
-    "oooooooo",
-    "ooowLwoo",
-    "oWWLLWWo",
-    "owwwwwwo",
-    "oooooooo",
+# Exact 14x14 front-face pixel matrix composited from official Mojang Bedrock
+# texture (Mojang/bedrock-samples: textures/entity/chest/normal.png):
+# lid front (14,14,14x5) + base front (14,34,14x9) + 2x4 iron latch at (6..7, 3..6).
+_CHEST_14X14 = (
+    ("#463e32", "#413b2f", "#413b2f", "#413b2f", "#463e32", "#463e32", "#453d31", "#413b2f", "#463e32", "#463e32", "#463e32", "#463e32", "#463e32", "#332e25"),
+    ("#463e32", "#ab792d", "#8f691d", "#8f691d", "#8f691d", "#a47227", "#855c1f", "#8b6224", "#ab792d", "#ab792d", "#a47227", "#a76e1f", "#ab792d", "#28241d"),
+    ("#443c30", "#a26b23", "#a76e1f", "#a76e1f", "#a76e1f", "#885919", "#543e16", "#543e16", "#885919", "#a26b23", "#a26b23", "#a26b23", "#a76e1f", "#2a251d"),
+    ("#463e32", "#7f5f22", "#7f5f22", "#7f5f22", "#956c2e", "#795825", "#cdcdcd", "#a5a5a5", "#543e16", "#7f5f22", "#926323", "#90662a", "#90662a", "#2b261f"),
+    ("#413b2f", "#332e25", "#363026", "#363026", "#363026", "#2c271f", "#c2c2c2", "#868686", "#2c271e", "#363026", "#363026", "#332e25", "#332e25", "#1f1c17"),
+    ("#463e32", "#775a30", "#73562e", "#775a30", "#775a30", "#614927", "#a5a5a5", "#767676", "#45351a", "#755429", "#775a30", "#775a30", "#775a30", "#2b261f"),
+    ("#453c2f", "#926323", "#8e6126", "#8e6126", "#8e6126", "#734f1e", "#919191", "#767676", "#77501c", "#8e6126", "#8e6126", "#8e6126", "#825b26", "#2a251d"),
+    ("#463e32", "#ab792d", "#ab792d", "#ab792d", "#a76e1f", "#8f691d", "#ab792d", "#ab792d", "#a47227", "#a47227", "#a47227", "#ab792d", "#956c2e", "#28241d"),
+    ("#413b2f", "#8f691d", "#8f691d", "#8f691d", "#ab792d", "#a47227", "#a47227", "#8f691d", "#8f691d", "#8f691d", "#a76e1f", "#ab792d", "#7f5f22", "#28241d"),
+    ("#463e32", "#a47227", "#a47227", "#ab792d", "#ab792d", "#8f691d", "#8f691d", "#8f691d", "#8f691d", "#a47227", "#a47227", "#a47227", "#90662a", "#28241d"),
+    ("#453c2f", "#a26b23", "#a76e1f", "#a26b23", "#a26b23", "#a26b23", "#a76e1f", "#a76e1f", "#a76e1f", "#a76e1f", "#a76e1f", "#a26b23", "#8e6126", "#2a251d"),
+    ("#463e32", "#ab792d", "#ab792d", "#ab792d", "#8f691d", "#ab792d", "#8f691d", "#8f691d", "#8f691d", "#8f691d", "#8f691d", "#a47227", "#956c2e", "#2b261f"),
+    ("#463e32", "#956c2e", "#7f5f22", "#7f5f22", "#956c2e", "#956c2e", "#7f5f22", "#956c2e", "#956c2e", "#7f5f22", "#90662a", "#956c2e", "#84622f", "#2b261f"),
+    ("#2a251d", "#2a251d", "#2c251d", "#2a251e", "#2a251e", "#2c251d", "#2a251e", "#2a251d", "#2a251d", "#2a251d", "#2a251e", "#27231e", "#2a251e", "#211d17"),
 )
-
-_CHEST_PALETTE = {
-    "o": "#14100b",
-    "W": "#c88838",
-    "w": "#9e6624",
-    "L": "#e4e7ec",
-}
 
 _PIXEL_ICON_CACHE: dict[tuple, QPixmap] = {}
 
@@ -372,20 +377,21 @@ def draw_pixel_block(p: QPainter, x: int, y: int, size: int, preview: bool = Fal
     p.drawPixmap(x, y, make_block_pixmap(size, preview=preview))
 
 
-def make_chest_pixmap(size: int = 24) -> QPixmap:
-    key = ("chest", size)
+def make_chest_pixmap(size: int = 28) -> QPixmap:
+    """Official 14x14 Minecraft Chest front texture (crisp nearest-neighbour)."""
+    key = ("chest_14", size)
     cached = _PIXEL_ICON_CACHE.get(key)
     if cached is not None:
         return cached
-    grid = QPixmap(8, 8)
+    grid = QPixmap(14, 14)
     grid.fill(Qt.transparent)
     gp = QPainter(grid)
     gp.setRenderHint(QPainter.Antialiasing, False)
-    for ry, row in enumerate(_CHEST_8X8):
-        for rx, k in enumerate(row):
-            gp.fillRect(rx, ry, 1, 1, QColor(_CHEST_PALETTE[k]))
+    for ry, row in enumerate(_CHEST_14X14):
+        for rx, hex_col in enumerate(row):
+            gp.fillRect(rx, ry, 1, 1, QColor(hex_col))
     gp.end()
-    pm = grid.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
+    pm = grid.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
     _PIXEL_ICON_CACHE[key] = pm
     return pm
 
@@ -457,28 +463,63 @@ def make_steve_pixmap(size: int = 30) -> QPixmap:
 
 
 class McAvatarBadge(QWidget):
-    """Official 8x8 Steve head with a crisp corner account-status square."""
+    """Square Ore-UI account avatar (0px radius, no box-in-box overlay).
+
+    Shows the cached Xbox Live Gamerpic when signed in, falling back cleanly
+    to the 8x8 Steve head when signed out or before the avatar finishes loading.
+    """
 
     def __init__(self, size: int = 32, parent=None):
         super().__init__(parent)
         self.setFixedSize(size, size)
-        self._dot_color = "#7a7a7a"
+        self._pixmap: Optional[QPixmap] = None
+        self._scaled_cache: tuple[int, int, float, QPixmap] | None = None
 
-    def set_dot_color(self, color: str):
-        self._dot_color = color
+    def set_dot_color(self, _color: str):
+        """Legacy no-op: status indicator sits inline beside the status text
+        instead of overlapping the avatar as a nested box."""
+
+    def set_pixmap(self, pixmap: Optional[QPixmap]):
+        if pixmap is not None and pixmap.isNull():
+            pixmap = None
+        if pixmap is self._pixmap:
+            return
+        self._pixmap = pixmap
+        self._scaled_cache = None
         self.update()
+
+    def _scaled_avatar(self) -> Optional[QPixmap]:
+        if self._pixmap is None or self._pixmap.isNull():
+            return None
+        w, h = self.width(), self.height()
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        if (self._scaled_cache is not None
+                and self._scaled_cache[0] == w
+                and self._scaled_cache[1] == h
+                and abs(self._scaled_cache[2] - dpr) < 0.01):
+            return self._scaled_cache[3]
+        pw = max(1, int(round(w * dpr)))
+        ph = max(1, int(round(h * dpr)))
+        scaled = self._pixmap.scaled(
+            pw, ph, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        # Center-crop to an exact square matching the widget
+        cx = max(0, (scaled.width() - pw) // 2)
+        cy = max(0, (scaled.height() - ph) // 2)
+        cropped = scaled.copy(cx, cy, pw, ph)
+        cropped.setDevicePixelRatio(dpr)
+        self._scaled_cache = (w, h, dpr, cropped)
+        return cropped
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, False)
-        s = self.width() - 2
-        p.drawPixmap(0, 0, make_steve_pixmap(s))
-        bs = 10
-        bx, by = self.width() - bs, self.height() - bs
-        p.setBrush(QColor("#0a0a0a"))
-        p.drawRect(bx - 1, by - 1, bs + 1, bs + 1)
-        p.setBrush(QColor(self._dot_color))
-        p.drawRect(bx + 1, by + 1, bs - 3, bs - 3)
+        pix = self._scaled_avatar()
+        if pix is not None:
+            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            p.drawPixmap(0, 0, pix)
+        else:
+            p.setRenderHint(QPainter.Antialiasing, False)
+            p.drawPixmap(0, 0, make_steve_pixmap(self.width()))
+        p.end()
 
 
 def _draw_rail_glyph(p: QPainter, rect: QRect, kind: str, color: QColor):
@@ -549,7 +590,8 @@ class McChevron(QWidget):
 
 def _paint_dock_control(p: QPainter, rect: QRect, theme, *,
                         hover_t: float = 0.0, pressed: bool = False,
-                        active: bool = False, accent_bar: bool = False):
+                        active: bool = False, accent_bar: bool = False,
+                        open_state: bool = False):
     """Tactile single-border Ore-UI control for the PlayBar (strong visual hierarchy, zero box-in-box)."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing, False)
@@ -561,8 +603,10 @@ def _paint_dock_control(p: QPainter, rect: QRect, theme, *,
         p.restore()
         return
 
-    # 1px crisp outer frame (dark at rest, subtly lifted on hover, accent when active)
-    if active:
+    # 1px crisp outer frame (matches connected Popup border when open_state=True)
+    if open_state:
+        outer = QColor("#484848" if dark else "#a0a0a0")
+    elif active:
         outer = accent
     elif hover_t > 0.05:
         outer = _lerp_color(QColor("#0a0a0a" if dark else "#888888"),
@@ -576,7 +620,12 @@ def _paint_dock_control(p: QPainter, rect: QRect, theme, *,
 
     # Interior matte stone face (distinct elevation above the #1b1b1b PlayBar)
     ix, iy, iw, ih = rect.x() + 1, rect.y() + 1, w - 2, h - 2
-    if pressed or active:
+    if open_state:
+        face = QColor("#2a2a2a" if dark else "#e4e4e4")
+        hi_top = None
+        skirt = QColor("#151515" if dark else "#b5b5b5")
+        skirt_h = 2
+    elif pressed or active:
         face = QColor("#252525" if dark else "#d2d2d2")
         hi_top = QColor("#2c2c2c" if dark else "#c4c4c4")
         skirt = QColor("#141414" if dark else "#b0b0b0")
@@ -592,9 +641,10 @@ def _paint_dock_control(p: QPainter, rect: QRect, theme, *,
     p.setBrush(face)
     p.drawRect(ix, iy, iw, ih)
 
-    # Subtle 1px inner top highlight & 3px bottom 3D skirt for real tactile depth
-    p.setBrush(hi_top)
-    p.drawRect(ix, iy, iw, 1)
+    # Subtle 1px inner top highlight & bottom 3D skirt for real tactile depth
+    if hi_top is not None:
+        p.setBrush(hi_top)
+        p.drawRect(ix, iy, iw, 1)
     p.setBrush(skirt)
     p.drawRect(ix, iy + ih - skirt_h, iw, skirt_h)
 
@@ -610,8 +660,49 @@ def _paint_dock_control(p: QPainter, rect: QRect, theme, *,
     p.restore()
 
 
+class _InstantPressFilter(QObject):
+    """Triggers non-drag, non-destructive QAbstractButton interactions
+    immediately on left mouse press (pointerdown) instead of waiting for mouse
+    release, eliminating ~90ms click latency while swallowing the paired release."""
+
+    def __init__(self, button):
+        super().__init__(button)
+        self._btn = button
+        self._handled = False
+
+    def eventFilter(self, obj, event):
+        if obj is not self._btn:
+            return False
+        etype = event.type()
+        if etype in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) \
+                and event.button() == Qt.LeftButton:
+            if not self._btn.isEnabled():
+                return False
+            self._handled = True
+            self._btn.click()
+            return True
+        if etype == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            if self._handled:
+                self._handled = False
+                return True
+        return False
+
+
+def make_instant_press(button):
+    """Enable instant pointerdown response on a non-drag, non-destructive button."""
+    if getattr(button, "_ore_instant_press", None) is None:
+        flt = _InstantPressFilter(button)
+        button.installEventFilter(flt)
+        button._ore_instant_press = flt
+    return button
+
+
 class McClickableBox(_HoverAnimMixin, QFrame):
-    """Crisp Ore-UI box (stacked rail tile when subtle=True, tactile dock control when flat=True, oblique 3D button otherwise)."""
+    """Crisp Ore-UI box (stacked rail tile when subtle=True, tactile dock control when flat=True, oblique 3D button otherwise).
+
+    Triggers immediately on left-button press (pointerdown) for instant popup/menu
+    opening without latching depressed state when a Qt.Popup grabs the pointer.
+    """
     clicked = Signal()
 
     def __init__(self, theme, parent=None, subtle: bool = False,
@@ -622,6 +713,7 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         self._flat = flat
         self._accent_bar = accent_bar
         self._pressed = False
+        self._open_state = False
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self._init_hover_anim(150)
@@ -630,20 +722,25 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         self._theme = theme
         self.update()
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._pressed = True
+    def set_open_state(self, is_open: bool):
+        if self._open_state != bool(is_open):
+            self._open_state = bool(is_open)
             self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isEnabled():
+            self._pressed = False
+            self.update()
+            self.clicked.emit()
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton and self._pressed:
-            self._pressed = False
-            self.update()
-            if self.rect().contains(event.position().toPoint()):
-                self.clicked.emit()
+        if event.button() == Qt.LeftButton:
+            if self._pressed:
+                self._pressed = False
+                self.update()
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -662,7 +759,8 @@ class McClickableBox(_HoverAnimMixin, QFrame):
             _paint_dock_control(p, self.rect(), t,
                                 hover_t=self._hover_t,
                                 pressed=self._pressed,
-                                accent_bar=self._accent_bar)
+                                accent_bar=self._accent_bar,
+                                open_state=self._open_state)
         elif self._subtle:
             _paint_rail_tile(p, self.rect(), t,
                              selected=False, hover_t=self._hover_t,
@@ -680,12 +778,35 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         self._edition_title = edition_title
         self._preview = preview
         self._theme = theme
+        self._bar_t = 0.0
         self.setText("Preview" if preview else "Stable")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setFixedHeight(58)
         self._init_hover_anim(150)
+
+        self._bar_anim = QVariantAnimation(self)
+        self._bar_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._bar_anim.valueChanged.connect(self._on_bar_tick)
+        self.toggled.connect(self._animate_bar)
+        make_instant_press(self)
+
+    def _on_bar_tick(self, value):
+        self._bar_t = float(value)
+        self.update()
+
+    def _animate_bar(self, active: bool):
+        target = 1.0 if active else 0.0
+        self._bar_anim.stop()
+        if not self.isVisible():
+            self._bar_t = target
+            self.update()
+            return
+        self._bar_anim.setDuration(190 if active else 120)
+        self._bar_anim.setStartValue(0.0 if active else self._bar_t)
+        self._bar_anim.setEndValue(target)
+        self._bar_anim.start()
 
     def set_theme(self, theme):
         self._theme = theme
@@ -700,11 +821,13 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
                          selected=checked, hover_t=self._hover_t,
                          pressed=self.isDown())
 
-        if checked:
-            p.setPen(Qt.NoPen)
+        if self._bar_t > 0.01:
+            full_h = max(8, self.height() - 22)
+            bar_h = max(2, int(round(full_h * self._bar_t)))
+            by = (self.height() - bar_h) // 2
             bar_col = QColor("#f5c84c" if self._preview else "#ffffff") if t.dark else QColor(t.accent)
-            p.setBrush(bar_col)
-            p.drawRect(0, 11, 4, self.height() - 22)
+            p.setRenderHint(QPainter.Antialiasing, False)
+            p.fillRect(0, by, 4, bar_h, bar_col)
 
         draw_pixel_block(p, 12, (self.height() - 26) // 2, 26, preview=self._preview)
 
@@ -735,11 +858,34 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
         self._glyph = glyph
         self._theme = theme
         self._active_page = False
+        self._bar_t = 0.0
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setFixedHeight(46)
         self._init_hover_anim(150)
+
+        self._bar_anim = QVariantAnimation(self)
+        self._bar_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._bar_anim.valueChanged.connect(self._on_bar_tick)
+        self.toggled.connect(self._animate_bar)
+        make_instant_press(self)
+
+    def _on_bar_tick(self, value):
+        self._bar_t = float(value)
+        self.update()
+
+    def _animate_bar(self, active: bool):
+        target = 1.0 if active else 0.0
+        self._bar_anim.stop()
+        if not self.isVisible():
+            self._bar_t = target
+            self.update()
+            return
+        self._bar_anim.setDuration(190 if active else 120)
+        self._bar_anim.setStartValue(0.0 if active else self._bar_t)
+        self._bar_anim.setEndValue(target)
+        self._bar_anim.start()
 
     def set_theme(self, theme):
         self._theme = theme
@@ -749,6 +895,11 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
         self._active_page = bool(active)
         if self.isChecked() != self._active_page:
             self.setChecked(self._active_page)
+        else:
+            if self._active_page and self._bar_t < 0.01 and self._bar_anim.state() != QVariantAnimation.Running:
+                self._animate_bar(True)
+            elif not self._active_page and self._bar_t > 0.01 and self._bar_anim.state() != QVariantAnimation.Running:
+                self._animate_bar(False)
         self.update()
 
     def paintEvent(self, _event):
@@ -760,10 +911,12 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
                          selected=active, hover_t=self._hover_t,
                          pressed=self.isDown())
 
-        if active:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(t.fg))
-            p.drawRect(0, 9, 4, self.height() - 18)
+        if self._bar_t > 0.01:
+            full_h = max(8, self.height() - 18)
+            bar_h = max(2, int(round(full_h * self._bar_t)))
+            by = (self.height() - bar_h) // 2
+            p.setRenderHint(QPainter.Antialiasing, False)
+            p.fillRect(0, by, 4, bar_h, QColor(t.fg))
 
         fg = _lerp_color(QColor("#d4d2cf" if t.dark else t.sub),
                          QColor(t.fg), 1.0 if active else self._hover_t)
@@ -790,9 +943,8 @@ class McIconToggleButton(_HoverAnimMixin, QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setFixedSize(48, 48)
-        if tip:
-            self.setToolTip(tip)
         self._init_hover_anim(150)
+        make_instant_press(self)
 
     def set_theme(self, theme):
         self._theme = theme
@@ -824,12 +976,14 @@ class McIconToggleButton(_HoverAnimMixin, QPushButton):
 
 
 class McHeaderTab(_HoverAnimMixin, QPushButton):
-    """Official-launcher top sub-navigation tab with smooth hover glow."""
+    """Official-launcher top sub-navigation tab with smooth hover glow and
+    center-outward expanding Ore-UI active underline."""
 
     def __init__(self, text: str, theme, parent=None):
         super().__init__(text, parent)
         self._theme = theme
         self._current = False
+        self._bar_t = 0.0
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
@@ -840,6 +994,28 @@ class McHeaderTab(_HoverAnimMixin, QPushButton):
         self.setMinimumWidth(fm_w + 16)
         self._init_hover_anim(140)
 
+        self._bar_anim = QVariantAnimation(self)
+        self._bar_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._bar_anim.valueChanged.connect(self._on_bar_tick)
+        self.toggled.connect(self._animate_bar)
+        make_instant_press(self)
+
+    def _on_bar_tick(self, value):
+        self._bar_t = float(value)
+        self.update()
+
+    def _animate_bar(self, active: bool):
+        target = 1.0 if active else 0.0
+        self._bar_anim.stop()
+        if not self.isVisible():
+            self._bar_t = target
+            self.update()
+            return
+        self._bar_anim.setDuration(190 if active else 120)
+        self._bar_anim.setStartValue(0.0 if active else self._bar_t)
+        self._bar_anim.setEndValue(target)
+        self._bar_anim.start()
+
     def set_theme(self, theme):
         self._theme = theme
         self.update()
@@ -848,6 +1024,12 @@ class McHeaderTab(_HoverAnimMixin, QPushButton):
         self._current = bool(current)
         if self.isChecked() != self._current:
             self.setChecked(self._current)
+        else:
+            # Ensure initial non-toggled state syncs cleanly
+            if self._current and self._bar_t < 0.01 and self._bar_anim.state() != QVariantAnimation.Running:
+                self._animate_bar(True)
+            elif not self._current and self._bar_t > 0.01 and self._bar_anim.state() != QVariantAnimation.Running:
+                self._animate_bar(False)
         self.update()
 
     def paintEvent(self, _event):
@@ -866,12 +1048,109 @@ class McHeaderTab(_HoverAnimMixin, QPushButton):
         p.setPen(_lerp_color(idle_col, QColor(t.fg), 1.0 if active else self._hover_t))
         p.drawText(self.rect().adjusted(0, 0, 0, -4), Qt.AlignCenter, self.text())
 
-        if active:
-            bar_w = min(30, max(18, self.width() - 16))
+        if self._bar_t > 0.01:
+            full_w = max(20, self.width() - 12)
+            bar_w = max(2, int(round(full_w * self._bar_t)))
             bx = (self.width() - bar_w) // 2
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(t.accent))
-            p.drawRect(bx, self.height() - 3, bar_w, 3)
+            p.setRenderHint(QPainter.Antialiasing, False)
+            p.fillRect(bx, self.height() - 3, bar_w, 3, QColor(t.accent))
+
+
+class OreTabBar(QTabBar):
+    """Pure Ore-UI QTabBar (no Fusion white base-line artifacts) with
+    center-outward expanding green active underline."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDrawBase(False)
+        self.setExpanding(False)
+        self.setUsesScrollButtons(False)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WA_Hover, True)
+        self._hover_idx = -1
+        self._bar_t = 1.0
+        self._bar_anim = QVariantAnimation(self)
+        self._bar_anim.setDuration(190)
+        self._bar_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._bar_anim.valueChanged.connect(self._on_bar_tick)
+        self.currentChanged.connect(self._on_tab_changed)
+
+    def tabSizeHint(self, index: int) -> QSize:
+        f = ui_font(self.font(), 13, bold=True)
+        fm = QFontMetrics(f)
+        w = max(64, fm.horizontalAdvance(self.tabText(index)) + 34)
+        return QSize(w, 38)
+
+    def _on_bar_tick(self, value):
+        self._bar_t = float(value)
+        self.update()
+
+    def _on_tab_changed(self, _index: int):
+        self._bar_anim.stop()
+        if not self.isVisible():
+            self._bar_t = 1.0
+            self.update()
+            return
+        self._bar_t = 0.0
+        self._bar_anim.setStartValue(0.0)
+        self._bar_anim.setEndValue(1.0)
+        self._bar_anim.start()
+
+    def mouseMoveEvent(self, event):
+        idx = self.tabAt(event.position().toPoint())
+        if idx != self._hover_idx:
+            self._hover_idx = idx
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if self._hover_idx != -1:
+            self._hover_idx = -1
+            self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        theme = _resolve_theme(self)
+        fg_col = QColor(getattr(theme, "fg", "#f2f2f2"))
+        sub_col = QColor(getattr(theme, "sub", "#a0a0a0"))
+        hov_bg = QColor(getattr(theme, "card2", "#2c2c2c"))
+        accent = QColor(getattr(theme, "accent", "#3c8527"))
+
+        cur = self.currentIndex()
+        f_bold = ui_font(self.font(), 13, bold=True)
+        p.setFont(f_bold)
+
+        for i in range(self.count()):
+            r = self.tabRect(i)
+            if r.isNull() or r.width() <= 0:
+                continue
+            is_cur = (i == cur)
+            is_hov = (i == self._hover_idx)
+            if is_hov and not is_cur:
+                p.fillRect(r, hov_bg)
+            p.setPen(fg_col if (is_cur or is_hov) else sub_col)
+            p.drawText(r.adjusted(0, 0, 0, -2), Qt.AlignCenter, self.tabText(i))
+
+        if cur >= 0 and self._bar_t > 0.01:
+            rect = self.tabRect(cur)
+            if not rect.isNull() and rect.width() > 0:
+                bar_w = max(2, int(round(rect.width() * self._bar_t)))
+                bx = rect.left() + (rect.width() - bar_w) // 2
+                p.setRenderHint(QPainter.Antialiasing, False)
+                p.fillRect(bx, rect.bottom() - 2, bar_w, 3, accent)
+        p.end()
+
+
+class OreTabWidget(QTabWidget):
+    """Drop-in QTabWidget using OreTabBar for smooth center-outward tab underline animation."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setProperty("oreAnim", True)
+        self.setTabBar(OreTabBar(self))
 
 
 class McPlayButton(_HoverAnimMixin, QPushButton):
@@ -891,8 +1170,6 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setStyleSheet("background: transparent; border: none;")
-        if tip:
-            self.setToolTip(tip)
         self._init_hover_anim(140)
 
     def set_theme(self, theme):
@@ -984,12 +1261,16 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         p.setBrush(lo_bot)
         p.drawRect(ix, iy + ih - bevel_bot, iw, bevel_bot)
 
-        # Crisp Minecraft Default pixel label + solid downward pixel shadow
+        # Crisp label + solid downward pixel shadow (Minecraft pixel TTF for ASCII, bold UI sans for CJK/Cyrillic)
         label = (self.text()
                  .replace("▶", "").replace("■", "").replace("⏹", "")
                  .strip() or self.text())
-        f = mc_font(self.font(), 22, bold=True)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
+        if label.isascii():
+            f = mc_font(self.font(), 22, bold=True)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
+        else:
+            f = ui_font(self.font(), 19, bold=True)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 0.8)
         p.setFont(f)
 
         text_rect = QRect(ix, iy + 1, iw, ih - bevel_bot)
@@ -1025,6 +1306,11 @@ class MinecraftStage(QFrame):
     def set_backdrop_pixmap(self, pixmap: Optional[QPixmap]):
         if pixmap is not None and pixmap.isNull():
             pixmap = None
+        if pixmap is self._art_pixmap or (
+            pixmap is not None and self._art_pixmap is not None
+            and pixmap.cacheKey() == self._art_pixmap.cacheKey()
+        ):
+            return
         self._art_pixmap = pixmap
         self._art_cache = None
         self._art_cache_key = None
@@ -1597,7 +1883,6 @@ class _OreTitleCloseButton(_HoverAnimMixin, QPushButton):
         self.setFixedSize(40, 38)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
-        self.setToolTip("Close")
         self._init_hover_anim(140)
 
     def paintEvent(self, _event):
@@ -2000,7 +2285,7 @@ class OreMessageBox(QDialog):
 
         # Integrated seamless title strip (same unified matte surface, still draggable)
         self.title_bar = OreDialogTitleBar(
-            title or "Notice", self._theme, integrated=True, parent=frame
+            title or tr("Notice"), self._theme, integrated=True, parent=frame
         )
         self.title_bar.close_requested.connect(self._on_close_x)
         shell.addWidget(self.title_bar)
@@ -2067,7 +2352,7 @@ class OreMessageBox(QDialog):
                 QMessageBox.Critical: red,
                 QMessageBox.Question: blue,
             }.get(self._icon, getattr(t, "sub", "#b0b0b0"))
-            self._kind_lbl.setText(self._KIND_LABELS[self._icon])
+            self._kind_lbl.setText(tr(self._KIND_LABELS[self._icon]))
             self._kind_lbl.setStyleSheet(
                 f"color: {color}; font-size: 11px; font-weight: 700; letter-spacing: 0.8px;"
             )
@@ -2139,11 +2424,11 @@ class OreMessageBox(QDialog):
         self._std_btns.clear()
         # Reject/Cancel on left, Primary/Accept on right (Ore-UI convention)
         ordered = (
-            (QMessageBox.Cancel, "Cancel", QMessageBox.RejectRole),
-            (QMessageBox.No, "No", QMessageBox.RejectRole),
-            (QMessageBox.Close, "Close", QMessageBox.RejectRole),
-            (QMessageBox.Yes, "Yes", QMessageBox.AcceptRole),
-            (QMessageBox.Ok, "OK", QMessageBox.AcceptRole),
+            (QMessageBox.Cancel, tr("Cancel"), QMessageBox.RejectRole),
+            (QMessageBox.No, tr("No"), QMessageBox.RejectRole),
+            (QMessageBox.Close, tr("Close"), QMessageBox.RejectRole),
+            (QMessageBox.Yes, tr("Yes"), QMessageBox.AcceptRole),
+            (QMessageBox.Ok, tr("OK"), QMessageBox.AcceptRole),
         )
         for std, label, role in ordered:
             if buttons & std:
@@ -2276,14 +2561,14 @@ class OreInputDialog(QDialog):
         fl.setContentsMargins(0, 6, 0, 0)
         fl.setSpacing(10)
         fl.addStretch(1)
-        cancel_b = QPushButton("Cancel")
+        cancel_b = QPushButton(tr("Cancel"))
         cancel_b.setObjectName("Ghost")
         cancel_b.setCursor(Qt.PointingHandCursor)
         cancel_b.setFixedSize(88, 32)
         cancel_b.setStyleSheet("padding: 0px 14px;")
         cancel_b.clicked.connect(self.reject)
         fl.addWidget(cancel_b)
-        ok_b = QPushButton("OK")
+        ok_b = QPushButton(tr("OK"))
         ok_b.setObjectName("Primary")
         ok_b.setCursor(Qt.PointingHandCursor)
         ok_b.setFixedSize(88, 32)
@@ -2316,3 +2601,90 @@ class OreInputDialog(QDialog):
                   editable=editable)
         ok = dlg.exec() == QDialog.Accepted
         return (dlg._combo.currentText() if dlg._combo is not None else "", ok)
+
+
+class OreHelpBadge(_HoverAnimMixin, QWidget):
+    """Square 0px Ore-UI '?' tile that displays a rich wrapped tooltip on hover."""
+
+    def __init__(self, tip: str, theme=None, title: str = "", parent=None):
+        super().__init__(parent)
+        self._theme = theme
+        self._tip_text = tip
+        self._title = title
+        self._tip_html = self._format_html(tip, title)
+        self.setFixedSize(18, 18)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.WhatsThisCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setToolTip(self._tip_html)
+        self._init_hover_anim(150)
+
+        self._tip_timer = QTimer(self)
+        self._tip_timer.setSingleShot(True)
+        self._tip_timer.setInterval(100)
+        self._tip_timer.timeout.connect(self._show_tip)
+
+    @staticmethod
+    def _format_html(tip: str, title: str = "") -> str:
+        body = html.escape(str(tip or "")).replace("\n", "<br>")
+        if title:
+            return (
+                f"<p style='margin:0 0 6px 0;'><b>{html.escape(title)}</b></p>"
+                f"<p style='margin:0; color:#cfcfcf;'>{body}</p>"
+            )
+        return f"<p style='margin:0;'>{body}</p>"
+
+    def set_theme(self, theme):
+        self._theme = theme
+        self.update()
+
+    def _show_tip(self):
+        if self.underMouse():
+            pos = self.mapToGlobal(QPoint(self.width() // 2, self.height() + 2))
+            QToolTip.showText(pos, self._tip_html, self, self.rect(), 15000)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self._tip_timer.start()
+
+    def leaveEvent(self, event):
+        self._tip_timer.stop()
+        QToolTip.hideText()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        w, h = self.width(), self.height()
+        dark = getattr(self._theme, "dark", True)
+        accent = QColor(getattr(self._theme, "accent", "#3c8527"))
+        ht = self._hover_t
+
+        # 1px crisp dark outer border (0px corners)
+        outer = QColor("#0a0a0a" if dark else "#7a7a7a")
+        p.fillRect(0, 0, w, h, outer)
+
+        # Matte Ore-UI stone face with smooth hover tonal lift
+        base_face = QColor("#2e2e2e" if dark else "#dcdcdc")
+        hov_face = QColor("#3e3e3e" if dark else "#ebebeb")
+        face = _lerp_color(base_face, hov_face, ht)
+        p.fillRect(1, 1, w - 2, h - 2, face)
+
+        # 1px inner top highlight (tints subtly toward accent on hover)
+        top_hi = _lerp_color(QColor("#484848" if dark else "#f5f5f5"), accent, ht * 0.65)
+        p.fillRect(1, 1, w - 2, 1, top_hi)
+
+        # 2px bottom 3D skirt
+        skirt = QColor("#161616" if dark else "#9c9c9c")
+        p.fillRect(1, h - 3, w - 2, 2, skirt)
+
+        # Crisp centered '?' glyph
+        fg = _lerp_color(
+            QColor("#b8b8b8" if dark else "#3c3c3c"),
+            QColor("#ffffff" if dark else "#111111"),
+            ht,
+        )
+        p.setPen(fg)
+        p.setFont(ui_font(self.font(), 11, bold=True))
+        p.drawText(QRect(1, 0, w - 2, h - 2), Qt.AlignCenter, "?")
+        p.end()

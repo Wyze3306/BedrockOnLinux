@@ -27,10 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from . import catalog
+from .i18n import tr
 from .mc_style import (
     OreAsyncImage, OreBlockLoader, OreDialogTitleBar, OreMessageBox,
     OreScrollArea, OreSkeletonCard, OreSkeletonRow, OreSkeletonText,
-    fade_in_widget, make_block_pixmap,
+    OreTabWidget, fade_in_widget, make_block_pixmap, make_instant_press,
 )
 
 CARD_WIDTH = 236
@@ -210,7 +211,6 @@ class ContentCard(QFrame):
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedWidth(width)
-        self.setToolTip(item.get("summary") or item.get("title"))
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
@@ -313,15 +313,11 @@ class LibraryRow(QFrame):
         row.addLayout(body, 1)
         if entry.get("slug"):
             row.addWidget(_button("Page", "GhostSmall",
-                                  lambda: page.open_slug(entry["slug"]),
-                                  tip="Its MCPEDL page"))
+                                  lambda: page.open_slug(entry["slug"])))
         row.addWidget(_button("Folder", "GhostSmall",
-                              lambda: page.open_path(entry["path"]),
-                              tip=entry["path"]))
+                              lambda: page.open_path(entry["path"])))
         row.addWidget(_button("Remove", "DangerSmall",
-                              lambda: page.remove(entry),
-                              tip="Take it out of the game (kept 30 days in "
-                                  "the launcher's trash)"))
+                              lambda: page.remove(entry)))
 
 
 # ---------------------------------------------------------------- details
@@ -400,7 +396,7 @@ class ContentDetails(QDialog):
         links.setSpacing(6)
         links.addWidget(_button("MCPEDL ↗", "GhostSmall",
                                 lambda: page.open_url(self.item.get("url")),
-                                width=114, height=30, tip=item.get("url")))
+                                width=114, height=30))
         self.cf_button = _button("CurseForge ↗", "GhostSmall",
                                  lambda: page.open_url(
                                      (self.detail or {}).get("curseforge")),
@@ -613,7 +609,6 @@ class ContentDetails(QDialog):
         h.setSpacing(12)
         name = QLabel(file.get("label") or file["name"])
         name.setStyleSheet("font-weight:600;")
-        name.setToolTip(file["name"])
         name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         h.addWidget(name, 1)
         meta = "   ·   ".join(p for p in (
@@ -630,8 +625,7 @@ class ContentDetails(QDialog):
         else:
             action = _button("Download", "Ghost",
                              lambda: self.page.open_url(file["url"]),
-                             width=96, height=32,
-                             tip="Not a file the game imports: open it in the browser")
+                             width=96, height=32)
         action.setStyleSheet("padding: 0px 12px;")
         h.addWidget(action)
         return row
@@ -652,8 +646,7 @@ class ContentDetails(QDialog):
         h.addWidget(host)
         open_btn = _button("Open ↗", "Ghost",
                            lambda: self.page.open_url(link["url"]),
-                           width=96, height=32,
-                           tip="The author hosts this file elsewhere: open it in the browser")
+                           width=96, height=32)
         open_btn.setStyleSheet("padding: 0px 12px;")
         h.addWidget(open_btn)
         return row
@@ -762,18 +755,18 @@ class ContentPage(QFrame):
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(3)
-        page_title = QLabel("Add-ons & Maps")
+        page_title = QLabel(tr("Add-ons & Maps"))
         page_title.setObjectName("Title")
         title_col.addWidget(page_title)
-        sub = QLabel("Browse MCPEDL & CurseForge, or manage installed packs and worlds.")
+        sub = QLabel(tr("Browse MCPEDL & CurseForge, or manage installed packs and worlds."))
         sub.setObjectName("Muted")
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
 
-        head.addWidget(_button("Import file…", "Ghost", self.import_files,
-                               height=34, tip=IMPORT_HINT))
-        head.addWidget(_button("Game folder", "Ghost", self._open_game_folder,
-                               height=34, tip="The game's com.mojang folder"))
+        head.addWidget(_button(tr("Import file…"), "Ghost", self.import_files,
+                               height=34))
+        head.addWidget(_button(tr("Game folder"), "Ghost", self._open_game_folder,
+                               height=34))
         outer.addWidget(header_band)
 
         body = QWidget()
@@ -781,9 +774,9 @@ class ContentPage(QFrame):
         bv.setContentsMargins(24, 12, 24, 0)
         bv.setSpacing(0)
 
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_discover(), "Discover")
-        self.tabs.addTab(self._build_library(), "Library")
+        self.tabs = OreTabWidget()
+        self.tabs.addTab(self._build_discover(), tr("Discover"))
+        self.tabs.addTab(self._build_library(), tr("Library"))
         self.tabs.currentChanged.connect(self._on_tab)
         bv.addWidget(self.tabs, 1)
 
@@ -837,7 +830,7 @@ class ContentPage(QFrame):
         self.search = QLineEdit()
         self.search.setFixedHeight(36)
         self.search.setPlaceholderText(
-            "Search MCPEDL and CurseForge, or paste a link…")
+            tr("Search MCPEDL and CurseForge, or paste a link…"))
         self.search.setClearButtonEnabled(True)
         self.search.returnPressed.connect(self._search_now)
         self.search.textChanged.connect(lambda _: self._search_timer.start())
@@ -847,11 +840,11 @@ class ContentPage(QFrame):
         self.sort.setFixedHeight(36)
         self.sort.setMinimumWidth(148)
         for key, (label, _api) in catalog.SORTS.items():
-            self.sort.addItem(label, key)
+            self.sort.addItem(tr(label), key)
         self.sort.currentIndexChanged.connect(lambda _: self.load())
         bar.addWidget(self.sort)
         refresh = _button("↻", "IconBtn", lambda: self.load(refresh=True),
-                          width=36, height=36, tip="Reload from MCPEDL")
+                          width=36, height=36)
         bar.addWidget(refresh)
         v.addLayout(bar)
 
@@ -861,12 +854,13 @@ class ContentPage(QFrame):
         self.kind_group.setExclusive(True)
         self.kind_buttons = {}
         for key, (label, _type, _cf) in catalog.KINDS.items():
-            b = QPushButton(label)
+            b = QPushButton(tr(label))
             b.setObjectName("Toggle")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.setFixedHeight(30)
             b.clicked.connect(lambda _=False, k=key: self.show_kind(k))
+            make_instant_press(b)
             self.kind_group.addButton(b)
             self.kind_buttons[key] = b
             kinds.addWidget(b)
@@ -890,7 +884,7 @@ class ContentPage(QFrame):
         self.grid.setVerticalSpacing(self.GRID_GAP)
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         hv.addWidget(self.grid_host)
-        self.more_btn = _button("Load more", "Ghost", self.load_more,
+        self.more_btn = _button(tr("Load more"), "Ghost", self.load_more,
                                 width=180, height=36)
         self.more_btn.hide()
         hv.addWidget(self.more_btn, 0, Qt.AlignHCenter)
@@ -920,7 +914,7 @@ class ContentPage(QFrame):
         bar.setSpacing(10)
         self.library_filter = QLineEdit()
         self.library_filter.setFixedHeight(36)
-        self.library_filter.setPlaceholderText("Filter by name…")
+        self.library_filter.setPlaceholderText(tr("Filter by name…"))
         self.library_filter.setClearButtonEnabled(True)
         self.library_filter.textChanged.connect(
             lambda _: self._paint_library())
@@ -929,16 +923,16 @@ class ContentPage(QFrame):
         self.library_kind = SettingComboBox()
         self.library_kind.setFixedHeight(36)
         self.library_kind.setMinimumWidth(148)
-        self.library_kind.addItem("Everything", "")
+        self.library_kind.addItem(tr("Everything"), "")
         for sub, label in catalog.LIBRARY_KINDS.items():
-            self.library_kind.addItem(label + "s", sub)
+            self.library_kind.addItem(tr(label + "s"), sub)
         self.library_kind.currentIndexChanged.connect(
             lambda _: self._paint_library())
         bar.addWidget(self.library_kind)
-        bar.addWidget(_button("Trash", "Ghost", self._open_trash,
-                              height=36, tip="Removed content, kept 30 days"))
+        bar.addWidget(_button(tr("Trash"), "Ghost", self._open_trash,
+                              height=36))
         bar.addWidget(_button("↻", "IconBtn", self.load_library,
-                              width=36, height=36, tip="Look again"))
+                              width=36, height=36))
         v.addLayout(bar)
         hint = QLabel("Your own add-ons: drop .mcpack, .mcaddon, .mcworld, "
                       ".mctemplate, .mcskin or .zip files (or an unpacked "
@@ -962,16 +956,20 @@ class ContentPage(QFrame):
         return page
 
     # ------------------------------------------------------------ entry points
+    def _apply_installed_slugs(self, installed):
+        self.installed = installed
+        for card in self._cards:
+            card.refresh()
+
     def opened(self):
         """Called each time the page is shown."""
-        self.installed = catalog.installed_slugs()
+        self._run("content-installed", catalog.installed_slugs,
+                  self._apply_installed_slugs, quiet=True)
         if not self._loaded:
             self._loaded = True
             self.load()
         if self.tabs.currentIndex() == 1:
             self.load_library()
-        for card in self._cards:
-            card.refresh()
 
     def show_kind(self, kind):
         if kind not in catalog.KINDS:
@@ -1521,7 +1519,7 @@ class FeaturedShelf(QFrame):
         v.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(6)
-        title = QLabel("Popular this week")
+        title = QLabel(tr("Popular this week"))
         title.setObjectName("Title")
         head.addWidget(title)
         head.addSpacing(10)
@@ -1529,21 +1527,20 @@ class FeaturedShelf(QFrame):
         self.group.setExclusive(True)
         self.buttons = {}
         for key in self.KINDS:
-            b = QPushButton(catalog.KINDS[key][0])
+            b = QPushButton(tr(catalog.KINDS[key][0]))
             b.setObjectName("Toggle")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.setFixedHeight(26)
             b.clicked.connect(lambda _=False, k=key: self.show_kind(k))
+            make_instant_press(b)
             self.group.addButton(b)
             self.buttons[key] = b
             head.addWidget(b)
         self.buttons[self.kind].setChecked(True)
         head.addStretch(1)
-        head.addWidget(_button("See all →", "GhostSmall",
-                               lambda: win.open_content(kind=self.kind),
-                               tip="Browse everything on MCPEDL and "
-                                   "CurseForge"))
+        head.addWidget(_button(tr("See all →"), "GhostSmall",
+                               lambda: win.open_content(kind=self.kind)))
         v.addLayout(head)
         self.grid_host = QWidget()
         self.grid_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)

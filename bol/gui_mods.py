@@ -24,9 +24,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import mods
+from .i18n import tr
 from .mc_style import (
     OreDialogTitleBar, OreMessageBox, OreScrollArea, OreSkeletonRow,
-    OreSkeletonText, fade_in_widget, make_levilamina_pixmap,
+    OreSkeletonText, OreTabWidget, fade_in_widget, make_levilamina_pixmap,
 )
 
 LOGO_SIZE = 52
@@ -249,8 +250,7 @@ class ModCard(QFrame):
             self.action.setText("✓ Installed")
             self.action.setObjectName("Ghost")
             self.action.setEnabled(not busy)
-            self.action.setToolTip("Installed in this build. Click for "
-                                   "details.")
+            self.action.setToolTip("")
         elif not page.state.get("supported"):
             self.action.setText("Install")
             self.action.setObjectName("Ghost")
@@ -261,8 +261,7 @@ class ModCard(QFrame):
             self.action.setText("Install")
             self.action.setObjectName("Primary")
             self.action.setEnabled(not busy)
-            self.action.setToolTip("Install this mod (and LeviLamina, if "
-                                   "needed) into this build.")
+            self.action.setToolTip("")
         self.action.style().unpolish(self.action)
         self.action.style().polish(self.action)
         if installed:
@@ -621,15 +620,15 @@ class ModsPage(QFrame):
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(3)
-        page_title = QLabel("Mods")
+        page_title = QLabel(tr("Mods"))
         page_title.setObjectName("Title")
         title_col.addWidget(page_title)
-        sub = QLabel("LeviLamina mods from levimc.org, installed per Minecraft build.")
+        sub = QLabel(tr("LeviLamina mods from levimc.org, installed per Minecraft build."))
         sub.setObjectName("Muted")
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
 
-        build_label = QLabel("Build:")
+        build_label = QLabel(tr("Build:"))
         build_label.setObjectName("Sub")
         head.addWidget(build_label)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
@@ -647,9 +646,9 @@ class ModsPage(QFrame):
 
         bv.addWidget(self._build_status())
 
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_browse(), "Browse")
-        self.tabs.addTab(self._build_installed(), "Installed")
+        self.tabs = OreTabWidget()
+        self.tabs.addTab(self._build_browse(), tr("Browse"))
+        self.tabs.addTab(self._build_installed(), tr("Installed"))
         bv.addWidget(self.tabs, 1)
 
         self.foot_bar = QWidget()
@@ -702,14 +701,14 @@ class ModsPage(QFrame):
 
         btns = QHBoxLayout()
         btns.setSpacing(8)
-        self.play_build_btn = self._small("Play this build", "Ghost",
+        self.play_build_btn = self._small(tr("Play this build"), "Ghost",
                                           self._play_this_build, height=32)
         btns.addWidget(self.play_build_btn)
-        self.ll_action = self._small("Install LeviLamina", "Primary",
+        self.ll_action = self._small(tr("Install LeviLamina"), "Primary",
                                      self._ll_action, height=32)
         self.ll_action.setMinimumWidth(140)
         btns.addWidget(self.ll_action)
-        self.ll_remove = self._small("Uninstall", "DangerSmall",
+        self.ll_remove = self._small(tr("Uninstall"), "DangerSmall",
                                      self._ll_remove, height=32)
         btns.addWidget(self.ll_remove)
         top.addLayout(btns)
@@ -720,17 +719,13 @@ class ModsPage(QFrame):
         sw_row.setContentsMargins(52, 0, 0, 0)
         sw_row.setSpacing(20)
         self.mods_switch = self.win._switch(
-            "Load mods", True,
-            "Start this build with LeviLamina and its mods. Off: the game "
-            "starts vanilla, the mods stay installed.")
+            tr("Load mods"), True,
+            tr("Start this build with LeviLamina and its mods. Off: the game starts vanilla, the mods stay installed."))
         self.mods_switch.switch.toggled.connect(self._toggle_all)
         sw_row.addWidget(self.mods_switch)
         self.force_switch = self.win._switch(
-            "Try anyway", False,
-            "Use the LeviLamina of the nearest build it supports on this "
-            "one. LeviLamina finds the game's code by where it sits in one "
-            "exact build, so on another build it may close or freeze the "
-            "game at start. Turn it off to play this build vanilla again.")
+            tr("Try anyway"), False,
+            tr("Use the LeviLamina of the nearest build it supports on this one. LeviLamina finds the game's code by where it sits in one exact build, so on another build it may close or freeze the game at start. Turn it off to play this build vanilla again."))
         self.force_switch.switch.toggled.connect(self._toggle_force)
         sw_row.addWidget(self.force_switch)
         sw_row.addStretch(1)
@@ -755,28 +750,27 @@ class ModsPage(QFrame):
         bar.setSpacing(10)
         self.search = QLineEdit()
         self.search.setFixedHeight(36)
-        self.search.setPlaceholderText("Search mods…")
+        self.search.setPlaceholderText(tr("Search mods…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._filter_soon())
         bar.addWidget(self.search, 1)
         from .gui import SettingComboBox  # noqa: PLC0415
         self.category = SettingComboBox()
         self.category.setFixedHeight(36)
-        self.category.addItem("All categories", "")
+        self.category.addItem(tr("All categories"), "")
         self.category.currentIndexChanged.connect(lambda _: self._render())
         bar.addWidget(self.category)
         self.sort = SettingComboBox()
         self.sort.setFixedHeight(36)
-        for label, key in (("Most popular", "stars"),
-                           ("Recently updated", "updated"),
-                           ("Name", "name")):
+        for label, key in ((tr("Most popular"), "stars"),
+                           (tr("Recently updated"), "updated"),
+                           (tr("Name"), "name")):
             self.sort.addItem(label, key)
         self.sort.currentIndexChanged.connect(lambda _: self._render())
         bar.addWidget(self.sort)
         self.compat_switch = self.win._switch(
-            "For this build", True,
-            "Only the mods levimc.org lists for this build's Minecraft "
-            "version")
+            tr("For this build"), True,
+            tr("Only the mods levimc.org lists for this build's Minecraft version"))
         self.compat_switch.switch.toggled.connect(lambda _: self._render())
         bar.addWidget(self.compat_switch)
         refresh = self._small("↻", "IconBtn",
@@ -784,7 +778,6 @@ class ModsPage(QFrame):
                               height=36)
         refresh.setFixedWidth(36)
         refresh.setStyleSheet("padding: 0px;")
-        refresh.setToolTip("Reload the catalogue from levimc.org")
         bar.addWidget(refresh)
         v.addLayout(bar)
 
@@ -822,34 +815,26 @@ class ModsPage(QFrame):
         v.setSpacing(12)
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        self.import_btn = self._small("+ Import mod…", "Primary",
+        self.import_btn = self._small(tr("+ Import mod…"), "Primary",
                                       self._import, height=34)
-        self.import_btn.setToolTip(
-            "Add a mod of your own: a .zip with a LeviLamina manifest.json, "
-            "a mod folder, or a lone .dll. A LeviLamina release .zip from "
-            "GitHub installs LeviLamina itself.")
         bar.addWidget(self.import_btn)
-        self.import_dir_btn = self._small("Import folder…", "Ghost",
+        self.import_dir_btn = self._small(tr("Import folder…"), "Ghost",
                                           lambda: self._import(folder=True),
                                           height=34)
         bar.addWidget(self.import_dir_btn)
-        self.update_btn = self._small("Update all", "Ghost", self._update_all,
+        self.update_btn = self._small(tr("Update all"), "Ghost", self._update_all,
                                       height=34)
         bar.addWidget(self.update_btn)
         bar.addStretch(1)
-        self.folder_btn = self._small("Open mods folder", "Ghost",
+        self.folder_btn = self._small(tr("Open mods folder"), "Ghost",
                                       self._open_mods, height=34)
         bar.addWidget(self.folder_btn)
-        from .gui import DLL_SETTINGS_TIP  # noqa: PLC0415 - avoids a cycle
         self.dll_settings_btn = self._small(
-            "DLL settings", "Ghost", lambda: self.win.open_dll_settings(),
+            tr("DLL settings"), "Ghost", lambda: self.win.open_dll_settings(),
             height=34)
-        self.dll_settings_btn.setToolTip(DLL_SETTINGS_TIP)
         bar.addWidget(self.dll_settings_btn)
-        self.log_btn = self._small("Loader log", "Ghost", self._show_log,
+        self.log_btn = self._small(tr("Loader log"), "Ghost", self._show_log,
                                    height=34)
-        self.log_btn.setToolTip("What the loader wrote the last time the "
-                                "game started")
         bar.addWidget(self.log_btn)
         v.addLayout(bar)
 

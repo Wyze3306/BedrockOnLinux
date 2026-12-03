@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import urlparse
 
-from .config import CACHE
+from .config import CACHE, DATA
 
 
 MOJANG_CONTENT_BASE = "https://launchercontent.mojang.com"
@@ -34,9 +34,48 @@ INDEX_TTL_SECONDS = 12 * 3600
 _USER_AGENT = "BedrockOnLinux/1.0"
 _MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MiB safety cap
 
+# Measured default hero stage geometry: 1225px window - 184px rail = 1041px × 352px.
+HERO_COVER_WIDTH = 1040
+HERO_COVER_HEIGHT = 352
+_CUSTOM_COVER_EDITIONS = frozenset({"release", "preview"})
+
 
 def artwork_cache_dir(cache_root: Optional[Path] = None) -> Path:
     return Path(cache_root or CACHE) / "artwork"
+
+
+def custom_cover_dir(data_root: Optional[Path] = None) -> Path:
+    return Path(data_root or DATA) / "covers"
+
+
+def custom_cover_path(edition: str, data_root: Optional[Path] = None) -> Path:
+    key = "preview" if str(edition).lower() == "preview" else "release"
+    if key not in _CUSTOM_COVER_EDITIONS:
+        raise ValueError(f"Unsupported cover edition: {edition!r}")
+    return custom_cover_dir(data_root) / f"{key}.png"
+
+
+def get_custom_cover(edition: str, data_root: Optional[Path] = None) -> Optional[Path]:
+    """Return the user's custom cover PNG path for ``edition`` if present."""
+    path = custom_cover_path(edition, data_root=data_root)
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    except OSError:
+        return None
+    return None
+
+
+def remove_custom_cover(edition: str, data_root: Optional[Path] = None) -> bool:
+    """Remove the user's custom cover for ``edition``. Returns True if removed."""
+    path = custom_cover_path(edition, data_root=data_root)
+    try:
+        if path.is_file():
+            path.unlink()
+            return True
+    except OSError:
+        return False
+    return False
 
 
 def resolve_mojang_url(path_or_url: str) -> Optional[str]:
@@ -123,6 +162,9 @@ def _load_cached_json(
     return stale_data
 
 
+_INDEX_MEM_CACHE: dict[Path, tuple[float, dict]] = {}
+
+
 def load_artwork_index(
     cache_root: Optional[Path] = None,
     *,
@@ -131,6 +173,11 @@ def load_artwork_index(
 ) -> dict:
     """Return ``{"hero_url": str|None, "versions": [(ver_tuple, url), ...]}``."""
     root = artwork_cache_dir(cache_root)
+    ts = time.time() if now is None else now
+    if fetcher is _default_fetch_bytes and now is None:
+        cached = _INDEX_MEM_CACHE.get(root)
+        if cached is not None and (ts - cached[0]) < INDEX_TTL_SECONDS:
+            return cached[1]
     games = _load_cached_json(root / "games.json", GAMES_URL, fetcher=fetcher, now=now)
     notes = _load_cached_json(
         root / "bedrockPatchNotes.json", PATCH_NOTES_URL, fetcher=fetcher, now=now
@@ -161,7 +208,33 @@ def load_artwork_index(
                 version_art.append((vt, url))
         version_art.sort(key=lambda item: item[0], reverse=True)
 
-    return {"hero_url": hero_url, "versions": version_art}
+    result = {"hero_url": hero_url, "versions": version_art}
+    if fetcher is _default_fetch_bytes and now is None and (hero_url or version_art):
+        _INDEX_MEM_CACHE[root] = (ts, result)
+    return result
+
+
+def get_memory_cached_artwork_path(
+    version_tag: str = "",
+    *,
+    is_beta: bool = False,
+    cache_root: Optional[Path] = None,
+) -> Optional[Path]:
+    """Fast O(1) non-blocking lookup of an already-cached artwork image on disk."""
+    root = artwork_cache_dir(cache_root)
+    cached = _INDEX_MEM_CACHE.get(root)
+    if cached is None:
+        return None
+    url = pick_artwork_url(version_tag, is_beta=is_beta, index=cached[1])
+    if not url:
+        return None
+    dest = image_cache_path(url, cache_root=cache_root)
+    try:
+        if dest.is_file() and dest.stat().st_size > 0:
+            return dest
+    except OSError:
+        return None
+    return None
 
 
 def pick_artwork_url(

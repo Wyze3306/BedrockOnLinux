@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import concurrent.futures
+import inspect
 import json
 import os
 import re
@@ -126,6 +127,166 @@ def msa_gamertag():
         return None
 
 
+def msa_xuid(home=None):
+    """Cached Xbox Live XUID for the signed-in account, or None."""
+    base = Path(home) if home is not None else DATA
+    if home is None and not msa_signed_in():
+        return None
+    try:
+        j = json.loads((base / "winegdk-preauth" / "device.json").read_text())
+        xuid = j.get("xbl_xuid")
+        if xuid is not None and re.fullmatch(r"\d{1,32}", str(xuid)):
+            return str(xuid)
+    except Exception:
+        pass
+    return None
+
+
+#: How long a cached Xbox Gamerpic is reused before refreshing in background.
+_XBL_AVATAR_TTL_S = 86_400
+#: Upper bound on downloaded Gamerpic payload (2 MiB).
+_XBL_AVATAR_MAX_BYTES = 2 * 1024 * 1024
+
+
+def cached_xbl_avatar(home=None):
+    """Path to the locally cached Xbox Live Gamerpic for the signed-in
+    account, or None when signed out or not yet cached."""
+    base = Path(home) if home is not None else DATA
+    xuid = msa_xuid(home=home)
+    if not xuid:
+        return None
+    path = base / "msa" / f"avatar-{xuid}.img"
+    try:
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def _clear_xbl_avatars():
+    """Remove cached Gamerpic files from MSA_DIR on sign-out."""
+    if not MSA_DIR.is_dir():
+        return
+    for entry in MSA_DIR.glob("avatar-*.img"):
+        try:
+            entry.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def fetch_xbl_avatar(force=False, timeout=10):
+    """Fetch and cache the signed-in account's Xbox Live Gamerpic.
+
+    Uses the XSTS token already cached by ``xbl_preauth`` (falling back to
+    ``mint_xsts_from_preauth("http://xboxlive.com")`` when needed). Never
+    raises; returns the local cache Path on success or None on failure.
+    """
+    import urllib.request
+
+    if not msa_signed_in():
+        return None
+    try:
+        payload = json.loads(
+            (DATA / "winegdk-preauth" / "device.json").read_text())
+    except Exception:
+        return None
+
+    xuid = payload.get("xbl_xuid")
+    if xuid is None or not re.fullmatch(r"\d{1,32}", str(xuid)):
+        return None
+    xuid = str(xuid)
+
+    cache_path = MSA_DIR / f"avatar-{xuid}.img"
+    if not force:
+        try:
+            st = cache_path.stat()
+            if st.st_size > 0 and (time.time() - st.st_mtime) < _XBL_AVATAR_TTL_S:
+                return cache_path
+        except OSError:
+            pass
+
+    token = payload.get("xbl_token")
+    uhs = payload.get("xbl_uhs")
+    if not (isinstance(token, str) and token and isinstance(uhs, str) and uhs):
+        minted = mint_xsts_from_preauth("http://xboxlive.com", timeout=timeout)
+        if not minted:
+            return cached_xbl_avatar()
+        token = minted["token"]
+        uhs = minted["uhs"]
+
+    def _query_profile(x_uhs, x_token):
+        url = (f"https://profile.xboxlive.com/users/xuid({xuid})"
+               "/profile/settings?settings=GameDisplayPicRaw")
+        req = urllib.request.Request(
+            url, method="GET", headers={
+                "Authorization": f"XBL3.0 x={x_uhs};{x_token}",
+                "x-xbl-contract-version": "2",
+                "Accept": "application/json",
+                "User-Agent": "XAL Xbox Live Game (Windows; SDK; 1.0.0.0)",
+            })
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    data = None
+    try:
+        data = _query_profile(uhs, token)
+    except Exception:
+        # Cached xbl_token may have expired; mint a fresh one once.
+        minted = mint_xsts_from_preauth("http://xboxlive.com", timeout=timeout)
+        if minted:
+            try:
+                data = _query_profile(minted["uhs"], minted["token"])
+            except Exception:
+                data = None
+    if not isinstance(data, dict):
+        return cached_xbl_avatar()
+
+    pic_url = None
+    for user in data.get("profileUsers") or ():
+        for setting in user.get("settings") or ():
+            if setting.get("id") == "GameDisplayPicRaw":
+                val = (setting.get("value") or "").strip()
+                if val.startswith("https://"):
+                    pic_url = val
+                    break
+        if pic_url:
+            break
+    if not pic_url:
+        return cached_xbl_avatar()
+
+    try:
+        img_req = urllib.request.Request(
+            pic_url, method="GET", headers={
+                "User-Agent": "XAL Xbox Live Game (Windows; SDK; 1.0.0.0)",
+            })
+        with urllib.request.urlopen(img_req, timeout=timeout) as resp:
+            raw = resp.read(_XBL_AVATAR_MAX_BYTES + 1)
+        if not raw or len(raw) > _XBL_AVATAR_MAX_BYTES:
+            return cached_xbl_avatar()
+        # Re-check sign-in right before persisting so a concurrent logout
+        # never leaves an orphan avatar behind.
+        if not msa_signed_in() or msa_xuid() != xuid:
+            return None
+        MSA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".avatar-", dir=MSA_DIR)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(raw)
+                out.flush()
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, cache_path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        return cache_path
+    except Exception:
+        return cached_xbl_avatar()
+
+
 def msa_logout():
     """Forget account credentials without retaining reusable Xbox tokens."""
     with prefix_operation_lock("sign out of Microsoft"):
@@ -161,6 +322,7 @@ def msa_logout():
             # another reusable account cache may remain.
             raise BolError("Could not safely clear the Microsoft/Xbox account "
                            "cache; sign-out was cancelled.") from exc
+    _clear_xbl_avatars()
     _xodus_xbl_logout()
     ok("Microsoft account signed out from this installation")
     return True
@@ -382,6 +544,7 @@ class NativeAuth:
     def _flow(self, on_auth, on_online, account_epoch=None, on_window=None,
               on_failed=None):
         linked = False
+        failure_message = ""
         try:
             if account_epoch is None:
                 account_epoch = _account_cache_epoch(
@@ -420,10 +583,13 @@ class NativeAuth:
             if self._stop:
                 return
             if rc != 0:
-                loader = xodus._loader_failure(out or "")
-                die(loader or "Microsoft sign-in did not complete"
-                    + (f": {tail[-1]}" if tail else ".")
-                    + f" Details: {LOGS / XBL_LOGIN_LOG_NAME}")
+                if xodus._LOGIN_ABANDONED.search(out or ""):
+                    from .i18n import tr
+                    die(tr("The Microsoft sign-in window was closed before "
+                           "sign-in finished. Click 'Sign in' to try again."))
+                die(xodus._format_login_failure(
+                    "Microsoft sign-in did not complete",
+                    out or "", tail, log_path=LOGS / XBL_LOGIN_LOG_NAME))
             xodus._protect_keyring(_xbl_keyring())
             tickets, error = _xodus_xbl_tickets()
             if error or not tickets:
@@ -454,15 +620,32 @@ class NativeAuth:
             if on_online:
                 on_online()
             ok("Microsoft account linked (Xbox Live)")
-        except BolError:
-            pass
+        except BolError as exc:
+            failure_message = str(exc)
         except Exception as ex:
+            failure_message = str(ex)
             err(f"Native login error: {ex}")
         finally:
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.
             if not linked and not self._stop and on_failed:
-                on_failed()
+                try:
+                    params = inspect.signature(on_failed).parameters
+                except (TypeError, ValueError):
+                    on_failed(failure_message)
+                else:
+                    accepts_arg = any(
+                        p.kind in (
+                            p.POSITIONAL_ONLY,
+                            p.POSITIONAL_OR_KEYWORD,
+                            p.VAR_POSITIONAL,
+                        )
+                        for p in params.values()
+                    )
+                    if accepts_arg:
+                        on_failed(failure_message)
+                    else:
+                        on_failed()
 
     def stop(self):
         self._stop = True
