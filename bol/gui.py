@@ -1632,7 +1632,11 @@ class AccountRow(QWidget):
         name.setStyleSheet("font-weight:700;")
         head.addWidget(name)
         head.addStretch(1)
-        self.button = btn("Sign in", self.acted.emit, kind="ghost", w=92, h=28)
+        # As wide as its longest label needs ("Sign in again", "Sign out?"),
+        # never narrower than the short ones: a fixed 92 px cut "Sign in
+        # again" down to "ign in agai".
+        self.button = btn("Sign in", self.acted.emit, kind="ghost", h=28)
+        self.button.setMinimumWidth(92)
         head.addWidget(self.button)
         v.addLayout(head)
 
@@ -2725,8 +2729,24 @@ class MainWindow(QMainWindow):
             self.set_status(txt, self.theme.green if steady else None)
             if steady:
                 self.progress.hide()
+                # The game is up: the launch's Xbox Live sign-in is settled.
+                self._show_refused_sign_in()
             else:
                 self._show_bar_busy()
+
+    def _show_refused_sign_in(self):
+        """Turn the account row to "Sign in again" when the launch found
+        that Microsoft refuses the saved sign-in.
+
+        The row goes green on the saved token alone and only the warm-up
+        after a sign-in ever checked it, so a refused sign-in looked signed
+        in while every server and Realm failed to join. The launch runs in
+        this process (LaunchWorker), so its pre-auth diagnostic is here.
+        """
+        from .auth import xbl_preauth_diagnostic  # noqa: PLC0415
+        diagnostic = xbl_preauth_diagnostic() or {}
+        if diagnostic.get("category") == "signin" and msa_signed_in():
+            self._refresh_account_row("refused")
 
     def _show_bar_busy(self):
         self.progress.show()
@@ -3809,6 +3829,7 @@ class MainWindow(QMainWindow):
         self.set_status("Minecraft closed.")
         self.end_progress()
         self._set_busy(False)
+        self._show_refused_sign_in()
         self._offer_pending_restart()
 
     def _play_failed_fixable(self, message):

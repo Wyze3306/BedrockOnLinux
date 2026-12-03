@@ -213,6 +213,38 @@ class RefusedOnlineSignInTests(unittest.TestCase):
             self.assertEqual(menu.online.button.text(), "Sign in again")
             self.assertEqual(window.acct_text.text(), "Sign in")
 
+    def _launch_with_preauth(self, window, diagnostic):
+        """Run the end of a PLAY whose Xbox pre-auth left ``diagnostic``."""
+        with mock.patch.object(gui, "msa_signed_in", return_value=True), \
+                mock.patch("bol.auth.xbl_preauth_diagnostic",
+                           return_value=diagnostic):
+            window._refresh_account_row("in")
+            window.ui_state["busy"] = True
+            window._on_log_line("OK Minecraft is running — close the game "
+                                "window to come back here.")
+            return _menu(window)
+
+    def test_a_launch_microsoft_refused_does_not_stay_green(self):
+        # Only the warm-up after a sign-in ever checked the token, so a
+        # sign-in Microsoft refused at PLAY left the row green while every
+        # server and Realm failed to join.
+        with headless_window() as window:
+            menu = self._launch_with_preauth(
+                window, {"stage": "microsoft-token", "category": "signin"})
+            self.assertEqual(window._acct_mode, "relink")
+            self.assertEqual(menu.online.button.text(), "Sign in again")
+
+    def test_a_launch_that_only_lost_the_network_stays_signed_in(self):
+        with headless_window() as window:
+            self._launch_with_preauth(
+                window, {"stage": "microsoft-token", "category": "network"})
+            self.assertEqual(window._acct_mode, "out")
+
+    def test_a_launch_with_a_session_stays_signed_in(self):
+        with headless_window() as window:
+            self._launch_with_preauth(window, None)
+            self.assertEqual(window._acct_mode, "out")
+
     def test_a_network_failure_does_not_call_the_account_refused(self):
         with headless_window() as window, \
                 mock.patch("bol.auth.msa_session_snapshot",
