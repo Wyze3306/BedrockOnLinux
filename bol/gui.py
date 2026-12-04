@@ -34,7 +34,7 @@ from PySide6.QtGui import (
     QPainterPath, QPen, QPixmap, QTextCursor,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
+    QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
     QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
@@ -761,6 +761,43 @@ def icon_candidates(module_file=None):
 # Theme
 # ======================================================================
 
+# Swatches offered by Settings -> Accent color (Ore's official hue set).
+ORE_ACCENT_PRESETS = (
+    "#3c8527",  # Ore green (release)
+    "#e3a832",  # Ore gold (preview)
+    "#c2352b",  # Ore red
+    "#4a90d9",  # Ore blue
+    "#8b5cf6",  # Ore purple
+    "#14b8a6",  # Ore teal
+)
+
+
+def _auto_accent_pixmap(size: int) -> QPixmap:
+    """The "follow game" swatch: pizza-cut wedges in the editions' accents."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    colours = ("#3c8527", "#e3a832", "#e07a1f", "#1ca7d6")
+    # Each wedge is a triangle: apex at the centre, base on one edge.
+    edges = (
+        (0, 0, size, 0),          # top
+        (size, 0, size, size),    # right
+        (size, size, 0, size),    # bottom
+        (0, size, 0, 0),          # left
+    )
+    c = size / 2
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    for hexv, (x1, y1, x2, y2) in zip(colours, edges):
+        path = QPainterPath()
+        path.moveTo(c, c)
+        path.lineTo(x1, y1)
+        path.lineTo(x2, y2)
+        path.closeSubpath()
+        p.fillPath(path, QColor(hexv))
+    p.end()
+    return pm
+
+
 def _chevron(color, up=False):
     """A chevron for drop-downs, as a file Qt style sheets can point at.
 
@@ -791,6 +828,7 @@ class Theme:
     dark: bool = True
     beta: bool = False
     edition: str = "release"
+    custom_accent: str | None = None
 
     def _pick(self, light, dark):
         return dark if self.dark else light
@@ -801,8 +839,35 @@ class Theme:
             return "preview"
         return ed
 
+    @staticmethod
+    def _mix(a: QColor, b: QColor, t: float) -> str:
+        """``t`` of ``a`` over ``b``, as a hex string."""
+        return QColor(
+            round(a.red() * t + b.red() * (1 - t)),
+            round(a.green() * t + b.green() * (1 - t)),
+            round(a.blue() * t + b.blue() * (1 - t)),
+        ).name()
+
+    def _custom_accent_triplet(self) -> tuple[str, str, str] | None:
+        """(accent, accent_hov, accent_dim) derived from the user's hex, or
+        None when the setting is empty or not a colour."""
+        q = QColor(self.custom_accent or "")
+        if not q.isValid():
+            return None
+        ground = QColor(self.bg if self.dark else "#ffffff")
+        return (q.name(), q.lighter(112).name(),
+                self._mix(q, ground, 0.18 if self.dark else 0.15))
+
     def _accent_triplet(self) -> tuple[str, str, str]:
         """Return (accent, accent_hov, accent_dim) for the active edition."""
+        custom = self._custom_accent_triplet()
+        if custom is not None:
+            return custom
+        return self._edition_accent_triplet()
+
+    def _edition_accent_triplet(self) -> tuple[str, str, str]:
+        """(accent, accent_hov, accent_dim) of the active edition, ignoring
+        any user override."""
         ed = self._effective_edition()
         if ed == "preview":
             return (self.gold, self.gold_hov, self.gold_dim)
@@ -3637,17 +3702,33 @@ class MainWindow(QMainWindow):
         self.theme.edition = cur_eid
         self.theme.beta = (cur_eid == "preview")
         self.theme.dark = not self.settings.get("light_theme", False)
+        self.theme.custom_accent = (
+            self.settings.get("ui_accent") or "").strip() or None
         dark_changed = getattr(self, "_last_dark", None) != self.theme.dark
-        # The accent is baked into the QSS string, so an edition switch must
-        # regenerate the sheet even when light/dark stayed the same.
-        style_key = (self.theme.dark, self.theme.edition, self.theme.beta)
+        # The accent is baked into the QSS string, so an edition or custom
+        # accent switch must regenerate the sheet even when light/dark
+        # stayed the same.
+        style_key = (self.theme.dark, self.theme.edition, self.theme.beta,
+                     self.theme.custom_accent)
         if getattr(self, "_last_style_key", None) != style_key:
+            was = getattr(self, "_last_style_key", None)
             self._last_dark = self.theme.dark
             self._last_style_key = style_key
             qss = self.theme.qss()
-            if getattr(self, "_last_qss", None) != qss:
-                self._last_qss = qss
+            if was is None or dark_changed:
+                # A stray top-level (QToolTip) has no window parent, so the
+                # first pass and light/dark flips still restyle the app —
+                # and refresh the window override if one is installed.
                 QApplication.instance().setStyleSheet(qss)
+                if getattr(self, "_window_sheet_set", False):
+                    self.setStyleSheet(qss)
+            else:
+                # Accent-only change: scoping the sheet to the window
+                # repolishes just the widget subtree (~5x cheaper than an
+                # app-wide restyle). Menus/dialogs are parented and inherit
+                # it; tooltips keep the app sheet, which is accent-free.
+                self._window_sheet_set = True
+                self.setStyleSheet(qss)
         # Update progress bar accent in O(1) without repolishing the whole app QSS.
         if getattr(self, "progress", None) is not None:
             self.progress.setStyleSheet(
@@ -3684,6 +3765,9 @@ class MainWindow(QMainWindow):
             self._paint_edition_field(cur_eid)
         if getattr(self, "nav", None) is not None:
             self.nav.set_accent(self.theme.accent)
+        if getattr(self, "_accent_swatches", None) is not None:
+            # The "follow game" swatch wears the edition's own accent.
+            self._refresh_accent_row()
         if getattr(self, "_nav_devices", ()):
             self._refresh_nav_legend()
         if getattr(self, "mods_page", None) is not None and \
@@ -6695,6 +6779,57 @@ class MainWindow(QMainWindow):
         self.lang_hint.hide()
         lang_sec.addWidget(self.lang_hint)
 
+        accent_sec = card_section(
+            v,
+            tr("Accent color"),
+            tr("Colour for buttons, selections and the controller's focus outline."),
+        )
+        accent_row = QHBoxLayout()
+        accent_row.setSpacing(8)
+        self._accent_group = QButtonGroup(self)
+        self._accent_group.setExclusive(True)
+        self.accent_default_sw = QPushButton()
+        self.accent_default_sw.setObjectName("Swatch")
+        self.accent_default_sw.setCheckable(True)
+        self.accent_default_sw.setFixedSize(30, 30)
+        self.accent_default_sw.setCursor(Qt.PointingHandCursor)
+        self.accent_default_sw.setIcon(
+            QIcon(_auto_accent_pixmap(26)))
+        self.accent_default_sw.setIconSize(QSize(26, 26))
+        self.accent_default_sw.setToolTip(tr("Follow game"))
+        self.accent_default_sw.setAccessibleName(tr("Follow game"))
+        self.accent_default_sw.clicked.connect(lambda _=False: self._pick_accent(""))
+        self._accent_group.addButton(self.accent_default_sw)
+        accent_row.addWidget(self.accent_default_sw)
+        accent_row.addSpacing(8)
+        self._accent_swatches = {}
+        for hexv in ORE_ACCENT_PRESETS:
+            sw = QPushButton()
+            sw.setObjectName("Swatch")
+            sw.setCheckable(True)
+            sw.setFixedSize(30, 30)
+            sw.setCursor(Qt.PointingHandCursor)
+            sw.setAccessibleName(tr("Accent {color}", color=hexv))
+            sw.clicked.connect(lambda _=False, h=hexv: self._pick_accent(h))
+            self._accent_group.addButton(sw)
+            self._accent_swatches[hexv] = sw
+            accent_row.addWidget(sw)
+        self.accent_custom_btn = QPushButton()
+        self.accent_custom_btn.setObjectName("Swatch")
+        self.accent_custom_btn.setCheckable(True)
+        self.accent_custom_btn.setFixedSize(30, 30)
+        self.accent_custom_btn.setCursor(Qt.PointingHandCursor)
+        self.accent_custom_btn.setIcon(
+            QIcon(icons.pixmap("plus", "#ffffff", 14)))
+        self.accent_custom_btn.setIconSize(QSize(14, 14))
+        self.accent_custom_btn.setAccessibleName(tr("Custom accent colour"))
+        self.accent_custom_btn.clicked.connect(self._pick_accent_custom)
+        self._accent_group.addButton(self.accent_custom_btn)
+        accent_row.addWidget(self.accent_custom_btn)
+        accent_row.addStretch(1)
+        accent_sec.addLayout(accent_row)
+        self._refresh_accent_row()
+
         cover_sec = card_section(
             v,
             tr("Launcher cover"),
@@ -6867,6 +7002,43 @@ class MainWindow(QMainWindow):
     def _save_theme_toggle(self, on):
         self._save_setting("light_theme", on)
         self.apply_theme()
+
+    def _pick_accent(self, hexv):
+        self._save_setting("ui_accent", (hexv or "").lower())
+        self._refresh_accent_row()
+        self.apply_theme()
+
+    def _pick_accent_custom(self):
+        cur = QColor(self.settings.get("ui_accent") or self.theme.accent)
+        color = QColorDialog.getColor(cur, self, tr("Accent color"))
+        if color.isValid():
+            self._pick_accent(color.name())
+
+    def _refresh_accent_row(self):
+        """Paint the swatches to match the current ``ui_accent`` setting."""
+        active = (self.settings.get("ui_accent") or "").lower()
+        border = self.theme.border
+        mark = self.theme.fg
+        on = not active
+        self.accent_default_sw.setChecked(on)
+        self.accent_default_sw.setStyleSheet(
+            f"QPushButton#Swatch{{background:#3a3a3a;"
+            f"border:2px solid {'#ffffff' if on else border};}}"
+            f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
+        for hexv, sw in self._accent_swatches.items():
+            on = active == hexv
+            sw.setChecked(on)
+            sw.setStyleSheet(
+                f"QPushButton#Swatch{{background:{hexv};"
+                f"border:2px solid {'#ffffff' if on else border};}}"
+                f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
+        is_custom = bool(active) and active not in self._accent_swatches
+        self.accent_custom_btn.setChecked(is_custom)
+        face = active if is_custom else "#3a3a3a"
+        self.accent_custom_btn.setStyleSheet(
+            f"QPushButton#Swatch{{background:{face};"
+            f"border:2px solid {'#ffffff' if is_custom else border};}}"
+            f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
 
     def _refresh_cover_previews(self):
         rows = getattr(self, "_cover_rows", None)

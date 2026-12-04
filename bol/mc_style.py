@@ -1098,8 +1098,11 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
             full_h = max(8, self.height() - 18)
             bar_h = max(2, int(round(full_h * self._bar_t)))
             by = (self.height() - bar_h) // 2
+            # A user accent overrides the edition's own bar colour.
+            custom = getattr(t, "custom_accent", None)
             bar_hex = _EDITION_BAR_COLORS.get(self._edition_id, "#ffffff")
-            bar_col = QColor(bar_hex) if t.dark else QColor(t.accent)
+            bar_col = QColor(t.accent) if (custom or not t.dark) \
+                else QColor(bar_hex)
             p.setRenderHint(QPainter.Antialiasing, False)
             p.fillRect(0, by, 4, bar_h, bar_col)
 
@@ -1457,6 +1460,19 @@ class OreTabWidget(QTabWidget):
         self.setTabBar(OreTabBar(self))
 
 
+def _custom_play_palette(face: QColor) -> tuple:
+    """Derive a Play-button bevel palette from a user-picked accent, matching
+    the handcrafted ``_PLAY_PALETTES`` layout."""
+    return (
+        face.name(), face.lighter(118).name(),
+        face.lighter(165).name(), face.lighter(190).name(),
+        face.lighter(140).name(), face.lighter(155).name(),
+        face.darker(140).name(), face.darker(125).name(),
+        face.darker(185).name(), face.darker(160).name(),
+        face.darker(230).name(),
+    )
+
+
 class McPlayButton(_HoverAnimMixin, QPushButton):
     """Official Minecraft Launcher pixel-notched PLAY / KILL button.
 
@@ -1534,10 +1550,14 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
             lo_bot = _lerp_color(QColor("#781b15"), QColor("#8f221b"), ht)
             text_shadow = QColor("#470e0a")
         else:
-            ed = getattr(self._theme, "edition", None)
-            if not ed:
-                ed = "preview" if getattr(self._theme, "beta", False) else "release"
-            pal = self._PLAY_PALETTES.get(str(ed).lower(), self._PLAY_PALETTES["release"])
+            custom = getattr(self._theme, "custom_accent", None)
+            if custom and QColor(custom).isValid():
+                pal = _custom_play_palette(QColor(custom))
+            else:
+                ed = getattr(self._theme, "edition", None)
+                if not ed:
+                    ed = "preview" if getattr(self._theme, "beta", False) else "release"
+                pal = self._PLAY_PALETTES.get(str(ed).lower(), self._PLAY_PALETTES["release"])
             face = _lerp_color(QColor(pal[0]), QColor(pal[1]), ht)
             hi_top = _lerp_color(QColor(pal[2]), QColor(pal[3]), ht)
             hi_left = _lerp_color(QColor(pal[4]), QColor(pal[5]), ht)

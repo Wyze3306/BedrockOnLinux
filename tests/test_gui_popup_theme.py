@@ -18,6 +18,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtWidgets import QApplication, QMenu, QToolTip
 
+from bol import gui
 from bol import gpus
 from tests.guiharness import headless_window, qt_app
 
@@ -120,6 +121,68 @@ class PopupThemeTests(unittest.TestCase):
         # Ore tooltips paint their own surface, one shade under the card.
         self.assertPaintedWith(
             tips[0], window.theme._pick("#f4f4f4", "#1f1f1f"))
+
+
+class AccentPickerTests(unittest.TestCase):
+    """Settings -> Accent color overrides the theme's accent (#409)."""
+
+    def setUp(self):
+        self.app = qt_app()
+        self.saved_sheet = self.app.styleSheet()
+
+    def tearDown(self):
+        self.app.setStyleSheet(self.saved_sheet)
+
+    def _window(self, **settings):
+        window = self.enterContext(headless_window(**settings))
+        window.settings_page  # builds the General tab and its swatches
+        window.apply_theme()
+        return window
+
+    def test_a_swatch_pick_re_colours_the_stylesheet(self):
+        window = self._window()
+        self.assertNotIn("#8b5cf6", self.app.styleSheet())
+        window._accent_swatches["#8b5cf6"].click()
+        self.assertEqual(window.settings.get("ui_accent"), "#8b5cf6")
+        # Accent-only restyles scope the sheet to the window subtree.
+        self.assertIn("#8b5cf6", window.styleSheet())
+
+    def test_a_second_pick_regenerates_the_sheet(self):
+        # The style cache must key on the accent: a second pick with an
+        # unchanged dark flag would otherwise keep the old colour baked in.
+        window = self._window()
+        window._accent_swatches["#8b5cf6"].click()
+        window._accent_swatches["#c2352b"].click()
+        sheet = window.styleSheet()
+        self.assertIn("#c2352b", sheet)
+        self.assertNotIn("#8b5cf6", sheet)
+
+    def test_game_edition_restores_the_default_accent(self):
+        window = self._window(ui_accent="#8b5cf6")
+        self.assertIn("#8b5cf6", self.app.styleSheet())
+        window.accent_default_sw.click()
+        self.assertEqual(window.settings.get("ui_accent"), "")
+        self.assertNotIn("#8b5cf6", window.styleSheet())
+
+    def test_the_plus_swatch_asks_for_a_colour(self):
+        window = self._window()
+        with mock.patch.object(
+                gui.QColorDialog, "getColor",
+                return_value=QColor("#123abc")) as ask:
+            window.accent_custom_btn.click()
+        ask.assert_called_once()
+        self.assertEqual(window.settings.get("ui_accent"), "#123abc")
+        self.assertTrue(window.accent_custom_btn.isChecked())
+
+    def test_a_custom_hex_keeps_a_coherent_triplet(self):
+        theme = gui.Theme(custom_accent="#123abc")
+        self.assertEqual(theme.accent, "#123abc")
+        self.assertNotEqual(theme.accent_hov, "#123abc")
+        self.assertNotEqual(theme.accent_dim, "#123abc")
+        self.assertIn("#123abc", theme.qss())
+        # A malformed value falls back to the edition's accent.
+        theme.custom_accent = "not-a-colour"
+        self.assertEqual(theme.accent, "#3c8527")
 
 
 if __name__ == "__main__":
