@@ -31,7 +31,8 @@ from .i18n import tr
 from .mc_style import (
     OreAsyncImage, OreBlockLoader, OreDialogTitleBar, OreMessageBox,
     OreScrollArea, OreSkeletonCard, OreSkeletonRow, OreSkeletonText,
-    OreTabWidget, fade_in_widget, make_block_pixmap, make_instant_press,
+    OreTabWidget, enable_smooth_scroll, fade_in_widget, make_block_pixmap,
+    make_instant_press,
 )
 
 CARD_WIDTH = 236
@@ -54,11 +55,20 @@ class ImageLoader(QThread):
         super().__init__()
         self._pending = pending
 
+    def stop(self):
+        self.requestInterruption()
+        try:
+            self._pending.put_nowait(None)
+        except Exception:
+            pass
+
     def run(self):
         while not self.isInterruptionRequested():
             try:
                 url = self._pending.get(timeout=self.IDLE_SECONDS)
             except queue.Empty:
+                return
+            if url is None or self.isInterruptionRequested():
                 return
             try:
                 data = catalog.image(url)
@@ -440,7 +450,7 @@ class ContentDetails(QDialog):
 
         from .gui import _guard_links  # noqa: PLC0415 - avoids a cycle
         # The description is the project author's HTML: web links only.
-        self.text = _guard_links(QTextBrowser())
+        self.text = enable_smooth_scroll(_guard_links(QTextBrowser()))
         palette = self.text.palette()
         palette.setColor(QPalette.Text, QColor(theme.fg))
         palette.setColor(QPalette.Base, QColor(theme.card))
@@ -941,10 +951,7 @@ class ContentPage(QFrame):
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         v.addWidget(hint)
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        area = OreScrollArea()
         host = QWidget()
         self.library_layout = QVBoxLayout(host)
         self.library_layout.setContentsMargins(0, 4, 10, 20)

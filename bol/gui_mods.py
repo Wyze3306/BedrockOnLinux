@@ -24,10 +24,12 @@ from PySide6.QtWidgets import (
 )
 
 from . import mods
+from .games import installed_builds
 from .i18n import tr
 from .mc_style import (
     OreDialogTitleBar, OreMessageBox, OreScrollArea, OreSkeletonRow,
-    OreSkeletonText, OreTabWidget, fade_in_widget, make_levilamina_pixmap,
+    OreSkeletonText, OreTabWidget, enable_smooth_scroll, fade_in_widget,
+    make_levilamina_pixmap,
 )
 
 LOGO_SIZE = 52
@@ -476,7 +478,7 @@ class ModDetails(QDialog):
 
         from .gui import _guard_links  # noqa: PLC0415 - avoids a cycle
         # The README is the mod author's, off the network: web links only.
-        self.readme = _guard_links(QTextBrowser())
+        self.readme = enable_smooth_scroll(_guard_links(QTextBrowser()))
         palette = self.readme.palette()
         palette.setColor(QPalette.Text, QColor(theme.fg))
         palette.setColor(QPalette.Base, QColor(theme.card))
@@ -858,8 +860,6 @@ class ModsPage(QFrame):
 
     def refresh_builds(self):
         """Scan installed playable builds off the UI thread."""
-        from .gui import installed_builds  # noqa: PLC0415
-
         def work():
             return [b for b in installed_builds(with_size=False)
                     if b.get("playable")]

@@ -108,10 +108,14 @@ _NO_CREDENTIALS = re.compile(
 _SESSION_REFUSED = re.compile(
     r"Exchange token supports only singular token[^\n]*Fault|"
     r"Microsoft session was refused again after signing it in afresh", re.I)
-# A second attempt that got no answer at all is the network's, not a refusal.
+# A failure that got no answer at all is the network's, not a refusal or an
+# expired token. Keep TLS/EOF/timeout/reset errors here so transient proxy or
+# network drops never trigger a false NotSignedIn / re-login prompt.
 _NO_NETWORK = re.compile(
     r"Error making a request|error sending request|dns error|"
-    r"failed to lookup address|Connection refused|Network is unreachable",
+    r"failed to lookup address|Connection refused|Connection reset|"
+    r"Network is unreachable|tls handshake|UnexpectedEof|"
+    r"timed out|ConnectError|Connect,|reqwest::Error",
     re.I)
 _SESSION_REFUSED_MESSAGE = (
     "Microsoft no longer accepts this computer's Microsoft Store session, "
@@ -796,7 +800,7 @@ def login(on_line=None):
     raise XodusError(
         _format_login_failure(
             "Microsoft sign-in for the Minecraft download did not complete",
-            output, tail, log_path=LOGS / LOGIN_LOG_NAME)
+            output, tail, log_path=LOGIN_LOG)
     )
 
 
@@ -1413,8 +1417,7 @@ def require_licence(content_id, title=None, timeout=120):
             "launcher could not check that this account owns "
             f"{title or 'Minecraft'}. Check the network connection and try "
             "again.")
-    detail = next((line.strip() for line in reversed(text.splitlines())
-                   if line.strip()), "no answer")
+    detail = _failure_line(text.splitlines()) or "no answer"
     raise XodusError(
         "Microsoft's licensing service did not confirm that this account "
         f"owns {title or 'Minecraft'} ({detail[:300]}).")
@@ -1442,6 +1445,11 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
         raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
     if _NO_CREDENTIALS.search(text):
+        if _NO_NETWORK.search(text):
+            raise XodusError(
+                "Could not reach Microsoft's servers to verify the download "
+                "session. Your saved sign-in is still intact — check your "
+                "network or proxy settings and try again.")
         raise NotSignedIn(
             "The Microsoft session for the download expired. Sign in again.")
     # Every mirror carries the same package, and the licence for it comes from

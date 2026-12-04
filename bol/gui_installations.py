@@ -20,8 +20,8 @@ from .gamesetup import setup_or_join
 from .i18n import tr
 from .log import Cancelled, is_fixable
 from .mc_style import (
-    OreMessageBox, OreScrollArea, OreSkeletonRow, make_block_pixmap,
-    make_instant_press, wrap_ore_dialog,
+    OreMessageBox, OreScrollArea, OreSkeletonRow, enable_smooth_scroll,
+    make_block_pixmap, make_instant_press, wrap_ore_dialog,
 )
 
 
@@ -126,7 +126,13 @@ class NewInstallationDialog(QDialog):
         self._ed_group = QButtonGroup(self)
         self._ed_group.setExclusive(True)
         self._ed_btns = {}
-        for key, label in (("all", tr("All")), ("release", tr("Stable")), ("preview", tr("Preview"))):
+        for key, label in (
+            ("all", tr("All")),
+            ("release", tr("Stable")),
+            ("preview", tr("Preview")),
+            ("education", tr("Education")),
+            ("uwp", tr("UWP")),
+        ):
             b = QPushButton(label)
             b.setObjectName("Toggle")
             b.setCheckable(True)
@@ -137,7 +143,10 @@ class NewInstallationDialog(QDialog):
             self._ed_group.addButton(b)
             self._ed_btns[key] = b
             top_filters.addWidget(b)
-        self._ed_btns["all"].setChecked(True)
+        cur_ed = win._checked_edition_id() if hasattr(win, "_checked_edition_id") else "all"
+        init_key = cur_ed if cur_ed in self._ed_btns else "all"
+        self._edition_filter = init_key
+        self._ed_btns[init_key].setChecked(True)
         top_filters.addStretch(1)
 
         self.refresh_btn = QPushButton("↻  " + tr("Refresh index"))
@@ -155,7 +164,7 @@ class NewInstallationDialog(QDialog):
         self.search.textChanged.connect(self._apply_filter)
         body.addWidget(self.search)
 
-        self.list = QListWidget()
+        self.list = enable_smooth_scroll(QListWidget())
         self.list.setFrameShape(QFrame.NoFrame)
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

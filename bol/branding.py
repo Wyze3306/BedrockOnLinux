@@ -69,6 +69,19 @@ LINUX_SPLASHES = (
     "Linesia on Linux!",
 )
 
+# Vanilla Minecraft regional greetings paired with the active launcher language.
+LOCALE_SPLASHES = {
+    "zh_CN": ("你好中国！",),
+    "zh_TW": ("你好台灣！",),
+    "ja": ("日本ハロー！",),
+    "ru": ("Привет, Россия!",),
+}
+
+
+def launcher_splashes(lang=None) -> tuple[str, ...]:
+    """Return the splash pool: vanilla greeting for ``lang`` + LINUX_SPLASHES."""
+    return LOCALE_SPLASHES.get(lang or "", ()) + LINUX_SPLASHES
+
 # Marks a splashes.json this launcher wrote, so a game update that ships a
 # new one is noticed and the original it brings is kept as the backup.
 _SPLASHES_MARK = "Bedrock on Linux!"

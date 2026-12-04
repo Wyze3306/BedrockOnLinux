@@ -143,7 +143,7 @@ def msa_xuid(home=None):
 
 
 #: How long a cached Xbox Gamerpic is reused before refreshing in background.
-_XBL_AVATAR_TTL_S = 86_400
+_XBL_AVATAR_TTL_S = 7 * 86_400
 #: Upper bound on downloaded Gamerpic payload (2 MiB).
 _XBL_AVATAR_MAX_BYTES = 2 * 1024 * 1024
 
@@ -413,6 +413,25 @@ def _copy_xodus_keyring(src_home, dst_home):
         raise
 
 
+def sync_store_keyring_from_xbl():
+    """Reuse the signed-in primary Xbox Live keyring for Microsoft Store when
+    Store is unlinked, avoiding a redundant second browser + MFA sign-in."""
+    if not msa_signed_in():
+        return False
+    try:
+        from . import xodus
+        if xodus.signed_in():
+            return False
+        src = _xbl_keyring()
+        if not src.is_file():
+            return False
+        if b'"user-DA"' not in src.read_bytes():
+            return False
+        return _copy_xodus_keyring(XBL_XODUS_HOME, XODUS_HOME)
+    except Exception:
+        return False
+
+
 def _xodus_xbl_logout():
     """End the Xbox Live session's Xodus sign-in, keeping its device.
 
@@ -466,8 +485,9 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
         detail = (proc.stderr or proc.stdout or "").strip()
         if "not logged in" in detail.lower():
             return None, "invalid_grant"
-        raise RuntimeError(detail.splitlines()[-1] if detail else
-                           f"xodus-cli xbl-ticket exited {proc.returncode}")
+        from . import xodus
+        cause = xodus._failure_line(detail.splitlines()) if detail else ""
+        raise RuntimeError(cause or f"xodus-cli xbl-ticket exited {proc.returncode}")
     try:
         data = json.loads(proc.stdout)
     except ValueError as exc:

@@ -169,6 +169,11 @@ ENDPOINTS = (
         "content", ("feedback.minecraft.net", "api.github.com"),
         _PLAIN_GET,
         "The Minecraft and launcher changelogs, when you open them."),
+    Endpoint(
+        "content", ("launchercontent.mojang.com",),
+        _PLAIN_GET,
+        "Official Minecraft Launcher hero cover art for Bedrock versions, "
+        "cached permanently on disk once downloaded."),
 )
 
 _REPORT_SENDS = (

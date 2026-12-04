@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import math
 from pathlib import Path
+import time
 from typing import Optional
 
 from PySide6.QtCore import (
@@ -18,13 +19,14 @@ from PySide6.QtCore import (
     Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPen,
-    QPixmap, QRadialGradient,
+    QColor, QFont, QFontDatabase, QFontMetrics, QImage, QImageReader,
+    QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizeGrip, QSizePolicy,
-    QTabBar, QTabWidget, QToolTip, QVBoxLayout, QWidget,
+    QAbstractItemView, QAbstractScrollArea, QComboBox, QDialog, QFrame,
+    QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QTabBar, QTabWidget,
+    QToolTip, QVBoxLayout, QWidget,
 )
 
 from .i18n import tr
@@ -75,12 +77,29 @@ def ui_font(base: QFont, pixel_size: int, bold: bool = False,
     return f
 
 
-def load_logo_pixmap(preview: bool = False) -> Optional[QPixmap]:
-    """Load and cache the transparent MCBE / Minecraft Preview logo PNG."""
-    key = bool(preview)
+_EDITION_LOGO_FILES = {
+    "release": "logo-bedrock.png",
+    "preview": "logo-preview.png",
+    "dungeons": "logo-dungeons.png",
+    "legends": "logo-legends.png",
+    "education": "logo-education.png",
+    "uwp": "logo-bedrock.png",
+}
+
+
+def load_logo_pixmap(preview: bool = False,
+                     edition_id: Optional[str] = None) -> Optional[QPixmap]:
+    """Load and cache the official transparent Minecraft logo PNG for an edition."""
+    key = (
+        str(edition_id).lower() if edition_id
+        else ("preview" if preview else "release")
+    )
     if key in _LOGO_CACHE:
         return _LOGO_CACHE[key]
-    path = _ASSETS_DIR / ("logo-preview.png" if key else "logo-bedrock.png")
+    filename = _EDITION_LOGO_FILES.get(key, "logo-bedrock.png")
+    path = _ASSETS_DIR / filename
+    if not path.is_file() and filename != "logo-bedrock.png":
+        path = _ASSETS_DIR / "logo-bedrock.png"
     pm = QPixmap(str(path)) if path.is_file() else QPixmap()
     _LOGO_CACHE[key] = pm if not pm.isNull() else None
     return _LOGO_CACHE[key]
@@ -362,14 +381,121 @@ def _render_8x8_matrix(cache_key: str, matrix: tuple, size: int,
     return pm
 
 
+# Exact 8x8 pixel icons sampled pixel-for-pixel from the official Minecraft Launcher:
+# Dungeons = molten lava dripping over dark dungeon cobblestone
+_DUNGEONS_8X8 = (
+    ("#b62d17", "#da3a16", "#ff791a", "#de5b0d", "#b62d17", "#da3a16", "#b62d17", "#de5b0d"),
+    ("#da3a16", "#ff791a", "#544f4d", "#b62d17", "#ff791a", "#de5b0d", "#544f4d", "#ff791a"),
+    ("#544f4d", "#ffa41f", "#6b6562", "#544f4d", "#ffa41f", "#544f4d", "#88807f", "#544f4d"),
+    ("#88807f", "#544f4d", "#aba09c", "#6b6562", "#544f4d", "#88807f", "#6b6562", "#aba09c"),
+    ("#544f4d", "#6b6562", "#544f4d", "#6b6562", "#88807f", "#6b6562", "#88807f", "#544f4d"),
+    ("#544f4d", "#544f4d", "#88807f", "#88807f", "#544f4d", "#544f4d", "#aba09c", "#6b6562"),
+    ("#544f4d", "#88807f", "#6b6562", "#aba09c", "#88807f", "#544f4d", "#544f4d", "#88807f"),
+    ("#6b6562", "#88807f", "#88807f", "#544f4d", "#6b6562", "#88807f", "#6b6562", "#544f4d"),
+)
+
+# Legends = glowing cyan Well-of-Fate crystal framed by deep cobalt prismarine
+_LEGENDS_8X8 = (
+    ("#4ad5ff", "#70dfff", "#95e8ff", "#00225b", "#00225b", "#95e8ff", "#ffffff", "#4ad5ff"),
+    ("#70dfff", "#ffffff", "#00225b", "#00337d", "#003bab", "#003bab", "#95e8ff", "#4ad5ff"),
+    ("#acf2ff", "#003bab", "#00337d", "#46ccf8", "#46ccf8", "#00225b", "#00225b", "#95e8ff"),
+    ("#00225b", "#00225b", "#46ccf8", "#4ad5ff", "#70dfff", "#46ccf8", "#00225b", "#00225b"),
+    ("#00225b", "#003bab", "#46ccf8", "#70dfff", "#ffffff", "#46ccf8", "#003bab", "#00337d"),
+    ("#46ccf8", "#00337d", "#00225b", "#95e8ff", "#acf2ff", "#00225b", "#00337d", "#46ccf8"),
+    ("#95e8ff", "#4ad5ff", "#00337d", "#00225b", "#003bab", "#003bab", "#4ad5ff", "#4ad5ff"),
+    ("#70dfff", "#4ad5ff", "#46ccf8", "#00337d", "#00337d", "#46ccf8", "#95e8ff", "#70dfff"),
+)
+
+_EDUCATION_8X8 = (
+    ("#734f2d", "#8c6239", "#9e7042", "#8c6239", "#9e7042", "#8c6239", "#7d5631", "#6b4827"),
+    ("#7d5631", "#225c39", "#2b7348", "#348a56", "#2b7348", "#348a56", "#225c39", "#734f2d"),
+    ("#8c6239", "#2b7348", "#38945d", "#e8f2ea", "#e8f2ea", "#38945d", "#2b7348", "#7d5631"),
+    ("#7d5631", "#225c39", "#348a56", "#38945d", "#348a56", "#e8f2ea", "#225c39", "#6b4827"),
+    ("#8c6239", "#2b7348", "#e8f2ea", "#38945d", "#2b7348", "#348a56", "#2b7348", "#7d5631"),
+    ("#734f2d", "#1e5233", "#2b7348", "#348a56", "#2b7348", "#225c39", "#1e5233", "#6b4827"),
+    ("#6b4827", "#7d5631", "#8c6239", "#9e7042", "#8c6239", "#7d5631", "#734f2d", "#5e3f22"),
+    ("#593b20", "#6b4827", "#734f2d", "#7d5631", "#734f2d", "#6b4827", "#5e3f22", "#4f341c"),
+)
+
+_UWP_8X8 = (
+    ("#5c9942", "#6aad4c", "#74ba54", "#6aad4c", "#5c9942", "#6aad4c", "#74ba54", "#548c3c"),
+    ("#6aad4c", "#74ba54", "#5c9942", "#74ba54", "#6aad4c", "#548c3c", "#6aad4c", "#5c9942"),
+    ("#548c3c", "#6aad4c", "#6e6e72", "#5c9942", "#7d7d82", "#6aad4c", "#548c3c", "#6e6e72"),
+    ("#6e6e72", "#7d7d82", "#8c8c92", "#75757a", "#66666b", "#7d7d82", "#8c8c92", "#6e6e72"),
+    ("#7d7d82", "#66666b", "#75757a", "#8c8c92", "#7d7d82", "#66666b", "#75757a", "#606065"),
+    ("#66666b", "#75757a", "#606065", "#7d7d82", "#6e6e72", "#75757a", "#606065", "#58585d"),
+    ("#5e5e63", "#6e6e72", "#66666b", "#606065", "#75757a", "#66666b", "#58585d", "#505055"),
+    ("#505055", "#5e5e63", "#58585d", "#66666b", "#5e5e63", "#58585d", "#505055", "#48484d"),
+)
+
+_EDITION_FALLBACK_MATRICES = {
+    "dungeons": _DUNGEONS_8X8,
+    "legends": _LEGENDS_8X8,
+    "education": _EDUCATION_8X8,
+    "uwp": _UWP_8X8,
+}
+
+
 def make_block_pixmap(size: int = 30, preview: bool = False) -> QPixmap:
     """Software-rendered official 8x8 MCBE Grass Block (or Preview Dirt Block)."""
     return _render_8x8_matrix(
         "be_preview" if preview else "be_grass",
         _BE_PREVIEW_8X8 if preview else _BE_GRASS_8X8,
         size,
-        border=True,
+        border=False,
     )
+
+
+def _load_asset_icon(
+    filename: str,
+    target_w: int,
+    target_h: int,
+    *,
+    tint: Optional[QColor] = None,
+    smooth: bool = True,
+) -> Optional[QPixmap]:
+    """Load, scale, and optionally tint a bundled PNG icon from bol/assets/."""
+    tint_key = tint.name(QColor.HexArgb) if tint is not None else None
+    key = ("asset_icon", filename, target_w, target_h, tint_key, smooth)
+    cached = _PIXEL_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    path = _ASSETS_DIR / filename
+    if not path.is_file():
+        return None
+    src = QPixmap(str(path))
+    if src.isNull():
+        return None
+    mode = Qt.SmoothTransformation if smooth else Qt.FastTransformation
+    pm = src.scaled(target_w, target_h, Qt.KeepAspectRatio, mode)
+    if tint is not None:
+        tinted = QPixmap(pm.size())
+        tinted.fill(Qt.transparent)
+        tp = QPainter(tinted)
+        tp.drawPixmap(0, 0, pm)
+        tp.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        tp.fillRect(tinted.rect(), tint)
+        tp.end()
+        pm = tinted
+    _PIXEL_ICON_CACHE[key] = pm
+    return pm
+
+
+def make_edition_fallback_pixmap(edition_id: str, size: int = 30) -> QPixmap:
+    """Crisp edge-to-edge official Minecraft Launcher icon for any edition."""
+    eid = str(edition_id or "release").lower()
+    if eid == "release":
+        return make_block_pixmap(size, preview=False)
+    if eid == "preview":
+        return make_block_pixmap(size, preview=True)
+    if eid == "uwp":
+        uwp_pm = _load_asset_icon("icon-uwp.png", size, size, smooth=True)
+        if uwp_pm is not None:
+            return uwp_pm
+    mat = _EDITION_FALLBACK_MATRICES.get(eid)
+    if mat is not None:
+        return _render_8x8_matrix(f"ed_{eid}", mat, size, border=False)
+    return make_block_pixmap(size, preview=False)
 
 
 def draw_pixel_block(p: QPainter, x: int, y: int, size: int, preview: bool = False):
@@ -394,6 +520,110 @@ def make_chest_pixmap(size: int = 28) -> QPixmap:
     pm = grid.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
     _PIXEL_ICON_CACHE[key] = pm
     return pm
+
+
+# Official 14x14 Minecraft Bedrock Settings gear (Mojang/bedrock-samples:
+# resource_pack/textures/ui/icon_setting.png).
+_SETTINGS_GEAR_14X14 = (
+    "......##......",
+    "...###@@###...",
+    "..#@@#%%#@@#..",
+    ".#%*%@%%@%*%#.",
+    ".#+*%%++%%*+#.",
+    ".##+*+##+*+##.",
+    "#%***#..#***%#",
+    "#+***#..#***+#",
+    ".##**%##%**##.",
+    ".#%*%%@@%%*%#.",
+    ".#+*%+%%+%*+#.",
+    "..#++#%%#++#..",
+    "...###++###...",
+    "......##......",
+)
+
+_SETTINGS_GEAR_PALETTE = {
+    "#": "#1e1e1f",
+    "@": "#f8faff",
+    "%": "#d5def4",
+    "*": "#bac8ed",
+    "+": "#91a3d4",
+}
+
+# Official 17x15 folded newspaper geometry from Mojang/bedrock-samples
+# (resource_pack/textures/ui/feedIcon.png, cropped x=2..18, y=0..14) shaded in
+# Minecraft Ore-UI newsprint + Ore Green thumbnail accent.
+_NEWS_PAPER_17X15 = (
+    "..###############",
+    "..#PPPPPPPPPPPPP#",
+    "###PIIIIIPIIIIIP#",
+    "#F#PIGGGIPPPPPPP#",
+    "#F#PIGgGIPIIIIIP#",
+    "#F#PIgggIPPPPPPP#",
+    "#F#PIIIIIPIIIIIP#",
+    "#F#PPPPPPPPPPPPP#",
+    "#F#PIIIIIIIIIIIP#",
+    "#F#PPPPPPPPPPPPP#",
+    "#F#PIIIIIPIIIIIP#",
+    "#F#PPPPPPPPPPPPP#",
+    "#F#PIIIIIPIIIIIP#",
+    ".##PPPPPPPPPPPPP#",
+    "..###############",
+)
+
+_NEWS_PAPER_PALETTE = {
+    "#": "#1e1e1f",
+    "P": "#ebe7dd",
+    "F": "#c5bfb0",
+    "I": "#5a564e",
+    "G": "#52a535",
+    "g": "#3c8527",
+}
+
+
+def _render_char_matrix(cache_key: str, rows: tuple[str, ...],
+                        palette: dict[str, str], scale: int = 3) -> QPixmap:
+    key = (cache_key, scale)
+    cached = _PIXEL_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    h = len(rows)
+    w = len(rows[0]) if rows else 0
+    grid = QPixmap(w, h)
+    grid.fill(Qt.transparent)
+    gp = QPainter(grid)
+    gp.setRenderHint(QPainter.Antialiasing, False)
+    for ry, row in enumerate(rows):
+        for rx, ch in enumerate(row):
+            col = palette.get(ch)
+            if col is not None:
+                gp.fillRect(rx, ry, 1, 1, QColor(col))
+    gp.end()
+    pm = grid.scaled(w * scale, h * scale, Qt.IgnoreAspectRatio,
+                     Qt.FastTransformation)
+    _PIXEL_ICON_CACHE[key] = pm
+    return pm
+
+
+def make_settings_pixmap(scale: int = 3) -> QPixmap:
+    """Official Minecraft Launcher Settings sliders icon (bundled PNG)."""
+    size = max(16, int(round(14 * scale)))
+    pm = _load_asset_icon("icon-settings.png", size, size, smooth=False)
+    if pm is not None:
+        return pm
+    return _render_char_matrix(
+        "settings_gear_14", _SETTINGS_GEAR_14X14, _SETTINGS_GEAR_PALETTE, scale
+    )
+
+
+def make_news_pixmap(scale: int = 3) -> QPixmap:
+    """Official Minecraft Launcher News icon (bundled PNG)."""
+    size = max(16, int(round(14 * scale)))
+    pm = _load_asset_icon("icon-news.png", size, size, smooth=False)
+    if pm is not None:
+        return pm
+    return _render_char_matrix(
+        "news_paper_17", _NEWS_PAPER_17X15, _NEWS_PAPER_PALETTE, scale
+    )
 
 
 _LEVILAMINA_16X16 = (
@@ -770,16 +1000,33 @@ class McClickableBox(_HoverAnimMixin, QFrame):
                               hover_t=self._hover_t, pressed=self._pressed)
 
 
-class McRailEditionButton(_HoverAnimMixin, QPushButton):
-    """Compact left-rail game edition tile (Bedrock / Preview)."""
+_EDITION_BAR_COLORS = {
+    "release": "#ffffff",
+    "preview": "#e3a832",
+    "dungeons": "#e07a1f",
+    "legends": "#1ca7d6",
+    "education": "#3f7de0",
+    "uwp": "#748ca8",
+}
 
-    def __init__(self, edition_title: str, preview: bool, theme, parent=None):
+
+class McRailEditionButton(_HoverAnimMixin, QPushButton):
+    """Compact left-rail game edition tile (Bedrock / Preview / Dungeons / Legends / Education / UWP)."""
+
+    def __init__(self, edition_title: str, preview: bool, theme, parent=None,
+                 edition_id: Optional[str] = None,
+                 icon_pixmap: Optional[QPixmap] = None):
         super().__init__(parent)
         self._edition_title = edition_title
         self._preview = preview
+        self._edition_id = (
+            str(edition_id).lower() if edition_id
+            else ("preview" if preview else "release")
+        )
+        self._icon_pixmap: Optional[QPixmap] = icon_pixmap
         self._theme = theme
         self._bar_t = 0.0
-        self.setText("Preview" if preview else "Stable")
+        self.setText(edition_title)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
@@ -791,6 +1038,10 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         self._bar_anim.valueChanged.connect(self._on_bar_tick)
         self.toggled.connect(self._animate_bar)
         make_instant_press(self)
+
+    def set_icon_pixmap(self, pm: Optional[QPixmap]):
+        self._icon_pixmap = pm if (pm is not None and not pm.isNull()) else None
+        self.update()
 
     def _on_bar_tick(self, value):
         self._bar_t = float(value)
@@ -822,30 +1073,41 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
                          pressed=self.isDown())
 
         if self._bar_t > 0.01:
-            full_h = max(8, self.height() - 22)
+            full_h = max(8, self.height() - 18)
             bar_h = max(2, int(round(full_h * self._bar_t)))
             by = (self.height() - bar_h) // 2
-            bar_col = QColor("#f5c84c" if self._preview else "#ffffff") if t.dark else QColor(t.accent)
+            bar_hex = _EDITION_BAR_COLORS.get(self._edition_id, "#ffffff")
+            bar_col = QColor(bar_hex) if t.dark else QColor(t.accent)
             p.setRenderHint(QPainter.Antialiasing, False)
             p.fillRect(0, by, 4, bar_h, bar_col)
 
-        draw_pixel_block(p, 12, (self.height() - 26) // 2, 26, preview=self._preview)
+        icon_sz = 30
+        ix = 14
+        iy = (self.height() - icon_sz) // 2
+        if self._icon_pixmap is not None and not self._icon_pixmap.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            p.drawPixmap(ix, iy, icon_sz, icon_sz, self._icon_pixmap)
+        else:
+            p.drawPixmap(ix, iy, make_edition_fallback_pixmap(self._edition_id, icon_sz))
 
-        tx = 46
+        tx = 54
         p.setRenderHint(QPainter.TextAntialiasing, True)
-        f_top = ui_font(self.font(), 10, weight=QFont.Weight.DemiBold)
-        f_top.setLetterSpacing(QFont.AbsoluteSpacing, 0.2)
+        f_top = ui_font(
+            self.font(), 11,
+            weight=QFont.Weight.Bold if checked else QFont.Weight.DemiBold,
+        )
+        f_top.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)
         p.setFont(f_top)
-        p.setPen(QColor(t.fg if checked else t.sub))
-        p.drawText(QRect(tx, 12, self.width() - tx - 6, 15),
+        p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
+        p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
                    Qt.AlignLeft | Qt.AlignVCenter, "MINECRAFT:")
 
-        f_bot = ui_font(self.font(), 11, bold=True)
-        f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.2)
+        f_bot = ui_font(self.font(), 13, bold=True)
+        f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)
         p.setFont(f_bot)
-        p.setPen(_lerp_color(QColor("#d4d2cf" if t.dark else t.fg),
+        p.setPen(_lerp_color(QColor("#e8e6e3" if t.dark else t.fg),
                              QColor(t.fg), 1.0 if checked else self._hover_t))
-        p.drawText(QRect(tx, 28, self.width() - tx - 6, 17),
+        p.drawText(QRect(tx, 29, self.width() - tx - 8, 18),
                    Qt.AlignLeft | Qt.AlignVCenter, self._edition_title)
 
 
@@ -920,14 +1182,27 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
 
         fg = _lerp_color(QColor("#d4d2cf" if t.dark else t.sub),
                          QColor(t.fg), 1.0 if active else self._hover_t)
-        _draw_rail_glyph(p, QRect(12, 0, 24, self.height()), self._glyph, fg)
+        icon_file = (
+            "icon-news.png" if self._glyph == "news"
+            else "icon-settings.png" if self._glyph == "sliders"
+            else None
+        )
+        pm = (_load_asset_icon(icon_file, 22, 22, tint=fg, smooth=True)
+              if icon_file else None)
+        if pm is not None:
+            # Horizontally center inside the 30px game-icon column (x=14..44)
+            ix = 14 + (30 - pm.width()) // 2
+            iy = (self.height() - pm.height()) // 2
+            p.drawPixmap(ix, iy, pm)
+        else:
+            _draw_rail_glyph(p, QRect(14, 0, 30, self.height()), self._glyph, fg)
 
         p.setRenderHint(QPainter.TextAntialiasing, True)
-        f = ui_font(self.font(), 11, bold=True)
+        f = ui_font(self.font(), 12, bold=True)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 0.4)
         p.setFont(f)
         p.setPen(fg)
-        p.drawText(QRect(42, 0, self.width() - 48, self.height()),
+        p.drawText(QRect(54, 0, self.width() - 60, self.height()),
                    Qt.AlignLeft | Qt.AlignVCenter, self._label)
 
 
@@ -1176,6 +1451,36 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         self._theme = theme
         self.update()
 
+    # Handcrafted Ore-UI 3D oblique bevel palettes per edition:
+    # (face, face_hov, hi_top, hi_top_hov, hi_left, hi_left_hov,
+    #  sh_right, sh_right_hov, lo_bot, lo_bot_hov, text_shadow)
+    _PLAY_PALETTES = {
+        "release": (
+            "#3c8527", "#4ca832", "#63c944", "#82e660", "#50ad36", "#64c746",
+            "#2c6b1c", "#398425", "#1d4d11", "#266117", "#15380c",
+        ),
+        "preview": (
+            "#c98e1e", "#de9f28", "#f5c654", "#ffd970", "#e0ab36", "#f2be49",
+            "#9e6d12", "#b57e16", "#734c09", "#8a5c0c", "#4a3004",
+        ),
+        "dungeons": (
+            "#cf6815", "#e67c22", "#f7a048", "#ffb866", "#e38229", "#f5943b",
+            "#a34c0b", "#ba5a11", "#753205", "#8c3d08", "#4a1d02",
+        ),
+        "legends": (
+            "#178fb8", "#24a8d4", "#54d2f5", "#78e0fc", "#33b0d9", "#4ac4eb",
+            "#106d8f", "#1782a8", "#0a4c66", "#0e5e7d", "#063042",
+        ),
+        "education": (
+            "#316ac7", "#427ee0", "#6da3fa", "#8cb8ff", "#4d86e0", "#6198f0",
+            "#234f99", "#2e61b5", "#17376e", "#1f478a", "#0d2247",
+        ),
+        "uwp": (
+            "#5b728c", "#6e87a3", "#92abc7", "#acc4de", "#748da8", "#88a1bd",
+            "#44576e", "#536982", "#2f3e4f", "#3b4d61", "#1e2833",
+        ),
+    }
+
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, False)
@@ -1199,12 +1504,16 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
             lo_bot = _lerp_color(QColor("#781b15"), QColor("#8f221b"), ht)
             text_shadow = QColor("#470e0a")
         else:
-            face = _lerp_color(QColor("#3c8527"), QColor("#4ca832"), ht)
-            hi_top = _lerp_color(QColor("#63c944"), QColor("#82e660"), ht)
-            hi_left = _lerp_color(QColor("#50ad36"), QColor("#64c746"), ht)
-            sh_right = _lerp_color(QColor("#2c6b1c"), QColor("#398425"), ht)
-            lo_bot = _lerp_color(QColor("#1d4d11"), QColor("#266117"), ht)
-            text_shadow = QColor("#15380c")
+            ed = getattr(self._theme, "edition", None)
+            if not ed:
+                ed = "preview" if getattr(self._theme, "beta", False) else "release"
+            pal = self._PLAY_PALETTES.get(str(ed).lower(), self._PLAY_PALETTES["release"])
+            face = _lerp_color(QColor(pal[0]), QColor(pal[1]), ht)
+            hi_top = _lerp_color(QColor(pal[2]), QColor(pal[3]), ht)
+            hi_left = _lerp_color(QColor(pal[4]), QColor(pal[5]), ht)
+            sh_right = _lerp_color(QColor(pal[6]), QColor(pal[7]), ht)
+            lo_bot = _lerp_color(QColor(pal[8]), QColor(pal[9]), ht)
+            text_shadow = QColor(pal[10])
 
         if down and self.isEnabled():
             face = face.darker(110)
@@ -1289,21 +1598,187 @@ class MinecraftStage(QFrame):
 
     splash_clicked = Signal()
 
+    # Subtle edition-switch animation tuning:
+    # - Logo: 14px drop -> 4.5px bounce 1 -> 1.6px bounce 2 -> rest (260ms total)
+    # - Backdrop: 380ms OutCubic crossfade / fade-in
+    _LOGO_ANIM_MS = 260
+    _BG_FADE_MS = 380
+
+    # Subtle subtitle plaque shown only when an edition shares the Bedrock logo.
+    _EDITION_EMBLEMS = {
+        "uwp": ("BEDROCK · UWP", "#e4e6ea", "#2a2c30", "#9aa0a8"),
+    }
+
     def __init__(self, theme, splash_text: str = "Bedrock on Linux!", parent=None):
         super().__init__(parent)
         self._theme = theme
+        self._edition_id: str = "preview" if getattr(theme, "beta", False) else "release"
+        self._last_beta: bool = bool(getattr(theme, "beta", False))
         self._splash_text = splash_text
         self._bg_cache: Optional[QPixmap] = None
         self._cache_key: Optional[tuple] = None
         self._art_pixmap: Optional[QPixmap] = None
+        self._art_raw_image: Optional[QImage] = None
         self._art_cache: Optional[QPixmap] = None
         self._art_cache_key: Optional[tuple] = None
+        self._scaled_logo_cache: dict[tuple, QPixmap] = {}
+        self._prev_backdrop: Optional[QPixmap] = None
+        self._bg_fade: float = 1.0
+        self._logo_t: float = 1.0
         self._splash_phase: float = 0.0
+        self._splash_dirty_rect: Optional[QRect] = None
         self._splash_timer = QTimer(self)
         self._splash_timer.setInterval(33)
         self._splash_timer.timeout.connect(self._tick_splash)
 
-    def set_backdrop_pixmap(self, pixmap: Optional[QPixmap]):
+        self._logo_anim = QVariantAnimation(self)
+        self._logo_anim.setDuration(self._LOGO_ANIM_MS)
+        self._logo_anim.setStartValue(0.0)
+        self._logo_anim.setEndValue(1.0)
+        self._logo_anim.valueChanged.connect(self._on_logo_tick)
+
+        self._bg_fade_anim = QVariantAnimation(self)
+        self._bg_fade_anim.setDuration(self._BG_FADE_MS)
+        self._bg_fade_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._bg_fade_anim.valueChanged.connect(self._on_bg_fade_tick)
+        self._bg_fade_anim.finished.connect(self._on_bg_fade_done)
+
+    def _on_logo_tick(self, value):
+        self._logo_t = float(value)
+        self.update()
+
+    def _on_bg_fade_tick(self, value):
+        self._bg_fade = float(value)
+        self.update()
+
+    def _on_bg_fade_done(self):
+        self._bg_fade = 1.0
+        self._prev_backdrop = None
+        self.update()
+
+    @staticmethod
+    def _logo_bounce_offset(t: float) -> float:
+        """Return vertical pixel offset (<= 0) for a crisp drop + 2 subtle bounces."""
+        if t >= 1.0:
+            return 0.0
+        if t <= 0.0:
+            return -14.0
+        # Phase 1 [0.00, 0.42]: quick gravity drop (-14px -> 0px)
+        if t < 0.42:
+            u = t / 0.42
+            return -14.0 * (1.0 - u * u)
+        # Phase 2 [0.42, 0.76]: subtle first bounce (peak -4.5px)
+        if t < 0.76:
+            u = (t - 0.42) / 0.34
+            return -4.5 * 4.0 * u * (1.0 - u)
+        # Phase 3 [0.76, 1.00]: micro settle bounce (peak -1.6px)
+        u = (t - 0.76) / 0.24
+        return -1.6 * 4.0 * u * (1.0 - u)
+
+    def trigger_logo_drop(self):
+        """Play the subtle logo drop + 2-bounce animation."""
+        self._logo_anim.stop()
+        if not self.isVisible():
+            self._logo_t = 1.0
+            self.update()
+            return
+        self._logo_t = 0.0
+        self._logo_anim.start()
+
+    def _start_bg_fade(self, start_alpha: float = 0.0,
+                       prev_backdrop: Optional[QPixmap] = None):
+        self._bg_fade_anim.stop()
+        if not self.isVisible():
+            self._bg_fade = 1.0
+            self._prev_backdrop = None
+            self.update()
+            return
+        self._prev_backdrop = prev_backdrop
+        self._bg_fade = float(start_alpha)
+        self._bg_fade_anim.setStartValue(float(start_alpha))
+        self._bg_fade_anim.setEndValue(1.0)
+        self._bg_fade_anim.start()
+
+    # Vertical crop alignment (0.0 = top, 0.5 = center, 1.0 = bottom) per edition
+    # so 16:9 key art frames subjects cleanly beneath the top title logo.
+    _ART_Y_ALIGN = {
+        "education": 0.00,
+        "dungeons": 0.00,
+        "legends": 0.06,
+    }
+
+    @classmethod
+    def y_align_for(cls, edition_id: str) -> float:
+        return cls._ART_Y_ALIGN.get(str(edition_id or "release").lower(), 0.5)
+
+    @classmethod
+    def bake_backdrop_image(
+        cls,
+        src: "Path | str | QImage",
+        w: int,
+        h: int,
+        edition_id: str = "release",
+    ) -> tuple[Optional[QImage], Optional[QImage]]:
+        """Decode & pre-bake a stage-sized backdrop QImage off the UI thread.
+
+        Returns ``(full_img, baked_img)`` where ``baked_img`` is already scaled,
+        y-aligned, and vignette-composited to ``(w, h)`` so the UI thread does
+        zero software scaling on frame 1 of the fade-in animation.
+        """
+        w = max(1, int(w))
+        h = max(1, int(h))
+        full_img: Optional[QImage] = None
+        if isinstance(src, QImage):
+            if src.isNull():
+                return (None, None)
+            full_img = src
+        else:
+            reader = QImageReader(str(src))
+            reader.setAutoTransform(True)
+            orig_sz = reader.size()
+            # Cap decoded source to at most 1920px wide (plenty for maximized HiDPI
+            # re-crops while avoiding multi-megapixel 4K decode pauses).
+            if orig_sz.isValid() and orig_sz.width() > 1920:
+                capped = orig_sz.scaled(1920, 1920, Qt.KeepAspectRatio)
+                reader.setScaledSize(capped)
+            img = reader.read()
+            if img.isNull():
+                return (None, None)
+            full_img = img
+
+        y_align = cls.y_align_for(edition_id)
+        scaled = full_img.scaled(
+            w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+        )
+        sx = max(0, (scaled.width() - w) // 2)
+        sy = int(round(max(0, scaled.height() - h) * y_align))
+
+        baked = QImage(w, h, QImage.Format_RGB32)
+        p = QPainter(baked)
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.drawImage(0, 0, scaled, sx, sy, w, h)
+
+        top_vig = QLinearGradient(0, 0, 0, 84)
+        top_vig.setColorAt(0.0, QColor(12, 12, 12, 120))
+        top_vig.setColorAt(0.55, QColor(12, 12, 12, 42))
+        top_vig.setColorAt(1.0, QColor(12, 12, 12, 0))
+        p.fillRect(0, 0, w, 84, top_vig)
+
+        bot_vig = QLinearGradient(0, h - 26, 0, h)
+        bot_vig.setColorAt(0.0, QColor(18, 18, 18, 0))
+        bot_vig.setColorAt(1.0, QColor(18, 18, 18, 88))
+        p.fillRect(0, h - 26, w, 26, bot_vig)
+        p.end()
+        return (full_img, baked)
+
+    def set_backdrop_pixmap(
+        self,
+        pixmap: Optional[QPixmap],
+        *,
+        prebaked: Optional[tuple[int, int, float]] = None,
+        raw_image: Optional[QImage] = None,
+        animate: bool = True,
+    ):
         if pixmap is not None and pixmap.isNull():
             pixmap = None
         if pixmap is self._art_pixmap or (
@@ -1311,17 +1786,43 @@ class MinecraftStage(QFrame):
             and pixmap.cacheKey() == self._art_pixmap.cacheKey()
         ):
             return
+        prev = None
+        if animate and self.isVisible() and self.width() > 0 and self.height() > 0:
+            prev = (self._art_cache
+                    if self._art_cache is not None
+                    else self._ensure_backdrop(self.width(), self.height()))
         self._art_pixmap = pixmap
-        self._art_cache = None
-        self._art_cache_key = None
-        self.update()
+        self._art_raw_image = raw_image if (raw_image is not None and not raw_image.isNull()) else None
+        if pixmap is not None and prebaked is not None:
+            pw, ph, py = prebaked
+            self._art_cache = pixmap
+            self._art_cache_key = (pw, ph, pixmap.cacheKey(), py)
+        else:
+            self._art_cache = None
+            self._art_cache_key = None
+        if not animate:
+            self._bg_fade_anim.stop()
+            self._prev_backdrop = None
+            self._bg_fade = 1.0
+            self.update()
+            return
+        self._start_bg_fade(start_alpha=0.0, prev_backdrop=prev)
 
     def _ensure_art_backdrop(self, w: int, h: int) -> Optional[QPixmap]:
         if self._art_pixmap is None or self._art_pixmap.isNull():
             return None
-        key = (w, h, self._art_pixmap.cacheKey())
+        y_align = self._ART_Y_ALIGN.get(self._edition_id, 0.5)
+        key = (w, h, self._art_pixmap.cacheKey(), y_align)
         if self._art_cache is not None and self._art_cache_key == key:
             return self._art_cache
+
+        if self._art_raw_image is not None and not self._art_raw_image.isNull():
+            _, baked = self.bake_backdrop_image(self._art_raw_image, w, h, self._edition_id)
+            if baked is not None:
+                pm = QPixmap.fromImage(baked)
+                self._art_cache = pm
+                self._art_cache_key = key
+                return pm
 
         scaled = self._art_pixmap.scaled(
             max(1, w), max(1, h),
@@ -1329,7 +1830,7 @@ class MinecraftStage(QFrame):
             Qt.SmoothTransformation,
         )
         sx = max(0, (scaled.width() - w) // 2)
-        sy = max(0, (scaled.height() - h) // 2)
+        sy = int(round(max(0, scaled.height() - h) * y_align))
 
         pm = QPixmap(max(1, w), max(1, h))
         p = QPainter(pm)
@@ -1353,25 +1854,84 @@ class MinecraftStage(QFrame):
         self._art_cache_key = key
         return pm
 
+    def _splash_enabled(self) -> bool:
+        return bool(self._splash_text) and self._edition_id in ("release", "preview", "uwp")
+
+    def _sync_splash_timer(self):
+        if self.isVisible() and self._splash_enabled():
+            if not self._splash_timer.isActive():
+                self._splash_timer.start()
+        elif self._splash_timer.isActive():
+            self._splash_timer.stop()
+
     def showEvent(self, event):
         super().showEvent(event)
-        if not self._splash_timer.isActive():
-            self._splash_timer.start()
+        self._sync_splash_timer()
 
     def hideEvent(self, event):
         self._splash_timer.stop()
         super().hideEvent(event)
 
     def _tick_splash(self):
+        if not self._splash_enabled():
+            self._splash_timer.stop()
+            return
         self._splash_phase = (self._splash_phase + 0.14) % (math.pi * 2.0)
-        self.update()
+        # During full-stage animations, those timers already schedule full updates;
+        # otherwise repaint only the rotated splash bounding box (>90% less work).
+        if (
+            self._bg_fade_anim.state() == QVariantAnimation.Running
+            or self._logo_anim.state() == QVariantAnimation.Running
+            or self._splash_dirty_rect is None
+        ):
+            self.update()
+        else:
+            self.update(self._splash_dirty_rect)
+
+    def set_edition(self, edition_id: str):
+        eid = str(edition_id or "release").lower()
+        if eid == self._edition_id:
+            return
+        prev = None
+        if self.isVisible() and self.width() > 0 and self.height() > 0:
+            prev = (self._art_cache
+                    if self._art_cache is not None
+                    else self._ensure_backdrop(self.width(), self.height()))
+        self._edition_id = eid
+        self._last_beta = (eid == "preview")
+        self._bg_cache = None
+        self._cache_key = None
+        self._splash_dirty_rect = None
+        self._sync_splash_timer()
+        if self.isVisible():
+            self.trigger_logo_drop()
+            if self._bg_fade_anim.state() != QVariantAnimation.Running:
+                self._start_bg_fade(start_alpha=0.0, prev_backdrop=prev)
+        else:
+            self.update()
 
     def set_theme(self, theme):
+        new_beta = bool(getattr(theme, "beta", False))
+        edition_changed = (new_beta != self._last_beta)
         self._theme = theme
-        self.update()
+        self._last_beta = new_beta
+        if new_beta and self._edition_id != "preview":
+            self._edition_id = "preview"
+        elif not new_beta and self._edition_id == "preview":
+            self._edition_id = "release"
+        self._sync_splash_timer()
+        if edition_changed and self.isVisible():
+            self.trigger_logo_drop()
+            # Subtle fade-in even if both editions currently share the same cover
+            if self._bg_fade_anim.state() != QVariantAnimation.Running:
+                self._start_bg_fade(start_alpha=0.55, prev_backdrop=None)
+        else:
+            self.update()
 
     def set_splash(self, text: str):
         self._splash_text = text
+        self._splash_dirty_rect = None
+        self._sync_splash_timer()
         self.update()
 
     def mousePressEvent(self, event):
@@ -1380,7 +1940,8 @@ class MinecraftStage(QFrame):
         super().mousePressEvent(event)
 
     def _ensure_backdrop(self, w: int, h: int) -> QPixmap:
-        key = (w, h, bool(self._theme.beta), bool(self._theme.dark))
+        eid = self._edition_id
+        key = (w, h, eid, bool(self._theme.dark))
         if self._bg_cache is not None and self._cache_key == key:
             return self._bg_cache
 
@@ -1389,18 +1950,42 @@ class MinecraftStage(QFrame):
         p.setRenderHint(QPainter.Antialiasing, False)
         p.setPen(Qt.NoPen)
 
-        beta = self._theme.beta
+        # Edition-specific atmospheric Minecraft palettes for offline / loading state
+        palettes = {
+            "preview": (
+                ("#18101a", "#421d26", "#8c461e", "#d98c2b"),
+                (255, 190, 92), "#ffd984", "#381b22", "#4d252c", "#3d1e19", "#241211",
+            ),
+            "dungeons": (
+                ("#110a1a", "#261238", "#4d1f47", "#b84e1b"),
+                (255, 145, 58), "#ffca4b", "#200f2e", "#36184a", "#261029", "#150918",
+            ),
+            "legends": (
+                ("#0a1c29", "#134254", "#247e8c", "#5fc4b2"),
+                (168, 240, 232), "#e8fff8", "#123842", "#1e5966", "#113640", "#0a2229",
+            ),
+            "education": (
+                ("#0e2136", "#1d4a70", "#3a7ca5", "#6bb38a"),
+                (255, 240, 170), "#fff6cc", "#1d3d34", "#2b5c4d", "#18332c", "#10241e",
+            ),
+            "uwp": (
+                ("#101724", "#23344d", "#3d5e6e", "#74966e"),
+                (255, 226, 148), "#fff2c2", "#223340", "#304757", "#182b36", "#101e26",
+            ),
+            "release": (
+                ("#0d1729", "#1b3254", "#2c5c6e", "#659467"),
+                (255, 224, 138), "#fff3c4", "#1c364a", "#274961", "#143447", "#0d2230",
+            ),
+        }
+        sky_stops, glow_rgb, sun_hex, far_hex, far_hi_hex, water_top, water_bot = (
+            palettes.get(eid, palettes["release"])
+        )
+
         sky = QLinearGradient(0, 0, 0, h * 0.78)
-        if beta:
-            sky.setColorAt(0.00, QColor("#18101a"))
-            sky.setColorAt(0.36, QColor("#421d26"))
-            sky.setColorAt(0.72, QColor("#8c461e"))
-            sky.setColorAt(1.00, QColor("#d98c2b"))
-        else:
-            sky.setColorAt(0.00, QColor("#0d1729"))
-            sky.setColorAt(0.36, QColor("#1b3254"))
-            sky.setColorAt(0.70, QColor("#2c5c6e"))
-            sky.setColorAt(1.00, QColor("#659467"))
+        sky.setColorAt(0.00, QColor(sky_stops[0]))
+        sky.setColorAt(0.36, QColor(sky_stops[1]))
+        sky.setColorAt(0.70, QColor(sky_stops[2]))
+        sky.setColorAt(1.00, QColor(sky_stops[3]))
         p.fillRect(0, 0, w, h, sky)
 
         for i in range(42):
@@ -1414,21 +1999,21 @@ class MinecraftStage(QFrame):
         sun_s = max(40, min(62, h // 7))
         sun_x = int(w * 0.68) - sun_s // 2
         sun_y = int(h * 0.48) - sun_s // 2
-        glow_col = QColor(255, 190, 92) if beta else QColor(255, 224, 138)
+        glow_col = QColor(*glow_rgb)
         for ring, alpha in ((26, 22), (14, 40), (6, 70)):
             c = QColor(glow_col)
             c.setAlpha(alpha)
             p.setBrush(c)
             p.drawRect(sun_x - ring, sun_y - ring, sun_s + ring * 2, sun_s + ring * 2)
-        p.setBrush(QColor("#fff3c4" if not beta else "#ffd984"))
+        p.setBrush(QColor(sun_hex))
         p.drawRect(sun_x, sun_y, sun_s, sun_s)
         p.setBrush(QColor("#ffffff"))
         p.drawRect(sun_x + 6, sun_y + 6, sun_s - 12, sun_s - 12)
 
         block = 16
         cols = w // block + 2
-        far_col = QColor("#381b22" if beta else "#1c364a")
-        far_hi = QColor("#4d252c" if beta else "#274961")
+        far_col = QColor(far_hex)
+        far_hi = QColor(far_hi_hex)
         cur_h = 5
         for c in range(cols):
             target = int(abs(c - cols * 0.62) * 0.35) + (2 if (c // 4) % 2 == 0 else 0)
@@ -1443,8 +2028,8 @@ class MinecraftStage(QFrame):
 
         water_y = int(h * 0.72)
         water_grad = QLinearGradient(0, water_y, 0, h)
-        water_grad.setColorAt(0.0, QColor("#3d1e19" if beta else "#143447"))
-        water_grad.setColorAt(1.0, QColor("#241211" if beta else "#0d2230"))
+        water_grad.setColorAt(0.0, QColor(water_top))
+        water_grad.setColorAt(1.0, QColor(water_bot))
         p.fillRect(0, water_y, w, h - water_y, water_grad)
 
         bot_vig = QLinearGradient(0, h - 90, 0, h)
@@ -1460,38 +2045,112 @@ class MinecraftStage(QFrame):
     def paintEvent(self, _event):
         w, h = self.width(), self.height()
         p = QPainter(self)
-        art = self._ensure_art_backdrop(w, h)
-        p.drawPixmap(0, 0, art if art is not None else self._ensure_backdrop(w, h))
+        try:
+            art = self._ensure_art_backdrop(w, h)
+            current_bg = art if art is not None else self._ensure_backdrop(w, h)
+            if self._bg_fade < 0.999:
+                if self._prev_backdrop is not None and not self._prev_backdrop.isNull():
+                    p.drawPixmap(0, 0, self._prev_backdrop)
+                else:
+                    p.fillRect(0, 0, w, h, QColor("#141414"))
+                p.save()
+                p.setOpacity(max(0.0, min(1.0, self._bg_fade)))
+                p.drawPixmap(0, 0, current_bg)
+                p.restore()
+            else:
+                p.drawPixmap(0, 0, current_bg)
 
-        logo = load_logo_pixmap(preview=self._theme.beta)
-        logo_rect = QRect(w // 2 - 200, max(16, int(h * 0.08)), 400, 84)
-        if logo is not None:
-            target_w = min(int(w * 0.44), 420)
-            scaled = logo.scaledToWidth(target_w, Qt.SmoothTransformation)
-            lx = (w - scaled.width()) // 2
-            ly = max(16, int(h * 0.07))
-            logo_rect = QRect(lx, ly, scaled.width(), scaled.height())
-            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-            p.drawPixmap(lx, ly, scaled)
+            logo_dy = int(round(self._logo_bounce_offset(self._logo_t)))
+            logo_alpha = (min(1.0, 0.35 + (self._logo_t / 0.32) * 0.65)
+                          if self._logo_t < 0.32 else 1.0)
+            eid = self._edition_id
+            emblem = self._EDITION_EMBLEMS.get(eid)
+            logo = load_logo_pixmap(preview=(eid == "preview"), edition_id=eid)
+            logo_rect = QRect(w // 2 - 200, max(16, int(h * 0.08)) + logo_dy, 400, 84)
+            if logo is not None:
+                target_w = min(int(w * (0.40 if emblem else 0.44)), 380 if emblem else 420)
+                logo_key = (eid, target_w, logo.cacheKey())
+                scaled = self._scaled_logo_cache.get(logo_key)
+                if scaled is None:
+                    scaled = logo.scaledToWidth(target_w, Qt.SmoothTransformation)
+                    if len(self._scaled_logo_cache) >= 12:
+                        self._scaled_logo_cache.clear()
+                    self._scaled_logo_cache[logo_key] = scaled
+                lx = (w - scaled.width()) // 2
+                ly = max(14, int(h * (0.06 if emblem else 0.07))) + logo_dy
+                logo_rect = QRect(lx, ly, scaled.width(), scaled.height())
+                p.save()
+                if logo_alpha < 0.999:
+                    p.setOpacity(logo_alpha)
+                p.drawPixmap(lx, ly, scaled)
+                p.restore()
 
-        if self._splash_text:
-            p.save()
-            pulse = 1.0 + 0.065 * abs(math.sin(self._splash_phase))
-            anchor_x = logo_rect.right() - int(logo_rect.width() * 0.08)
-            anchor_y = logo_rect.bottom() + 8
-            p.translate(anchor_x, anchor_y)
-            p.rotate(-14.0)
-            p.scale(pulse, pulse)
-            sf = mc_font(self.font(), 16, bold=True)
-            p.setFont(sf)
-            fm = p.fontMetrics()
-            tw = fm.horizontalAdvance(self._splash_text)
-            tx = -tw // 2
-            p.setPen(QColor("#3f3f00"))
-            p.drawText(QPoint(tx + 2, 2), self._splash_text)
-            p.setPen(QColor("#ffff55"))
-            p.drawText(QPoint(tx, 0), self._splash_text)
-            p.restore()
+            if emblem is not None:
+                badge_text, fg_hex, bg_hex, border_hex = emblem
+                p.save()
+                if logo_alpha < 0.999:
+                    p.setOpacity(logo_alpha)
+                ef = mc_font(self.font(), 15, bold=True)
+                ef.setLetterSpacing(QFont.AbsoluteSpacing, 2.2)
+                p.setFont(ef)
+                fm = p.fontMetrics()
+                tw = fm.horizontalAdvance(badge_text)
+                bw = tw + 30
+                bh = 30
+                bx = (w - bw) // 2
+                by = logo_rect.bottom() + 6
+                p.setRenderHint(QPainter.Antialiasing, False)
+                # Hard 0px Ore-UI oblique plaque with 3px dark drop skirt
+                p.fillRect(bx, by + 3, bw, bh, QColor(10, 10, 10, 210))
+                p.fillRect(bx, by, bw, bh, QColor(bg_hex))
+                p.setPen(QColor("#0a0a0a"))
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(bx, by, bw - 1, bh - 1)
+                p.fillRect(bx + 1, by + 1, bw - 2, 2, QColor(border_hex))
+                p.fillRect(bx + 1, by + bh - 3, bw - 2, 2, QColor(0, 0, 0, 110))
+                p.setRenderHint(QPainter.TextAntialiasing, True)
+                text_r = QRect(bx, by, bw, bh - 1)
+                p.setPen(QColor("#141414"))
+                p.drawText(text_r.translated(1, 2), Qt.AlignCenter, badge_text)
+                p.setPen(QColor(fg_hex))
+                p.drawText(text_r, Qt.AlignCenter, badge_text)
+                p.restore()
+
+            if self._splash_text and eid in ("release", "preview", "uwp"):
+                p.save()
+                pulse = 1.0 + 0.065 * abs(math.sin(self._splash_phase))
+                anchor_x = logo_rect.right() - int(logo_rect.width() * 0.08)
+                anchor_y = logo_rect.bottom() + (16 if emblem else 8)
+                p.translate(anchor_x, anchor_y)
+                p.rotate(-14.0)
+                p.scale(pulse, pulse)
+                sf = (
+                    mc_font(self.font(), 16, bold=True)
+                    if self._splash_text.isascii()
+                    else ui_font(self.font(), 16, bold=True)
+                )
+                p.setFont(sf)
+                fm = p.fontMetrics()
+                tw = fm.horizontalAdvance(self._splash_text)
+                tx = -tw // 2
+                p.setPen(QColor("#3f3f00"))
+                p.drawText(QPoint(tx + 2, 2), self._splash_text)
+                p.setPen(QColor("#ffff55"))
+                p.drawText(QPoint(tx, 0), self._splash_text)
+                # Conservative bounding rect around the rotated pulsing splash
+                half_w = int(tw * 0.62) + 28
+                half_h = int(tw * 0.20) + 34
+                self._splash_dirty_rect = QRect(
+                    anchor_x - half_w, anchor_y - half_h,
+                    half_w * 2, half_h * 2,
+                ).intersected(self.rect())
+                p.restore()
+        finally:
+            # An exception here would leak the painter through the
+            # exception's traceback (sys.last_exc keeps the frame alive):
+            # every later repaint then warns about an active painter, and
+            # teardown crashes on a device still being painted.
+            p.end()
 
 
 # ======================================================================
@@ -2047,6 +2706,182 @@ def fade_in_widget(widget: QWidget, duration: int = 160):
     widget._ore_fade_veil = _OreFadeVeil(widget, veil_color, duration=duration)
 
 
+def popup_ore_menu(menu, anchor: QWidget, gap: int = 4, duration: int = 130):
+    """Show a QMenu right-aligned expanding leftward below ``anchor`` with a
+    crisp ``gap`` and a subtle opacity fade-in (never alters menu geometry)."""
+    menu.ensurePolished()
+    menu.adjustSize()
+    menu_w = menu.sizeHint().width()
+    pos = anchor.mapToGlobal(
+        QPoint(anchor.width() - menu_w, anchor.height() + gap)
+    )
+
+    anim_op = QPropertyAnimation(menu, b"windowOpacity", menu)
+    anim_op.setDuration(duration)
+    anim_op.setEasingCurve(QEasingCurve.OutCubic)
+    anim_op.setStartValue(0.0)
+    anim_op.setEndValue(1.0)
+    menu._ore_open_anim = anim_op
+
+    def _start():
+        try:
+            menu.setWindowOpacity(0.0)
+            anim_op.start()
+            fade_in_widget(menu, duration=duration)
+        except RuntimeError:
+            pass
+
+    QTimer.singleShot(0, _start)
+    return menu.exec(pos)
+
+
+class _SmoothScrollController(QObject):
+    """Frame-paced exponential smooth scrolling for any QAbstractScrollArea.
+
+    Handles both high-resolution Linux touchpad ``pixelDelta()`` bursts (tight
+    ~32ms smoothing with sub-pixel accumulation for zero stutter and crisp stop)
+    and discrete mouse wheel ``angleDelta()`` notches (~68ms silky glide).
+    Uses 0% CPU when idle and never fights manual scrollbar drags or
+    programmatic ``setValue()`` calls.
+    """
+
+    _TOUCHPAD_TAU_S = 0.032
+    _WHEEL_TAU_S = 0.068
+    _WHEEL_STEP_PX = 92.0
+    _TICK_MS = 10
+
+    def __init__(self, area: QAbstractScrollArea):
+        super().__init__(area)
+        self._area = area
+        self._bar = area.verticalScrollBar()
+        self._current = float(self._bar.value()) if self._bar is not None else 0.0
+        self._target = self._current
+        self._tau = self._WHEEL_TAU_S
+        self._last_ts = 0.0
+        self._updating = False
+
+        if isinstance(area, QAbstractItemView):
+            area.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(self._TICK_MS)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._tick)
+
+        if self._bar is not None:
+            self._bar.sliderPressed.connect(self._sync_from_bar)
+            self._bar.valueChanged.connect(self._on_bar_value_changed)
+            self._bar.rangeChanged.connect(self._on_range_changed)
+            self._bar.installEventFilter(self)
+
+        vp = area.viewport()
+        if vp is not None:
+            vp.installEventFilter(self)
+
+    def _sync_from_bar(self):
+        self._timer.stop()
+        if self._bar is not None:
+            v = float(self._bar.value())
+            self._current = v
+            self._target = v
+
+    def _on_bar_value_changed(self, value: int):
+        if not self._updating:
+            self._timer.stop()
+            self._current = float(value)
+            self._target = float(value)
+
+    def _on_range_changed(self, lo: int, hi: int):
+        self._target = max(float(lo), min(float(hi), self._target))
+        self._current = max(float(lo), min(float(hi), self._current))
+        if hi <= lo:
+            self._timer.stop()
+
+    @staticmethod
+    def _wheel_delta_px(pixel_y: int, angle_y: int) -> tuple[float, float]:
+        """Return ``(delta_px, tau_s)`` for a wheel event."""
+        if pixel_y != 0:
+            # High-res touchpad scroll (libinput/Wayland/X11)
+            return -float(pixel_y), _SmoothScrollController._TOUCHPAD_TAU_S
+        if angle_y != 0:
+            # Discrete or free-spin mouse wheel (120 units = 1 notch)
+            return -(float(angle_y) / 120.0) * _SmoothScrollController._WHEEL_STEP_PX, _SmoothScrollController._WHEEL_TAU_S
+        return 0.0, _SmoothScrollController._WHEEL_TAU_S
+
+    def eventFilter(self, obj, event):
+        if event.type() != QEvent.Wheel or self._bar is None:
+            return False
+        if event.modifiers() & Qt.ControlModifier:
+            return False
+        lo, hi = self._bar.minimum(), self._bar.maximum()
+        if hi <= lo:
+            return False
+
+        # Sync cleanly when a new touchpad gesture begins
+        if event.phase() == Qt.ScrollBegin and not self._timer.isActive():
+            v = float(self._bar.value())
+            self._current = v
+            self._target = v
+
+        delta_px, tau = self._wheel_delta_px(
+            event.pixelDelta().y(), event.angleDelta().y()
+        )
+        if delta_px == 0.0:
+            return False
+
+        # If already pinned at top/bottom and scrolling further past the edge,
+        # let parent scroll areas (if any) handle the event cleanly.
+        at_top = (self._bar.value() <= lo and self._target <= float(lo) and delta_px < 0.0)
+        at_bot = (self._bar.value() >= hi and self._target >= float(hi) and delta_px > 0.0)
+        if at_top or at_bot:
+            return False
+
+        if not self._timer.isActive():
+            v = float(self._bar.value())
+            self._current = v
+            self._target = v
+            self._last_ts = time.monotonic()
+
+        self._tau = tau
+        self._target = max(float(lo), min(float(hi), self._target + delta_px))
+        if not self._timer.isActive():
+            self._timer.start()
+        event.accept()
+        return True
+
+    def _tick(self):
+        if self._bar is None:
+            self._timer.stop()
+            return
+        now = time.monotonic()
+        dt = min(0.05, max(0.001, now - self._last_ts))
+        self._last_ts = now
+
+        diff = self._target - self._current
+        if abs(diff) < 0.35:
+            self._current = self._target
+            self._timer.stop()
+        else:
+            alpha = 1.0 - math.exp(-dt / self._tau)
+            self._current += diff * alpha
+
+        new_val = int(round(self._current))
+        if new_val != self._bar.value():
+            self._updating = True
+            try:
+                self._bar.setValue(new_val)
+            finally:
+                self._updating = False
+
+
+def enable_smooth_scroll(area: QAbstractScrollArea):
+    """Attach smooth touchpad & mouse-wheel scrolling once to ``area``."""
+    if area is None or getattr(area, "_ore_smooth_scroll", None) is not None:
+        return area
+    area._ore_smooth_scroll = _SmoothScrollController(area)
+    return area
+
+
 class OreScrollArea(QScrollArea):
     """Vertical-only QScrollArea whose content width ALWAYS matches viewport width.
 
@@ -2064,6 +2899,7 @@ class OreScrollArea(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.horizontalScrollBar().setEnabled(False)
         self._last_vw = 0
+        enable_smooth_scroll(self)
 
     def _sync_content_width(self):
         vw = self.viewport().width()

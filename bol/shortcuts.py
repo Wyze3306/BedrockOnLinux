@@ -604,6 +604,50 @@ def launcher_icon_path(module_file=None):
     return next((p for p in candidates if p.is_file()), None)
 
 
+def _edition_block_image(edition_id, size=_ICON_SIZE):
+    """Render the official 8x8 Minecraft Bedrock Grass (release) or Preview
+    Dirt (preview) block as a crisp 0px square QImage at ``size``."""
+    _qt_gui()
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from .mc_style import _BE_GRASS_8X8, _BE_PREVIEW_8X8
+
+    matrix = _BE_PREVIEW_8X8 if edition_id == "preview" else _BE_GRASS_8X8
+    grid = QImage(8, 8, QImage.Format_ARGB32_Premultiplied)
+    grid.fill(Qt.transparent)
+    for ry, row in enumerate(matrix):
+        for rx, hex_col in enumerate(row):
+            grid.setPixelColor(rx, ry, QColor(hex_col))
+
+    out = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing, False)
+    border = max(1, size // 32) if size >= 24 else 0
+    if border:
+        p.fillRect(0, 0, size, size, QColor("#0a0a0a"))
+        inner = size - border * 2
+        scaled = grid.scaled(inner, inner, Qt.IgnoreAspectRatio,
+                             Qt.FastTransformation)
+        p.drawImage(border, border, scaled)
+    else:
+        scaled = grid.scaled(size, size, Qt.IgnoreAspectRatio,
+                             Qt.FastTransformation)
+        p.drawImage(0, 0, scaled)
+    p.end()
+    return out
+
+
+def _edition_block_png(edition_id, size=_ICON_SIZE):
+    """PNG bytes for the official release Grass / preview Dirt block icon."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    img = _edition_block_image(edition_id, size=size)
+    buf = QBuffer()
+    buf.open(QIODevice.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(QByteArray(buf.data()))
+
+
 def _art_bytes(shortcut, base_data=None):
     if shortcut["icon"] == ICON_CUSTOM:
         try:
@@ -611,6 +655,11 @@ def _art_bytes(shortcut, base_data=None):
         except OSError:
             pass
     elif shortcut["icon"] == ICON_EDITION:
+        if shortcut.get("edition") in ("release", "preview"):
+            try:
+                return _edition_block_png(shortcut["edition"])
+            except ImportError:
+                pass
         from . import storeart
         try:
             data = storeart.logo_bytes(
@@ -643,56 +692,63 @@ def render_icon(shortcut, base_data=None, size=_ICON_SIZE, art=None):
     """
     _qt_gui()
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, \
-        QPainter, QPainterPath
-    picture = QImage()
-    if art is None:
-        data = _art_bytes(shortcut, base_data)
+    from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
+
+    use_edition_block = (
+        art is None
+        and shortcut.get("icon") == ICON_EDITION
+        and shortcut.get("edition") in ("release", "preview")
+    )
+    if use_edition_block:
+        image = _edition_block_image(shortcut["edition"], size=size)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing, False)
     else:
-        path = launcher_icon_path()
-        data = art or (path.read_bytes() if path else b"")
-    if data:
-        picture.loadFromData(data)
-    image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
-    if not picture.isNull():
-        scaled = picture.scaled(size, size, Qt.KeepAspectRatio,
-                                Qt.SmoothTransformation)
-        x = (size - scaled.width()) / 2
-        y = (size - scaled.height()) / 2
-        # Rounded like the launcher's own tiles; a picture with its own
-        # transparent edges is not affected.
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(x, y, scaled.width(), scaled.height()),
-                            size * 0.16, size * 0.16)
-        painter.setClipPath(clip)
-        painter.drawImage(int(x), int(y), scaled)
-        painter.setClipping(False)
+        picture = QImage()
+        if art is None:
+            data = _art_bytes(shortcut, base_data)
+        else:
+            path = launcher_icon_path()
+            data = art or (path.read_bytes() if path else b"")
+        if data:
+            picture.loadFromData(data)
+        image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        if not picture.isNull():
+            scaled = picture.scaled(size, size, Qt.KeepAspectRatio,
+                                    Qt.SmoothTransformation)
+            x = (size - scaled.width()) // 2
+            y = (size - scaled.height()) // 2
+            painter.drawImage(x, y, scaled)
     text = badge_text(shortcut)
     if text:
         font = QFont()
         font.setBold(True)
         pixel = int(size * 0.17)
         font.setPixelSize(pixel)
-        width = size * 0.94
+        width = size * 0.92
         while pixel > 10 and QFontMetrics(font).horizontalAdvance(text) \
-                > width - size * 0.08:
+                > width - size * 0.10:
             pixel -= 2
             font.setPixelSize(pixel)
         metrics = QFontMetrics(font)
-        box_w = min(width, metrics.horizontalAdvance(text) + size * 0.1)
-        box_h = metrics.height() + size * 0.04
-        box = QRectF((size - box_w) / 2, size - box_h - size * 0.03,
-                     box_w, box_h)
-        path = QPainterPath()
-        path.addRoundedRect(box, box_h / 3, box_h / 3)
-        painter.fillPath(path, QColor(16, 18, 24, 225))
+        box_w = min(width, metrics.horizontalAdvance(text) + size * 0.12)
+        box_h = metrics.height() + size * 0.06
+        bx = int(round((size - box_w) / 2))
+        by = int(round(size - box_h - size * 0.04))
+        bw = int(round(box_w))
+        bh = int(round(box_h))
+        border = max(1, size // 128)
+        painter.fillRect(bx - border, by - border,
+                         bw + border * 2, bh + border * 2, QColor("#0a0a0a"))
+        painter.fillRect(bx, by, bw, bh, QColor(20, 20, 22, 238))
+        painter.setRenderHint(QPainter.TextAntialiasing, True)
         painter.setPen(QColor("#ffffff"))
         painter.setFont(font)
-        painter.drawText(box, Qt.AlignCenter, text)
+        painter.drawText(QRectF(bx, by, bw, bh), Qt.AlignCenter, text)
     painter.end()
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)

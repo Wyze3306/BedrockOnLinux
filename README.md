@@ -192,7 +192,7 @@ launcher's name, like any download.
 | Hosts | Why | What is sent |
 |---|---|---|
 | `login.live.com`, `account.microsoft.com`, `*.auth.xboxlive.com`, `sisu.xboxlive.com` | Signing in to your Microsoft account for the Store and Xbox Live. | Your Microsoft credentials, typed into Microsoft's own page, and the tokens it returns. |
-| `userpresence.xboxlive.com`, `peoplehub.xboxlive.com`, `events.xboxlive.com`, `vortex.data.microsoft.com`, `*.playfabapi.com`, `multiplayer.minecraft.net`, `pocket.realms.minecraft.net` | Online play: presence, friends, achievements, Realms and multiplayer, on the game's behalf while it runs. | Your Xbox Live tokens and what the game itself would send: presence, achievements. |
+| `userpresence.xboxlive.com`, `peoplehub.xboxlive.com`, `profile.xboxlive.com`, `images-eds-ssl.xboxlive.com`, `events.xboxlive.com`, `vortex.data.microsoft.com`, `*.playfabapi.com`, `multiplayer.minecraft.net`, `pocket.realms.minecraft.net` | Online play and launcher account avatar: presence, friends, achievements, gamerpic, Realms and multiplayer. | Your Xbox Live tokens and what the game itself would send: presence, profile gamerpic, achievements. |
 
 **Browsing add-ons, mods and changelogs**
 
@@ -202,6 +202,7 @@ launcher's name, like any download.
 | `raw.githubusercontent.com`, `minecraftpocket-servers.com` | The community server list (Wyze3306/bedrock-servers-list) and its servers' logos, covers, banners and pictures, shown in the game's Servers tab while the BedrockOnLinux server browser is on. Refreshed at most twice a day. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
 | `the servers of the community list` | How many players each server has online, at each launch while the BedrockOnLinux server browser is on, so the Servers tab can sort them, the ones that did not answer last. | One RakNet status request per server (UDP), the one the game itself sends to show a server's player count. No account, no identifier. |
 | `feedback.minecraft.net`, `api.github.com` | The Minecraft and launcher changelogs, when you open them. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
+| `launchercontent.mojang.com` | Official Minecraft Launcher hero cover art for Bedrock versions, cached permanently on disk once downloaded. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
 
 **Reporting a problem (only when you press Send)**
 

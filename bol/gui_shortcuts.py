@@ -34,7 +34,9 @@ from PySide6.QtWidgets import (
 
 from . import icons, shortcuts
 from .i18n import tr
-from .mc_style import OreScrollArea, make_block_pixmap, wrap_ore_dialog
+from .mc_style import (
+    OreScrollArea, make_block_pixmap, popup_ore_menu, wrap_ore_dialog,
+)
 from .gui_profiles import (
     COMPACT_BELOW, ElidedLabel, _Card, action_button, badge,
 )
@@ -54,9 +56,19 @@ def _pixmap(item, size, art=None):
     if (
         art is None
         and icon_kind == shortcuts.ICON_EDITION
-        and not item.get("badge")
         and edition in ("release", "preview")
     ):
+        if not shortcuts.badge_text(item):
+            return make_block_pixmap(size, preview=(edition == "preview"))
+        ratio = 2
+        pixmap = QPixmap()
+        try:
+            pixmap.loadFromData(shortcuts.render_icon(item, size=size * ratio))
+            if not pixmap.isNull():
+                pixmap.setDevicePixelRatio(ratio)
+                return pixmap
+        except Exception:  # noqa: BLE001
+            pass
         return make_block_pixmap(size, preview=(edition == "preview"))
 
     pixmap = QPixmap()
@@ -203,7 +215,7 @@ class ShortcutCard(_Card):
             action = menu.addAction(label)
             action.setEnabled(enabled)
             action.triggered.connect(lambda _checked=False, s=slot: s())
-        menu.exec(self.more.mapToGlobal(QPoint(0, self.more.height() + 4)))
+        popup_ore_menu(menu, self.more, gap=4)
 
 
 class SuggestionRow(_Card):
@@ -852,10 +864,9 @@ class ShortcutDialog(QDialog):
         if (
             self.picture is None
             and self.icon_kind == shortcuts.ICON_EDITION
-            and not item.get("badge")
             and edition in ("release", "preview")
         ):
-            self.icon.setPixmap(make_block_pixmap(76, preview=(edition == "preview")))
+            self.icon.setPixmap(_pixmap(item, 76))
             return
         art = None
         if self.picture is not None:

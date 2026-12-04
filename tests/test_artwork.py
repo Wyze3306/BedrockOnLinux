@@ -81,12 +81,14 @@ class ArtworkResolverTests(unittest.TestCase):
             "https://launchercontent.mojang.com/v2/images/1.21.90.jpg",
         )
 
-    def test_disk_cache_avoids_repeat_fetches_and_survives_offline_mode(self):
+    def test_version_bound_cache_never_expires_and_refreshes_only_on_new_versions(self):
         calls = []
         payloads = {
             artwork.GAMES_URL: _GAMES_JSON,
             artwork.PATCH_NOTES_URL: _PATCH_NOTES_JSON,
             "https://launchercontent.mojang.com/v2/images/26.50.jpg": b"FAKEJPEG-2650",
+            "https://launchercontent.mojang.com/v2/images/26.40.jpg": b"FAKEJPEG-2640",
+            "https://launchercontent.mojang.com/v2/images/HeadlineHero.png": b"FAKEPNG-HERO",
         }
 
         def fake_fetch(url):
@@ -95,6 +97,7 @@ class ArtworkResolverTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # 1. Cold start fetches index + matching cover once and binds release:26.52.
             first = artwork.get_cached_artwork(
                 "1.26.52.1", is_beta=False, cache_root=root,
                 fetcher=fake_fetch, now=1000.0,
@@ -103,24 +106,56 @@ class ArtworkResolverTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), b"FAKEJPEG-2650")
             self.assertEqual(len(calls), 3)
 
-            # Second call within TTL hits disk cache with zero network requests
+            # 2. Same version a full year later hits permanent version binding:
+            #    zero network requests (even if offline!).
             calls.clear()
-            second = artwork.get_cached_artwork(
-                "1.26.52.1", is_beta=False, cache_root=root,
-                fetcher=fake_fetch, now=1100.0,
-            )
-            self.assertEqual(second, first)
-            self.assertEqual(calls, [])
 
-            # Offline after TTL expiry still falls back to stale cache cleanly
             def offline_fetch(_url):
                 raise OSError("network unreachable")
 
-            third = artwork.get_cached_artwork(
+            second = artwork.get_cached_artwork(
                 "1.26.52.1", is_beta=False, cache_root=root,
-                fetcher=offline_fetch, now=1000.0 + artwork.INDEX_TTL_SECONDS + 10,
+                fetcher=offline_fetch, now=1000.0 + 365 * 86400,
             )
-            self.assertEqual(third, first)
+            self.assertEqual(second, first)
+            self.assertEqual(
+                artwork.get_memory_cached_artwork_path(
+                    "1.26.52.1", is_beta=False, cache_root=root),
+                first,
+            )
+
+            # 3. Switching to another older build already covered by local index
+            #    fetches ONLY its image (no redundant games.json / patchNotes fetch).
+            calls.clear()
+            older = artwork.get_cached_artwork(
+                "1.26.40.1", is_beta=False, cache_root=root,
+                fetcher=fake_fetch,
+            )
+            self.assertIsNotNone(older)
+            self.assertEqual(older.read_bytes(), b"FAKEJPEG-2640")
+            self.assertEqual(
+                calls,
+                ["https://launchercontent.mojang.com/v2/images/26.40.jpg"],
+            )
+
+            # 4. Selecting a brand-new version newer than local index refreshes
+            #    index once, downloads the new cover, and binds release:26.80 forever.
+            calls.clear()
+            newer = artwork.get_cached_artwork(
+                "1.26.80.1", is_beta=False, cache_root=root,
+                fetcher=fake_fetch,
+            )
+            self.assertIsNotNone(newer)
+            self.assertEqual(newer.read_bytes(), b"FAKEPNG-HERO")
+            self.assertEqual(len(calls), 3)
+
+            calls.clear()
+            newer_again = artwork.get_cached_artwork(
+                "1.26.80.1", is_beta=False, cache_root=root,
+                fetcher=offline_fetch,
+            )
+            self.assertEqual(newer_again, newer)
+            self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 
 from . import icons, instances
 from .i18n import tr
-from .mc_style import OreScrollArea
+from .mc_style import OreScrollArea, popup_ore_menu
 from .gui_mods import _initials_pixmap
 from .profiles import (
     current_profile_info, list_profiles, open_profile_window,
@@ -442,7 +442,7 @@ class ProfileCard(_Card):
             if why:
                 action.setToolTip(why)
             action.triggered.connect(lambda _checked=False, s=slot: s())
-        menu.exec(self.more.mapToGlobal(QPoint(0, self.more.height() + 4)))
+        popup_ore_menu(menu, self.more, gap=4)
 
 
 class ProfilesPage(QFrame):
