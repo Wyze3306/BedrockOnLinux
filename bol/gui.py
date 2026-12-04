@@ -30,8 +30,8 @@ from PySide6.QtCore import (
     QThread, QTimer, QVariantAnimation, Signal, Slot, qInstallMessageHandler,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPixmap,
-    QTextCursor,
+    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QPainter,
+    QPainterPath, QPen, QPixmap, QTextCursor,
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
@@ -73,9 +73,11 @@ from .mc_style import (
     McAvatarBadge, McChevron, McClickableBox, McHeaderTab, McIconToggleButton,
     McPlayButton, McRailActionButton, McRailEditionButton, MinecraftStage,
     OreHelpBadge, OreInputDialog, OreMessageBox, OreScrollArea, OreTabWidget,
-    enable_smooth_scroll, load_minecraft_font, make_block_pixmap,
-    make_chest_pixmap, make_edition_fallback_pixmap, make_instant_press,
-    make_news_pixmap, make_settings_pixmap, wrap_ore_dialog,
+    _HoverAnimMixin, _lerp_color, enable_smooth_scroll, fade_in_widget,
+    load_minecraft_font, make_block_pixmap, make_chest_pixmap,
+    make_edition_fallback_pixmap, make_edition_mascot_pixmap,
+    make_instant_press, make_news_pixmap, make_settings_pixmap, ui_font,
+    wrap_ore_dialog,
 )
 from .navigation import ControllerNav
 from . import log, supervision
@@ -1682,26 +1684,378 @@ class NetworkChoiceDialog(QDialog):
         self.chosen.emit(mode)
 
 
-class SettingComboBox(QComboBox):
-    """A drop-down that a wheel turn on the way past leaves alone (#363).
+class _OreComboItemDelegate(QStyledItemDelegate):
+    """Crisp 0px Ore-UI dropdown row with left accent bar and active checkmark."""
 
-    The Settings tabs scroll, and Qt hands a wheel turn to whichever combo
-    box is under the pointer, focused or not, as a new choice. The graphics
-    card choice is saved on every change, so scrolling the Advanced tab could
-    move the game onto the processor's iGPU without anyone seeing it happen,
-    and the next PLAY crawled. Unfocused, the turn goes to the page, which is
-    what the player meant; clicked or tabbed into, the wheel works as before.
+    def __init__(self, popup: "_OreComboPopup", parent=None):
+        super().__init__(parent)
+        self._popup = popup
+
+    def sizeHint(self, _option, _index):
+        return QSize(160, 34)
+
+    def paint(self, p: QPainter, option, index):
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        r = option.rect
+        t = self._popup._theme()
+        dark = getattr(t, "dark", True)
+        accent = QColor(getattr(t, "accent", "#3c8527"))
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        row = index.row()
+        is_current = (row == self._popup._current_index)
+        is_focused = bool(option.state & QStyle.State_Selected)
+
+        if is_focused:
+            bg = QColor("#3a3c3f" if dark else "#dcdcdc")
+        elif hovered:
+            bg = QColor("#353638" if dark else "#e4e4e4")
+        elif is_current:
+            bg = QColor("#2c2d2e" if dark else "#e8e8e8")
+        else:
+            bg = QColor("#242424" if dark else "#f5f5f5")
+        p.fillRect(r, bg)
+
+        # Subtle horizontal divider between stacked items
+        if row > 0:
+            p.fillRect(r.left(), r.top(), r.width(), 1,
+                       QColor("#171718" if dark else "#c4c4c4"))
+
+        # Active selection: crisp 3px left Ore accent bar
+        if is_current:
+            p.fillRect(r.left(), r.top(), 3, r.height(), accent)
+        elif hovered or is_focused:
+            p.fillRect(r.left(), r.top(), 3, r.height(),
+                       QColor("#ffffff" if dark else "#1e1e1f"))
+
+        # Item text
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        f = ui_font(
+            option.font, 13,
+            weight=QFont.Weight.Bold if (is_current or is_focused) else QFont.Weight.Medium,
+        )
+        p.setFont(f)
+        fg = QColor("#ffffff" if dark else "#111111") if (
+            is_current or hovered or is_focused
+        ) else QColor("#d8d8d8" if dark else "#222222")
+        p.setPen(fg)
+        text_r = QRect(r.left() + 12, r.top(), r.width() - 36, r.height())
+        elided = p.fontMetrics().elidedText(
+            str(index.data() or ""), Qt.ElideRight, max(10, text_r.width())
+        )
+        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, elided)
+
+        # Crisp pixel-sharp checkmark on the selected item
+        if is_current:
+            cx = r.right() - 18
+            cy = r.center().y()
+            p.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(accent, 2.2)
+            pen.setCapStyle(Qt.SquareCap)
+            pen.setJoinStyle(Qt.MiterJoin)
+            p.setPen(pen)
+            p.drawLine(cx - 4, cy, cx - 1, cy + 3)
+            p.drawLine(cx - 1, cy + 3, cx + 5, cy - 4)
+
+        # Crisp Ore-UI inner focus border on keyboard / gamepad highlighted row
+        if is_focused:
+            p.setRenderHint(QPainter.Antialiasing, False)
+            fc = QColor("#e6e8eb" if dark else "#1e1e1f")
+            p.fillRect(r.left(), r.top(), r.width(), 1, fc)
+            p.fillRect(r.left(), r.bottom(), r.width(), 1, fc)
+            p.fillRect(r.right(), r.top(), 1, r.height(), fc)
+
+        p.restore()
+
+
+class _OreComboPopup(QFrame):
+    """Frameless 0px Ore-UI dropdown list for SettingComboBox."""
+
+    def __init__(self, combo: "SettingComboBox"):
+        super().__init__(
+            combo.window(),
+            Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint,
+        )
+        self._combo = combo
+        self._current_index = combo.currentIndex()
+        self.setAttribute(Qt.WA_DeleteOnClose, False)
+        self.setStyleSheet("background: transparent; border: none;")
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(0)
+
+        self.list = enable_smooth_scroll(QListWidget(self))
+        self.list._nav_no_ring = True
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setFocusPolicy(Qt.StrongFocus)
+        self.list.setStyleSheet(
+            "QListWidget { background: transparent; border: none; padding: 0px; outline: none; }"
+            "QListWidget::item { padding: 0px; border: none; }"
+        )
+        self.list.setItemDelegate(_OreComboItemDelegate(self, self.list))
+        self.list.itemClicked.connect(self._on_item_clicked)
+        self.list.itemActivated.connect(self._on_item_clicked)
+        lay.addWidget(self.list)
+
+    def _theme(self):
+        win = self._combo.window()
+        return getattr(win, "theme", None)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        t = self._theme()
+        dark = getattr(t, "dark", True)
+        w, h = self.width(), self.height()
+        # Hard 0px 2px outer border + matte Ore-UI surface + 1px inner top highlight
+        p.fillRect(0, 0, w, h, QColor("#0a0a0a" if dark else "#222222"))
+        p.fillRect(2, 2, w - 4, h - 4, QColor("#242424" if dark else "#f5f5f5"))
+        p.fillRect(2, 2, w - 4, 1, QColor("#3e4042" if dark else "#ffffff"))
+        p.end()
+
+    def _on_item_clicked(self, item: QListWidgetItem):
+        row = self.list.row(item)
+        if 0 <= row < self._combo.count():
+            self._combo.setCurrentIndex(row)
+            self._combo.activated.emit(row)
+        self.close()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.close()
+            event.accept()
+            return
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            cur = self.list.currentItem()
+            if cur is not None:
+                self._on_item_clicked(cur)
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self._combo._on_ore_popup_closed()
+        super().closeEvent(event)
+
+
+class SettingComboBox(_HoverAnimMixin, QComboBox):
+    """Ore-UI oblique 3D drop-down that ignores accidental unfocused wheel turns (#363).
+
+    Keeps full ``QComboBox`` API compatibility while rendering strict 0px
+    Minecraft Ore UI geometry (2px dark border, matte face, 1px top highlight,
+    4px 3D bottom skirt, smooth hover glow, and a crisp frameless Ore-UI list
+    popup with active accent bar + checkmark).
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setMinimumHeight(34)
+        self._init_hover_anim(140)
+        self._ore_popup: Optional[_OreComboPopup] = None
+        self._popup_open: bool = False
+        self._pressed: bool = False
+        self._last_popup_closed_at: float = 0.0
+
+    def _theme(self):
+        win = self.window()
+        return getattr(win, "theme", None)
 
     def wheelEvent(self, event):
         if self.hasFocus():
             super().wheelEvent(event)
         else:
             event.ignore()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isEnabled():
+            self._pressed = True
+            self.update()
+            # If the popup just closed from clicking this button, don't reopen it.
+            if time.monotonic() - self._last_popup_closed_at < 0.18:
+                event.accept()
+                return
+            self.showPopup()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._pressed:
+            self._pressed = False
+            self.update()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+            self.showPopup()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def showPopup(self):
+        if not self.isEnabled() or self.count() <= 0:
+            return
+        if self._ore_popup is not None and self._ore_popup.isVisible():
+            self._ore_popup.close()
+            return
+        if self._ore_popup is None:
+            self._ore_popup = _OreComboPopup(self)
+
+        popup = self._ore_popup
+        popup._current_index = self.currentIndex()
+        popup.list.clear()
+        fm = QFontMetrics(ui_font(self.font(), 13, bold=True))
+        max_text_w = 0
+        for i in range(self.count()):
+            txt = self.itemText(i)
+            max_text_w = max(max_text_w, fm.horizontalAdvance(txt))
+            it = QListWidgetItem(txt)
+            popup.list.addItem(it)
+        if 0 <= popup._current_index < popup.list.count():
+            popup.list.setCurrentRow(popup._current_index)
+
+        visible_rows = min(self.count(), 8)
+        need_scroll = self.count() > visible_rows
+        popup_w = max(self.width(), max_text_w + 48 + (12 if need_scroll else 0))
+        popup_h = visible_rows * 34 + 4
+        popup.setFixedSize(popup_w, popup_h)
+
+        # Place cleanly below the combo (or above if near the bottom screen edge)
+        below = self.mapToGlobal(QPoint(0, self.height() + 3))
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            sg = screen.availableGeometry()
+            x = min(max(sg.left() + 4, below.x()), sg.right() - popup_w - 4)
+            y = below.y()
+            if y + popup_h > sg.bottom() - 6:
+                above_y = self.mapToGlobal(QPoint(0, -popup_h - 3)).y()
+                if above_y >= sg.top() + 4:
+                    y = above_y
+            popup.move(x, y)
+        else:
+            popup.move(below)
+
+        self._popup_open = True
+        self._pressed = False
+        self.update()
+        popup.show()
+        popup.list.setFocus()
+        fade_in_widget(popup, duration=120)
+
+    def hidePopup(self):
+        if self._ore_popup is not None and self._ore_popup.isVisible():
+            self._ore_popup.close()
+
+    def _on_ore_popup_closed(self):
+        self._popup_open = False
+        self._pressed = False
+        self._last_popup_closed_at = time.monotonic()
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        t = self._theme()
+        dark = getattr(t, "dark", True)
+        accent = QColor(getattr(t, "accent", "#3c8527"))
+        enabled = self.isEnabled()
+        ht = self._hover_t if enabled else 0.0
+        down = (self._pressed or self._popup_open) and enabled
+        focused = self.hasFocus() and enabled
+
+        w, h = self.width(), self.height()
+        press_shift = 2 if down else 0
+        y0 = press_shift
+        bh = max(8, h - y0)
+
+        # Outer 2px Ore-UI hard border (accent while popup is open, crisp dark otherwise)
+        if not enabled:
+            outer = QColor("#181818" if dark else "#9a9a9a")
+            face = QColor("#252526" if dark else "#dcdcdc")
+            top_hi = QColor("#303032" if dark else "#ececec")
+            skirt = QColor("#161617" if dark else "#b5b5b5")
+        else:
+            if self._popup_open:
+                outer = accent
+            else:
+                outer = QColor("#0a0a0a" if dark else "#222222")
+            base_face = QColor("#313233" if dark else "#e6e6e6")
+            hov_face = QColor("#3f4042" if dark else "#f2f2f2")
+            face = _lerp_color(base_face, hov_face, ht)
+            if down:
+                face = face.darker(108)
+            top_hi = _lerp_color(
+                QColor("#4a4c4f" if dark else "#ffffff"),
+                QColor("#626569" if dark else "#ffffff"),
+                ht,
+            )
+            skirt = QColor("#1a1b1c" if dark else "#9e9e9e")
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(outer)
+        p.drawRect(0, y0, w, bh)
+
+        ix, iy = 2, y0 + 2
+        iw, ih = max(0, w - 4), max(0, bh - 4)
+        skirt_h = 2 if down else 4
+
+        p.setBrush(face)
+        p.drawRect(ix, iy, iw, ih)
+
+        # Crisp 1px top inner highlight
+        if ih > skirt_h + 1:
+            p.setBrush(top_hi)
+            p.drawRect(ix, iy, iw, 1)
+
+        # Thicker bottom 3D skirt
+        if ih > skirt_h:
+            p.setBrush(skirt)
+            p.drawRect(ix, iy + ih - skirt_h, iw, skirt_h)
+
+        # Text label (centered vertically in the visual face above the 3D skirt)
+        face_h = max(1, ih - skirt_h)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        f = ui_font(self.font(), 13, weight=QFont.Weight.DemiBold)
+        p.setFont(f)
+        fg = (
+            QColor("#787878") if not enabled
+            else QColor("#f5f5f5" if dark else "#141414")
+        )
+        p.setPen(fg)
+        text_r = QRect(ix + 10, iy, max(10, iw - 34), face_h)
+        elided = p.fontMetrics().elidedText(
+            self.currentText(), Qt.ElideRight, text_r.width()
+        )
+        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, elided)
+
+        # Crisp right-side chevron (points up in Ore accent when popup is open)
+        cx = ix + iw - 14
+        cy = iy + face_h // 2
+        chev_col = accent if self._popup_open else (
+            QColor("#686868") if not enabled else _lerp_color(
+                QColor("#b8b8b8" if dark else "#444444"),
+                QColor("#ffffff" if dark else "#111111"),
+                ht,
+            )
+        )
+        p.setRenderHint(QPainter.Antialiasing, True)
+        pen = QPen(chev_col, 2.0)
+        pen.setCapStyle(Qt.SquareCap)
+        pen.setJoinStyle(Qt.MiterJoin)
+        p.setPen(pen)
+        if self._popup_open:
+            p.drawLine(cx - 4, cy + 2, cx, cy - 2)
+            p.drawLine(cx, cy - 2, cx + 4, cy + 2)
+        else:
+            p.drawLine(cx - 4, cy - 2, cx, cy + 2)
+            p.drawLine(cx, cy + 2, cx + 4, cy - 2)
+        p.end()
 
 
 class SettingSpinBox(QSpinBox):
@@ -1816,6 +2170,7 @@ class ToggleSwitch(QAbstractButton):
         self._anim_start = 0.0
         self._anim_end = 0.0
         self._hovered = False
+        self._nav_focused = False
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
@@ -1887,6 +2242,10 @@ class ToggleSwitch(QAbstractButton):
         self.update()
         super().leaveEvent(event)
 
+    def set_nav_focused(self, focused: bool):
+        self._nav_focused = bool(focused)
+        self.update()
+
     def set_theme(self, theme: "Theme"):
         self._theme = theme
         self.update()
@@ -1946,7 +2305,10 @@ class ToggleSwitch(QAbstractButton):
         press = 2 if self.isDown() else 0
         ty = press
         th = h - press
-        p.fillRect(thumb_x, ty, thumb_w, th, border_col)
+        # Ore-UI controller focus highlights the raised white thumb block directly
+        # with a crisp 2px pure-white outer frame and brightened cap face.
+        thumb_border = QColor("#ffffff") if self._nav_focused else border_col
+        p.fillRect(thumb_x, ty, thumb_w, th, thumb_border)
 
         skirt_h = max(1, 3 - press)
         inner_x = thumb_x + 2
@@ -1955,13 +2317,21 @@ class ToggleSwitch(QAbstractButton):
         cap_h = max(2, th - 4 - skirt_h)
 
         # Dark 3D bottom skirt above bottom outer border
-        p.fillRect(inner_x, h - 2 - skirt_h, inner_w, skirt_h, QColor("#58585a"))
+        skirt_col = QColor("#74767a") if self._nav_focused else QColor("#58585a")
+        p.fillRect(inner_x, h - 2 - skirt_h, inner_w, skirt_h, skirt_col)
 
         # Matte light-gray cap face with crisp bright Ore inner bevel
-        face_col = QColor("#dcdddf" if self._hovered else "#d0d1d4")
+        if self._nav_focused:
+            face_col = QColor("#eef0f2")
+            top_bevel = QColor("#ffffff")
+            side_bevel = QColor("#f7f8fa")
+        else:
+            face_col = QColor("#dcdddf" if self._hovered else "#d0d1d4")
+            top_bevel = QColor("#f4f5f6")
+            side_bevel = QColor("#ededef")
         p.fillRect(inner_x, cap_y, inner_w, cap_h, face_col)
-        p.fillRect(inner_x, cap_y, inner_w, 2, QColor("#f4f5f6"))
-        p.fillRect(inner_x, cap_y, 2, cap_h, QColor("#ededef"))
+        p.fillRect(inner_x, cap_y, inner_w, 2, top_bevel)
+        p.fillRect(inner_x, cap_y, 2, cap_h, side_bevel)
         p.fillRect(inner_x + inner_w - 2, cap_y, 2, cap_h, QColor("#e3e4e6"))
         p.fillRect(inner_x, cap_y + cap_h - 2, inner_w, 2, QColor("#e3e4e6"))
 
@@ -1975,6 +2345,7 @@ class SwitchRow(QWidget):
     def __init__(self, text, checked=False, tip=None, theme: Optional["Theme"] = None,
                  show_help: bool = False):
         super().__init__()
+        self._nav_no_ring = True
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
@@ -1994,6 +2365,9 @@ class SwitchRow(QWidget):
             self.setToolTip(tip)
             label.setToolTip(tip)
             self.switch.setToolTip(tip)
+
+    def set_nav_focused(self, focused: bool):
+        self.switch.set_nav_focused(focused)
 
     def isChecked(self):
         return self.switch.isChecked()
@@ -3304,6 +3678,8 @@ class MainWindow(QMainWindow):
             self._paint_edition_field(cur_eid)
         if getattr(self, "nav", None) is not None:
             self.nav.set_accent(self.theme.accent)
+        if getattr(self, "_nav_devices", ()):
+            self._refresh_nav_legend()
         if getattr(self, "mods_page", None) is not None and \
                 self.stack.currentWidget() is self.mods_page:
             self.mods_page.refresh_builds()
@@ -3517,6 +3893,13 @@ class MainWindow(QMainWindow):
         self.page_title.setObjectName("Muted")
         self.page_title.hide()
         top_line.addWidget(self.page_title)
+        self.nav_legend = QLabel()
+        self.nav_legend.setObjectName("Muted")
+        self.nav_legend.setTextFormat(Qt.RichText)
+        self.nav_legend.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.nav_legend.setStyleSheet("font-size: 11.5px;")
+        self.nav_legend.hide()
+        top_line.addWidget(self.nav_legend, 0, Qt.AlignRight | Qt.AlignVCenter)
         v.addLayout(top_line)
 
         tabs = QHBoxLayout()
@@ -3797,18 +4180,19 @@ class MainWindow(QMainWindow):
         self.edition_info_band = QFrame()
         self.edition_info_band.setObjectName("FeaturedBand")
         eb = QVBoxLayout(self.edition_info_band)
-        eb.setContentsMargins(24, 24, 24, 24)
-        eb.setSpacing(14)
+        eb.setContentsMargins(24, 18, 24, 18)
+        eb.setSpacing(12)
 
         info_card = QFrame()
         info_card.setObjectName("Card")
         icl = QHBoxLayout(info_card)
-        icl.setContentsMargins(20, 18, 20, 18)
+        icl.setContentsMargins(20, 14, 20, 14)
         icl.setSpacing(16)
 
         self._edition_info_icon = QLabel()
+        self._edition_info_icon.setAlignment(Qt.AlignCenter)
         self._edition_info_icon.setFixedSize(48, 48)
-        icl.addWidget(self._edition_info_icon, 0, Qt.AlignTop)
+        icl.addWidget(self._edition_info_icon, 0, Qt.AlignVCenter)
 
         info_text = QVBoxLayout()
         info_text.setContentsMargins(0, 0, 0, 0)
@@ -3858,34 +4242,44 @@ class MainWindow(QMainWindow):
 
     _EDITION_INFO_META = {
         "dungeons": (
-            "Minecraft Dungeons",
-            "Action-adventure dungeon crawler running via Direct3D 11 (DXVK). "
-            "Installs the latest Microsoft Store release directly — requires ownership on your Microsoft account.",
-            ("Microsoft Store", "Direct3D 11 · DXVK", "Latest release"),
+            "Where is the play button!?",
+            "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" "
+            "Turns out your Linux box IS a PC (Direct3D 11 via DXVK, Microsoft Store licence required).",
+            ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
             False,
         ),
         "legends": (
-            "Minecraft Legends",
-            "Action-strategy Minecraft spin-off running through WineGDK. "
-            "Installs the latest Microsoft Store release directly — requires ownership on your Microsoft account.",
-            ("Microsoft Store", "WineGDK", "Latest release"),
+            "Where is the play button!?",
+            "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" "
+            "Surprise — Linux runs it anyway through WineGDK (Microsoft Store licence required).",
+            ("Microsoft Store", "WineGDK", "Yes, Linux is a PC"),
             False,
         ),
         "education": (
-            "Minecraft Education",
-            "Free classroom edition downloaded from Windows Update. "
-            "Sign in directly inside the game with a school or work Microsoft account (no Xbox Live required).",
+            "School's in — on Linux!",
+            "No Windows laptop or Chromebook required. Downloads the free Windows Update build directly — "
+            "sign in inside the game with your school or work Microsoft account.",
             ("Windows Update", "Free download", "School / Work sign-in"),
             True,
         ),
         "uwp": (
-            "Minecraft: Bedrock Edition (UWP)",
-            "Classic Windows UWP builds up to 1.21.51 running in an isolated wine-uwp prefix. "
-            "Pick historical releases or import local .appx/.msixvc packages in Installations.",
+            "Back when Bedrock was UWP!",
+            "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux "
+            "inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.",
             ("wine-uwp", "≤ 1.21.51", "Isolated prefix"),
             True,
         ),
     }
+
+    def _apply_edition_info_icon(self, eid: str):
+        mascot = make_edition_mascot_pixmap(eid, max_w=44, max_h=74)
+        if mascot is not None and not mascot.isNull():
+            self._edition_info_icon.setFixedSize(max(48, mascot.width() + 4),
+                                                 mascot.height())
+            self._edition_info_icon.setPixmap(mascot)
+        else:
+            self._edition_info_icon.setFixedSize(48, 48)
+            self._edition_info_icon.setPixmap(self.edition_logo(eid, 48))
 
     def _sync_home_for_edition(self, edition_id: str, force: bool = False):
         eid = str(edition_id or "release").lower()
@@ -3916,7 +4310,7 @@ class MainWindow(QMainWindow):
                 info_band.hide()
             return
         title, desc, tags, show_installs = meta
-        self._edition_info_icon.setPixmap(self.edition_logo(eid, 48))
+        self._apply_edition_info_icon(eid)
         self._edition_info_title.setText(tr(title))
         self._edition_info_desc.setText(tr(desc))
         self._edition_info_installs_btn.setVisible(show_installs)
@@ -4206,11 +4600,6 @@ class MainWindow(QMainWindow):
         self.status_label.setObjectName("Sub")
         self.status_label.setStyleSheet("font-size: 11.5px;")
         line.addWidget(self.status_label, 1)
-        self.nav_legend = QLabel()
-        self.nav_legend.setObjectName("Muted")
-        self.nav_legend.setTextFormat(Qt.RichText)
-        self.nav_legend.hide()
-        line.addWidget(self.nav_legend)
         col.addLayout(line)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
@@ -4374,7 +4763,7 @@ class MainWindow(QMainWindow):
         self.edition_menu.repaint_logos()
         cur_eid = self._checked_edition_id()
         if _alive(getattr(self, "edition_info_band", None)) and self.edition_info_band.isVisible():
-            self._edition_info_icon.setPixmap(self.edition_logo(cur_eid, 48))
+            self._apply_edition_info_icon(cur_eid)
         self._paint_edition_field(cur_eid)
 
     _EDITION_HEADER_TITLES = {
@@ -4607,7 +4996,7 @@ class MainWindow(QMainWindow):
         )
         self.version_popup.setFixedWidth(self.ver_field.width())
         self.ver_field.set_open_state(True)
-        self.version_popup.show_above(self.ver_field, gap=-1)
+        self.version_popup.show_above(self.ver_field, gap=1)
 
     def set_version(self, label):
         self.version_popup.close()
@@ -4968,7 +5357,7 @@ class MainWindow(QMainWindow):
         self.profile_popup.rebuild(list_profiles(), info.get("path"))
         self.profile_popup.setFixedWidth(self.prof_card.width())
         self.prof_card.set_open_state(True)
-        self.profile_popup.show_above(self.prof_card, gap=-1)
+        self.profile_popup.show_above(self.prof_card, gap=1)
 
     def _profile_switch_blocked(self) -> bool:
         if self.ui_state.get("launch_active"):
@@ -6182,7 +6571,7 @@ class MainWindow(QMainWindow):
         panel full of controls it has not reached.
         """
         nav = getattr(self, "nav", None)
-        if nav is None or not nav.is_showing():
+        if nav is None or not nav.is_showing() or getattr(nav, "_auto_activating", False):
             return
         if page is None:
             nav.move_to_entry()
@@ -6258,8 +6647,8 @@ class MainWindow(QMainWindow):
         lang_row = QHBoxLayout()
         lang_row.setSpacing(10)
         self.lang_combo = SettingComboBox()
-        self.lang_combo.setMinimumWidth(200)
-        self.lang_combo.setFixedHeight(32)
+        self.lang_combo.setMinimumWidth(216)
+        self.lang_combo.setFixedHeight(36)
         cur_lang = i18n.get_language()
         for code, native_name in i18n.LANGUAGES:
             self.lang_combo.addItem(native_name, code)
@@ -6270,7 +6659,7 @@ class MainWindow(QMainWindow):
         lang_row.addWidget(self.lang_combo)
 
         self.lang_restart_btn = btn(
-            tr("Restart"), self.relaunch_app, kind="primary", h=32
+            tr("Restart"), self.relaunch_app, kind="primary", h=36
         )
         self.lang_restart_btn.setMinimumWidth(92)
         self.lang_restart_btn.hide()
@@ -8704,7 +9093,10 @@ class MainWindow(QMainWindow):
             # the game is running.
             on_start=self.play_btn.click,
             on_devices=self._on_nav_devices,
+            on_tab_step=self._controller_step_header_tab,
             primary_item=lambda: self.play_btn,
+            rail=self.rail,
+            active_rail_item=self._active_rail_item,
             # The pad keeps reporting while Minecraft is in the foreground
             # and this window is still alive behind it.
             accepts_input=lambda: not self.ui_state.get("launch_active"))
@@ -8720,6 +9112,50 @@ class MainWindow(QMainWindow):
         if nav is not None:
             nav.stop()
 
+    def _active_rail_item(self):
+        """The left-rail tile representing the currently active destination."""
+        page_key = self._page_key()
+        if page_key == "settings":
+            return getattr(self, "settings_btn", None)
+        if page_key == "changelog":
+            return getattr(self, "whats_new_btn", None)
+        btns = getattr(self, "rail_edition_buttons", None) or {}
+        return btns.get(self._checked_edition_id()) or getattr(self, "rail_stable_btn", None)
+
+    _HEADER_TAB_ORDER = (
+        "home", "installations", "content", "mods", "profiles", "shortcuts"
+    )
+
+    def _controller_step_header_tab(self, step: int):
+        """Step across visible top header tabs on LB/RB or Right Stick L/R."""
+        cur_key = self._page_key()
+        if cur_key in self._STANDALONE_PAGES:
+            return
+        btns = getattr(self, "rail_buttons", None) or {}
+        visible = [
+            k for k in self._HEADER_TAB_ORDER
+            if k in btns and not btns[k].isHidden()
+        ]
+        if len(visible) < 2:
+            return
+        try:
+            idx = visible.index(cur_key)
+        except ValueError:
+            idx = 0
+        target_key = visible[(idx + step) % len(visible)]
+        target_btn = btns.get(target_key)
+        if target_btn is None:
+            return
+        target_btn.click()
+        # The user is now working in the content area: move the ring out of
+        # the sidebar, retrying while the (possibly lazy) page fills in.
+        nav = getattr(self, "nav", None)
+        if nav is None:
+            return
+        nav.focus_content(
+            self.stack.currentWidget(),
+            final=nav.move_to_entry if target_key == "home" else None)
+
     def _controller_back(self):
         """What B does with nothing opened over the window: leave the page
         the user is in, which is what Escape would do with a keyboard."""
@@ -8732,21 +9168,30 @@ class MainWindow(QMainWindow):
             self.toggle_profiles()
         elif self.mods_page is not None and cur is self.mods_page:
             self.toggle_mods()
+        elif cur is not self.hero_page:
+            self.go_home()
+
+    def _refresh_nav_legend(self):
+        legend = getattr(self, "nav_legend", None)
+        if legend is None:
+            return
+        if self._nav_devices and self.nav is not None:
+            accent = self.theme.accent
+            fg = self.theme.sub
+            legend.setText("&nbsp;&nbsp;&nbsp;".join(
+                f'<b style="color:{accent};">{key}</b> '
+                f'<span style="color:{fg};">{tr(what)}</span>'
+                for key, what in (("LB/RB", "Tabs"), ("A", "Select"),
+                                  ("B", "Back"), ("Start", "Play"))
+            ))
+            legend.show()
+        else:
+            legend.hide()
 
     def _on_nav_devices(self, names):
         """A controller was plugged in or unplugged."""
         self._nav_devices = tuple(names)
-        legend = getattr(self, "nav_legend", None)
-        if legend is not None:
-            if names and self.nav is not None:
-                accent = self.theme.accent
-                legend.setText("&nbsp;&nbsp;".join(
-                    f'<b style="color:{accent}">{key}</b> {what}'
-                    for key, what in (("A", "Select"), ("B", "Back"),
-                                      ("Start", "Play"))))
-                legend.show()
-            else:
-                legend.hide()
+        self._refresh_nav_legend()
         self._refresh_controller_status()
 
     def _refresh_controller_status(self):

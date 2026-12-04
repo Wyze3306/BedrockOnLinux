@@ -12,7 +12,7 @@ from unittest import mock
 
 from PySide6.QtWidgets import (QApplication, QMessageBox, QPushButton,
                                QScrollBar)
-from PySide6.QtCore import QPoint, QTimer
+from PySide6.QtCore import QPoint, QRect, QTimer
 from PySide6.QtGui import QColor
 
 from bol import gui
@@ -223,6 +223,28 @@ class MovementTests(RingTestCase):
         self.assertEqual(before, 0)
         self.assertGreater(after, 20)
 
+    def test_the_outline_stays_inside_the_window_edge(self):
+        """A control flush against the window corner keeps a full outline.
+
+        The ring sits 2px outside its target; on the account card at the
+        window's top-left corner those sides used to paint off-window and
+        got clipped away.
+        """
+        window = self.window()
+        self.press(window, "down")
+        window.nav.show_ring(window.acct_card)
+        self.app.processEvents()
+        card_pos = window.acct_card.mapTo(window, QPoint(0, 0))
+        # The setup this regression needs: the card really is at the corner.
+        self.assertLessEqual(card_pos.x(), 2)
+        self.assertLessEqual(card_pos.y(), 2)
+        ring = window.nav._ring
+        self.assertTrue(ring.isVisible())
+        self.assertGreaterEqual(ring.geometry().left(), 0)
+        self.assertGreaterEqual(ring.geometry().top(), 0)
+        self.assertTrue(ring.geometry().contains(
+            QRect(card_pos, window.acct_card.size())))
+
     def _pointer_at(self, point):
         return mock.patch("bol.navigation.QCursor.pos", return_value=point)
 
@@ -400,6 +422,28 @@ class PopupTests(RingTestCase):
             self.assertTrue(popup.isAncestorOf(widget))
         self.press(window, "back")
         self.assertIsNone(QApplication.activePopupWidget())
+
+    def test_a_popup_gets_an_outline_of_its_own(self):
+        """The ring is a child of the window it draws over, and a popup is
+        its own window: without a ring there, controls lighting up inside a
+        menu stayed invisible to the controller."""
+        window = self.window()
+        self.press(window, "down")
+        window.open_accounts_menu()
+        self.app.processEvents()
+        popup = QApplication.activePopupWidget()
+        self.assertIsNotNone(popup)
+        items, _rects = window.nav._items()
+        self.assertTrue(items)
+        window.nav.show_ring(items[0])
+        ring = window.nav._ring_for(popup)
+        self.assertIs(ring.parentWidget(), popup)
+        self.assertTrue(ring.isVisible())
+        # And the launcher window's own ring steps aside meanwhile.
+        self.assertFalse(window.nav._ring.isVisible())
+        popup.close()
+        self.app.processEvents()
+        self.assertFalse(ring.isVisible())
 
     def test_the_version_list_moves_its_own_selection(self):
         window = self.window()

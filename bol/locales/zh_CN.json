@@ -388,5 +388,15 @@
   "School / Work sign-in": "学校 / 工作账号登录",
   "wine-uwp": "wine-uwp",
   "≤ 1.21.51": "≤ 1.21.51",
-  "Isolated prefix": "独立运行前缀"
+  "Isolated prefix": "独立运行前缀",
+  "Where is the play button!?": "开始按钮去哪了！？",
+  "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" Turns out your Linux box IS a PC (Direct3D 11 via DXVK, Microsoft Store licence required).": "就在你头顶上！Mojang 曾说《我的世界：地下城》「不支持 Linux，请在 PC 上游玩」——不好意思，Linux 也是 PC（通过 Direct3D 11 / DXVK 运行，需微软账号拥有游戏）。",
+  "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" Surprise — Linux runs it anyway through WineGDK (Microsoft Store licence required).": "就在 Mojang 坚称不可能出现的地方！官方说「《我的世界：传奇》不支持 Linux，请改用 PC」——结果 Linux 照样靠 WineGDK 跑起来了（需微软账号拥有游戏）。",
+  "School's in — on Linux!": "Linux 也能正常上课！",
+  "No Windows laptop or Chromebook required. Downloads the free Windows Update build directly — sign in inside the game with your school or work Microsoft account.": "不需要 Windows 笔记本或 Chromebook，直接从 Windows Update 拉取免费课堂教育版——启动后在游戏内使用学校或工作微软账号登录即可。",
+  "Back when Bedrock was UWP!": "爷青回：UWP 怀旧基岩版！",
+  "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "微软早已抛弃了 UWP，而你却依然在 Linux 的独立 wine-uwp 前缀里畅玩 1.21.51 及以前的经典基岩版（也支持导入本地 .appx/.msixvc 包）。",
+  "Yes, Linux is a PC": "没错，Linux 也是 PC",
+  "Back": "返回",
+  "Tabs": "切换标签"
 }

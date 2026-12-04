@@ -165,8 +165,13 @@ class _HoverAnimMixin:
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self._animate_hover(0.0)
+        if not getattr(self, "_nav_focused", False):
+            self._animate_hover(0.0)
         super().leaveEvent(event)
+
+    def set_nav_focused(self, focused: bool):
+        self._nav_focused = bool(focused)
+        self._animate_hover(1.0 if self._nav_focused or self.underMouse() else 0.0)
 
 
 # ======================================================================
@@ -479,6 +484,21 @@ def _load_asset_icon(
         pm = tinted
     _PIXEL_ICON_CACHE[key] = pm
     return pm
+
+
+_EDITION_MASCOT_FILES = {
+    "dungeons": "mascot-dungeons.png",
+}
+
+
+def make_edition_mascot_pixmap(
+    edition_id: str, max_w: int = 56, max_h: int = 104
+) -> Optional[QPixmap]:
+    """Load an edition's overview mascot artwork (e.g. Dungeons Gold Key Golem)."""
+    fname = _EDITION_MASCOT_FILES.get(str(edition_id or "").lower())
+    if not fname:
+        return None
+    return _load_asset_icon(fname, max_w, max_h, smooth=True)
 
 
 def make_edition_fallback_pixmap(edition_id: str, size: int = 30) -> QPixmap:
@@ -1026,6 +1046,8 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         self._icon_pixmap: Optional[QPixmap] = icon_pixmap
         self._theme = theme
         self._bar_t = 0.0
+        self._nav_auto_activate = True
+        self._nav_no_ring = True
         self.setText(edition_title)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
@@ -1121,6 +1143,8 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
         self._theme = theme
         self._active_page = False
         self._bar_t = 0.0
+        self._nav_auto_activate = True
+        self._nav_no_ring = True
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
@@ -1259,6 +1283,9 @@ class McHeaderTab(_HoverAnimMixin, QPushButton):
         self._theme = theme
         self._current = False
         self._bar_t = 0.0
+        # Top header tabs are driven exclusively by LB/RB & Right Stick L/R,
+        # never accidentally entered by Left Stick / D-pad content navigation.
+        self._nav_skip = True
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
@@ -1343,6 +1370,8 @@ class OreTabBar(QTabBar):
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_Hover, True)
+        # Settings / What's New sub-tabs are driven by LB/RB & Right Stick L/R.
+        self._nav_skip = True
         self._hover_idx = -1
         self._bar_t = 1.0
         self._bar_anim = QVariantAnimation(self)
@@ -1445,6 +1474,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setStyleSheet("background: transparent; border: none;")
+        self._nav_no_ring = True
         self._init_hover_anim(140)
 
     def set_theme(self, theme):
@@ -1875,6 +1905,9 @@ class MinecraftStage(QFrame):
     def _tick_splash(self):
         if not self._splash_enabled():
             self._splash_timer.stop()
+            return
+        # Skip repaints when scrolled off-screen (e.g. browsing Add-ons below hero)
+        if self.visibleRegion().isEmpty():
             return
         self._splash_phase = (self._splash_phase + 0.14) % (math.pi * 2.0)
         # During full-stage animations, those timers already schedule full updates;
@@ -2736,29 +2769,41 @@ def popup_ore_menu(menu, anchor: QWidget, gap: int = 4, duration: int = 130):
 
 
 class _SmoothScrollController(QObject):
-    """Frame-paced exponential smooth scrolling for any QAbstractScrollArea.
+    """Stepless physics scroll controller for QAbstractScrollArea.
 
-    Handles both high-resolution Linux touchpad ``pixelDelta()`` bursts (tight
-    ~32ms smoothing with sub-pixel accumulation for zero stutter and crisp stop)
-    and discrete mouse wheel ``angleDelta()`` notches (~68ms silky glide).
-    Uses 0% CPU when idle and never fights manual scrollbar drags or
-    programmatic ``setValue()`` calls.
+    - **Touchpad (`pixelDelta`)**: Direct 1:1 sub-pixel tracking with zero lag
+      ("move a little -> scroll a little"), transitioning smoothly into
+      physical viscous-friction inertia on flick release (while yielding
+      automatically if the compositor delivers native ``ScrollMomentum``).
+    - **Mouse wheel (`angleDelta`)**: Kinetic impulse-velocity physics so a
+      single notch glides smoothly over an exact distance and rapid spins
+      build natural physical momentum.
+    - **Gamepad right stick (`set_analog_velocity`)**: Continuous analog
+      speed control (gentle tilt -> slow pixel creep, full tilt -> fast zip)
+      with smooth acceleration and natural friction coast on release.
     """
 
-    _TOUCHPAD_TAU_S = 0.032
-    _WHEEL_TAU_S = 0.068
-    _WHEEL_STEP_PX = 92.0
-    _TICK_MS = 10
+    _WHEEL_STEP_PX = 96.0          # 1 standard mouse detent (120 angle units)
+    _WHEEL_FRICTION = 7.8          # 1/s viscous drag for mouse wheel impulses
+    _INERTIA_FRICTION = 3.8        # 1/s natural coasting drag for touchpad flicks
+    _STICK_COAST_FRICTION = 7.0    # 1/s responsive coast-to-stop on stick release
+    _ANALOG_ACCEL_TAU = 0.050      # s velocity ramp for analog stick tilt
+    _STOP_VEL = 8.0                # px/s rest threshold
+    _TP_WINDOW_S = 0.095           # velocity sampling window for touchpad release
+    _TICK_MS = 8                   # ~2x 60Hz VSync (prevents phase-drift drops)
 
     def __init__(self, area: QAbstractScrollArea):
         super().__init__(area)
         self._area = area
         self._bar = area.verticalScrollBar()
-        self._current = float(self._bar.value()) if self._bar is not None else 0.0
-        self._target = self._current
-        self._tau = self._WHEEL_TAU_S
+        self._pos = float(self._bar.value()) if self._bar is not None else 0.0
+        self._vel = 0.0
+        self._analog_target_vel = 0.0
+        self._mode = "idle"        # "idle" | "wheel" | "inertia" | "stick_coast" | "analog"
         self._last_ts = 0.0
         self._updating = False
+        self._os_momentum = False
+        self._tp_samples: list[tuple[float, float]] = []
 
         if isinstance(area, QAbstractItemView):
             area.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -2767,6 +2812,13 @@ class _SmoothScrollController(QObject):
         self._timer.setInterval(self._TICK_MS)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
+
+        # Fallback fling detector for X11/compositors that emit pixelDelta
+        # touchpad events with Qt.NoScrollPhase (never sending Qt.ScrollEnd).
+        self._tp_end_timer = QTimer(self)
+        self._tp_end_timer.setSingleShot(True)
+        self._tp_end_timer.setInterval(45)
+        self._tp_end_timer.timeout.connect(self._on_touchpad_idle_timeout)
 
         if self._bar is not None:
             self._bar.sliderPressed.connect(self._sync_from_bar)
@@ -2778,100 +2830,323 @@ class _SmoothScrollController(QObject):
         if vp is not None:
             vp.installEventFilter(self)
 
-    def _sync_from_bar(self):
+    def _sync_refresh_interval(self):
+        """Tick at ~2x display refresh rate (4–8ms) so every VSync frame gets
+        an analytically-integrated position with zero beat-drift stutter."""
+        try:
+            win = self._area.window()
+            screen = win.screen() if win is not None else None
+            hz = float(screen.refreshRate()) if screen is not None else 60.0
+            if 30.0 <= hz <= 240.0:
+                ms = max(4, min(8, int(round(500.0 / hz))))
+            else:
+                ms = 8
+        except Exception:
+            ms = 8
+        if self._timer.interval() != ms:
+            self._timer.setInterval(ms)
+
+    def _stop_motion(self):
         self._timer.stop()
-        if self._bar is not None:
-            v = float(self._bar.value())
-            self._current = v
-            self._target = v
+        self._tp_end_timer.stop()
+        self._vel = 0.0
+        self._analog_target_vel = 0.0
+        self._mode = "idle"
 
-    def _on_bar_value_changed(self, value: int):
-        if not self._updating:
-            self._timer.stop()
-            self._current = float(value)
-            self._target = float(value)
-
-    def _on_range_changed(self, lo: int, hi: int):
-        self._target = max(float(lo), min(float(hi), self._target))
-        self._current = max(float(lo), min(float(hi), self._current))
-        if hi <= lo:
-            self._timer.stop()
-
-    @staticmethod
-    def _wheel_delta_px(pixel_y: int, angle_y: int) -> tuple[float, float]:
-        """Return ``(delta_px, tau_s)`` for a wheel event."""
-        if pixel_y != 0:
-            # High-res touchpad scroll (libinput/Wayland/X11)
-            return -float(pixel_y), _SmoothScrollController._TOUCHPAD_TAU_S
-        if angle_y != 0:
-            # Discrete or free-spin mouse wheel (120 units = 1 notch)
-            return -(float(angle_y) / 120.0) * _SmoothScrollController._WHEEL_STEP_PX, _SmoothScrollController._WHEEL_TAU_S
-        return 0.0, _SmoothScrollController._WHEEL_TAU_S
-
-    def eventFilter(self, obj, event):
-        if event.type() != QEvent.Wheel or self._bar is None:
-            return False
-        if event.modifiers() & Qt.ControlModifier:
-            return False
-        lo, hi = self._bar.minimum(), self._bar.maximum()
-        if hi <= lo:
-            return False
-
-        # Sync cleanly when a new touchpad gesture begins
-        if event.phase() == Qt.ScrollBegin and not self._timer.isActive():
-            v = float(self._bar.value())
-            self._current = v
-            self._target = v
-
-        delta_px, tau = self._wheel_delta_px(
-            event.pixelDelta().y(), event.angleDelta().y()
-        )
-        if delta_px == 0.0:
-            return False
-
-        # If already pinned at top/bottom and scrolling further past the edge,
-        # let parent scroll areas (if any) handle the event cleanly.
-        at_top = (self._bar.value() <= lo and self._target <= float(lo) and delta_px < 0.0)
-        at_bot = (self._bar.value() >= hi and self._target >= float(hi) and delta_px > 0.0)
-        if at_top or at_bot:
-            return False
-
-        if not self._timer.isActive():
-            v = float(self._bar.value())
-            self._current = v
-            self._target = v
-            self._last_ts = time.monotonic()
-
-        self._tau = tau
-        self._target = max(float(lo), min(float(hi), self._target + delta_px))
-        if not self._timer.isActive():
-            self._timer.start()
-        event.accept()
-        return True
-
-    def _tick(self):
+    def _apply_pos(self):
         if self._bar is None:
-            self._timer.stop()
             return
-        now = time.monotonic()
-        dt = min(0.05, max(0.001, now - self._last_ts))
-        self._last_ts = now
-
-        diff = self._target - self._current
-        if abs(diff) < 0.35:
-            self._current = self._target
-            self._timer.stop()
-        else:
-            alpha = 1.0 - math.exp(-dt / self._tau)
-            self._current += diff * alpha
-
-        new_val = int(round(self._current))
+        new_val = int(round(self._pos))
         if new_val != self._bar.value():
             self._updating = True
             try:
                 self._bar.setValue(new_val)
             finally:
                 self._updating = False
+
+    def _sync_from_bar(self):
+        self._stop_motion()
+        self._tp_samples.clear()
+        if self._bar is not None:
+            self._pos = float(self._bar.value())
+
+    def _on_bar_value_changed(self, value: int):
+        if not self._updating:
+            self._stop_motion()
+            self._tp_samples.clear()
+            self._pos = float(value)
+
+    def _on_range_changed(self, lo: int, hi: int):
+        self._pos = max(float(lo), min(float(hi), self._pos))
+        if hi <= lo:
+            self._stop_motion()
+
+    def _record_tp_sample(self, now: float, delta_px: float):
+        cutoff = now - self._TP_WINDOW_S
+        self._tp_samples.append((now, delta_px))
+        if len(self._tp_samples) > 16 or (
+            self._tp_samples and self._tp_samples[0][0] < cutoff
+        ):
+            self._tp_samples = [s for s in self._tp_samples if s[0] >= cutoff]
+
+    def _touchpad_release_velocity(self, now: float, max_stale_s: float = 0.075) -> float:
+        if not self._tp_samples:
+            return 0.0
+        last_ts = self._tp_samples[-1][0]
+        if now - last_ts > max_stale_s:
+            return 0.0
+        cutoff = last_ts - self._TP_WINDOW_S
+        recent = [s for s in self._tp_samples if s[0] >= cutoff]
+        if not recent:
+            return 0.0
+        span = max(0.016, last_ts - recent[0][0])
+        total_dx = sum(d for _, d in recent)
+        return max(-4800.0, min(4800.0, total_dx / span))
+
+    def _launch_touchpad_inertia(self, now: float, min_vel: float = 85.0):
+        if self._os_momentum or self._bar is None:
+            self._tp_samples.clear()
+            return
+        vel = self._touchpad_release_velocity(now)
+        self._tp_samples.clear()
+        if abs(vel) < min_vel:
+            return
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if (self._pos <= lo and vel < 0.0) or (self._pos >= hi and vel > 0.0):
+            return
+        self._vel = vel
+        self._mode = "inertia"
+        self._last_ts = now
+        self._sync_refresh_interval()
+        self._timer.start()
+
+    def _on_touchpad_idle_timeout(self):
+        # Only coast on NoScrollPhase streams when the last velocity was clearly
+        # an active flick (OS-supplied X11 momentum decays smoothly to ~0 first).
+        self._launch_touchpad_inertia(time.monotonic(), min_vel=220.0)
+
+    def eventFilter(self, obj, event):
+        if event.type() != QEvent.Wheel or self._bar is None:
+            return False
+        if event.modifiers() & Qt.ControlModifier:
+            return False
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if hi <= lo:
+            return False
+
+        phase = event.phase()
+        pixel_y = event.pixelDelta().y()
+        angle_y = event.angleDelta().y()
+        now = time.monotonic()
+
+        # ── 1. Touchpad / precision trackpad (1:1 stepless + natural inertia) ──
+        if phase == Qt.ScrollBegin:
+            self._stop_motion()
+            self._tp_samples.clear()
+            self._os_momentum = False
+            self._pos = float(self._bar.value())
+            event.accept()
+            return True
+
+        if phase == Qt.ScrollMomentum:
+            self._stop_motion()
+            self._tp_samples.clear()
+            self._os_momentum = True
+            if pixel_y != 0:
+                delta = -float(pixel_y)
+                if (self._bar.value() <= lo and delta < 0.0) or (
+                    self._bar.value() >= hi and delta > 0.0
+                ):
+                    return False
+                if abs(self._pos - float(self._bar.value())) > 1.5:
+                    self._pos = float(self._bar.value())
+                self._pos = max(lo, min(hi, self._pos + delta))
+                self._apply_pos()
+            event.accept()
+            return True
+
+        if phase == Qt.ScrollEnd:
+            self._tp_end_timer.stop()
+            self._launch_touchpad_inertia(now, min_vel=85.0)
+            self._os_momentum = False
+            event.accept()
+            return True
+
+        if pixel_y != 0:
+            delta = -float(pixel_y)
+            at_top = self._bar.value() <= lo and delta < 0.0
+            at_bot = self._bar.value() >= hi and delta > 0.0
+            if at_top or at_bot:
+                return False
+            if self._timer.isActive():
+                self._stop_motion()
+            if abs(self._pos - float(self._bar.value())) > 1.5:
+                self._pos = float(self._bar.value())
+            self._pos = max(lo, min(hi, self._pos + delta))
+            self._apply_pos()
+            self._record_tp_sample(now, delta)
+            if phase == Qt.NoScrollPhase:
+                self._tp_end_timer.start()
+            else:
+                self._tp_end_timer.stop()
+            event.accept()
+            return True
+
+        # ── 2. Mouse wheel (kinetic impulse-velocity physics) ──
+        if angle_y == 0:
+            return False
+        delta_px = -(float(angle_y) / 120.0) * self._WHEEL_STEP_PX
+        at_top = (self._bar.value() <= lo and self._vel <= 0.0 and delta_px < 0.0)
+        at_bot = (self._bar.value() >= hi and self._vel >= 0.0 and delta_px > 0.0)
+        if at_top or at_bot:
+            return False
+
+        self._tp_end_timer.stop()
+        self._tp_samples.clear()
+        if not self._timer.isActive() or self._mode != "wheel":
+            self._pos = float(self._bar.value())
+            self._vel = 0.0
+            self._last_ts = now
+        elif self._vel * delta_px < 0.0:
+            # Snappy instant reversal when spinning the opposite way
+            self._vel = 0.0
+
+        self._vel = max(
+            -5200.0,
+            min(5200.0, self._vel + delta_px * self._WHEEL_FRICTION),
+        )
+        self._analog_target_vel = 0.0
+        self._mode = "wheel"
+        if not self._timer.isActive():
+            self._sync_refresh_interval()
+            self._timer.start()
+        event.accept()
+        return True
+
+    def set_analog_velocity(self, vel_px_per_sec: float) -> bool:
+        """Continuously control scroll speed from an analog gamepad stick.
+
+        Light deflection produces slow pixel-by-pixel creeping; full deflection
+        glides rapidly; returning the stick to center coasts smoothly to rest.
+        """
+        if self._bar is None:
+            return False
+        vel = float(vel_px_per_sec)
+        if abs(vel) < 1e-3:
+            self._analog_target_vel = 0.0
+            if self._mode == "analog":
+                if abs(self._vel) >= self._STOP_VEL and self._timer.isActive():
+                    self._mode = "stick_coast"
+                else:
+                    self._stop_motion()
+            return True
+
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if hi <= lo:
+            return False
+        self._tp_end_timer.stop()
+        self._tp_samples.clear()
+        if not self._timer.isActive():
+            self._pos = float(self._bar.value())
+            self._vel = 0.0
+            self._last_ts = time.monotonic()
+        self._analog_target_vel = max(-3000.0, min(3000.0, vel))
+        self._mode = "analog"
+        if not self._timer.isActive():
+            self._sync_refresh_interval()
+            self._timer.start()
+        return True
+
+    def scroll_by(self, delta_px: float, tau: float = 0.075) -> bool:
+        """Smoothly scroll by ``delta_px`` pixels (used by digital scroll actions)."""
+        if self._bar is None or delta_px == 0.0:
+            return False
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if hi <= lo:
+            return False
+        if (self._bar.value() <= lo and delta_px < 0.0) or (
+            self._bar.value() >= hi and delta_px > 0.0
+        ):
+            return False
+        was_active = self._timer.isActive()
+        now = time.monotonic()
+        self._tp_end_timer.stop()
+        self._tp_samples.clear()
+        if not was_active or self._mode != "wheel":
+            self._pos = float(self._bar.value())
+            self._vel = 0.0
+            self._last_ts = now
+        elif self._vel * delta_px < 0.0:
+            self._vel = 0.0
+
+        rem = float(delta_px)
+        if not was_active:
+            nudge = 1.0 if rem > 0.0 else -1.0
+            self._pos = max(lo, min(hi, self._pos + nudge))
+            self._apply_pos()
+            rem -= nudge
+
+        self._vel = max(
+            -5200.0,
+            min(5200.0, self._vel + rem * self._WHEEL_FRICTION),
+        )
+        self._analog_target_vel = 0.0
+        self._mode = "wheel"
+        if not self._timer.isActive():
+            self._sync_refresh_interval()
+            self._last_ts = time.monotonic()
+            self._timer.start()
+        return True
+
+    def _tick(self):
+        if self._bar is None:
+            self._stop_motion()
+            return
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if hi <= lo:
+            self._stop_motion()
+            return
+
+        now = time.monotonic()
+        dt = min(0.05, max(0.0005, now - self._last_ts))
+        self._last_ts = now
+
+        if self._mode == "analog":
+            alpha = 1.0 - math.exp(-dt / self._ANALOG_ACCEL_TAU)
+            self._vel += (self._analog_target_vel - self._vel) * alpha
+            self._pos += self._vel * dt
+            if self._pos <= lo:
+                self._pos = lo
+                if self._vel < 0.0:
+                    self._vel = 0.0
+            elif self._pos >= hi:
+                self._pos = hi
+                if self._vel > 0.0:
+                    self._vel = 0.0
+        else:
+            k = (
+                self._WHEEL_FRICTION if self._mode == "wheel"
+                else self._STICK_COAST_FRICTION if self._mode == "stick_coast"
+                else self._INERTIA_FRICTION
+            )
+            decay = math.exp(-k * dt)
+            dx = self._vel * (1.0 - decay) / k
+            self._vel *= decay
+            self._pos += dx
+
+            if self._pos <= lo:
+                self._pos = lo
+                self._vel = 0.0
+            elif self._pos >= hi:
+                self._pos = hi
+                self._vel = 0.0
+
+            if abs(self._vel) < self._STOP_VEL:
+                self._vel = 0.0
+                self._mode = "idle"
+                self._timer.stop()
+
+        self._apply_pos()
 
 
 def enable_smooth_scroll(area: QAbstractScrollArea):

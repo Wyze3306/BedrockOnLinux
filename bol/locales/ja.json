@@ -388,5 +388,15 @@
   "School / Work sign-in": "学校・職場アカウント",
   "wine-uwp": "wine-uwp",
   "≤ 1.21.51": "≤ 1.21.51",
-  "Isolated prefix": "独立プレフィックス"
+  "Isolated prefix": "独立プレフィックス",
+  "Where is the play button!?": "プレイボタンはどこ！？",
+  "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" Turns out your Linux box IS a PC (Direct3D 11 via DXVK, Microsoft Store licence required).": "すぐ頭の上にあります！Mojang は「Linux 非対応、PC でプレイして」と言いましたが、Linux マシンだって立派な PC です（Direct3D 11 / DXVK 動作・Microsoft Store 所有が必要）。",
+  "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" Surprise — Linux runs it anyway through WineGDK (Microsoft Store licence required).": "Mojang が「Linux には無い」と断言したまさにその場所にあります！Linux でも WineGDK で普通に動きます（Microsoft Store 所有が必要）。",
+  "School's in — on Linux!": "Linux で授業開始！",
+  "No Windows laptop or Chromebook required. Downloads the free Windows Update build directly — sign in inside the game with your school or work Microsoft account.": "Windows 機も Chromebook も不要。Windows Update から無料版を直接取得し、ゲーム内で学校・職場用 Microsoft アカウントでサインインできます。",
+  "Back when Bedrock was UWP!": "懐かしの UWP 統合版！",
+  "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft が UWP を卒業した後も、Linux 上の独立 wine-uwp プレフィックスで 1.21.51 以前のクラシック統合版やローカル .appx/.msixvc を動かせます。",
+  "Yes, Linux is a PC": "Linux も立派な PC です",
+  "Back": "戻る",
+  "Tabs": "タブ切替"
 }

@@ -40,6 +40,18 @@ class DisplayBackendAutoInitTests(unittest.TestCase):
         self.assertEqual(chosen, "wayland")
         self.assertEqual(store["gui_display_backend"], "wayland")
         self.assertEqual(env["QT_QPA_PLATFORM"], "wayland")
+        self.assertEqual(env["BOL_GUI_QPA_FROM_SETTINGS"], "wayland")
+
+    def test_restart_reapplies_new_choice_over_inherited_own_value(self):
+        env = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0",
+               "QT_QPA_PLATFORM": "xcb", "BOL_GUI_QPA_FROM_SETTINGS": "xcb"}
+        cli._apply_gui_display_backend(
+            environ=env,
+            load_fn=lambda: {"gui_display_backend": "wayland"},
+            save_fn=lambda _s: None,
+        )
+        self.assertEqual(env["QT_QPA_PLATFORM"], "wayland")
+        self.assertEqual(env["BOL_GUI_QPA_FROM_SETTINGS"], "wayland")
 
     def test_first_run_fractional_scale_defaults_to_xcb(self):
         store = {}
@@ -79,6 +91,7 @@ class DisplayBackendAutoInitTests(unittest.TestCase):
             save_fn=lambda _s: None,
         )
         self.assertEqual(env["QT_QPA_PLATFORM"], "wayland")
+        self.assertNotIn("BOL_GUI_QPA_FROM_SETTINGS", env)
 
 
 class DisplayBackendSettingWidgetTests(unittest.TestCase):

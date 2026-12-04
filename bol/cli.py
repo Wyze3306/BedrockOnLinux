@@ -173,6 +173,10 @@ def _prefer_x11_on_chromeos(environ=None, root=Path("/")):
 
 GUI_DISPLAY_BACKEND_KEY = "gui_display_backend"
 GUI_DISPLAY_BACKENDS = ("wayland", "xcb")
+# The platform *we* derived from settings. An execv relaunch inherits
+# QT_QPA_PLATFORM, and this marker tells our own value from one a user or
+# the system set, so the Restart button can apply a newly saved backend.
+_GUI_QPA_MARKER = "BOL_GUI_QPA_FROM_SETTINGS"
 
 _GNOME_LOGICAL_MONITOR_RE = re.compile(
     r"\(\s*-?\d+\s*,\s*-?\d+\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*uint32\s+\d+\s*,\s*(?:true|false)\b"
@@ -263,7 +267,8 @@ def _apply_gui_display_backend(
     defaults to ``xcb`` (XWayland) to avoid blurry Qt Wayland scaling, while
     standard integer scaling (100%, 200%, ...) defaults to ``wayland``.
     Once written, subsequent launches strictly respect the saved preference
-    and never override user changes.
+    and never override user changes. After an in-place restart the value we
+    set last time is recognised and re-derived from the saved choice.
     """
     env = os.environ if environ is None else environ
     settings = load_fn()
@@ -278,12 +283,22 @@ def _apply_gui_display_backend(
         except Exception:
             pass
 
-    if (env.get("QT_QPA_PLATFORM") or "").strip():
-        return backend
+    inherited = (env.get("QT_QPA_PLATFORM") or "").strip()
+    ours = (env.get(_GUI_QPA_MARKER) or "").strip()
+    if inherited and inherited != ours:
+        return backend  # chosen by the user / system / ChromeOS: leave it
+    # Our own value from before an in-place restart (execv): re-derive it.
+    env.pop(_GUI_QPA_MARKER, None)
+    if inherited:
+        env.pop("QT_QPA_PLATFORM", None)
+    platform = None
     if backend == "xcb" and (env.get("DISPLAY") or "").strip():
-        env["QT_QPA_PLATFORM"] = "xcb"
+        platform = "xcb"
     elif backend == "wayland" and (env.get("WAYLAND_DISPLAY") or "").strip():
-        env["QT_QPA_PLATFORM"] = "wayland"
+        platform = "wayland"
+    if platform:
+        env["QT_QPA_PLATFORM"] = platform
+        env[_GUI_QPA_MARKER] = platform
     return backend
 
 

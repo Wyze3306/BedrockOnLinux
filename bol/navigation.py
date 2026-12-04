@@ -52,6 +52,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QAbstractScrollArea,
     QAbstractSlider,
     QApplication,
     QComboBox,
@@ -86,10 +87,12 @@ _MIN_STEP = 6
 _ALIGNED_DRIFT = 0.25
 _UNALIGNED_DRIFT = 3.0
 
-# Pixels the scroll stick moves a view per repeat, and how far a d-pad press
-# scrolls when there is more list below the fold than ring items on screen.
-_SCROLL_STEP = 26
-_SCROLL_PRESS = _SCROLL_STEP * 3
+# Pixels the scroll stick moves a view per digital repeat, peak analog stick
+# scroll velocity (px/s at full tilt), and how far a d-pad press scrolls when
+# walking past the fold.
+_SCROLL_STEP = 28
+_ANALOG_MAX_SPEED = 1850.0
+_SCROLL_PRESS = 78
 
 _HORIZONTAL = ("left", "right")
 
@@ -201,16 +204,16 @@ def reading_order(items, rects):
 
 # --------------------------------------------------------------------- ring
 class FocusRing(QWidget):
-    """An outline painted over the control the controller is pointing at.
+    """Crisp 0px 1px-thin Ore-UI outline painted outside the focused control.
 
     A child of the window rather than of the control, and transparent to the
-    mouse, so lighting a control up changes nothing about it — no border to
-    reconfigure and put back, and no widget that has to support one.
+    mouse, so lighting a control up changes nothing about it and never covers
+    any text or icon inside the target.
     """
 
-    OUTSET = 3          # how far outside the control the outline sits
-    WIDTH = 2
-    RADIUS = 10
+    OUTSET = 2          # sits outside the control so content is never occluded
+    WIDTH = 1
+    RADIUS = 0
 
     def __init__(self, parent: QWidget, colour="#43a047"):
         super().__init__(parent)
@@ -228,7 +231,7 @@ class FocusRing(QWidget):
     def surround(self, target: QWidget, clip: QRect = None):
         """Put the outline around `target`, clipped to `clip` (both global)."""
         top_level = self.parentWidget()
-        if target is None or top_level is None:
+        if target is None or top_level is None or target.window() is not top_level:
             self.hide()
             return
         rect = QRect(target.mapTo(top_level, QPoint(0, 0)), target.size())
@@ -240,6 +243,9 @@ class FocusRing(QWidget):
             rect = rect.intersected(
                 clip_local.adjusted(-self.OUTSET, -self.OUTSET,
                                     self.OUTSET, self.OUTSET))
+        # A control flush against the window edge would otherwise lose the
+        # sides sticking out past it: pull those edges back inside instead.
+        rect = rect.intersected(top_level.rect())
         if rect.isEmpty():
             self.hide()
             return
@@ -249,15 +255,21 @@ class FocusRing(QWidget):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        pen = QPen(self._colour)
-        pen.setWidth(self.WIDTH)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        inset = self.WIDTH / 2.0
-        painter.drawRoundedRect(
-            self.rect().adjusted(inset, inset, -inset, -inset),
-            self.RADIUS, self.RADIUS)
+        painter.setRenderHint(QPainter.Antialiasing, False)
+        # Draw all 4 edges in exact physical device pixels so fractional HiDPI
+        # scales (1.25x / 1.5x) never clip or thin the top/left edges.
+        dpr = self.devicePixelRatioF() or 1.0
+        painter.scale(1.0 / dpr, 1.0 / dpr)
+        pw = int(round(self.width() * dpr))
+        ph = int(round(self.height() * dpr))
+        if pw <= 0 or ph <= 0:
+            return
+        t = max(1, int(round(1.5 * dpr)))
+        col = self._colour.lighter(115)
+        painter.fillRect(0, 0, pw, t, col)
+        painter.fillRect(0, ph - t, pw, t, col)
+        painter.fillRect(0, t, t, max(0, ph - 2 * t), col)
+        painter.fillRect(pw - t, t, t, max(0, ph - 2 * t), col)
 
 
 # ------------------------------------------------------------------ the nav
@@ -274,6 +286,7 @@ class ControllerNav(QObject):
 
     #: Emitted from the reader thread; queued onto the GUI thread by Qt.
     action = Signal(str)
+    analog_scroll = Signal(float)
     devices_changed = Signal(tuple)
 
     MOUSE_POLL_MS = 250
@@ -281,20 +294,36 @@ class ControllerNav(QObject):
     MOUSE_JITTER = 24
 
     def __init__(self, window: QWidget, accent="#43a047", on_back=None,
-                 on_start=None, on_devices=None, primary_item=None,
-                 accepts_input=None, reader_factory=None, parent=None):
+                 on_start=None, on_devices=None, on_tab_step=None,
+                 primary_item=None, accepts_input=None, reader_factory=None,
+                 rail=None, active_rail_item=None, parent=None):
         super().__init__(parent or window)
         self._window = window
         self._on_back = on_back
         self._on_start = on_start
         self._on_devices = on_devices
+        self._on_tab_step = on_tab_step
         self._primary_item = primary_item
         self._accepts_input = accepts_input
         self._reader_factory = reader_factory or GamepadReader
+        self._rail = rail
+        self._active_rail_item = active_rail_item
         self._reader = None
         self._current: QWidget = None
+        self._watched_current: QWidget = None
+        self._last_content_item: QWidget = None
+        self._focus_gen = 0
+        self._pre_popup_item: QWidget = None
+        self._analog_area: QAbstractScrollArea = None
+        self._watched_bars: set[int] = set()
         self._shown = False
+        self._auto_activating = False
+        self._accent = accent
+        # One ring per top-level window: a child widget can only paint over
+        # its own window, so a popup or a dialog — each its own window to
+        # Qt — needs a ring of its own or nothing inside it can light up.
         self._ring = FocusRing(window, accent)
+        self._rings = {window: self._ring}
         # Only runs while the ring is up: it exists to notice a mouse being
         # picked up, which cannot happen while there is nothing to take away.
         self._mouse_timer = QTimer(self)
@@ -302,6 +331,7 @@ class ControllerNav(QObject):
         self._mouse_timer.timeout.connect(self._check_mouse)
         self._mouse_at = None
         self.action.connect(self.dispatch)
+        self.analog_scroll.connect(self._set_analog_scroll)
         self.devices_changed.connect(self._devices)
         # Resizing or moving the window leaves the outline behind, and hiding
         # it (Game Mode stepping aside) should take the outline with it. The
@@ -310,12 +340,29 @@ class ControllerNav(QObject):
         window.installEventFilter(self)
 
     def eventFilter(self, watched, event):
-        if watched is self._window and self._shown:
-            kind = event.type()
-            if kind in (QEvent.Resize, QEvent.Move, QEvent.LayoutRequest):
+        kind = event.type()
+        if watched is self._window:
+            if kind == QEvent.Hide:
+                self._set_analog_scroll(0.0)
+                if self._shown:
+                    self.hide_ring()
+            elif self._shown and kind in (
+                QEvent.Resize, QEvent.Move, QEvent.LayoutRequest
+            ):
                 self.refresh_ring()
-            elif kind == QEvent.Hide:
-                self.hide_ring()
+        elif watched in self._rings:
+            # Another top-level holding a ring (a popup, a dialog). Hiding it
+            # has to take its ring with it, or the outline resurfaces stale
+            # where it was the next time that window opens.
+            if kind == QEvent.Hide:
+                self._rings[watched].hide()
+            elif self._shown and kind in (
+                QEvent.Resize, QEvent.Move, QEvent.LayoutRequest
+            ):
+                self.refresh_ring()
+        elif watched is self._current and self._shown:
+            if kind in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
+                self.refresh_ring()
         return False
 
     # -- lifecycle --------------------------------------------------------
@@ -323,22 +370,30 @@ class ControllerNav(QObject):
         """Start watching for a controller. False when none can be read."""
         if self._reader is not None:
             return True
-        reader = self._reader_factory(self.action.emit,
-                                      lambda names: self.devices_changed.emit(
-                                          tuple(names)))
+        on_devs = lambda names: self.devices_changed.emit(tuple(names))
+        try:
+            reader = self._reader_factory(
+                self.action.emit, on_devs,
+                on_analog_scroll=self.analog_scroll.emit,
+            )
+        except TypeError:
+            reader = self._reader_factory(self.action.emit, on_devs)
         if not reader.start():
             return False
         self._reader = reader
         return True
 
     def stop(self):
+        self._set_analog_scroll(0.0)
         self.hide_ring()
         reader, self._reader = self._reader, None
         if reader is not None:
             reader.stop()
 
     def set_accent(self, accent):
-        self._ring.set_colour(accent)
+        self._accent = accent
+        for ring in self._rings.values():
+            ring.set_colour(accent)
 
     @property
     def device_names(self):
@@ -448,31 +503,133 @@ class ControllerNav(QObject):
         return items, rects
 
     # -- the ring ---------------------------------------------------------
-    def show_ring(self, widget: QWidget):
+    def _ring_for(self, top: QWidget) -> FocusRing:
+        """The outline drawn over `top`, creating it on first need.
+
+        The launcher window, an open popup and a modal dialog are separate
+        windows to Qt, and a ring can only paint inside the window it is a
+        child of — so each gets its own, otherwise a control lighting up
+        inside a popup stayed invisible there.
+        """
+        if top is None or top is self._window:
+            return self._ring
+        ring = self._rings.get(top)
+        if ring is None:
+            ring = FocusRing(top, self._accent)
+            self._rings[top] = ring
+            top.installEventFilter(self)
+            top.destroyed.connect(
+                lambda *_, dead=top: self._rings.pop(dead, None))
+        return ring
+
+    def _hide_rings(self, keep: FocusRing = None):
+        """Hide every ring but `keep`; a popup's ring dies with its window."""
+        for ring in list(self._rings.values()):
+            if ring is keep:
+                continue
+            try:
+                ring.hide()
+            except RuntimeError:
+                pass
+
+    def _ring_visible(self) -> bool:
+        """Whether the ring over the current target's window is on screen."""
+        if not self._alive(self._current):
+            return False
+        ring = self._rings.get(self._current.window())
+        return ring is not None and ring.isVisible()
+
+    def _set_widget_nav_focus(self, widget: QWidget, focused: bool):
         if widget is None:
             return
+        try:
+            fn = getattr(widget, "set_nav_focused", None)
+            if callable(fn):
+                fn(focused)
+        except RuntimeError:
+            pass
+
+    def _watch_current(self, widget: QWidget):
+        prev = self._watched_current
+        if prev is widget:
+            return
+        if prev is not None and prev is not self._window:
+            try:
+                prev.removeEventFilter(self)
+            except RuntimeError:
+                pass
+        self._watched_current = None
+        if widget is not None and widget is not self._window:
+            try:
+                widget.installEventFilter(self)
+                self._watched_current = widget
+            except RuntimeError:
+                pass
+
+    def show_ring(self, widget: QWidget, *, from_move: bool = False):
+        if widget is None:
+            return
+        if self._current is not None and self._current is not widget:
+            self._set_widget_nav_focus(self._current, False)
         self._current = widget
         self._shown = True
+        self._watch_current(widget)
+        self._set_widget_nav_focus(widget, True)
         self._reveal(widget)
-        self._ring.surround(widget, self._clip_rect(widget))
+        if getattr(widget, "_nav_no_ring", False):
+            self._hide_rings()
+        else:
+            ring = self._ring_for(widget.window())
+            self._hide_rings(keep=ring)
+            ring.surround(widget, self._clip_rect(widget))
         self._mouse_at = QCursor.pos()
         self._mouse_timer.start()
+
+        # WYSIWYG ("所见即所得") auto-activation when stepping onto navigation
+        # tabs / rail tiles with D-pad or Left Stick.
+        if from_move and getattr(widget, "_nav_auto_activate", False):
+            already_active = (
+                bool(getattr(widget, "_current", False))
+                or bool(getattr(widget, "_active_page", False))
+                or (isinstance(widget, QAbstractButton)
+                    and widget.isCheckable() and widget.isChecked())
+            )
+            if not already_active and isinstance(widget, QAbstractButton):
+                self._last_content_item = None
+                self._auto_activating = True
+                try:
+                    widget.click()
+                finally:
+                    self._auto_activating = False
+                # Keep controller cursor anchored on the rail/tab item just moved onto
+                self._current = widget
+                self._shown = True
+                self._watch_current(widget)
+                self._set_widget_nav_focus(widget, True)
 
     def is_showing(self) -> bool:
         """Whether the ring is on screen right now."""
         return self._shown
 
     def hide_ring(self):
+        if self._current is not None:
+            self._set_widget_nav_focus(self._current, False)
+        self._watch_current(None)
         self._shown = False
         self._mouse_timer.stop()
-        self._ring.hide()
+        self._hide_rings()
 
     def refresh_ring(self):
         """Put the outline back where it belongs after a layout change."""
         if self._shown and self._current is not None:
             if self._alive(self._current):
-                self._ring.surround(self._current,
-                                    self._clip_rect(self._current))
+                if getattr(self._current, "_nav_no_ring", False):
+                    self._hide_rings()
+                else:
+                    ring = self._ring_for(self._current.window())
+                    self._hide_rings(keep=ring)
+                    ring.surround(self._current,
+                                  self._clip_rect(self._current))
             else:
                 self.hide_ring()
 
@@ -507,8 +664,12 @@ class ControllerNav(QObject):
         if moved < self.MOUSE_JITTER:
             return
         if not self._window.frameGeometry().contains(position):
-            self._mouse_at = position     # elsewhere: not our business
-            return
+            top = (self._current.window()
+                   if self._alive(self._current) else None)
+            if (top is None or top is self._window
+                    or not top.frameGeometry().contains(position)):
+                self._mouse_at = position     # elsewhere: not our business
+                return
         self.hide_ring()
 
     # -- scrolling --------------------------------------------------------
@@ -517,31 +678,104 @@ class ControllerNav(QObject):
         if area is not None:
             area.ensureWidgetVisible(widget, 24, 24)
 
-    def _scroll(self, direction):
+    def _watch_scrollbar(self, bar: QScrollBar):
+        if bar is None:
+            return
+        bid = id(bar)
+        if bid in self._watched_bars:
+            return
+        self._watched_bars.add(bid)
+        bar.valueChanged.connect(
+            lambda _v: self.refresh_ring()
+            if (self._shown and self._ring_visible()) else None
+        )
+        bar.destroyed.connect(lambda _o=None, key=bid: self._watched_bars.discard(key))
+
+    @staticmethod
+    def _is_scrollable(area: QAbstractScrollArea) -> bool:
+        if area is None or not area.isVisible():
+            return False
+        bar = area.verticalScrollBar()
+        return bar is not None and bar.maximum() > bar.minimum()
+
+    def _target_scroll_area(self) -> QAbstractScrollArea:
         widget = self._current if self._alive(self._current) else None
         area = self._scroll_area(widget) if widget is not None else None
-        if area is None:
+        if not self._is_scrollable(area):
             area = self._largest_scroll_area()
+        return area
+
+    def _set_analog_scroll(self, rate: float):
+        """Drive stepless proportional scrolling from the right analog stick."""
+        rate = float(rate)
+        if not self.ready() or abs(rate) < 1e-4:
+            prev = self._analog_area
+            self._analog_area = None
+            if prev is not None and self._alive(prev):
+                ctrl = getattr(prev, "_ore_smooth_scroll", None)
+                if ctrl is not None and hasattr(ctrl, "set_analog_velocity"):
+                    ctrl.set_analog_velocity(0.0)
+            return
+
+        area = self._target_scroll_area()
+        if area is None or not self._is_scrollable(area):
+            prev = self._analog_area
+            self._analog_area = None
+            if prev is not None and self._alive(prev):
+                ctrl = getattr(prev, "_ore_smooth_scroll", None)
+                if ctrl is not None and hasattr(ctrl, "set_analog_velocity"):
+                    ctrl.set_analog_velocity(0.0)
+            return
+
+        if (self._analog_area is not None and self._analog_area is not area
+                and self._alive(self._analog_area)):
+            prev_ctrl = getattr(self._analog_area, "_ore_smooth_scroll", None)
+            if prev_ctrl is not None and hasattr(prev_ctrl, "set_analog_velocity"):
+                prev_ctrl.set_analog_velocity(0.0)
+
+        self._analog_area = area
+        ctrl = getattr(area, "_ore_smooth_scroll", None)
+        if ctrl is None:
+            from .mc_style import enable_smooth_scroll
+            enable_smooth_scroll(area)
+            ctrl = getattr(area, "_ore_smooth_scroll", None)
+        self._watch_scrollbar(area.verticalScrollBar())
+        if ctrl is not None and hasattr(ctrl, "set_analog_velocity"):
+            ctrl.set_analog_velocity(rate * _ANALOG_MAX_SPEED)
+
+    def _scroll(self, direction):
+        area = self._target_scroll_area()
         if area is None:
             return
         bar = area.verticalScrollBar()
-        bar.setValue(bar.value()
-                     + (-_SCROLL_STEP if direction == "scroll_up"
-                        else _SCROLL_STEP))
-        self.refresh_ring()
+        if bar is None or bar.maximum() <= bar.minimum():
+            return
+        self._watch_scrollbar(bar)
+        delta = -_SCROLL_STEP if direction == "scroll_up" else _SCROLL_STEP
+        ctrl = getattr(area, "_ore_smooth_scroll", None)
+        if ctrl is not None and hasattr(ctrl, "scroll_by"):
+            ctrl.scroll_by(float(delta), tau=0.075)
+        else:
+            bar.setValue(bar.value() + delta)
+        if self._shown and self._ring_visible():
+            self.refresh_ring()
 
-    def _largest_scroll_area(self) -> QScrollArea:
-        """The biggest scrollable view on screen — what the stick scrolls when
-        the ring is not sitting in one (the changelog, the activity log)."""
-        best = None
-        best_area = 0
-        for area in self._scope().findChildren(QScrollArea):
+    def _largest_scroll_area(self) -> QAbstractScrollArea:
+        """The biggest visible scrollable view on screen (QScrollArea, QTextBrowser,
+        QListWidget, QTextEdit) — what the right stick scrolls like a mouse wheel."""
+        best_scrollable = None
+        best_scrollable_area = 0
+        best_any = None
+        best_any_area = 0
+        for area in self._scope().findChildren(QAbstractScrollArea):
             if not area.isVisible():
                 continue
             size = area.width() * area.height()
-            if size > best_area:
-                best, best_area = area, size
-        return best
+            if size > best_any_area:
+                best_any, best_any_area = area, size
+            if self._is_scrollable(area) and size > best_scrollable_area:
+                best_scrollable, best_scrollable_area = area, size
+        return best_scrollable if best_scrollable is not None else best_any
 
     def _scroll_towards(self, direction) -> bool:
         """Scroll the panel the ring sits in. True when anything moved."""
@@ -581,27 +815,126 @@ class ControllerNav(QObject):
         items, rects = self._items(container)
         if items:
             self.show_ring(reading_order(items, rects)[0])
+            return True
+        return False
 
-    def _list_step(self, items, rects, current, direction):
-        """The next control down (or up) a scrollable panel, in reading order.
+    def focus_content(self, container, fallback=None, final=None, attempts=8):
+        """Land the ring inside content the user just switched to (LB/RB).
 
-        Purely spatial movement is right for a row of buttons but wrong for
-        Settings: straight down from a switch on the left is the next switch on
-        the left, and the buttons ranged along the right of the same panel
-        would only ever be reachable by guessing which row they share. Inside a
-        scroll area the ring therefore walks the list the way the eye does, and
-        left/right stays spatial for the groups within a row.
+        Switching tabs means the user is now working in the content area, so
+        the ring must leave the sidebar. Lists fill in asynchronously, so keep
+        trying for a short while; meanwhile park the ring on the first control
+        of `fallback` (e.g. the page around the tab widget), never on the
+        rail. `final` runs if nothing at all could be reached.
+        """
+        self._focus_gen += 1
+        gen = self._focus_gen
+
+        def land(scope):
+            if scope is None or not self._alive(scope):
+                return None
+            items, rects = self._items(scope)
+            pairs = [(w, r) for w, r in zip(items, rects)
+                     if not self._in_rail(w)]
+            if not pairs:
+                return None
+            target = reading_order([w for w, _ in pairs],
+                                   [r for _, r in pairs])[0]
+            self._last_content_item = target
+            self.show_ring(target)
+            return target
+
+        def attempt(n, parked):
+            if gen != self._focus_gen or not self._alive(container):
+                return
+            if parked is not None and (
+                    not self._shown or self._current is not parked):
+                return  # mouse hid the ring, or it moved elsewhere
+            if land(container) is not None:
+                return
+            if parked is None and fallback is not None:
+                parked = land(fallback)
+            if n < attempts:
+                QTimer.singleShot(60 * (n + 1),
+                                  lambda: attempt(n + 1, parked))
+            elif parked is None and final is not None:
+                final()
+
+        QTimer.singleShot(0, lambda: attempt(0, None))
+
+    def _in_rail(self, widget: QWidget) -> bool:
+        if widget is None or self._rail is None or self._scope() is not self._window:
+            return False
+        try:
+            return widget is self._rail or self._rail.isAncestorOf(widget)
+        except RuntimeError:
+            return False
+
+    def _resolve_active_rail_item(self, items):
+        """Return the sidebar's own currently active item, ignoring content scroll."""
+        if self._active_rail_item is not None:
+            try:
+                target = self._active_rail_item()
+            except Exception:
+                target = None
+            if target is not None and target in items:
+                return target
+        rail_items = [w for w in items if self._in_rail(w)]
+        return rail_items[0] if rail_items else None
+
+    def _relocate_scrolled_off(self, items, rects):
+        """The focused control was scrolled out of view (right stick / wheel):
+        return the visible control nearest to where it went, preferring its
+        own scroll area, so the next press continues from the content on
+        screen instead of jumping back to the page entry. None if n/a."""
+        cur = self._current
+        if (cur is None or not self._alive(cur)
+                or self._scope() is not self._window
+                or cur.window() is not self._window or self._in_rail(cur)):
+            return None
+        area = self._scroll_area(cur)
+        if area is None:
+            return None
+        cx, cy, cw, ch = self._box(cur)
+        ccx, ccy = cx + cw / 2.0, cy + ch / 2.0
+
+        def nearest(indices):
+            best, best_d = None, None
+            for i in indices:
+                x, y, w, h = rects[i]
+                dx = (x + w / 2.0) - ccx
+                dy = (y + h / 2.0) - ccy
+                d = dy * dy * 4.0 + dx * dx   # vertical distance dominates
+                if best_d is None or d < best_d:
+                    best, best_d = i, d
+            return best
+
+        same = [i for i, w in enumerate(items)
+                if not self._in_rail(w) and area.isAncestorOf(w)]
+        pick = nearest(same)
+        if pick is None:
+            pick = nearest([i for i, w in enumerate(items)
+                            if not self._in_rail(w)])
+        return items[pick] if pick is not None else None
+
+    def _spatial_in_area(self, items, rects, current, direction):
+        """Strict 2D directional step inside the current scroll area.
+
+        Pushing UP always moves to a widget physically above, DOWN strictly
+        below, LEFT strictly left, RIGHT strictly right — never mapping
+        up/down to horizontal previous/next across a multi-column grid.
         """
         area = self._scroll_area(items[current])
         if area is None:
             return None
-        group = [index for index in range(len(items))
-                 if self._scroll_area(items[index]) is area]
+        group = [i for i in range(len(items))
+                 if self._scroll_area(items[i]) is area]
         if current not in group or len(group) < 2:
             return None
-        group.sort(key=lambda index: (rects[index][1], rects[index][0]))
-        position = group.index(current) + (1 if direction == "down" else -1)
-        return group[position] if 0 <= position < len(group) else None
+        group_rects = [rects[i] for i in group]
+        local_idx = group.index(current)
+        picked = choose_neighbour(group_rects, local_idx, direction, wrap=False)
+        return group[picked] if picked is not None else None
 
     def _move(self, direction):
         # A list or a tab bar navigates itself: give it the key rather than
@@ -614,35 +947,118 @@ class ControllerNav(QObject):
         if not items:
             return
         if self._current not in items:
+            if (self._scope() is not self._window
+                    and self._current is not None
+                    and self._alive(self._current)
+                    and self._current.window() is self._window):
+                self._pre_popup_item = self._current
+            elif (self._scope() is self._window
+                    and self._pre_popup_item is not None
+                    and self._pre_popup_item in items):
+                anchor = self._pre_popup_item
+                self._pre_popup_item = None
+                self.show_ring(anchor)
+                return
+            target = self._relocate_scrolled_off(items, rects)
+            if target is not None:
+                self._last_content_item = target
+                self.show_ring(target)
+                return
             self.move_to_entry()
             return
-        index = None
+
+        # Independent left-sidebar navigation zone: sidebar state is decoupled
+        # from content scrolling so returning left from a scrolled page always
+        # lands on the sidebar's own active item rather than a random Y-aligned tab.
+        if self._rail is not None and self._scope() is self._window:
+            in_rail = self._in_rail(self._current)
+            rail_indices = [i for i, w in enumerate(items) if self._in_rail(w)]
+            content_indices = [i for i, w in enumerate(items) if not self._in_rail(w)]
+
+            if in_rail:
+                if direction in ("up", "down"):
+                    rail_rects = [rects[i] for i in rail_indices]
+                    cur_r = rail_indices.index(items.index(self._current))
+                    picked = choose_neighbour(rail_rects, cur_r, direction, wrap=False)
+                    if picked is not None:
+                        self.show_ring(items[rail_indices[picked]], from_move=True)
+                    return
+                if direction == "left":
+                    # Stay cleanly anchored on the sidebar; never wrap across window.
+                    return
+                if direction == "right":
+                    # Return to remembered content item if still visible, else page entry.
+                    last = self._last_content_item
+                    if (last is not None and last in items
+                            and not self._in_rail(last)):
+                        self.show_ring(last, from_move=True)
+                        return
+                    content_items = [items[i] for i in content_indices]
+                    content_rects = [rects[i] for i in content_indices]
+                    target = self._entry_item(content_items, content_rects)
+                    if target is not None:
+                        self.show_ring(target, from_move=True)
+                    return
+
+            # Outside the sidebar: restrict spatial search to content/header first.
+            cur_idx = items.index(self._current)
+            index = None
+            if direction in ("up", "down"):
+                index = self._spatial_in_area(items, rects, cur_idx, direction)
+                if index is None and self._scroll_area(self._current) is not None:
+                    if self._scroll_towards(direction):
+                        items, rects = self._items()
+                        if self._current not in items:
+                            self.refresh_ring()
+                            return
+                        cur_idx = items.index(self._current)
+                        index = self._spatial_in_area(items, rects, cur_idx, direction)
+                        if index is None:
+                            self.refresh_ring()
+                            return
+                        content_indices = [i for i, w in enumerate(items)
+                                           if not self._in_rail(w)]
+            if index is None and cur_idx in content_indices:
+                c_rects = [rects[i] for i in content_indices]
+                c_cur = content_indices.index(cur_idx)
+                picked = choose_neighbour(c_rects, c_cur, direction, wrap=False)
+                if picked is not None:
+                    index = content_indices[picked]
+
+            if index is not None:
+                self._last_content_item = items[index]
+                self.show_ring(items[index], from_move=True)
+                return
+
+            # Leftmost edge of content pane + LEFT press -> jump to sidebar's own
+            # active item (independent of content scroll position).
+            if direction == "left":
+                self._last_content_item = self._current
+                rail_target = self._resolve_active_rail_item(items)
+                if rail_target is not None:
+                    self.show_ring(rail_target, from_move=True)
+            return
+
+        # Popup / modal dialog scope (no sidebar): pure 2D spatial navigation
         current = items.index(self._current)
+        index = None
         if direction in ("up", "down"):
-            index = self._list_step(items, rects, current, direction)
-            if index is None:
-                # Nothing further in that direction on screen. Scrolling comes
-                # before any spatial fallback, or a press at the bottom of
-                # Settings would leap to the dock underneath instead of
-                # revealing the rest of the list.
+            index = self._spatial_in_area(items, rects, current, direction)
+            if index is None and self._scroll_area(self._current) is not None:
                 if self._scroll_towards(direction):
                     items, rects = self._items()
                     if self._current not in items:
                         self.refresh_ring()
                         return
-                    index = self._list_step(items, rects,
-                                            items.index(self._current),
-                                            direction)
+                    current = items.index(self._current)
+                    index = self._spatial_in_area(items, rects, current, direction)
                     if index is None:
                         self.refresh_ring()
                         return
-                    current = items.index(self._current)
         if index is None:
             index = choose_neighbour(rects, current, direction, wrap=False)
-            if index is None:
-                index = choose_neighbour(rects, current, direction)
         if index is not None:
-            self.show_ring(items[index])
+            self.show_ring(items[index], from_move=True)
 
     def _send_self_navigation(self, widget, direction) -> bool:
         """Hand an arrow press to a widget that knows what to do with it.
@@ -665,29 +1081,85 @@ class ControllerNav(QObject):
         for kind in (QEvent.KeyPress, QEvent.KeyRelease):
             app.sendEvent(widget, QKeyEvent(kind, key, modifiers))
 
+    def _enter_popup(self):
+        """Hand controller focus straight into a freshly opened popup/dialog."""
+        scope = self._scope()
+        if scope is self._window:
+            return
+        items, rects = self._items(scope)
+        if not items:
+            self._hide_rings()
+            return
+        target = self._entry_item(items, rects) or items[0]
+        self.show_ring(target)
+
+    def _restore_after_popup(self):
+        """Return controller focus to the control that opened the popup."""
+        if self._scope() is not self._window:
+            return
+        anchor = self._pre_popup_item
+        self._pre_popup_item = None
+        if anchor is not None and self._alive(anchor) and anchor.isVisible():
+            self.show_ring(anchor)
+        else:
+            self.refresh_ring()
+
     # -- acting -----------------------------------------------------------
     def _activate(self):
         if not self._shown or not self._alive(self._current):
             self._resume()          # never activate what is not lit up
             return
+        if self._scope() is self._window:
+            items, rects = self._items()
+            if self._current not in items:
+                target = self._relocate_scrolled_off(items, rects)
+                if target is not None:
+                    self._last_content_item = target
+                    self.show_ring(target)
+                    return
         widget = self._current
+        was_main = (self._scope() is self._window)
         if isinstance(widget, QAbstractButton):
             widget.click()
+            if was_main and self._scope() is not self._window:
+                self._pre_popup_item = widget
+                self._enter_popup()
+            elif not was_main and self._scope() is self._window:
+                self._restore_after_popup()
+            elif self._shown:
+                QTimer.singleShot(0, self.refresh_ring)
             return
         switch = getattr(widget, "switch", None)
         if isinstance(switch, QAbstractButton):
             switch.click()
+            if self._shown:
+                QTimer.singleShot(0, self.refresh_ring)
             return
         if isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit)):
             widget.setFocus(Qt.OtherFocusReason)
             return
         if isinstance(widget, QComboBox):
+            if was_main:
+                self._pre_popup_item = widget
             widget.showPopup()
+            self._enter_popup()
             return
         if isinstance(widget, (QListView, QTabBar)):
             self._send_key(widget, Qt.Key_Return)
+            if not was_main:
+                if self._scope() is self._window:
+                    self._restore_after_popup()
+                else:
+                    QTimer.singleShot(0, self._restore_after_popup)
             return
         self._click(widget)
+        if was_main and self._scope() is not self._window:
+            self._pre_popup_item = widget
+            self._enter_popup()
+        elif not was_main and self._scope() is self._window:
+            self._restore_after_popup()
+        elif self._shown:
+            QTimer.singleShot(0, self.refresh_ring)
 
     @staticmethod
     def _click(widget: QWidget):
@@ -705,24 +1177,26 @@ class ControllerNav(QObject):
         popup = app.activePopupWidget() if app is not None else None
         if popup is not None:
             popup.close()
-            self.refresh_ring()
+            self._restore_after_popup()
             return
         modal = app.activeModalWidget() if app is not None else None
         if modal is not None:
             self._send_key(modal, Qt.Key_Escape)
+            QTimer.singleShot(0, self._restore_after_popup)
             return
         if self._on_back is not None:
             self._on_back()
 
     def _switch_tab(self, step):
         bar = self._tab_bar()
-        if bar is None or bar.count() < 2:
+        if bar is not None and bar.count() >= 2:
+            bar.setCurrentIndex((bar.currentIndex() + step) % bar.count())
+            # The old tab's controls are gone; land on the new tab's first one
+            # rather than leaving the ring on something that no longer shows.
+            self._enter_current_tab(bar)
             return
-        bar.setCurrentIndex((bar.currentIndex() + step) % bar.count())
-        # The old tab's controls are gone; land on the new tab's first one
-        # rather than leaving the ring on something that no longer shows.
-        if self._shown:
-            QTimer.singleShot(0, lambda: self._enter_current_tab(bar))
+        if self._scope() is self._window and self._on_tab_step is not None:
+            self._on_tab_step(step)
 
     def _tab_bar(self) -> QTabBar:
         if isinstance(self._current, QTabBar) and self._alive(self._current):
@@ -733,10 +1207,15 @@ class ControllerNav(QObject):
         return None
 
     def _enter_current_tab(self, bar: QTabBar):
-        parent = bar.parentWidget()
-        page = getattr(parent, "currentWidget", None)
+        tabs = bar.parentWidget()
+        page = getattr(tabs, "currentWidget", None)
         container = page() if callable(page) else None
-        self.enter(container if container is not None else self._scope())
+        # Controls around the tab widget (search box, filters) hold the ring
+        # while the tab's own list is still loading.
+        fallback = tabs.parentWidget() if tabs is not None else None
+        if container is None:
+            container, fallback = (fallback or self._scope()), None
+        self.focus_content(container, fallback=fallback)
 
     def _resume(self):
         """Bring the ring back where it was, or start it somewhere sensible.
@@ -750,7 +1229,12 @@ class ControllerNav(QObject):
         if self._current is not None and self._current in items:
             self.show_ring(self._current)
         else:
-            self.move_to_entry()
+            target = self._relocate_scrolled_off(items, _rects)
+            if target is not None:
+                self._last_content_item = target
+                self.show_ring(target)
+            else:
+                self.move_to_entry()
 
     # -- input ------------------------------------------------------------
     def ready(self) -> bool:
@@ -773,6 +1257,8 @@ class ControllerNav(QObject):
         """Apply one logical controller action to the window."""
         if not self.ready():
             return
+        if action in ("up", "down", "left", "right", "accept", "back"):
+            self._focus_gen += 1  # a hand-driven move cancels pending focus
         if action in ("up", "down", "left", "right"):
             if self._shown:
                 self._move(action)
