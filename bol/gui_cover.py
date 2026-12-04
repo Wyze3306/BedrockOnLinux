@@ -18,8 +18,8 @@ from typing import Optional
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
-    QSlider, QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QPushButton,
+    QSlider, QWidget,
 )
 
 from .artwork import HERO_COVER_HEIGHT, HERO_COVER_WIDTH

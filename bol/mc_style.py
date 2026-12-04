@@ -24,8 +24,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractScrollArea, QComboBox, QDialog, QFrame,
-    QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QTabBar, QTabWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QPushButton, QScrollArea, QSizePolicy, QTabBar, QTabWidget,
     QToolTip, QVBoxLayout, QWidget,
 )
 

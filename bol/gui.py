@@ -35,10 +35,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
-    QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+    QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
-    QStyle, QStyledItemDelegate, QTabWidget, QTextBrowser, QTextEdit,
+    QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -60,7 +60,6 @@ from .games import (installed_builds, installed_versions, list_editions,
 from .gamesetup import setup_or_join
 from . import artwork, betterrtx, discord, engine_arch, gpus, i18n
 from .i18n import tr
-from .artwork import get_cached_artwork
 from .branding import LINUX_SPLASHES, launcher_splashes
 from .inject import dll_settings_dir, run_injector
 from . import icons
@@ -1967,7 +1966,6 @@ class SettingComboBox(_HoverAnimMixin, QComboBox):
         enabled = self.isEnabled()
         ht = self._hover_t if enabled else 0.0
         down = (self._pressed or self._popup_open) and enabled
-        focused = self.hasFocus() and enabled
 
         w, h = self.width(), self.height()
         press_shift = 2 if down else 0
@@ -5990,7 +5988,7 @@ class MainWindow(QMainWindow):
                "Check your network or proxy rules for login.live.com and xboxlive.com.")
         )
         box = self._box(QMessageBox.Warning, tr("Cannot reach Xbox Live"), detail)
-        cancel_btn = box.addButton(tr("Cancel"), QMessageBox.RejectRole)
+        box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         offline_btn = box.addButton(tr("Play offline"), QMessageBox.ActionRole)
         retry_btn = box.addButton(tr("Retry"), QMessageBox.AcceptRole)
         box.setDefaultButton(retry_btn)
@@ -6437,7 +6435,7 @@ class MainWindow(QMainWindow):
                "You can keep playing with your current Xbox Live account and sign in "
                "with another Microsoft account that owns Minecraft to download and verify the game."),
         )
-        close_btn = box.addButton(tr("Close"), QMessageBox.RejectRole)
+        box.addButton(tr("Close"), QMessageBox.RejectRole)
         other_btn = box.addButton(tr("Use another account"), QMessageBox.AcceptRole)
         box.setDefaultButton(other_btn)
         box.exec()

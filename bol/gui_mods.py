@@ -15,12 +15,10 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPainterPath,
-                           QPalette, QPixmap, QTextDocument)
+from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPalette, QPixmap, QTextDocument)
 from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea,
-    QSizeGrip, QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QProgressBar, QPushButton, QSizeGrip, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import mods

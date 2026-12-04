@@ -15,10 +15,8 @@ from PySide6.QtWidgets import (
     QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from . import saves
 from .gamesetup import setup_or_join
 from .i18n import tr
-from .log import Cancelled, is_fixable
 from .mc_style import (
     OreMessageBox, OreScrollArea, OreSkeletonRow, enable_smooth_scroll,
     make_block_pixmap, make_instant_press, wrap_ore_dialog,
