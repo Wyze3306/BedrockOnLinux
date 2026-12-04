@@ -319,6 +319,13 @@ def _hbui_link_patch(data):
     return data, "missing"
 
 
+def hbui_signin_patched(data):
+    """A vanilla HBUI bundle's text with the sign-in gate and link patches
+    of ``patch_hbui_signin`` made, for a bundle patched afresh."""
+    data = _hbui_gate_patch(_hbui_gate_from_2_3_0(data))[0]
+    return _hbui_link_patch(data)[0]
+
+
 def _hbui_bundles(game_dir):
     import glob
 

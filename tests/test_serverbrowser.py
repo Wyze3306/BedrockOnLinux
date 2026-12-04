@@ -1,11 +1,12 @@
-"""BedrockOnLinux's own Servers tab (bol/serverbrowser.py).
+"""BedrockOnLinux's server list in the game's Servers page (bol/serverbrowser.py).
 
-The bundle tests run on a synthetic stand-in for the game's Servers tab, in
+The bundle tests run on a synthetic stand-in for the game's Servers tabs, in
 the two bundler shapes shipped so far (bare hooks from 1.26.60 on,
-``(0,r.useFacetMap)`` before), with the same anchors the real bundles carry:
-the patch must find every name, add the components once, and leave a bundle
-it cannot fully understand exactly as it was. Where Node is installed, the
-patched text is parsed and the tab's search logic run for real.
+``(0,r.useFacetMap)`` before) and as the 1.26.70 previews write the second
+tab, with the same anchors the real bundles carry: the patch must find every
+name, make every edit once, and leave a bundle it cannot fully understand
+exactly as it was. Where Node is installed, the patched text is parsed and
+the page's logic run for real.
 """
 # SPDX-License-Identifier: MIT
 
@@ -23,7 +24,7 @@ from bol import branding, serverbrowser as sb
 
 NODE = shutil.which("node")
 
-_DIRECT = (
+_VANILLA_TAB = (
     'const Ue=1,U=()=>T(({list:e},t)=>t?e[e.length-1].hash:l,[],'
     '[(0,t.useContext)(x),W()]);'
     'const Ki=(0,t.createContext)({translationPrefix:"hbui",'
@@ -96,6 +97,74 @@ _DIRECT = (
     'function Noe(){const a=ele();return t.createElement(Po,{data:a},'
     'a=>{switch(a){case"banned":return null}})}'
 )
+
+
+# The game's second Servers tab (1.26.63 on): the flag that picks it, its
+# layout, block and picture hooks, a card's and a banner's handlers, the page
+# itself and a server's page; and the world form's drop-down.
+_V2 = (
+    'const Ede=()=>{const e=z0("mc-servers-tab-v2");return t.createElement('
+    'Po,{data:e},e=>e?t.createElement(wie,null):t.createElement(Noe,null))};'
+    'function Fee(e){const t=(e=>lr("vanilla.menus.layoutQuery",e))(e);'
+    'return{fabIds:t,isLoading:t,hasError:t}}'
+    'const Mee=e=>lr("vanilla.menus.fabQuery",e);'
+    'const Dee=e=>{const t=p(e),n=(e=>lr("vanilla.menus.imageQuery",e))'
+    '(t===l?"":t);return k(e=>e.fetchStatus===Nee.Succeeded?e.localPath:"",'
+    '[],[n])};'
+    'function _oe(e){const t=_(),n=pB();return J(e=>()=>{const a=function(e)'
+    '{var t;const n=null===(t=e.linksTo)||void 0===t?void 0:t.id;'
+    'if(""!==n)return`/play/servers/experience/${e.experienceId}/${n}`}(e);'
+    'null!=a&&(n({button:"SelectExperience"}),t.push(a))},[n,t],[e])}'
+    'const Voe={"feature-play":function({fab:e}){const a=_(),r=pB(),'
+    'l=k(e=>e.experience,[],[e]),o=J(e=>()=>{r({button:"SelectExperience",'
+    'screen:"ServerTab",details:{ExperienceId:e.experienceId,'
+    'ExperienceName:e.title.value}}),a.push(`/join-experience/'
+    '${e.experienceId}`)},[r,a],[l]);return t.createElement(Goe,{fab:e,'
+    'onAction:o})}};'
+    'function Goe({fab:e}){return t.createElement(Qd,{type:"header3",'
+    'variant:"stronger"},e)}'
+    'function Cie(){const e=Jc(),n=Do(oK("mc-servers-tab-layout-id"),yie),'
+    '{fabIds:a,isLoading:r,hasError:l}=Fee(n||yie),o=k((e,t,n)=>e||!t&&'
+    '0===n.length,[],[l,r,a]);return t.createElement(qp,{floating:!0,'
+    'loading:r},t.createElement(Ud,{size:7}),t.createElement(Po,{data:o},'
+    'e=>e?null:t.createElement(Wee,{fabIds:a,registry:Sie})))}'
+    'function Ude({experienceId:e}){const a=e,l=Wde(e);return '
+    't.createElement(Gde,{layoutId:e,experienceIdFacet:a,onPlay:l})}'
+    'function $de({fabId:e,experienceIdFacet:n}){const{t:r}=zu("PlayScreen.'
+    'serverTab"),l=k(e=>{var t;return null==e||null===(t=e.fab)||void 0===t'
+    '?void 0:t.experiencePdp},[],[Mee(e)]),i=k(e=>e.description.value,[],'
+    '[l]),f=k((e,t)=>e.playerCounts.find(e=>e.experienceId===t),[],'
+    '[lr("vanilla.menus.playerCountsQuery"),n]);return t.createElement(Zf,'
+    '{focusable:!0,role:"neutral80"},t.createElement(ng,null,'
+    'r(".ServerDescription.title")),t.createElement(Ud,{size:2}),'
+    't.createElement(ag,null,i))}'
+    'function Eie(o,i){return o.featuredExperiences.length||i?"content":'
+    '"no-service-content"}'
+    'function Mbe(e){return t.createElement($be,{label:e(".generatorTypeLabel"),'
+    'options:[]})}'
+)
+_DIRECT = _VANILLA_TAB + _V2
+
+# The 1.26.70 previews: the layout id read beforehand, the image query a
+# function of its own, the card's route too, and a server's page that shows
+# its description in a banner.
+_PREVIEW = (_DIRECT
+            .replace('yie),{fabIds:a,isLoading:r,hasError:l}=Fee(n||yie)',
+                     'yie)||yie,{fabIds:a,isLoading:r,hasError:l}=Fee(n)')
+            .replace('const Dee=e=>{const t=p(e),n=(e=>lr("vanilla.menus.'
+                     'imageQuery",e))(t===l?"":t);return k(e=>e.fetchStatus'
+                     '===Nee.Succeeded?e.localPath:"",[],[n])};',
+                     'const n3=e=>lr("vanilla.menus.imageQuery",e),Dee=e=>{'
+                     'const t=p(e);return k(e=>e.fetchStatus===Nee.Succeeded'
+                     '?e.localPath:"",[],[n3(t===l?"":t)])};')
+            .replace('const a=function(e){var t;const n=null===(t=e.linksTo)'
+                     '||void 0===t?void 0:t.id;if(""!==n)return`/play/servers'
+                     '/experience/${e.experienceId}/${n}`}(e);',
+                     'const a=h9(e);')
+            .replace('t.createElement(Zf,{focusable:!0,role:"neutral80"},'
+                     't.createElement(ng,null,r(".ServerDescription.title")),'
+                     't.createElement(Ud,{size:2}),t.createElement(ag,null,i))',
+                     't.createElement(F9,{description:i})'))
 
 
 def _wrapped(text):
@@ -345,56 +414,13 @@ class BundlePatch(unittest.TestCase):
 
     def test_direct_shape_names(self):
         names = sb._discover(_DIRECT)
-        expect = {"R": "t", "FOCUS": "Lm", "SIDE": "Fle", "DETAILS": "xoe",
-                  "UFM": "k", "UFC": "J", "JU": "jU", "KD": "kD",
+        expect = {"R": "t", "UFM": "k", "UFC": "J", "JU": "jU", "KD": "kD",
                   "EXT": "vM", "TP": "bD", "DET": "VM", "JOINER": "QM",
-                  "NOTIF": "JM", "USF": "Fo",
-                  "UNWRAP": "Po", "BUTTON": "Cg", "ICONS": "HL",
-                  "ROUTER": "_", "PANEL": "Zf", "IMAGE": "Bm", "SCROLL": "qp",
-                  "TEXTFIELD": "wz", "UFS": "nt", "LEGEND": "lf",
-                  "KEYS": "ye", "HASH": "U", "LOCALE": "Ki",
-                  "_prefix": "e"}
+                  "NOTIF": "JM", "USF": "Fo", "UNWRAP": "Po", "BUTTON": "Cg",
+                  "ROUTER": "_", "TEXTFIELD": "wz", "UFS": "nt",
+                  "DROPDOWN": "$be", "TEXT": "Qd", "SPACER": "Ud",
+                  "SIZE": "Jc", "LOCALE": "Ki"}
         self.assertEqual({k: names[k] for k in expect}, expect)
-
-    def test_without_the_hash_hook_a_tile_joins_at_once(self):
-        bundle = _DIRECT.replace("e[e.length-1].hash", "e[0].hash")
-        self.assertNotIn("HASH", sb._discover(bundle))
-        out = self._patched(bundle)
-        self.assertIn("bol_hash=bol_noLayout()", out.replace(" ", ""))
-
-    # The game's second Servers tab, as 1.26.63 writes it (and the flag
-    # that picks it), and as the 1.26.70 previews read the layout id.
-    _V2 = (
-        'function Cie(){const e=Jc(),n=Do(oK("mc-servers-tab-layout-id"),'
-        'yie),{fabIds:a,isLoading:r,hasError:l}=Fee(n||yie),o=k((e,t,n)=>'
-        'e||!t&&0===n.length,[],[l,r,a]);return t.createElement(Po,{data:o},'
-        'e=>e?null:t.createElement(Wee,{fabIds:a,registry:Sie}))}'
-        'const yie="ServerTab",Mee=e=>lr("vanilla.menus.fabQuery",e);'
-        'const Ede=()=>{const e=z0("mc-servers-tab-v2");return '
-        't.createElement(Po,{data:e},e=>e?t.createElement(wie,null):'
-        't.createElement(Noe,null))};')
-    _V2_PREVIEW = (
-        'function H7(){const e=ss(),a=zo(fG("mc-servers-tab-layout-id"),z7)'
-        '||z7,{fabIds:r,isLoading:l,hasError:o}=r3(a),i=T((e,t,n)=>e,[],'
-        '[o,l,r]);return t.createElement(E6,{fabIds:r,registry:j7})}'
-        'const t3=e=>lr("vanilla.menus.fabQuery",e);')
-
-    def test_the_games_featured_layout_is_found(self):
-        self.assertEqual(sb._layout_names(_DIRECT + self._V2), {
-            "FABS": "Fee", "LAYOUT": "yie", "QUERY": "lr"})
-        self.assertEqual(sb._layout_names(self._V2_PREVIEW), {
-            "FABS": "r3", "LAYOUT": "z7", "QUERY": "lr"})
-        # A build without it draws our own row.
-        self.assertEqual(sb._layout_names(_DIRECT), sb._LAYOUT_DEFAULTS)
-        out = self._patched(_DIRECT)
-        self.assertIn("bol_noLayout(\"\")", out)
-
-    def test_the_second_tab_gives_way_to_the_page(self):
-        out = self._patched(_DIRECT + self._V2)
-        self.assertIn('e=>e&&!bol_on()?t.createElement(wie,null):', out)
-        self.assertIn("Fee(yie)", out)
-        self.assertIn('lr("vanilla.menus.fabQuery",', out)
-        self.assertIn('lr("vanilla.menus.imageQuery",', out)
 
     def test_wrapped_shape_names(self):
         names = sb._discover(_wrapped(_DIRECT))
@@ -402,21 +428,47 @@ class BundlePatch(unittest.TestCase):
         self.assertEqual(names["USF"], "(0,r.useSharedFacet)")
         self.assertEqual(names["UNWRAP"], "r.Unwrap")
         self.assertEqual(names["R"], "n")
-        self.assertEqual(names["LEGEND"], "lf")
 
-    def test_the_tab_switches_on_the_global(self):
+    def test_the_second_tab_draws_our_layout_while_the_global_says_so(self):
+        out = self._patched(_DIRECT)
+        for edit in (
+                'e=>(bol_on()||e)?t.createElement(wie,null)',
+                'Fee(bol_on()?"bol.hub":n||yie)',
+                'registry:bol_on()?bol_registry(Sie):Sie})',
+                'function Fee(e){if(bol_on()&&bol_is(e))return bol_layout(e);'
+                'const t=(e=>lr("vanilla.menus.layoutQuery",e))(e);',
+                'const Mee=e=>bol_on()&&bol_is(e)?bol_fab(e):'
+                'lr("vanilla.menus.fabQuery",e);',
+                'bol_still(e,lr("vanilla.menus.imageQuery",'
+                'bol_img(e)!=null?"":e))',
+                'J(e=>()=>{if(bol_tap(e))return;const a=function(e)',
+                'J(e=>()=>{if(bol_tap(e,1))return;r({button:',
+                'onPlay:bol_pdpPlay(e,l)})',
+                'bol_counts(e.playerCounts,t).find(e=>e.experienceId===t)',
+                '||i||bol_on()?"content":"no-service-content"',
+                'bol_on()?t.createElement(bol_Paras,{text:i,as:ag})'
+                ':t.createElement(ag,null,i)'):
+            self.assertEqual(out.count(edit), 1, edit)
+        # The old tab's own description pane is the game's.
+        self.assertIn("t.createElement(ag,null,c)))}", out)
+
+    def test_the_previews_second_tab(self):
+        out = self._patched(_PREVIEW)
+        self.assertIn('Fee(bol_on()?"bol.hub":n)', out)
+        self.assertIn('n3=e=>bol_still(e,lr("vanilla.menus.imageQuery",'
+                      'bol_img(e)!=null?"":e))', out)
+        self.assertIn("J(e=>()=>{if(bol_tap(e))return;const a=h9(e);", out)
+        self.assertNotIn("bol_Paras,{", out)  # optional, and not there
+
+    def test_the_code_goes_next_to_the_tab_once(self):
         for bundle in (_DIRECT, _wrapped(_DIRECT)):
             out = self._patched(bundle)
-            R = sb._discover(bundle)["R"]
-            self.assertIn("return " + "bol_on()?" + R
-                          + ".createElement(bol_Hub,{routePrefix:e}):"
-                          + R + ".createElement(Lm,{containerRef:c,", out)
-            self.assertEqual(out.count("function bol_HubView("), 1)
+            self.assertEqual(out.count("function bol_registry("), 1)
             # Pasted next to the tab, in its scope; no placeholder left.
-            self.assertLess(out.index("function bol_Hub("),
+            self.assertLess(out.index("function bol_registry("),
                             out.index("function Ooe("))
             self.assertNotRegex(out, r"__[A-Z]+__")
-            self.assertNotIn("// ", out[out.index("var bol_state"):
+            self.assertNotIn("// ", out[out.index("var bol_ROW"):
                                         out.index("function Ooe(")])
 
     def test_already_and_missing(self):
@@ -425,17 +477,33 @@ class BundlePatch(unittest.TestCase):
         self.assertEqual(sb.patch_body("function x(){}"),
                          ("function x(){}", "missing"))
 
+    def test_an_earlier_page_is_not_patched_over(self):
+        old = _DIRECT + "function bol_HubView(){}"
+        self.assertTrue(sb.outdated(old))
+        self.assertEqual(sb.patch_body(old), (old, "lost"))
+        self.assertFalse(sb.outdated(_DIRECT))
+        self.assertFalse(sb.outdated(self._patched(_DIRECT)))
+        # An earlier launcher run since added its page next to this one.
+        both = self._patched(_DIRECT) + "function bol_HubView(){}"
+        self.assertTrue(sb.outdated(both))
+        self.assertEqual(sb.patch_body(both), (both, "lost"))
+
     def test_a_half_matching_tab_is_not_touched(self):
         for broken in (_DIRECT.replace("Icon:HL.Plus", "Icon:HL.Add"),
                        _DIRECT.replace('"vanilla.thirdPartyWorldList"',
                                        '"vanilla.thirdPartyWorlds"'),
-                       _DIRECT.replace("button:ye.Y", "button:ye.X"),
-                       _DIRECT.replace(".serverNameLabel", ".nameLabel")):
+                       _DIRECT.replace(".serverNameLabel", ".nameLabel"),
+                       _DIRECT.replace(".generatorTypeLabel", ".typeLabel"),
+                       _DIRECT.replace('"mc-servers-tab-v2"', '"tab-v3"'),
+                       _DIRECT.replace('"vanilla.menus.fabQuery"',
+                                       '"vanilla.menus.blockQuery"'),
+                       _DIRECT.replace("experienceIdFacet:a,onPlay:l",
+                                       "experienceIdFacet:a,play:l")):
             self.assertEqual(sb.patch_body(broken), (broken, "lost"))
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_the_patched_bundle_parses(self):
-        for bundle in (_DIRECT, _wrapped(_DIRECT)):
+        for bundle in (_DIRECT, _wrapped(_DIRECT), _PREVIEW):
             out = self._patched(bundle)
             r = subprocess.run([NODE, "--check", "-"], input=out,
                                capture_output=True, text=True, timeout=60)
@@ -582,7 +650,7 @@ class Branding(unittest.TestCase):
         head, _, body = first.partition("\n")
         self.assertTrue(head.startswith("var __bolPartnerList="))
         self.assertIn('var __bolServerBrowser={"on":true', head)
-        self.assertIn("function bol_HubView(", body)
+        self.assertIn("function bol_registry(", body)
         self.assertTrue((js.parent / (js.name + ".bol-orig")).is_file())
 
         off = sb.build_payload([], on=False)
@@ -596,7 +664,7 @@ class Branding(unittest.TestCase):
     def test_no_payload_keeps_the_partner_patch_alone(self):
         game, js = self._game(_DIRECT)
         self.assertTrue(branding.feature_partner_servers(game))
-        self.assertNotIn("bol_HubView", js.read_text(encoding="utf-8"))
+        self.assertNotIn("bol_registry", js.read_text(encoding="utf-8"))
 
     def test_the_ping_rewrites_the_global_alone(self):
         game, js = self._game(_DIRECT)
@@ -612,6 +680,24 @@ class Branding(unittest.TestCase):
         self.assertTrue(after[0].startswith("var __bolPartnerList="))
         self.assertIn('"on":9', after[0])
         self.assertEqual(after[0].count("__bolServerBrowser="), 1)
+
+    def test_an_earlier_page_is_patched_afresh_from_the_games_copy(self):
+        game, js = self._game("var __bolPartnerList=[];\n" + _DIRECT
+                              + "function bol_HubView(){}")
+        js.with_name(js.name + ".bol-orig").write_text(_DIRECT,
+                                                       encoding="utf-8")
+        on = sb.build_payload(sb._valid_entries(_entries()))
+        with mock.patch("bol.fixups.hbui_signin_patched",
+                        side_effect=lambda text: text + "/*signin*/"):
+            self.assertTrue(branding.feature_partner_servers(game,
+                                                             browser=on))
+        text = js.read_text(encoding="utf-8")
+        self.assertNotIn("bol_HubView", text)
+        self.assertIn("function bol_registry(", text)
+        self.assertIn("/*signin*/", text)  # the sign-in patches, again
+        self.assertIn("__bolPartnerOf", text)
+        self.assertEqual(js.with_name(js.name + ".bol-orig").read_text(
+            encoding="utf-8"), _DIRECT)
 
     def test_a_tab_the_browser_cannot_read_keeps_the_partners(self):
         game, js = self._game(_DIRECT.replace(".serverNameLabel", ".x"))
@@ -706,7 +792,8 @@ class TabLogic(unittest.TestCase):
         rows = self.rows(lang="fr", mode="Skyblock")
         self.assertEqual([r[0] for r in rows], ["mine", "popular"])
         self.assertEqual(rows[0][2], ["Server 3"])
-        self.assertEqual(rows[1][1], "Les plus joués en français \u00b7 Skyblock")
+        self.assertEqual(rows[1][1], "Les plus joués en français \u00b7 "
+                         "Skyblock \u00b7 5 serveurs")
         self.assertEqual(rows[1][2], ["Server 3", "Server 9", "Server 15",
                                       "Server 21", "Server 27"])
         rows = {r[0]: r for r in self.rows(mode="Factions")}
@@ -721,21 +808,12 @@ class TabLogic(unittest.TestCase):
         self.assertEqual(got, ["Voici Motaz KitMap", "Un PvP fluide",
                                "-5% en boutique", "", "Célestia"])
 
-    def test_the_fonts_carry_the_games_script(self):
-        ja = sb.build_payload(sb._valid_entries(_entries()), ui="ja")
-        got = self._run(ja, '[bol_TEN,bol_SEVEN]')
-        self.assertEqual(got[0], '"Minecraft Ten v2", "Noto Sans", '
-                         '"Noto Sans JP", "Noto Sans SC", "Noto Sans TC", '
-                         '"Noto Sans KR"')
-        self.assertTrue(got[1].startswith('"Minecraft Seven v2", '))
-        self.assertIn('"Noto Sans SC", "Noto Sans TC"',
-                      self._run(self.payload, 'bol_SEVEN'))
-
     def test_language_filter(self):
         rows = {r[0]: r for r in self.rows(lang="en")}
         self.assertNotIn("featured", rows)
         self.assertNotIn("mine", rows)  # both of the player's are not English
-        self.assertEqual(rows["popular"][1], "Les plus joués en anglais")
+        self.assertTrue(rows["popular"][1].startswith(
+            "Les plus joués en anglais \u00b7 "), rows["popular"][1])
         for _, _, names in rows.values():
             for n in names:
                 self.assertNotEqual(int(n.split()[1]) % 3, 0, n)
@@ -770,26 +848,32 @@ class TabLogic(unittest.TestCase):
         self.assertEqual(steps, [400, 400, 400, 0, 0])
         self.assertEqual((wide, wh, on), ("b.png", 30, 12))
 
-    def test_a_layout_block_gives_its_experiences(self):
-        got = self._run(self.payload, (
-            'bol_expsOf({fab:{pagedExperiences:{experiences:['
-            '{experienceId:"e1",linksTo:{id:"l1"},title:{value:"MegaSMP"},'
-            'creatorName:"InPvP",listing:{displayImage:{url:"https://x/a"},'
-            'motd:{value:"SURVIVAL"}}},{title:null}]}}}).concat('
-            'bol_expsOf({fab:{experience:{}}}))'))
-        self.assertEqual(got, [{"eid": "e1", "lid": "l1", "n": "MegaSMP",
-                                "by": "InPvP", "url": "https://x/a",
-                                "motd": "SURVIVAL"}])
-
     def test_catalogue_cards_carry_their_art(self):
-        entries = [{"id": "a", "name": "A", "ip": "a.example.org",
-                    "description": "x", "lang": "en"}]
-        payload = sb.build_payload(entries, images={"a": {
-            "lg": ("assets/l.png", 100.0), "cv": ("assets/c.jpg", 56.25)}})
+        entries = [{"id": k, "name": k.upper(), "ip": k + ".example.org",
+                    "description": "x", "lang": "en"} for k in "abcd"]
+        payload = sb.build_payload(entries, images={
+            "a": {"lg": ("assets/l.png", 100.0), "cv": ("assets/c.jpg", 56.25),
+                  "g0": ("assets/g.jpg", 56.25)},
+            "b": {"lg": ("assets/lb.png", 100.0),
+                  "g0": ("assets/gb.jpg", 50.0)},
+            "c": {"lg": ("assets/lc.png", 100.0),
+                  "img": ("assets/thin.gif", 12.82)}},
+            stock=["assets/screenshot_1.jpg"])
         got = self._run(payload, (
             'bol_cards({favs:[],partners:[],featured:[],creators:[]}).cat'
-            '.map(function(c){return [c.logo,c.wide,c.wh,c.banner]})'))
-        self.assertEqual(got, [["assets/l.png", "assets/c.jpg", 56.25, ""]])
+            '.map(function(c){return [c.logo,c.wide,c.shot,bol_cover(c),'
+            'bol_pdpOf(c).experiencePdp.banner.url]})'))
+        # A card shows its cover, else a screenshot, else its logo; a
+        # server's page a wide picture only, never the thin list banner.
+        self.assertEqual(got, [
+            ["assets/l.png", "assets/c.jpg", "assets/g.jpg", "assets/c.jpg",
+             "bol:assets/c.jpg"],
+            ["assets/lb.png", "", "assets/gb.jpg", "assets/gb.jpg",
+             "bol:assets/gb.jpg"],
+            ["assets/lc.png", "", "", "assets/lc.png",
+             "bol:assets/screenshot_1.jpg"],
+            ["", "", "", "assets/screenshot_1.jpg",
+             "bol:assets/screenshot_1.jpg"]])
 
     def _with_partner(self, snap_partners="[]"):
         """The payload with Linesia as a partner, silent to the ping."""
@@ -812,7 +896,7 @@ class TabLogic(unittest.TestCase):
             'var pt=bol_data().partners[0];out.push(pt.acts[0].st);'
             'bol_localize("de");out.push(bol_t("play"),bol_t("popularIn",'
             '[bol_langName("fr",true)]),pt.d===pt.tr.en.d,'
-            'pt.acts[0].st===pt.tr.en.acts[0][0],bol_SEVEN.indexOf("JP"));'
+            'pt.acts[0].st===pt.tr.en.acts[0][0]);'
             'bol_localize("es");out.push(bol_t("popularIn",'
             '[bol_langName("fr",true)]));bol_localize("fr");'
             'out.push(pt.d===pt.tr.fr.d,bol_t("play"));return out})()'))
@@ -820,12 +904,11 @@ class TabLogic(unittest.TestCase):
         fr_subtitle = got[5]
         self.assertEqual(got[6:8], ["Spielen", "Meistgespielt: Französisch"])
         self.assertEqual(got[8:10], [True, True])  # no German: English
-        self.assertGreater(got[10], 0)
-        self.assertEqual(got[11], "Los más jugados en francés")
-        self.assertEqual(got[12:], [True, "Jouer"])
+        self.assertEqual(got[10], "Los más jugados en francés")
+        self.assertEqual(got[11:], [True, "Jouer"])
         self.assertTrue(fr_subtitle)
 
-    def test_the_partner_box_comes_after_the_players_servers(self):
+    def test_the_partners_come_first(self):
         payload, snap = self._with_partner()
         got = self._run(payload, (
             '(function(){var a=bol_cards(%s);'
@@ -834,7 +917,7 @@ class TabLogic(unittest.TestCase):
             'p.wide,p.logo,!!p.s.off,p.s.i,p.pt.acts.length,p.pt.d]})()'
             % snap))
         keys, name, kind, pid, wide, logo, off, sid, acts, desc = got
-        self.assertEqual(keys[:3], ["mine", "partners", "featured"])
+        self.assertEqual(keys[:3], ["partners", "mine", "featured"])
         self.assertEqual((name, kind, pid), ("Linesia", "cat", None))
         self.assertEqual(wide, "assets/bol-partner-linesia-banner.jpg")
         self.assertEqual(logo, "assets/bol-partner-linesia-icon.png")
@@ -864,26 +947,94 @@ class TabLogic(unittest.TestCase):
                                ["tph", "tp", "h"], ["tpzz", "tp", "zz"],
                                None, None, None])
 
-    def test_opening_a_tile_pushes_its_route(self):
+    def test_a_card_opens_the_games_server_page(self):
         got = self._run(self.payload, (
             '(function(){var to=[];bol_ctx.router={push:function(r)'
-            '{to.push(r)}};bol_ctx.hash=true;bol_ctx.prefix="/play";'
-            'var a=bol_cards(%s);bol_open(a.cat[7]);bol_open(a.mine[0]);'
-            'bol_open(a.featured[0]);bol_open({kind:"exp",'
-            'route:"/play/servers/experience/e/l"});return to})()'
-            % self.snap))
-        # Never the route's /:id/:type, which the game's tab would load.
-        self.assertEqual(got, ["/play/servers?bol#bol-srv-7",
-                               "/play/servers?bol#bol-srv-3",
-                               "/play/servers?bol#tph",
-                               "/play/servers/experience/e/l"])
+            '{to.push(r)}};bol_sb.snap=%s;bol_rebuild();var e=bol_sb.vals['
+            '"bol.f.l.popular"].pagedExperiences.experiences[1];'
+            'return [e.experienceId,e.linksTo.id,bol_tap(e),'
+            'bol_tap({experienceId:"theirs"}),bol_pdpPlay("theirs",7),'
+            'typeof bol_pdpPlay(e.experienceId,7),to]})()' % self.snap))
+        eid, lid, ours, theirs, their_play, our_play, to = got
+        self.assertEqual((eid, lid), ("bol.bol-srv-28", "bol.bol-srv-28"))
+        self.assertEqual((ours, theirs, their_play, our_play),
+                         (True, False, 7, "function"))
+        self.assertEqual(to, ["/play/servers/experience/bol.bol-srv-28/"
+                              "bol.bol-srv-28"])
+
+    def test_the_pages_blocks(self):
+        got = self._run(self.payload, (
+            '(function(){bol_sb.snap=%s;bol_rebuild();var v=bol_sb.vals,'
+            'ids=bol_sb.ids.get(),p=v["bol.f.l.popular"],'
+            'm=v["bol.f.more.popular"],e=p.pagedExperiences.experiences[0];'
+            'bol_sb.open.popular=24;bol_rebuild();return [ids,p.type,'
+            'p.variant,p.title.value,p.pagedExperiences.experiences.length,'
+            'm,e.title.value,e.listing.motd.value,'
+            'bol_sb.vals["bol.f.l.popular"].pagedExperiences.experiences'
+            '.length,bol_fab("bol.f.l.mine").get().fetchStatus,'
+            'bol_fab("bol.nope").get().fetchStatus]})()' % self.snap))
+        (ids, kind, variant, title, shown, more, name, motd, after,
+         ours, unknown) = got
+        self.assertEqual(ids[:6], ["bol.f.bar", "bol.f.l.mine",
+                                   "bol.f.l.featured", "bol.f.l.local",
+                                   "bol.f.more.local", "bol.f.l.popular"])
+        self.assertEqual(ids[-2:], ["bol.f.l.all", "bol.f.more.all"])
+        self.assertEqual((kind, variant, title, shown),
+                         ("ExperienceListFab", "grid", "Les plus joués", 8))
+        self.assertEqual(more, {"type": "bol:more", "list": "popular",
+                                "shown": 8, "left": 8})
+        self.assertEqual((name, motd), ("Linesia", "1k en ligne"))
+        self.assertEqual(after, 16)  # "Show more" opened the rest
+        self.assertEqual((ours, unknown), (2, 3))
+
+    def test_a_search_takes_the_old_blocks_away_first(self):
+        # The game draws block n where block n was: a block that changes
+        # goes away for a frame, or the game draws it with the old one's
+        # component.
+        got = self._run(self.payload, (
+            '(function(){var seen=[];bol_sb.ids.observe(function(v)'
+            '{seen.push(v.slice())});bol_show(["bol.f.bar","bol.f.l.a",'
+            '"bol.f.l.b"]);bol_show(["bol.f.bar","bol.f.l.a","bol.f.l.b",'
+            '"bol.f.l.c"]);bol_show(["bol.f.bar","bol.f.l.results"]);'
+            'return seen})()'))
+        self.assertEqual(got, [["bol.f.bar"],
+                               ["bol.f.bar", "bol.f.l.a", "bol.f.l.b"],
+                               ["bol.f.bar", "bol.f.l.a", "bol.f.l.b",
+                                "bol.f.l.c"],
+                               ["bol.f.bar"]])
+
+    def test_a_servers_page(self):
+        entries = sb._valid_entries(_entries())
+        entries[0]["description"] = ("No description provided.")
+        entries[1]["description"] = "**First** line\nsecond\n\n\nThird"
+        payload = sb.build_payload(entries, ui="fr")
+        got = self._run(payload, (
+            '(function(){var a=bol_cards({favs:[],partners:[],featured:[],'
+            'creators:[]}).cat;bol_sb.all=a;return [0,1].map(function(i){'
+            'var p=bol_pdpOf(a[i]).experiencePdp;return [p.title.value,'
+            'p.description.value,p.creatorName,p.motds]})})()'))
+        # The listing site's stand-in for nothing is nothing; the tags every
+        # server carries are not categories.
+        self.assertEqual(got[0], ["Server 0", "Adresse : play0.example.org\n"
+                                  "Factions · Français", "Server 0", []])
+        self.assertEqual(got[1][1].split("\n")[:4],
+                         ["First line", "second", "", "Third"])
+
+    def test_our_pictures_answer_the_games_image_query(self):
+        got = self._run(self.payload, (
+            '(function(){var theirs={get:function(){return 1}};var a=bol_still('
+            '"bol:assets/x.png",theirs);return [a.get(),a===bol_still('
+            '"bol:assets/x.png",theirs),bol_still("https://y/z.png",theirs)'
+            '===theirs,bol_still("",theirs)===theirs]})()'))
+        self.assertEqual(got, [{"fetchStatus": 2, "localPath": "assets/x.png"},
+                               True, True, True])
 
     def test_strings_and_counts(self):
         got = self._run(self.payload, '[bol_t("online",[bol_compact(1234)]),'
                         'bol_compact(20452),bol_langName("fr"),'
                         'bol_langName("fr",true),bol_langName("")]')
         self.assertEqual(got, ["1.2k en ligne", "20k", "Français",
-                               "français", "Toutes les langues"])
+                               "français", "Toutes"])
 
 
 if __name__ == "__main__":

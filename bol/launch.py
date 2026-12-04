@@ -1186,7 +1186,8 @@ def _prepare_bedrock_session(settings):
     # game signs itself in; the in-game button reaches a sign-in the
     # engine does not implement and only ever fails (#227/#228).
     info("Starting Minecraft … your account is already linked; "
-         "join your server from the Servers tab.")
+         "join your server from the Servers tab." if msa_signed_in() else
+         "Starting Minecraft …")
     return edition
 
 

@@ -501,14 +501,15 @@ def feature_partner_servers(game_dir, partners=PARTNERS, browser=None):
     status = "missing"
     for js in bundles:
         try:
-            data = js.read_text(encoding="utf-8")
+            disk = js.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        new, status = _partner_patch(data, partners)
+        data = _from_vanilla(js) if serverbrowser.outdated(disk) else disk
+        new, status = _partner_patch(data or disk, partners)
         browser_status = None
         if status in ("applied", "already") and browser is not None:
             new, browser_status = _add_server_browser(new, browser)
-        if status in ("applied", "already") and new != data:
+        if status in ("applied", "already") and new != disk:
             try:
                 bak = js.with_name(js.name + ".bol-orig")
                 if not bak.exists():
@@ -533,6 +534,22 @@ def feature_partner_servers(game_dir, partners=PARTNERS, browser=None):
              "servers stay listed under your own servers instead of Featured "
              "Servers.")
     return status == "already"
+
+
+def _from_vanilla(js):
+    """The bundle ``js`` patched afresh from the game's own copy of it, or
+    None: an earlier launcher's server browser cannot be taken out of the
+    bundle it is in, so the sign-in patches are made again on the vanilla
+    text and the partner patch and the browser follow as on a first launch.
+    """
+    try:
+        data = js.with_name(js.name + ".bol-orig").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if serverbrowser.outdated(data) or serverbrowser.MARK in data:
+        return None
+    from .fixups import hbui_signin_patched
+    return hbui_signin_patched(data)
 
 
 def _add_server_browser(data, payload):
@@ -594,7 +611,8 @@ def server_browser_payload(game_dir, settings):
     ui = serverbrowser.ui_language(_game_language())
     args = dict(on=on, ui=ui, images=images,
                 partner_hosts=[p["host"] for p in PARTNERS], mine=mine,
-                partners=browser_partners(PARTNERS, ui))
+                partners=browser_partners(PARTNERS, ui),
+                stock=serverbrowser.stock_pictures(hbui))
     if entries:
         def show(status):
             payload = serverbrowser.build_payload(entries, status=status,

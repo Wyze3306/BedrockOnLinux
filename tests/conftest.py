@@ -9,8 +9,11 @@ instead, and nothing else has to know the GUI exists.
 """
 # SPDX-License-Identifier: MIT
 
+import atexit
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # Ensure bol (and tests.*) can be imported however pytest was invoked.
@@ -27,6 +30,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # chose on this machine: bol.netpolicy reads this before the saved setting.
 # The tests about the choice itself clear it.
 os.environ.setdefault("BOL_NETWORK_UPDATES", "off")
+
+# Every path the launcher uses (settings, prefix, logs, the Xbox and Store
+# sign-in homes, xodus-cli itself) is derived from its data folder when
+# bol.config is first imported, so the whole suite gets a throwaway one
+# before any test module can import it. A test that forgets to patch one of
+# those paths then works on nothing: run on a developer's machine, the
+# sign-out tests ran the real xodus-cli logout in the real Xbox Live home
+# and signed the developer out, and other tests read the real settings. A
+# BOL_HOME the developer exported is a real install as well, so it is
+# replaced rather than respected.
+_TEST_HOME = tempfile.mkdtemp(prefix="bol-tests-")
+os.environ["BOL_HOME"] = _TEST_HOME
+atexit.register(shutil.rmtree, _TEST_HOME, ignore_errors=True)
 
 # bol/__init__.py turns Python 3.15's lazy imports off, but pytest has already
 # imported concurrent.futures and others by then, and their lazy names would
