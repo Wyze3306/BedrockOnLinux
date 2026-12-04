@@ -48,7 +48,7 @@ class SignInIsStartedOnceTests(unittest.TestCase):
             with mock.patch.object(gui.threading, "Thread"):
                 window.acct_click()
             self.assertEqual(window._acct_mode, "loading")
-            self.assertEqual(_menu(window).online.button.text(), "Loading…")
+            self.assertEqual(_menu(window).online.button.text(), gui.tr("Loading…"))
 
     def test_the_code_arriving_makes_the_button_a_cancel(self):
         with headless_window() as window:
@@ -56,7 +56,7 @@ class SignInIsStartedOnceTests(unittest.TestCase):
                 window.acct_click()
             window._refresh_account_row("auth")
             self.assertEqual(window._acct_mode, "cancel")
-            self.assertEqual(_menu(window).online.button.text(), "Cancel")
+            self.assertEqual(_menu(window).online.button.text(), gui.tr("Cancel"))
 
 
 class ConfirmationsCanBeWithdrawnTests(unittest.TestCase):
@@ -74,7 +74,8 @@ class ConfirmationsCanBeWithdrawnTests(unittest.TestCase):
             window._refresh_account_row("in")
             window.acct_click()
             self.assertTrue(window._acct_confirm)
-            self.assertEqual(_menu(window).online.button.text(), "Sign out?")
+            self.assertEqual(_menu(window).online.button.text(),
+                             gui.tr("Sign out?"))
 
     def test_confirming_signs_out(self):
         with headless_window() as window:
@@ -95,33 +96,18 @@ class ConfirmationsCanBeWithdrawnTests(unittest.TestCase):
             self.assertTrue(window._acct_confirm)
             window.accounts_menu.close()
             self.assertFalse(window._acct_confirm)
-            self.assertEqual(_menu(window).online.button.text(), "Sign out")
-
-    def test_the_download_account_asks_before_signing_out(self):
-        with headless_window() as window:
-            with mock.patch.object(xodus, "signed_in", return_value=True):
-                window.store_click()
-                self.assertTrue(window._store_confirm)
-                self.assertEqual(_menu(window).download.button.text(),
-                                 "Sign out?")
-
-    def test_the_download_account_signs_out_on_the_second_click(self):
-        with headless_window() as window:
-            with mock.patch.object(xodus, "signed_in", return_value=True), \
-                    mock.patch.object(window, "_unlink_store_account") as out:
-                window.store_click()
-                window.store_click()
-            self.assertTrue(out.called)
-            self.assertFalse(window._store_confirm)
+            self.assertEqual(_menu(window).online.button.text(), gui.tr("Sign out"))
 
     def test_closing_the_menu_withdraws_that_one_too(self):
+        # The download row's own confirmation is the cancel-login one armed
+        # while a Store sign-in is in flight; hiding the menu withdraws it.
         with headless_window() as window:
             window.show()
-            with mock.patch.object(xodus, "signed_in", return_value=True):
-                window.open_accounts_menu()
-                window.store_click()
-                self.assertTrue(window._store_confirm)
-                window.accounts_menu.close()
+            window.ui_state["store_login_active"] = True
+            window.open_accounts_menu()
+            window.store_click()
+            self.assertTrue(window._store_confirm)
+            window.accounts_menu.close()
             self.assertFalse(window._store_confirm)
 
 
@@ -140,15 +126,16 @@ class BothAccountsAreVisibleTests(unittest.TestCase):
     def test_both_accounts_have_a_row(self):
         with headless_window() as window:
             menu = _menu(window)
-            self.assertEqual(menu.online.status.text(), "Not signed in")
-            self.assertEqual(menu.download.status.text(), "Not signed in")
+            self.assertEqual(menu.online.status.text(), gui.tr("Offline"))
+            self.assertEqual(menu.download.status.text(), gui.tr("Offline"))
 
     def test_the_signed_in_gamertag_is_named(self):
         with headless_window() as window:
             with mock.patch.object(gui, "msa_gamertag", return_value="Wyze3306"):
                 window._refresh_account_row("in")
                 self.assertEqual(_menu(window).online.status.text(),
-                                 "Signed in as Wyze3306")
+                                 gui.tr("Signed in as {gamertag}",
+                                        gamertag="Wyze3306"))
                 self.assertEqual(window.acct_text.text(), "Wyze3306")
 
     def test_the_pill_is_green_only_when_both_are_in(self):
@@ -170,19 +157,15 @@ class BothAccountsAreVisibleTests(unittest.TestCase):
                 self.assertNotIn(window.theme.green,
                                  window.acct_dot.styleSheet())
 
-    def test_the_pill_names_both_accounts_in_its_tooltip(self):
-        with headless_window() as window:
-            window._refresh_accounts()
-            tip = window.acct_card.toolTip()
-            self.assertIn("Play online:", tip)
-            self.assertIn("Download Minecraft:", tip)
-
     def test_the_menu_says_why_there_are_two(self):
         with headless_window() as window:
-            self.assertIn("asks twice", gui.STORE_LINK_EXPLAINER)
-            self.assertIn(gui.STORE_LINK_EXPLAINER,
-                          [c.text() for c in
-                           _menu(window).findChildren(type(window.acct_text))])
+            labels = [c.text() for c in
+                      _menu(window).findChildren(type(window.acct_text))]
+            self.assertIn(
+                gui.tr("Friends, servers and Realms in-game."), labels)
+            self.assertIn(
+                gui.tr("Fetches and updates builds from Microsoft Store."),
+                labels)
 
 
 class RefusedOnlineSignInTests(unittest.TestCase):
@@ -209,9 +192,10 @@ class RefusedOnlineSignInTests(unittest.TestCase):
             menu = _menu(window)
             self.assertEqual(window._acct_mode, "relink")
             self.assertEqual(menu.online.status.text(),
-                             "Microsoft refused the saved sign-in")
-            self.assertEqual(menu.online.button.text(), "Sign in again")
-            self.assertEqual(window.acct_text.text(), "Sign in")
+                             gui.tr("Microsoft refused the saved sign-in"))
+            self.assertEqual(menu.online.button.text(),
+                             gui.tr("Sign in again"))
+            self.assertEqual(window.acct_text.text(), gui.tr("Sign in"))
 
     def test_a_network_failure_does_not_call_the_account_refused(self):
         with headless_window() as window, \
@@ -297,7 +281,7 @@ class DownloadSignInIsOfferedWhereItIsMissedTests(unittest.TestCase):
         worker = gui.LaunchWorker({"edition": {"id": "release"}, "tag": "1.0"})
         seen = {"failed": [], "fixable": []}
         worker.failed.connect(seen["failed"].append)
-        worker.fixable_failure.connect(seen["fixable"].append)
+        worker.not_owned.connect(seen["fixable"].append)
         with mock.patch.object(gui, "setup_or_join",
                                side_effect=xodus.NotOwned("not owned")):
             worker.run()
@@ -519,12 +503,13 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
 
         def answer(box):
             seen["title"] = box.windowTitle()
-            seen["text"] = box.text()
-            seen["buttons"] = [b.text() for b in box.buttons()]
+            seen["text"] = box._text_lbl.text()
+            seen["buttons"] = [b.text() for b in box.findChildren(gui.QPushButton)
+                               if b.text()]
             return 0
 
         with headless_window() as window, \
-                mock.patch.object(gui.QMessageBox, "exec", answer):
+                mock.patch.object(gui.OreMessageBox, "exec", answer):
             choice = window._offer_online_sign_in(signed_out_by_update=True)
         self.assertEqual(choice, "play")
         self.assertEqual(seen["text"], gui.UPDATE_SIGNED_OUT_EXPLAINER)
@@ -539,14 +524,15 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
         seen = {}
 
         def answer(box):
-            seen["buttons"] = [b.text() for b in box.buttons()]
+            buttons = [b for b in box.findChildren(gui.QPushButton) if b.text()]
+            seen["buttons"] = [b.text() for b in buttons]
             seen["checkbox"] = box.checkBox()
-            chosen = next((b for b in box.buttons() if b.text() == click), None)
+            chosen = next((b for b in buttons if b.text() == click), None)
             if chosen is not None:
                 chosen.click()
             return 0
 
-        with mock.patch.object(gui.QMessageBox, "exec", answer):
+        with mock.patch.object(gui.OreMessageBox, "exec", answer):
             seen["choice"] = window._offer_online_sign_in()
         return seen
 
@@ -562,7 +548,7 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
                 def answer(box):
                     box.checkBox().setChecked(True)
                     return 0
-                with mock.patch.object(gui.QMessageBox, "exec", answer):
+                with mock.patch.object(gui.OreMessageBox, "exec", answer):
                     window._offer_online_sign_in()
             saved.assert_called_once_with("warn_offline_play", False)
 
@@ -581,8 +567,9 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
     def test_settings_can_put_the_warning_back(self):
         # "Don't warn me again" is only fair if there is somewhere to undo it.
         with headless_window(warn_offline_play=False) as window:
+            _ = window.settings_page   # switches are built lazily
             row = next(r for r in window._switches
-                       if any("offline" in c.text().lower()
+                       if any(c.text() == gui.tr("Warn before playing offline")
                               for c in r.findChildren(gui.QLabel)))
             self.assertFalse(row.switch.isChecked())
             with mock.patch.object(window, "_save_setting") as saved:
@@ -688,14 +675,16 @@ class ASignInThatNeverFinishesTests(unittest.TestCase):
     @contextmanager
     def _signing_in(self):
         with headless_window() as window:
+            _ = window.settings_page   # store_btn lives on it, lazily built
             window.ui_state["store_login_active"] = True
             window._refresh_store_row()
             yield window
 
     def test_the_row_offers_to_close_the_window(self):
         with self._signing_in() as window:
-            self.assertEqual(_menu(window).download.button.text(), "Cancel")
-            self.assertEqual(window.store_btn.text(), "Cancel")
+            self.assertEqual(_menu(window).download.button.text(),
+                             gui.tr("Cancel"))
+            self.assertEqual(window.store_btn.text(), gui.tr("Cancel"))
 
     def test_cancelling_closes_the_sign_in(self):
         with self._signing_in() as window:
@@ -729,9 +718,12 @@ class ASignInThatNeverFinishesTests(unittest.TestCase):
 
     def test_a_flag_with_no_sign_in_behind_it_is_cleared(self):
         with self._signing_in() as window:
-            window._store_login_cancel_done(False)
+            with mock.patch.object(xodus, "signed_in", return_value=False):
+                window._store_login_cancel_done(False)
             self.assertFalse(window.ui_state["store_login_active"])
-            self.assertEqual(_menu(window).download.button.text(), "Sign in")
+            # No linked Store account: the row offers no action at all.
+            self.assertFalse(_menu(window).download.button.isVisibleTo(
+                _menu(window)))
 
     def test_signing_in_twice_for_one_play_is_not_offered_a_third_time(self):
         with headless_window() as window:

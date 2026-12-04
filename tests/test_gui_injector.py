@@ -8,7 +8,7 @@ from unittest import mock
 
 from PySide6.QtWidgets import QPushButton
 
-from bol import inject
+from bol import gui, inject
 from tests.guiharness import headless_window, qt_app
 
 
@@ -26,8 +26,9 @@ class DllSettingsFolderTests(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def _button(self, window):
+        _ = window.settings_page   # the Tools tab builds lazily
         return next(b for b in window.findChildren(QPushButton)
-                    if b.text() == "Open the DLL's settings folder")
+                    if b.text() == gui.tr("Open the DLL's settings folder"))
 
     def test_the_injector_card_opens_the_folder_of_the_chosen_dll(self):
         (self.mods / "ForceCloseOreUI").mkdir(parents=True)

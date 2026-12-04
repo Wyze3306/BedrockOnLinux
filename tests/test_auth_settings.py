@@ -572,6 +572,7 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
 
             with mock.patch.object(auth, "DATA", root), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
                     mock.patch.object(auth, "active_prefix",
                                       return_value=prefix), \
                     mock.patch.object(auth, "prefix_operation_lock"), \

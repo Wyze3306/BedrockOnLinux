@@ -80,6 +80,7 @@ class WebLinkTests(unittest.TestCase):
 class ChangelogClickTests(unittest.TestCase):
     def test_the_views_do_not_open_links_themselves(self):
         with headless_window() as window:
+            _ = window.changelog_page   # the views build lazily
             for view in (window.game_changelog_view,
                          window.launcher_changelog_view):
                 with self.subTest(view=view):
@@ -92,7 +93,7 @@ class ChangelogClickTests(unittest.TestCase):
         with headless_window() as window, \
                 mock.patch.object(gui.QDesktopServices, "openUrl",
                                   return_value=True) as open_url:
-            view = window.game_changelog_view
+            view = window.changelog_page and window.game_changelog_view
             view.anchorClicked.emit(QUrl("file:///etc/passwd"))
             view.anchorClicked.emit(QUrl("steam://run/1"))
             self.assertEqual(open_url.call_count, 0)

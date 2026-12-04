@@ -1361,6 +1361,8 @@ class SteamWindowTaggingDuringLaunchTests(ReadyLaunchHarness,
                 mock.patch.object(
                     launch, "_steam_game_window_tagger", factory), \
                 mock.patch.object(launch.shutil, "which", which), \
+                mock.patch.object(
+                    launch, "in_gamescope_session", return_value=False), \
                 mock.patch.object(launch, "_screen_wh", return_value=None):
             self._exercise_ready_launch(
                 Path(td), popen,

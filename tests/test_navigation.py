@@ -16,6 +16,7 @@ from PySide6.QtCore import QPoint, QRect, QTimer
 from PySide6.QtGui import QColor
 
 from bol import gui
+from bol.i18n import tr
 from bol.navigation import choose_neighbour, reading_order, within
 from tests.guiharness import headless_window, qt_app
 
@@ -181,15 +182,18 @@ class MovementTests(RingTestCase):
         self.assertIs(self.press(window, "right"), window.details_btn)
 
     def test_the_outline_follows_the_ring(self):
+        # PLAY paints its own focus (`_nav_no_ring`), so the outline is
+        # checked on the version field next to it — a control that still
+        # relies on the ring.
         window = self.window()
-        self.press(window, "down")
+        self.assertIs(self.press(window, "down", "left"), window.ver_field)
         ring = window.nav._ring
         self.assertTrue(ring.isVisible())
-        play = window.play_btn.geometry()
-        self.assertGreater(ring.geometry().width(), play.width())
+        field = window.ver_field.geometry()
+        self.assertGreater(ring.geometry().width(), field.width())
         self.assertTrue(ring.geometry().contains(
-            play.translated(window.play_btn.parentWidget().mapTo(
-                window, play.topLeft()) - play.topLeft())))
+            field.translated(window.ver_field.parentWidget().mapTo(
+                window, field.topLeft()) - field.topLeft())))
 
     def test_the_outline_is_actually_painted(self):
         """The whole feature is invisible if paintEvent is wrong.
@@ -399,12 +403,19 @@ class ActionTests(RingTestCase):
 
 
 class PopupTests(RingTestCase):
-    def _open_picker(self, window):
+    def _open_picker(self, window, all_installed=False):
         labels = ["1.21.130.7", "1.21.120.4", "1.21.110.2"]
         window.ui_state["labels"] = labels
         window.ui_state["versions"] = [
             {"tag": tag, "beta": False, "edition": "release"}
             for tag in labels]
+        # The Play bar picker lists only builds on disk; pretend the whole
+        # feed is installed when a test needs real rows to walk.
+        patch = mock.patch(
+            "bol.gui.installed_versions",
+            return_value=set(labels if all_installed else ()))
+        patch.start()
+        self.addCleanup(patch.stop)
         window.open_picker()
         self.app.processEvents()
         return labels
@@ -447,7 +458,7 @@ class PopupTests(RingTestCase):
 
     def test_the_version_list_moves_its_own_selection(self):
         window = self.window()
-        labels = self._open_picker(window)
+        labels = self._open_picker(window, all_installed=True)
         picked = []
         window.set_version = picked.append
         listing = window.version_popup.list
@@ -490,8 +501,11 @@ class PopupTests(RingTestCase):
         def inspect():
             self.app.processEvents()
             items, _rects = window.nav._items()
-            seen["labels"] = sorted(w.text() for w in items
-                                    if isinstance(w, QPushButton))
+            # The dialog's own title-bar close button is a ring stop too —
+            # what matters is that both answer buttons are reachable.
+            seen["labels"] = sorted(
+                w.text() for w in items
+                if isinstance(w, QPushButton) and w.text())
             window.nav.dispatch("back")
 
         QTimer.singleShot(0, inspect)
@@ -547,6 +561,7 @@ class InputGateTests(RingTestCase):
         self.addCleanup(patch.stop)
         with headless_window(controller_nav=True) as window:
             self.assertIsNone(window.nav)
+            _ = window.settings_page   # the status label is built with it
             self.assertIn("off", window.controller_status.text())
 
     def test_the_legend_names_the_buttons_while_a_pad_is_connected(self):
@@ -554,7 +569,8 @@ class InputGateTests(RingTestCase):
         self.assertTrue(window.nav_legend.isVisible())
         text = window.nav_legend.text()
         for name in ("A", "Select", "B", "Back", "Start", "Play"):
-            self.assertIn(name, text)
+            self.assertIn(tr(name), text)
+        _ = window.settings_page       # the status label is built with it
         self.assertIn("Test Pad", window.controller_status.text())
 
     def test_closing_the_window_lets_go_of_the_controller(self):

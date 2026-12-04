@@ -15,7 +15,8 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QMessageBox, QPushButton)
 
 from bol import gui, gui_report, report  # noqa: E402
 from tests.guiharness import headless_window, qt_app  # noqa: E402
@@ -278,11 +279,12 @@ class LauncherWindowTests(unittest.TestCase):
     def test_tools_and_the_menu_both_lead_to_it(self):
         with headless_window() as window, \
                 mock.patch.object(window, "open_report") as opened:
-            from PySide6.QtWidgets import QPushButton
+            _ = window.settings_page   # the Tools tab builds lazily
+            wanted = {gui.tr("Report"), gui.tr("Report a problem…")}
             labels = [button for button in window.findChildren(QPushButton)
-                      if button.text() in ("Report", "Report a problem…")]
+                      if button.text() in wanted]
             self.assertEqual(sorted(b.text() for b in labels),
-                             ["Report", "Report a problem…"])
+                             sorted(wanted))
             for button in labels:
                 button.click()
             self.assertEqual(opened.call_count, 2)
@@ -307,13 +309,13 @@ class LauncherWindowTests(unittest.TestCase):
 
     def test_the_error_box_button_opens_it_with_the_error(self):
         def click_report(box):
-            report_button = next(b for b in box.buttons()
+            report_button = next(b for b in box.findChildren(QPushButton)
                                  if b.text() == "Report a problem…")
             box.clickedButton = lambda: report_button
             return 0
 
         with headless_window() as window, \
-                mock.patch.object(QMessageBox, "exec", click_report), \
+                mock.patch.object(gui.OreMessageBox, "exec", click_report), \
                 mock.patch.object(window, "open_report") as opened:
             window.error_box("Minecraft could not start", "exit 139",
                              report=True)
@@ -323,8 +325,9 @@ class LauncherWindowTests(unittest.TestCase):
             self.assertIn("exit 139", opened.call_args.kwargs["comment"])
             # An ordinary error has no such button.
             opened.reset_mock()
-            with mock.patch.object(QMessageBox, "exec",
-                                   lambda box: len(box.buttons())) as _:
+            with mock.patch.object(gui.OreMessageBox, "exec",
+                                   lambda box: len(
+                                       box.findChildren(QPushButton))) as _:
                 window.error_box("Other", "message")
             opened.assert_not_called()
 

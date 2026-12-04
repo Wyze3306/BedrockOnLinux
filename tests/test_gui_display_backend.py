@@ -104,6 +104,7 @@ class DisplayBackendSettingWidgetTests(unittest.TestCase):
         with headless_window(gui_display_backend="xcb") as win, \
                 mock.patch("bol.gui.load_settings", lambda: dict(saved)), \
                 mock.patch("bol.gui.save_settings", saved.update):
+            _ = win.settings_page   # the backend row is built with it
             self.assertTrue(win.backend_xcb_btn.isChecked())
             self.assertFalse(win.backend_wayland_btn.isChecked())
             self.assertTrue(win.backend_restart_btn.isHidden())

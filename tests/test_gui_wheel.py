@@ -8,6 +8,7 @@ without anyone noticing, until the game ran at single-digit frame rates.
 """
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import unittest
 from unittest import mock
 
@@ -41,11 +42,14 @@ class WheelOverSettingsTests(unittest.TestCase):
     def setUp(self):
         qt_app()
 
+    @contextlib.contextmanager
     def _window(self, **settings):
         patch = mock.patch.object(gpus, "list_gpus", return_value=list(_CARDS))
         patch.start()
         self.addCleanup(patch.stop)
-        return headless_window(**settings)
+        with headless_window(**settings) as window:
+            window.settings_page
+            yield window
 
     def test_scrolling_past_the_graphics_card_keeps_it(self):
         saved = []

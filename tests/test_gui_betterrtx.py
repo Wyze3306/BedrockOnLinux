@@ -7,6 +7,7 @@ from unittest import mock
 from PySide6.QtWidgets import QPushButton
 
 from bol import gui
+from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
 
 
@@ -21,15 +22,16 @@ class BetterRtxCardTests(unittest.TestCase):
 
     def test_the_tools_offer_install_pack_and_restore(self):
         with headless_window() as window:
-            texts = {b.text() for b in window.findChildren(QPushButton)}
-        self.assertIn("Install a BetterRTX preset…", texts)
-        self.assertIn("Install a .rtpack file…", texts)
-        self.assertIn("Restore Minecraft's own ray tracing shaders", texts)
+            settings = window.settings_page   # the Tools tab builds lazily
+            texts = {b.text() for b in settings.findChildren(QPushButton)}
+        self.assertIn(tr("Install a BetterRTX preset…"), texts)
+        self.assertIn(tr("Install a .rtpack file…"), texts)
+        self.assertIn(tr("Restore Minecraft's own ray tracing shaders"), texts)
 
     def test_no_preset_for_this_version_is_said_plainly(self):
         with headless_window() as window, \
                 mock.patch.object(window, "info_box") as said, \
-                mock.patch.object(gui.QInputDialog, "getItem") as asked:
+                mock.patch.object(gui.OreInputDialog, "getItem") as asked:
             window._pick_betterrtx(([_preset("default", 25)], 26,
                                     {"installed": None}))
         asked.assert_not_called()
@@ -40,7 +42,7 @@ class BetterRtxCardTests(unittest.TestCase):
         presets = [_preset("new", 26), _preset("old", 25),
                    _preset("unknown", None)]
         with headless_window() as window, \
-                mock.patch.object(gui.QInputDialog, "getItem",
+                mock.patch.object(gui.OreInputDialog, "getItem",
                                   return_value=("Preset new", True)) as asked, \
                 mock.patch.object(window, "_betterrtx_job") as job:
             window._pick_betterrtx((presets, 26, {"installed": None}))
@@ -53,7 +55,7 @@ class BetterRtxCardTests(unittest.TestCase):
 
     def test_cancelling_the_choice_installs_nothing(self):
         with headless_window() as window, \
-                mock.patch.object(gui.QInputDialog, "getItem",
+                mock.patch.object(gui.OreInputDialog, "getItem",
                                   return_value=("", False)), \
                 mock.patch.object(window, "_betterrtx_job") as job:
             window._pick_betterrtx(([_preset("new", 26)], 26, {}))

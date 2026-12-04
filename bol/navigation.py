@@ -631,7 +631,13 @@ class ControllerNav(QObject):
                     ring.surround(self._current,
                                   self._clip_rect(self._current))
             else:
-                self.hide_ring()
+                # The lit control vanished under the ring — a page switch hid
+                # it, a row was deleted, its popup closed. That is not the
+                # user hiding the ring: keep `_shown` so whatever now sits on
+                # top — a freshly opened page, the popup's owner — picks the
+                # session up instead of the next press starting it over.
+                self._set_widget_nav_focus(self._current, False)
+                self._hide_rings()
 
     @staticmethod
     def _alive(widget) -> bool:

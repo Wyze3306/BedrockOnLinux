@@ -11,6 +11,7 @@ from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from bol import gui_profiles, instances
+from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
 
 HOME = "/data/bedrock-on-linux"
@@ -89,7 +90,7 @@ class ProfilesPageTests(unittest.TestCase):
 
     def _card(self, page, name):
         return next(card for card in page.profile_cards
-                    if card.profile["name"] == name)
+                    if card.profile["name"] in (name, tr(name)))
 
     # -- what it shows ----------------------------------------------------
     def test_one_card_per_profile_with_account_build_and_folder(self):
@@ -97,7 +98,8 @@ class ProfilesPageTests(unittest.TestCase):
             page = self._open(window)
             self.assertEqual(
                 [card.profile["name"] for card in page.profile_cards],
-                ["Default", "Bot 1", "A second account with a very long name"])
+                [tr("Default"), "Bot 1",
+                 "A second account with a very long name"])
             default = self._card(page, "Default")
             self.assertIn("MainTag", default.summary.text())
             self.assertIn("Release 1.26.60.5", default.summary.text())
@@ -116,8 +118,8 @@ class ProfilesPageTests(unittest.TestCase):
         with headless_window() as window:
             page = self._open(window)
             texts = [label.text() for label in page.findChildren(QLabel)]
-            self.assertIn("No game is running", texts)
-            self.assertIn("One profile so far", texts)
+            self.assertIn(tr("No game is running"), texts)
+            self.assertIn(tr("One profile so far"), texts)
             self.assertEqual(page.instance_rows, [])
 
     def test_a_profile_without_a_build_offers_to_set_it_up_not_to_play(self):
@@ -257,6 +259,8 @@ class ProfilesPageTests(unittest.TestCase):
                 # It shows up in the list: the card follows by itself.
                 self.running = [_instance(hidden=True)]
                 page.poll()
+                self.assertTrue(
+                    _wait(lambda: len(page.instance_rows) == 1))
                 card = self._card(page, "Bot 1")
                 self.assertIn("Running hidden",
                               [b.text() for b in card.badges])
@@ -273,6 +277,9 @@ class ProfilesPageTests(unittest.TestCase):
             process.poll.return_value = 1
             process.returncode = 1
             page.poll()
+            self.assertTrue(_wait(
+                lambda: any(label.objectName() == "Warn"
+                            for label in page.findChildren(QLabel))))
             notes = [label.text() for label in page.findChildren(QLabel)
                      if label.objectName() == "Warn"]
             self.assertEqual(len(notes), 1)
@@ -297,14 +304,17 @@ class ProfilesPageTests(unittest.TestCase):
             self.assertEqual(page.instance_rows, [])
             self.running = [_instance()]
             page.poll()
-            self.assertEqual(len(page.instance_rows), 1)
+            self.assertTrue(
+                _wait(lambda: len(page.instance_rows) == 1))
             row = page.instance_rows[0]
             page.poll()
+            _pump()
             self.assertIs(page.instance_rows[0], row,
                           "nothing changed: the rows must not be rebuilt")
             self.running = []
             page.poll()
-            self.assertEqual(page.instance_rows, [])
+            self.assertTrue(
+                _wait(lambda: page.instance_rows == []))
             window.go_home()
             _pump()
             self.assertFalse(page.timer.isActive())
@@ -368,7 +378,7 @@ class ProfilesPageTests(unittest.TestCase):
             self.assertEqual(labels, ["Open in a new window", "Open folder",
                                       "Rename…", "Delete…"])
             self.assertTrue(all(entry[2] for entry in idle.menu_actions()))
-            self.assertTrue(idle.more.toolTip())
+            self.assertTrue(idle.more.accessibleName())
             # Default is the installation itself: no rename, no delete.
             default = self._card(page, "Default")
             self.assertEqual([entry[0] for entry in default.menu_actions()],
@@ -401,7 +411,7 @@ class ProfilesPageTests(unittest.TestCase):
                 self._card(page, "Bot 1").switch.click()
             switch.assert_called_once_with(BOT)
             self.assertFalse(hasattr(self._card(page, "Default"), "switch"))
-            self.assertEqual(page.new_button.text(), "New profile")
+            self.assertEqual(page.new_button.text(), tr("New profile"))
 
     def test_every_action_is_a_stop_for_the_controller(self):
         self.running = [_instance()]

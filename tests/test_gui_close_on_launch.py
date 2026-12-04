@@ -19,6 +19,8 @@ import threading
 import unittest
 from pathlib import Path
 
+from PySide6.QtCore import QCoreApplication
+
 from bol import gui
 from bol.gui import window_action_for_launch
 from tests.guiharness import headless_window, qt_app
@@ -219,6 +221,8 @@ class ClosingWithWorkRunningTests(unittest.TestCase):
         # thing that asks for it.
         with headless_window() as window:
             window.open_installations()
+            # The scan is deferred past the tab switch on a zero timer.
+            QCoreApplication.processEvents()
             worker = window._workers.get("builds")
             self.assertIsNotNone(worker, "the Installations page started no scan")
             self.assertTrue(worker.wait(10000))

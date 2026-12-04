@@ -76,11 +76,16 @@ class PopupThemeTests(unittest.TestCase):
     def _check_combo_list(self, light, desktop):
         with mock.patch.object(gpus, "list_gpus", return_value=_CARDS):
             window = self._themed_window(light, desktop)
+            _ = window.settings_page   # gpu_combo is built with it
         combo = window.gpu_combo
         combo.showPopup()
         try:
             QApplication.processEvents()
-            self.assertPaintedWith(combo.view().window(), window.theme.card)
+            # SettingComboBox drops a frameless Ore popup, not the stock view.
+            # The popup frame itself can't be rendered reliably under the
+            # offscreen QPA (a Qt.Popup captures the area beneath it), so
+            # paint the list: the delegate fills unselected rows in card.
+            self.assertPaintedWith(combo._ore_popup.list, window.theme.card)
         finally:
             combo.hidePopup()
 
@@ -112,7 +117,9 @@ class PopupThemeTests(unittest.TestCase):
                 if widget.metaObject().className() == "QTipLabel"
                 and widget.isVisible()]
         self.assertTrue(tips)
-        self.assertPaintedWith(tips[0], window.theme.card)
+        # Ore tooltips paint their own surface, one shade under the card.
+        self.assertPaintedWith(
+            tips[0], window.theme._pick("#f4f4f4", "#1f1f1f"))
 
 
 if __name__ == "__main__":

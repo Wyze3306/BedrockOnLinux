@@ -9,6 +9,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMessageBox
 
 from bol import catalog, gui_content
+from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
 
 
@@ -102,7 +103,8 @@ class RailFoldTests(unittest.TestCase):
         with headless_window() as window:
             window.resize(1225, 660)
             self.assertEqual(window.rail.width(), window.RAIL_WIDE)
-            self.assertEqual(window.rail_buttons["settings"].text(), "SETTINGS")
+            self.assertEqual(window.rail_buttons["settings"].text(),
+                             tr("Settings"))
             self.assertIn("installations", window.rail_buttons)
             self.assertTrue(window.rail.isAncestorOf(window.acct_card))
             self.assertTrue(window.rail.isAncestorOf(window.settings_btn))
@@ -206,7 +208,7 @@ class ContentPageTests(unittest.TestCase):
             page = self._open(window, lambda *a, **k: _page([_item("cool")]))
             with mock.patch.object(catalog, "install",
                                    side_effect=catalog.CatalogError("gone")), \
-                    mock.patch.object(QMessageBox, "warning") as warning:
+                    mock.patch.object(gui_content.OreMessageBox, "warning") as warning:
                 page.install(_item("cool"), DETAIL["files"][0])
                 self.assertTrue(_wait(lambda: warning.called))
             self.assertFalse(page.busy)
@@ -235,12 +237,12 @@ class ContentPageTests(unittest.TestCase):
                 rows = [r for r in page.findChildren(
                     gui_content.LibraryRow) if not r.isHidden()
                     and r.parent() is not None]
-                with mock.patch.object(QMessageBox, "question",
+                with mock.patch.object(gui_content.OreMessageBox, "question",
                                        return_value=QMessageBox.Cancel), \
                         mock.patch.object(catalog, "remove") as remove:
                     page.remove(entries[0])
                 remove.assert_not_called()
-                with mock.patch.object(QMessageBox, "question",
+                with mock.patch.object(gui_content.OreMessageBox, "question",
                                        return_value=QMessageBox.Yes), \
                         mock.patch.object(catalog, "remove") as remove:
                     page.remove(entries[0])
@@ -268,7 +270,9 @@ class FeaturedShelfTests(unittest.TestCase):
             self.assertEqual([c.item["slug"] for c in shelf._cards], ["m1"])
             with mock.patch.object(window, "open_content") as open_content:
                 shelf.open_details(shelf._cards[0].item)
-            open_content.assert_called_with(slug="m1")
+            # The shelf now lands on the Add-ons & Maps page and opens the
+            # item's details dialog there rather than passing a slug.
+            open_content.assert_called_once_with()
 
     def test_turning_the_shelf_off_hides_it(self):
         with headless_window(home_featured=False) as window:

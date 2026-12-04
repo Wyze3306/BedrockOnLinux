@@ -3038,7 +3038,7 @@ class AccountRow(QWidget):
         meta.addWidget(why)
         root.addLayout(meta, 1)
 
-        self.button = btn("Sign in", self.acted.emit, kind="ghost", w=88, h=30)
+        self.button = btn(tr("Sign in"), self.acted.emit, kind="ghost", w=88, h=30)
         root.addWidget(self.button, 0, Qt.AlignVCenter)
 
     def show_state(self, dot_color, status, action, danger=False):
@@ -3636,8 +3636,12 @@ class MainWindow(QMainWindow):
         self.theme.beta = (cur_eid == "preview")
         self.theme.dark = not self.settings.get("light_theme", False)
         dark_changed = getattr(self, "_last_dark", None) != self.theme.dark
-        if dark_changed:
+        # The accent is baked into the QSS string, so an edition switch must
+        # regenerate the sheet even when light/dark stayed the same.
+        style_key = (self.theme.dark, self.theme.edition, self.theme.beta)
+        if getattr(self, "_last_style_key", None) != style_key:
             self._last_dark = self.theme.dark
+            self._last_style_key = style_key
             qss = self.theme.qss()
             if getattr(self, "_last_qss", None) != qss:
                 self._last_qss = qss
