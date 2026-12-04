@@ -187,7 +187,7 @@ def action_button(text, slot=None, kind="Ghost", tip=None) -> QPushButton:
 
 
 def badge(text, tone="quiet") -> QLabel:
-    label = QLabel(text)
+    label = ElidedLabel(text, Qt.ElideRight)
     label.setObjectName("Badge")
     label.setProperty("tone", tone)
     label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)

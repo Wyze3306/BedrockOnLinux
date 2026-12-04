@@ -104,7 +104,7 @@ class RailFoldTests(unittest.TestCase):
             window.resize(1225, 660)
             self.assertEqual(window.rail.width(), window.RAIL_WIDE)
             self.assertEqual(window.rail_buttons["settings"].text(),
-                             tr("Settings"))
+                             tr("SETTINGS"))
             self.assertIn("installations", window.rail_buttons)
             self.assertTrue(window.rail.isAncestorOf(window.acct_card))
             self.assertTrue(window.rail.isAncestorOf(window.settings_btn))

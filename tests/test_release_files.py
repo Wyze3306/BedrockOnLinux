@@ -236,15 +236,13 @@ class StoreScriptTests(unittest.TestCase):
         create = (self.releases / "files.json").read_text()
         self.assertIn('"--prerelease"', create)
         self.assertIn('"--latest=false"', create)
-        # Outside a git checkout (a Guix build, #404) there is no root
-        # commit to compare with.
-        root = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-list", "--max-parents=0", "HEAD"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            check=False).stdout.split() if shutil.which("git") else []
+        # The store release tags the repository's first commit, which the
+        # script names itself: on a fork or a build checkout this tree's
+        # own history may have a different root.
+        configured = re.search(
+            r'ROOT_COMMIT="([0-9a-f]{40})"', SCRIPT.read_text()).group(1)
         target = re.search(r'"--target", "([0-9a-f]{40})"', create).group(1)
-        if root:
-            self.assertIn(target, root)
+        self.assertEqual(target, configured)
         self.assertEqual((self.releases / "files/a.tar.gz").read_bytes(),
                          b"one")
         self.assertTrue((self.releases / "files/a.tar.gz.sha256").is_file())
