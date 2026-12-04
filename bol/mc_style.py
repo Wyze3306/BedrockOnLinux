@@ -1001,7 +1001,7 @@ class McClickableBox(_HoverAnimMixin, QFrame):
 
 
 _EDITION_BAR_COLORS = {
-    "release": "#ffffff",
+    "release": "#3c8527",
     "preview": "#e3a832",
     "dungeons": "#e07a1f",
     "legends": "#1ca7d6",
@@ -2066,9 +2066,9 @@ class MinecraftStage(QFrame):
             eid = self._edition_id
             emblem = self._EDITION_EMBLEMS.get(eid)
             logo = load_logo_pixmap(preview=(eid == "preview"), edition_id=eid)
-            logo_rect = QRect(w // 2 - 200, max(16, int(h * 0.08)) + logo_dy, 400, 84)
+            logo_rect = QRect(w // 2 - 150, max(16, int(h * 0.08)) + logo_dy, 300, 64)
             if logo is not None:
-                target_w = min(int(w * (0.40 if emblem else 0.44)), 380 if emblem else 420)
+                target_w = min(int(w * (0.30 if emblem else 0.33)), 285 if emblem else 315)
                 logo_key = (eid, target_w, logo.cacheKey())
                 scaled = self._scaled_logo_cache.get(logo_key)
                 if scaled is None:
@@ -2077,7 +2077,7 @@ class MinecraftStage(QFrame):
                         self._scaled_logo_cache.clear()
                     self._scaled_logo_cache[logo_key] = scaled
                 lx = (w - scaled.width()) // 2
-                ly = max(14, int(h * (0.06 if emblem else 0.07))) + logo_dy
+                ly = max(16, int(h * (0.07 if emblem else 0.08))) + logo_dy
                 logo_rect = QRect(lx, ly, scaled.width(), scaled.height())
                 p.save()
                 if logo_alpha < 0.999:
@@ -2090,15 +2090,15 @@ class MinecraftStage(QFrame):
                 p.save()
                 if logo_alpha < 0.999:
                     p.setOpacity(logo_alpha)
-                ef = mc_font(self.font(), 15, bold=True)
-                ef.setLetterSpacing(QFont.AbsoluteSpacing, 2.2)
+                ef = mc_font(self.font(), 12, bold=True)
+                ef.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
                 p.setFont(ef)
                 fm = p.fontMetrics()
                 tw = fm.horizontalAdvance(badge_text)
-                bw = tw + 30
-                bh = 30
+                bw = tw + 22
+                bh = 24
                 bx = (w - bw) // 2
-                by = logo_rect.bottom() + 6
+                by = logo_rect.bottom() + 5
                 p.setRenderHint(QPainter.Antialiasing, False)
                 # Hard 0px Ore-UI oblique plaque with 3px dark drop skirt
                 p.fillRect(bx, by + 3, bw, bh, QColor(10, 10, 10, 210))
