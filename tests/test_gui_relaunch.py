@@ -27,13 +27,16 @@ def _first_exec(main_spec_name, argv0):
     main = types.ModuleType("__main__")
     main.__spec__ = (importlib.machinery.ModuleSpec(main_spec_name, None)
                      if main_spec_name else None)
-    window = types.SimpleNamespace(na=mock.Mock())
+    window = types.SimpleNamespace(na=mock.Mock(),
+                                   _flush_pending_settings=mock.Mock())
     environ = {k: v for k, v in os.environ.items() if k != "APPIMAGE"}
     with mock.patch.dict(os.environ, environ, clear=True), \
             mock.patch.dict(sys.modules, {"__main__": main}), \
             mock.patch.object(sys, "argv", [argv0]), \
             mock.patch("os.execv") as execv:
         MainWindow.relaunch_app(window)
+    # execv skips closeEvent: what was picked last has to be on disk first.
+    window._flush_pending_settings.assert_called_once_with()
     return execv.call_args_list[0].args
 
 

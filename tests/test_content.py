@@ -5,7 +5,10 @@ import json
 import os
 import zipfile
 
+import pytest
+
 from bol import content
+from bol.log import BolError
 
 _USERS_RELATIVE = (
     "drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/Users"
@@ -194,3 +197,215 @@ def test_preview_imports_into_its_own_shared_folder(tmp_path):
     with mock.patch.object(perfcheck, "_launched_edition", return_value=None):
         assert "/Minecraft Bedrock/Users/Shared/" in str(
             content._mojang_dir(tmp_path))
+
+
+def _pack_manifest(name, module_type):
+    return {
+        "format_version": 2,
+        "header": {"name": name, "description": "test",
+                   "uuid": "11111111-2222-3333-4444-%012d" % len(name),
+                   "version": [1, 0, 0]},
+        "modules": [{"type": module_type,
+                     "uuid": "55555555-6666-7777-8888-%012d" % len(name),
+                     "version": [1, 0, 0]}],
+    }
+
+
+def test_an_addon_made_of_mcpack_files_installs_each_pack(tmp_path):
+    """A .mcaddon is a zip of .mcpack files, not of the packs' folders."""
+    prefix = tmp_path / "prefix"
+    bp = _archive(tmp_path / "Thing_BP.mcpack",
+                  _pack_manifest("Thing BP", "data"))
+    rp = _archive(tmp_path / "Thing_RP.mcpack",
+                  _pack_manifest("Thing RP", "resources"))
+    addon = tmp_path / "Thing.mcaddon"
+    with zipfile.ZipFile(addon, "w") as package:
+        package.write(bp, "Thing_BP.mcpack")
+        package.write(rp, "Thing_RP.mcpack")
+    destinations = []
+
+    result = content.import_content(addon, prefix=prefix,
+                                    destinations=destinations)
+
+    shared = content._mojang_dir(prefix)
+    assert sorted(result) == ["behavior pack: Thing BP",
+                              "resource pack: Thing RP"]
+    assert (shared / "behavior_packs" / "Thing BP" / "manifest.json").is_file()
+    assert (shared / "resource_packs" / "Thing RP" / "manifest.json").is_file()
+    assert sorted(p.name for p in destinations) == ["Thing BP", "Thing RP"]
+
+
+def test_a_world_bundled_in_an_addon_is_imported_as_a_world(tmp_path):
+    prefix = tmp_path / "prefix"
+    account = _signed_in(prefix)
+    world = _template(tmp_path / "Arena.mcworld", name="Arena")
+    pack = _archive(tmp_path / "Arena_BP.mcpack",
+                    _pack_manifest("Arena BP", "data"))
+    addon = tmp_path / "Arena.mcaddon"
+    with zipfile.ZipFile(addon, "w") as package:
+        package.write(world, "Arena.mcworld")
+        package.write(pack, "Arena_BP.mcpack")
+
+    result = content.import_content(addon, prefix=prefix)
+
+    assert "world: Arena" in result
+    assert "behavior pack: Arena BP" in result
+    assert (account / "minecraftWorlds" / "Arena" / "level.dat").is_file()
+
+
+def test_a_world_zipped_inside_its_own_folder_is_lifted_out(tmp_path):
+    """The game only lists a world whose level.dat is at the top."""
+    prefix = tmp_path / "prefix"
+    account = _signed_in(prefix)
+    archive = tmp_path / "Castle.mcworld"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("Castle Map/level.dat", "")
+        package.writestr("Castle Map/levelname.txt", "Castle")
+        package.writestr("Castle Map/db/CURRENT", "")
+
+    content.import_content(archive, prefix=prefix)
+
+    world = account / "minecraftWorlds" / "Castle"
+    assert (world / "level.dat").is_file()
+    assert (world / "db" / "CURRENT").is_file()
+    assert not (world / "Castle Map").exists()
+
+
+def test_colour_codes_do_not_end_up_in_folder_names(tmp_path):
+    prefix = tmp_path / "prefix"
+    archive = _archive(tmp_path / "x.mcpack",
+                       _pack_manifest("§cPart §bII §lTools", "data"))
+
+    result = content.import_content(archive, prefix=prefix)
+
+    assert result == ["behavior pack: Part II Tools"]
+
+
+def test_a_pack_named_through_its_translations_gets_its_real_name(tmp_path):
+    prefix = tmp_path / "prefix"
+    archive = tmp_path / "t.mcpack"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("manifest.json", json.dumps(
+            _pack_manifest("pack.name", "resources")))
+        package.writestr("texts/en_US.lang",
+                         "pack.name=Primal Tamers\t#\npack.description=x\n")
+
+    result = content.import_content(archive, prefix=prefix)
+
+    assert result == ["resource pack: Primal Tamers"]
+
+
+def _world_zip(path, folder="", extra=()):
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr(folder + "level.dat", "")
+        package.writestr(folder + "levelname.txt", "Fish")
+        package.writestr(folder + "db/CURRENT", "")
+        for member in extra:
+            package.writestr(folder + member, "{}")
+    return path
+
+
+def test_a_web_page_saved_as_mcworld_is_named_for_what_it_is(tmp_path):
+    prefix = tmp_path / "prefix"
+    page = tmp_path / "LE FISH (24).mcworld"
+    page.write_text("<!DOCTYPE html><html><head><title>Download</title>")
+
+    with pytest.raises(BolError, match="web page"):
+        content.import_content(page, prefix=prefix)
+
+
+def test_a_download_cut_short_is_named_for_what_it_is(tmp_path):
+    prefix = tmp_path / "prefix"
+    whole = _world_zip(tmp_path / "whole.mcworld").read_bytes()
+    cut = tmp_path / "cut.mcworld"
+    cut.write_bytes(whole[:len(whole) // 2])
+    empty = tmp_path / "empty.mcpack"
+    empty.write_bytes(b"")
+
+    with pytest.raises(BolError, match="cut short"):
+        content.import_content(cut, prefix=prefix)
+    with pytest.raises(BolError, match="empty"):
+        content.import_content(empty, prefix=prefix)
+
+
+def test_a_zip_with_data_after_its_end_is_still_imported(tmp_path):
+    prefix = tmp_path / "prefix"
+    account = _signed_in(prefix)
+    padded = tmp_path / "Padded.mcworld"
+    padded.write_bytes(_world_zip(tmp_path / "w.zip").read_bytes()
+                       + b"\0" * 200_000)
+    assert not zipfile.is_zipfile(padded)
+
+    assert content.import_content(padded, prefix=prefix) == ["world: Padded"]
+    assert (account / "minecraftWorlds" / "Padded" / "level.dat").is_file()
+
+
+def test_a_world_in_a_plain_zip_is_imported_as_a_world(tmp_path):
+    prefix = tmp_path / "prefix"
+    account = _signed_in(prefix)
+    archive = _world_zip(tmp_path / "Lava Fishing.zip", folder="Lava/",
+                         extra=["behavior_packs/bp/manifest.json"])
+
+    result = content.import_content(archive, prefix=prefix)
+
+    # The world's own packs stay inside it: no separate behaviour pack.
+    assert result == ["world: Lava Fishing"]
+    world = account / "minecraftWorlds" / "Lava Fishing"
+    assert (world / "behavior_packs" / "bp" / "manifest.json").is_file()
+
+
+def test_an_unpacked_folder_is_imported(tmp_path):
+    prefix = tmp_path / "prefix"
+    account = _signed_in(prefix)
+    world = tmp_path / "My Map"
+    (world / "db").mkdir(parents=True)
+    (world / "level.dat").write_bytes(b"")
+    pack = tmp_path / "Cool Pack"
+    pack.mkdir()
+    (pack / "manifest.json").write_text(json.dumps(
+        _pack_manifest("Cool Pack", "resources")))
+
+    assert content.import_content(world, prefix=prefix) == ["world: My Map"]
+    assert content.import_content(pack, prefix=prefix) == \
+        ["resource pack: Cool Pack"]
+    assert (account / "minecraftWorlds" / "My Map" / "level.dat").is_file()
+    # The original folders are copied, not moved.
+    assert (world / "level.dat").is_file() and (pack / "manifest.json").is_file()
+
+
+def test_something_that_is_no_minecraft_content_says_where_to_look(tmp_path):
+    prefix = tmp_path / "prefix"
+    archive = tmp_path / "sodium.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("fabric.mod.json", "{}")
+
+    with pytest.raises(BolError, match="no manifest.json"):
+        content.import_content(archive, prefix=prefix)
+
+
+def test_java_edition_mods_are_named_as_such(tmp_path):
+    archive = tmp_path / "Lava Fishing-EXTRACT_ME.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("lavafishing-1.21.1-all.jar", "PK")
+
+    with pytest.raises(BolError, match="Java Edition"):
+        content.import_content(archive, prefix=tmp_path / "prefix")
+
+
+def test_a_levilamina_mod_or_a_dll_is_sent_to_the_mods_page(tmp_path):
+    prefix = tmp_path / "prefix"
+    archive = tmp_path / "LeviOptimize.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr("LeviOptimize/manifest.json", json.dumps(
+            {"name": "LeviOptimize", "entry": "LeviOptimize.dll",
+             "type": "native"}))
+        package.writestr("LeviOptimize/LeviOptimize.dll", "MZ")
+    dll = tmp_path / "client.mcpack"
+    dll.write_bytes(b"MZ\x90\x00" + b"\0" * 100)
+
+    with pytest.raises(BolError, match="LeviLamina mod"):
+        content.import_content(archive, prefix=prefix)
+    with pytest.raises(BolError, match="Windows program"):
+        content.import_content(dll, prefix=prefix)
+    # Nothing landed among the packs.
+    assert not (content._mojang_dir(prefix) / "resource_packs").exists()

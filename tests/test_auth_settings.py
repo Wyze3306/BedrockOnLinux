@@ -65,13 +65,140 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
                 r"\\Windows.Storage.Pickers.FileSavePicker]",
                 system,
             )
+            # Minecraft 1.26.65 asks for the Windows App SDK one (#410).
+            self.assertIn(
+                r"[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId"
+                r"\\Microsoft.Windows.Storage.Pickers.FileSavePicker]",
+                system,
+            )
             self.assertIn(
                 r'"DllPath"="C:\\windows\\system32\\windows.storage.dll"',
                 system,
             )
-            self.assertEqual(system.count('"DllPath"='), 2)
+            self.assertEqual(system.count('"DllPath"='), 3)
             self.assertEqual((prefix / "system.reg").read_bytes(), system_once)
             self.assertEqual((prefix / "user.reg").read_bytes(), user_once)
+
+
+_HAND_SET_DESKTOP = (b'[Software\\\\Wine\\\\Explorer] 1\n#time=1\n'
+                     b'"Desktop"="Default"\n\n'
+                     b'[Software\\\\Wine\\\\Explorer\\\\Desktops] 1\n#time=1\n'
+                     b'"Default"="1280x720"\n\n')
+
+
+class VirtualDesktopMarkTests(unittest.TestCase):
+    """"Keep the mouse inside the window" owns the virtual desktop it sets,
+    by a mark in the registry next to it (#324)."""
+
+    EXPLORER = r"Software\Wine\Explorer"
+    DESKTOPS = r"Software\Wine\Explorer\Desktops"
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.prefix = Path(self._td.name) / "pfx"
+        self.prefix.mkdir()
+        (self.prefix / "system.reg").write_bytes(_UPGRADED_SYSTEM_REG)
+        (self.prefix / "user.reg").write_bytes(_UPGRADED_USER_REG)
+        self.settings = {}
+
+    def hand_set_desktop(self):
+        with open(self.prefix / "user.reg", "ab") as user:
+            user.write(_HAND_SET_DESKTOP)
+
+    def launch(self, confine):
+        def save(s):
+            self.settings = dict(s)
+
+        with mock.patch.object(auth, "active_prefix",
+                               return_value=self.prefix), \
+                mock.patch.object(auth, "load_settings",
+                                  side_effect=lambda: dict(self.settings)), \
+                mock.patch.object(auth, "save_settings", side_effect=save), \
+                mock.patch.object(auth, "ok") as ok, \
+                mock.patch("bol.prefix.require_prefix_idle"), \
+                mock.patch("bol.virtual_desktop.requested",
+                           return_value=confine), \
+                mock.patch("bol.util._screen_wh",
+                           return_value=("1600", "900")):
+            auth.wine_apply_winegdk_prereqs()
+        return " | ".join(call.args[0] for call in ok.call_args_list)
+
+    def value(self, key, name):
+        from bol.wine_registry import read_user_string
+        return read_user_string(self.prefix, key, name)
+
+    def desktop(self):
+        return (self.value(self.EXPLORER, "Desktop"),
+                self.value(self.DESKTOPS, "Default"),
+                self.value(self.EXPLORER, "BedrockOnLinux"))
+
+    def test_turning_it_on_sets_the_desktop_with_the_mark(self):
+        said = self.launch(confine=True)
+        self.assertEqual(self.desktop(),
+                         ("Default", "1600x900", "confine_cursor"))
+        self.assertIn("Cursor confinement ON (virtual desktop 1600x900)", said)
+        self.assertNotIn("_confine_applied", self.settings)
+
+    def test_turning_it_off_removes_the_marked_desktop(self):
+        self.launch(confine=True)
+        said = self.launch(confine=False)
+        self.assertEqual(self.desktop(), (None, None, None))
+        self.assertIn("Cursor confinement OFF", said)
+        # Nothing left to remove: the next launch says nothing about it.
+        self.assertNotIn("Cursor confinement", self.launch(confine=False))
+
+    def test_the_mark_survives_any_rewrite_of_the_settings(self):
+        # A stale settings write could reset the old "_confine_applied" and
+        # leave the desktop for good; the registry mark does not depend on
+        # settings.json at all.
+        self.launch(confine=True)
+        self.settings = {"_confine_applied": False}
+        self.launch(confine=False)
+        self.assertEqual(self.desktop(), (None, None, None))
+
+    def test_a_desktop_set_up_by_hand_is_left_alone_when_off(self):
+        self.hand_set_desktop()
+        said = self.launch(confine=False)
+        self.assertEqual(self.desktop(), ("Default", "1280x720", None))
+        self.assertNotIn("Cursor confinement", said)
+
+    def test_a_desktop_set_up_by_hand_is_used_as_it_is_when_on(self):
+        self.hand_set_desktop()
+        said = self.launch(confine=True)
+        self.assertEqual(self.desktop(), ("Default", "1280x720", None))
+        self.assertIn("already set up", said)
+        self.launch(confine=False)
+        self.assertEqual(self.desktop(), ("Default", "1280x720", None))
+
+    def test_an_older_launcher_s_desktop_is_still_removed(self):
+        # Launchers before 3.0.0 set the same values without the mark and
+        # remembered them in settings.json.
+        self.hand_set_desktop()
+        self.settings = {"_confine_applied": True, "theme": "dark"}
+        self.launch(confine=False)
+        self.assertEqual(self.desktop(), (None, None, None))
+        self.assertEqual(self.settings, {"theme": "dark"})
+
+    def test_an_older_launcher_s_desktop_takes_the_mark_when_on(self):
+        self.hand_set_desktop()
+        self.settings = {"_confine_applied": True}
+        self.launch(confine=True)
+        self.assertEqual(self.desktop(),
+                         ("Default", "1600x900", "confine_cursor"))
+        self.assertEqual(self.settings, {})
+        self.launch(confine=False)
+        self.assertEqual(self.desktop(), (None, None, None))
+
+    def test_an_unmarked_desktop_whose_old_flag_was_lost_is_not_guessed(self):
+        # The #324 prefix: values without a mark and "_confine_applied"
+        # False. Nothing tells them from a desktop set up by hand, so they
+        # stay; the stale flag goes.
+        self.hand_set_desktop()
+        self.settings = {"_confine_applied": False}
+        self.launch(confine=False)
+        self.assertEqual(self.desktop(), ("Default", "1280x720", None))
+        self.assertEqual(self.settings, {})
 
 
 
@@ -451,6 +578,7 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
 
             with mock.patch.object(auth, "DATA", root), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
                     mock.patch.object(auth, "active_prefix",
                                       return_value=prefix), \
                     mock.patch.object(auth, "prefix_operation_lock"), \
@@ -648,6 +776,7 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
 
             urlopen.assert_called()
 
+    @mock.patch.dict("os.environ", {"BOL_PREAUTH_SERIAL": "1"})
     def test_achievements_use_user_only_xsts_and_services_keep_sisu(self):
         expiry = "2999-01-01T00:00:00.1234567Z"
         epoch = "e" * 32
@@ -742,7 +871,7 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
             for url, request in requests[3:]:
                 self.assertEqual(
                     url, "https://sisu.xboxlive.com/authorize")
-                self.assertEqual(request["AppId"], "0000000048183522")
+                self.assertEqual(request["AppId"], "0000000040159362")
                 self.assertEqual(
                     request["AccessToken"], "t=fresh-access-token")
             stored = json.loads((cache / "device.json").read_text())
@@ -757,6 +886,7 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
             self.assertEqual(stored["realms_token"], "realms")
             self.assertRegex(stored["realms_expiry_epoch"], r"^[0-9]+$")
 
+    @mock.patch.dict("os.environ", {"BOL_PREAUTH_SERIAL": "1"})
     def test_achievements_xsts_failure_does_not_block_core_preauth(self):
         expiry = "2999-01-01T00:00:00Z"
         epoch = "f" * 32
@@ -858,6 +988,51 @@ class SisuRefusalFallbackTests(unittest.TestCase):
         return {"Token": "xsts-" + relying_party, "NotAfter": self.expiry,
                 "DisplayClaims": {"xui": [xui]}}
 
+    def test_the_six_tokens_are_asked_for_together(self):
+        import threading
+
+        gate = threading.Barrier(6, timeout=10)
+        together = []
+
+        def urlopen(request, timeout=None):
+            body = json.loads(request.data)
+            if request.full_url.startswith("https://device.auth"):
+                return self._Response(
+                    200, {"Token": "device", "NotAfter": self.expiry})
+            if request.full_url.startswith("https://user.auth"):
+                return self._Response(
+                    200, {"Token": "user", "NotAfter": self.expiry})
+            # Answered only once all six are waiting on Xbox Live at once.
+            together.append(gate.wait())
+            if request.full_url.startswith("https://sisu"):
+                return self._Response(200, {
+                    "AuthorizationToken":
+                        self._xsts_token(body["RelyingParty"])})
+            return self._Response(
+                200, self._xsts_token(body["RelyingParty"]))
+
+        epoch = "b" * 32
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache = root / "winegdk-preauth"
+            cache.mkdir()
+            (cache / ".account-epoch").write_text(epoch + "\n")
+            with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.dict("os.environ"), \
+                    mock.patch("urllib.request.urlopen",
+                               side_effect=urlopen), \
+                    mock.patch.object(auth, "warn"), \
+                    mock.patch.object(auth, "info"), \
+                    mock.patch.object(auth, "ok"):
+                import os
+                os.environ.pop("BOL_PREAUTH_SERIAL", None)
+                self.assertTrue(auth.xbl_preauth("fresh-access-token", epoch))
+            stored = json.loads((cache / "device.json").read_text())
+        self.assertEqual(len(together), 6)
+        self.assertEqual(stored["realms_token"],
+                         "xsts-https://pocket.realms.minecraft.net/")
+        self.assertEqual(stored["xbl_xuid"], "1234")
+
     def _run(self, xsts_status):
         """Drive a full pre-auth where every SISU call is refused.
 
@@ -892,6 +1067,8 @@ class SisuRefusalFallbackTests(unittest.TestCase):
             cache.mkdir()
             (cache / ".account-epoch").write_text(epoch + "\n")
             with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.dict("os.environ",
+                                    {"BOL_PREAUTH_SERIAL": "1"}), \
                     mock.patch("urllib.request.urlopen",
                                side_effect=urlopen), \
                     mock.patch.object(auth, "warn"), \
@@ -1009,6 +1186,9 @@ class NativeAuthCancellationTests(unittest.TestCase):
             cache = root / "winegdk-preauth"
             msa = root / "msa"
             prefix = root / "pfx"
+            xodus_home = root / "xbl-xodus-home"
+            fake_bin = root / "xodus-cli"
+            fake_bin.write_text("#!/bin/sh\n")
             cache.mkdir()
             msa.mkdir()
             prefix.mkdir()
@@ -1017,25 +1197,33 @@ class NativeAuthCancellationTests(unittest.TestCase):
             native = auth.NativeAuth()
             online = mock.Mock()
 
-            def post(url, _data):
-                if url == auth.MSA_CONNECT:
-                    return self._device_response()
-                # Sign out completes while the token POST is in flight.
-                auth.msa_logout()
-                return {"refresh_token": "must-not-survive"}
+            fake_proc = mock.Mock()
+            fake_proc.returncode = 0
+            fake_proc.poll.return_value = 0
 
-            # Without an active_prefix() override msa_logout() reaches the
-            # machine's real prefix: it would attempt a registry write on it,
-            # and the failure that follows makes the sign-out fail closed
-            # before it can rotate the generation this test asserts on.
+            def communicate():
+                # Sign out completes while xodus-cli login is in flight.
+                auth.msa_logout()
+                return ("", "")
+
+            fake_proc.communicate.side_effect = communicate
+
             with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.object(auth, "LOGS", root / "logs"), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", xodus_home), \
+                    mock.patch.object(auth, "XODUS_BIN", fake_bin), \
+                    mock.patch("bol.xodus.ensure_cli", return_value=fake_bin), \
+                    mock.patch.object(auth, "_xodus_xbl_env", return_value={}), \
                     mock.patch.object(auth, "active_prefix",
                                       return_value=prefix), \
                     mock.patch.object(auth, "prefix_operation_lock"), \
-                    mock.patch.object(auth, "http_post_form",
-                                      side_effect=post), \
-                    mock.patch.object(auth.time, "sleep"), \
+                    mock.patch.object(auth.subprocess, "Popen",
+                                      return_value=fake_proc), \
+                    mock.patch.object(auth, "_xodus_xbl_tickets",
+                                      return_value=({"user_token": "ut",
+                                                     "device_rps": "dr"},
+                                                    None)), \
                     mock.patch.object(auth, "warn"), \
                     mock.patch.object(auth, "info"):
                 native._flow(None, online, epoch)
@@ -1050,27 +1238,177 @@ class NativeAuthCancellationTests(unittest.TestCase):
             root = Path(td)
             cache = root / "winegdk-preauth"
             msa = root / "msa"
+            xodus_home = root / "xbl-xodus-home"
+            fake_bin = root / "xodus-cli"
+            fake_bin.write_text("#!/bin/sh\n")
             cache.mkdir()
             msa.mkdir()
             epoch = "b" * 32
             (cache / ".account-epoch").write_text(epoch + "\n")
             native = auth.NativeAuth()
 
-            def post(url, _data):
-                if url == auth.MSA_CONNECT:
-                    return self._device_response()
+            fake_proc = mock.Mock()
+            fake_proc.returncode = 0
+            fake_proc.poll.return_value = 0
+
+            def communicate():
                 native.stop()
-                return {"refresh_token": "cancelled"}
+                return ("", "")
+
+            fake_proc.communicate.side_effect = communicate
 
             with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.object(auth, "LOGS", root / "logs"), \
                     mock.patch.object(auth, "MSA_DIR", msa), \
-                    mock.patch.object(auth, "http_post_form",
-                                      side_effect=post), \
-                    mock.patch.object(auth.time, "sleep"), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", xodus_home), \
+                    mock.patch.object(auth, "XODUS_BIN", fake_bin), \
+                    mock.patch("bol.xodus.ensure_cli", return_value=fake_bin), \
+                    mock.patch.object(auth, "_xodus_xbl_env", return_value={}), \
+                    mock.patch.object(auth.subprocess, "Popen",
+                                      return_value=fake_proc), \
+                    mock.patch.object(auth, "_xodus_xbl_tickets",
+                                      return_value=({"user_token": "ut",
+                                                     "device_rps": "dr"},
+                                                    None)), \
                     mock.patch.object(auth, "info"):
                 native._flow(None, None, epoch)
 
             self.assertFalse((msa / "token.json").exists())
+
+    def _closed_window(self, root, returncode=1, output="Didn't log in\n"):
+        """Run _flow against a sign-in window that ends with ``returncode``."""
+        msa = root / "msa"
+        cache = root / "winegdk-preauth"
+        fake_bin = root / "xodus-cli"
+        fake_bin.write_text("#!/bin/sh\n")
+        cache.mkdir()
+        msa.mkdir()
+        epoch = "c" * 32
+        (cache / ".account-epoch").write_text(epoch + "\n")
+        native = auth.NativeAuth()
+        fake_proc = mock.Mock(pid=1)
+        fake_proc.returncode = returncode
+        fake_proc.communicate.return_value = (output, None)
+        window, failed, online = mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(auth, "DATA", root), \
+                mock.patch.object(auth, "LOGS", root / "logs"), \
+                mock.patch.object(auth, "MSA_DIR", msa), \
+                mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
+                mock.patch.object(auth, "XODUS_BIN", fake_bin), \
+                mock.patch("bol.xodus.ensure_cli", return_value=fake_bin), \
+                mock.patch.object(auth, "_xodus_xbl_env", return_value={}), \
+                mock.patch.object(auth.subprocess, "Popen",
+                                  return_value=fake_proc) as popen, \
+                mock.patch.object(auth, "_xodus_xbl_tickets",
+                                  return_value=({"user_token": "ut",
+                                                 "device_rps": "dr"}, None)), \
+                mock.patch.object(auth, "_copy_xodus_keyring"), \
+                mock.patch("bol.xodus.signed_in", return_value=True), \
+                mock.patch("bol.log._LOG_SINK", None, create=True), \
+                mock.patch.object(auth, "info"), mock.patch.object(auth, "ok"):
+            native._flow(None, online, epoch, on_window=window,
+                         on_failed=failed)
+        return popen, window, failed, online, msa
+
+    def test_a_closed_sign_in_window_is_reported_as_over(self):
+        # The button sat on "Loading…", which ignores clicks, for good.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            popen, window, failed, online, msa = self._closed_window(root)
+            log = (root / "logs" / auth.XBL_LOGIN_LOG_NAME).read_text()
+        window.assert_called_once()
+        failed.assert_called_once()
+        online.assert_not_called()
+        self.assertFalse((msa / "token.json").exists())
+        self.assertIn("not linked (exit 1)", log)
+        self.assertIn("Didn't log in", log)
+        # The keyring Xodus writes holds the account: private from birth
+        # (#379), and the webview in a session stop() can take down.
+        kwargs = popen.call_args.kwargs
+        self.assertEqual(kwargs["umask"], 0o077)
+        self.assertTrue(kwargs["start_new_session"])
+
+    def test_a_finished_sign_in_is_not_reported_as_failed(self):
+        with tempfile.TemporaryDirectory() as td:
+            _popen, window, failed, online, msa = self._closed_window(
+                Path(td), returncode=0, output="")
+            token = json.loads((msa / "token.json").read_text())
+        window.assert_called_once()
+        failed.assert_not_called()
+        online.assert_called_once()
+        self.assertEqual(token["refresh_token"], auth.XODUS_XBL_TOKEN)
+
+    def test_a_legacy_android_token_is_no_account(self):
+        # Before #386 token.json held a device-code refresh token for the
+        # Android client ID. Launching on it would fail the Xbox sign-in at
+        # every PLAY instead of saying no account is linked.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "msa").mkdir()
+            (root / "msa" / "token.json").write_text(
+                json.dumps({"refresh_token": "M.C5xx-legacy"}))
+            with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.object(auth, "MSA_DIR", root / "msa"):
+                self.assertFalse(auth.msa_signed_in())
+                token, _epoch = auth.msa_session_snapshot()
+        self.assertEqual(token, {})
+
+    def test_only_a_legacy_token_was_signed_out_by_the_update(self):
+        # #396: the launcher has to tell "this update signed you out" from
+        # "you never signed in", or the account's skin packs missing in-game
+        # read as content lost.
+        cases = (
+            ({"refresh_token": "M.C5xx-legacy"}, True),
+            ({"refresh_token": auth.XODUS_XBL_TOKEN}, False),
+            ({}, False),
+            (None, False),
+        )
+        for stored, expected in cases:
+            with self.subTest(stored=stored), \
+                    tempfile.TemporaryDirectory() as td:
+                msa = Path(td) / "msa"
+                msa.mkdir()
+                if stored is not None:
+                    (msa / "token.json").write_text(json.dumps(stored))
+                with mock.patch.object(auth, "MSA_DIR", msa):
+                    self.assertEqual(auth.msa_signed_out_by_update(),
+                                     expected)
+
+    def test_msa_refresh_result_xodus_xbl_uses_xodus_tickets(self):
+        with mock.patch.object(
+            auth, "_xodus_xbl_tickets",
+            return_value=({"user_token": "ut-win", "device_rps": "dr-win"},
+                          None),
+        ) as tickets_mock:
+            fresh, err = auth.msa_refresh_result("xodus-xbl")
+        self.assertIsNone(err)
+        self.assertEqual(fresh, {
+            "access_token": "ut-win",
+            "device_rps": "dr-win",
+            "refresh_token": "xodus-xbl",
+        })
+        tickets_mock.assert_called_once_with(client_id="0000000040159362")
+
+    def test_msa_app_id_reads_microsoft_game_config(self):
+        with tempfile.TemporaryDirectory() as td:
+            gd = Path(td)
+            (gd / "MicrosoftGame.Config").write_text(
+                "<Game><MSAAppId>000000004C123456</MSAAppId></Game>",
+                encoding="utf-8",
+            )
+            self.assertEqual(auth.msa_app_id(gd), "000000004c123456")
+            self.assertEqual(auth.msa_app_id(gd / "missing"), auth.MSA_CLIENT_ID)
+
+    def test_copy_xodus_keyring_preserves_0600_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src"
+            dst = Path(td) / "dst"
+            src.mkdir()
+            (src / ".xodus-keyring.ron").write_text("{}")
+            self.assertTrue(auth._copy_xodus_keyring(src, dst))
+            copied = dst / ".xodus-keyring.ron"
+            self.assertEqual(copied.read_text(), "{}")
+            self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

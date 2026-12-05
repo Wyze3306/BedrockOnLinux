@@ -1,28 +1,41 @@
 """Install and validate the reviewed prebuilt WineGDK engine."""
 # SPDX-License-Identifier: MIT
 
+import dataclasses
 import os
 import posixpath
+import re
 import shutil
 import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
+from . import engine_arch
 from .config import (
     CACHE,
     PROTON_DIR,
     WINEGDK_ARCHIVE_SHA256,
+    WINEGDK_ARM64_ARCHIVE_SHA256,
+    WINEGDK_ARM64_BUILD_REV,
+    WINEGDK_ARM64_OUT,
     WINEGDK_BUILD_REV,
     WINEGDK_OUT,
     WINEGDK_PREBUILT_REPO,
 )
+from .config import FILES_TAG
+from .engine_arch import Engine
 from .engine_lock import managed_engine_lock
 from .log import die, info, ok, warn
 from .proton import patch_proton
 from .util import (
+    AssetMissing,
     download,
+    download_first,
+    files_url,
+    gh_releases,
     load_settings,
+    release_asset_url,
     remove_path,
     save_settings,
     sha256_file,
@@ -80,12 +93,87 @@ def _extract_archive(archive, destination: Path):
         archive.extractall(destination, members=members)
 
 
-def _verify_engine_archive(path: Path):
-    expected = WINEGDK_ARCHIVE_SHA256.strip().lower()
+def engine_for(arch, chosen=True, settings=None):
+    """The managed engine of ``arch``, from the pins of this module.
+
+    Both engines share PROTON_DIR, the cache and the one engine lock; each
+    has its own directory, archive name and rollback, so installing one
+    never touches the other's tree. The x86-64 one is the revision the
+    player chose in Settings when there is one (bol.engine_arch.chosen_rev),
+    unless ``chosen`` is False.
+    """
+    if arch == engine_arch.ARM64EC:
+        return Engine(engine_arch.ARM64EC, WINEGDK_ARM64_BUILD_REV,
+                      WINEGDK_ARM64_ARCHIVE_SHA256, WINEGDK_ARM64_OUT)
+    if chosen:
+        return engine_arch.x86_engine(
+            WINEGDK_BUILD_REV, WINEGDK_ARCHIVE_SHA256, WINEGDK_OUT,
+            settings=load_settings() if settings is None else settings)
+    return Engine(engine_arch.X86_64, WINEGDK_BUILD_REV,
+                  WINEGDK_ARCHIVE_SHA256, WINEGDK_OUT)
+
+
+def active_engine(settings=None):
+    """The managed engine this computer runs now (bol.engine_arch)."""
+    settings = load_settings() if settings is None else settings
+    return engine_for(engine_arch.active(settings), settings=settings)
+
+
+_ENGINE_ASSET_RE = re.compile(r"GDK-Proton-xuser-(.+)\.tar\.gz")
+
+
+def _rev_order(rev):
+    """Sorts ``wow64-archs-native9`` before ``wow64-archs-native28``."""
+    return [int(part) if part.isdigit() else part
+            for part in re.split(r"(\d+)", rev)]
+
+
+def published_engines(ignore_cache=False):
+    """The x86-64 engine revisions this repository published, newest first.
+
+    Each is ``{"rev", "date", "pinned", "newer"}``: ``pinned`` is the one
+    this launcher was made with, ``newer`` one published after it that a
+    later launcher may pin. Only engines with their SHA-256 published beside
+    them are listed: a chosen revision is checked against it. Read from the
+    launcher's file store and from the engine-<rev> releases made before it.
+    """
+    found = {}
+    for release in gh_releases(WINEGDK_PREBUILT_REPO, fetch_all=True,
+                               ignore_cache=ignore_cache):
+        tag = release.get("tag_name") or ""
+        if release.get("draft") or not (tag == FILES_TAG
+                                        or tag.startswith("engine-")):
+            continue
+        assets = {a.get("name"): a for a in release.get("assets") or ()
+                  if isinstance(a, dict)}
+        for name, asset in assets.items():
+            match = _ENGINE_ASSET_RE.fullmatch(name or "")
+            if not match or name + ".sha256" not in assets:
+                continue
+            rev = engine_arch.valid_rev(match.group(1))
+            if (not rev or rev.startswith("arm64ec")
+                    or rev == WINEGDK_ARM64_BUILD_REV):
+                continue
+            if tag != FILES_TAG and tag != "engine-" + rev:
+                continue
+            date = (asset.get("created_at") or release.get("published_at")
+                    or "")[:10]
+            if rev not in found or date > found[rev]:
+                found[rev] = date
+    pinned = _rev_order(WINEGDK_BUILD_REV)
+    return [{"rev": rev, "date": found[rev],
+             "pinned": rev == WINEGDK_BUILD_REV,
+             "newer": _rev_order(rev) > pinned}
+            for rev in sorted(found, key=_rev_order, reverse=True)]
+
+
+def _verify_engine_archive(path: Path, eng=None):
+    eng = eng or engine_for(engine_arch.X86_64)
+    expected = eng.archive_sha256.strip().lower()
     if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
         raise ValueError(
             "launcher has no valid SHA-256 pin for engine revision %s" %
-            WINEGDK_BUILD_REV)
+            (eng.build_rev or "(none)"))
     actual = sha256_file(path)
     if actual != expected:
         raise ValueError(
@@ -93,10 +181,11 @@ def _verify_engine_archive(path: Path):
             (expected, actual))
 
 
-def _wire_winegdk():
+def _wire_winegdk(eng=None):
     """Select the managed WineGDK engine and apply its runtime patches."""
+    eng = eng or engine_for(engine_arch.X86_64)
     s = load_settings()
-    s["proton"] = str(WINEGDK_OUT)
+    s["proton"] = str(eng.out)
     s["proton_tag"] = "winegdk"
     s["proton_source"] = "winegdk"
     # These fields mean "user-supplied engine" everywhere else.  Releases up
@@ -109,12 +198,14 @@ def _wire_winegdk():
     # combase/ntdll patching mutates the managed tree. Serialize it with engine
     # replacement and vkd3d activation so two launchers cannot patch a tree
     # while another process renames it.
+    # The ARM64EC engine has no x86-64 code to patch: patch_proton checks
+    # each DLL's machine and leaves ARM64/ARM64EC/ARM64X ones alone.
     with managed_engine_lock(PROTON_DIR):
-        patch_proton(WINEGDK_OUT, strict=False)
-    return WINEGDK_OUT
+        patch_proton(eng.out, strict=False)
+    return eng.out
 
 
-def _validate_engine_candidate(root: Path):
+def _validate_engine_candidate(root: Path, eng=None):
     """Reject an incomplete or mislabeled engine before touching the active one."""
     if not (root / "proton").is_file() or not (root / "files").is_dir():
         raise ValueError("archive has no complete Proton tree")
@@ -123,11 +214,13 @@ def _validate_engine_candidate(root: Path):
     # hash-pinned content manifest; it rejects revision, component or DLL-byte
     # mismatches before the active engine is touched.
     from .vkd3d import validate_engine_manifest
+    eng = eng or engine_for(engine_arch.X86_64)
     validate_engine_manifest(
-        root, WINEGDK_BUILD_REV, enforce_pins=True)
+        root, eng.build_rev, enforce_pins=eng.reviewed,
+        arch=eng.manifest_arch, reviewed=eng.reviewed)
 
 
-def _recover_interrupted_engine_swap_locked():
+def _recover_interrupted_engine_swap_locked(eng=None):
     """Recover a validated rollback left by a crash during atomic activation.
 
     The caller owns ``managed_engine_lock(PROTON_DIR)``.  A valid active engine
@@ -138,22 +231,24 @@ def _recover_interrupted_engine_swap_locked():
     downloaded and validated; diagnostic leftovers are preferable to deleting
     the only recoverable bytes while offline.
     """
-    backup = WINEGDK_OUT.with_name("." + WINEGDK_OUT.name + ".rollback")
+    eng = eng or engine_for(engine_arch.X86_64)
+    out = eng.out
+    backup = out.with_name("." + out.name + ".rollback")
     if not (backup.exists() or backup.is_symlink()):
         return
 
-    active_exists = WINEGDK_OUT.exists() or WINEGDK_OUT.is_symlink()
+    active_exists = out.exists() or out.is_symlink()
     active_valid = False
     backup_valid = False
     active_error = backup_error = None
     if active_exists:
         try:
-            _validate_engine_candidate(WINEGDK_OUT)
+            _validate_engine_candidate(out, eng)
             active_valid = True
         except Exception as exc:
             active_error = exc
     try:
-        _validate_engine_candidate(backup)
+        _validate_engine_candidate(backup, eng)
         backup_valid = True
     except Exception as exc:
         backup_error = exc
@@ -170,18 +265,18 @@ def _recover_interrupted_engine_swap_locked():
              (active_error or "missing", backup_error))
         return
 
-    displaced = WINEGDK_OUT.with_name(
-        "." + WINEGDK_OUT.name + ".interrupted-invalid")
+    displaced = out.with_name(
+        "." + out.name + ".interrupted-invalid")
     if displaced.exists() or displaced.is_symlink():
         remove_path(displaced)
     if active_exists:
-        WINEGDK_OUT.replace(displaced)
+        out.replace(displaced)
     try:
-        backup.replace(WINEGDK_OUT)
+        backup.replace(out)
     except Exception:
         if active_exists and (displaced.exists() or displaced.is_symlink()) \
-                and not (WINEGDK_OUT.exists() or WINEGDK_OUT.is_symlink()):
-            displaced.replace(WINEGDK_OUT)
+                and not (out.exists() or out.is_symlink()):
+            displaced.replace(out)
         raise
     else:
         if displaced.exists() or displaced.is_symlink():
@@ -192,30 +287,31 @@ def _recover_interrupted_engine_swap_locked():
                      "invalid interrupted tree: %s" % exc)
         warn("Recovered the verified game engine after an interrupted update.")
 
-def _activate_engine_locked(candidate: Path):
+def _activate_engine_locked(candidate: Path, eng=None):
     """Atomically activate a validated candidate while the stable lock is held."""
-    WINEGDK_OUT.parent.mkdir(parents=True, exist_ok=True)
-    backup = WINEGDK_OUT.with_name("." + WINEGDK_OUT.name + ".rollback")
+    out = (eng or engine_for(engine_arch.X86_64)).out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    backup = out.with_name("." + out.name + ".rollback")
 
     # Recover a previous interrupted swap before attempting another one.
     if backup.exists() or backup.is_symlink():
-        if not WINEGDK_OUT.exists():
-            backup.replace(WINEGDK_OUT)
+        if not out.exists():
+            backup.replace(out)
         else:
             remove_path(backup)
 
-    had_current = WINEGDK_OUT.exists() or WINEGDK_OUT.is_symlink()
+    had_current = out.exists() or out.is_symlink()
     if had_current:
-        WINEGDK_OUT.replace(backup)
+        out.replace(backup)
     try:
-        candidate.replace(WINEGDK_OUT)
+        candidate.replace(out)
     except Exception:
         # rename(2) is atomic on this filesystem.  Nevertheless remove a path
         # left by an exotic filesystem before putting the known-good tree back.
-        if WINEGDK_OUT.exists() or WINEGDK_OUT.is_symlink():
-            remove_path(WINEGDK_OUT)
+        if out.exists() or out.is_symlink():
+            remove_path(out)
         if had_current and (backup.exists() or backup.is_symlink()):
-            backup.replace(WINEGDK_OUT)
+            backup.replace(out)
         raise
     else:
         if backup.exists() or backup.is_symlink():
@@ -232,6 +328,10 @@ def _activate_engine_locked(candidate: Path):
 def _prune_stale_engine_archives(keep):
     """Drop the cached archives of every engine revision but ``keep``.
 
+    ``keep`` is one archive name or several: the current revision of each
+    engine (x86-64 and ARM64EC) stays, so switching between them on an ARM
+    computer does not throw away the other's download.
+
     Each revision is an ~860 MB download kept in the cache, and nothing ever
     removed one once the launcher pinned the next: a machine that followed
     native13 through native17 carried 3.4 GiB of archives no launcher would
@@ -241,9 +341,11 @@ def _prune_stale_engine_archives(keep):
     refuses its own engine. Only engine archives named for another revision
     go, partial downloads included.
     """
+    names = {keep} if isinstance(keep, str) else set(keep)
+    kept = names | {name + ".part" for name in names}
     removed = freed = 0
     for stale in CACHE.glob("GDK-Proton-xuser-*.tar.gz*"):
-        if stale.name in (keep, keep + ".part"):
+        if stale.name in kept:
             continue
         if not stale.name.endswith((".tar.gz", ".tar.gz.part")):
             continue
@@ -261,7 +363,12 @@ def _prune_stale_engine_archives(keep):
              f"({freed / 1024 ** 3:.1f} GiB).")
 
 
-def _install_prebuilt_winegdk(progress=None, force=False):
+# Engine revisions this process found missing from every address it is
+# published at (HTTP 404), as opposed to unreachable.
+_UNPUBLISHED_REVS = set()
+
+
+def _install_prebuilt_winegdk(progress=None, force=False, eng=None):
     """Install while holding the stable engine lock for the whole transaction.
 
     The download cache uses one ``.part`` filename per asset.  Keeping lookup,
@@ -269,19 +376,42 @@ def _install_prebuilt_winegdk(progress=None, force=False):
     prevents two launcher instances from deleting or renaming each other's
     partial archive during an engine update.
     """
+    eng = eng or engine_for(engine_arch.X86_64)
     with managed_engine_lock(PROTON_DIR):
-        _recover_interrupted_engine_swap_locked()
-        return _install_prebuilt_winegdk_locked(progress, force)
+        _recover_interrupted_engine_swap_locked(eng)
+        return _install_prebuilt_winegdk_locked(progress, force, eng)
 
 
-def _install_prebuilt_winegdk_locked(progress=None, force=False):
+def _current_archive_names():
+    """The archive of each engine revision this launcher pins, and of the
+    one chosen in Settings: going back to Automatic needs no download."""
+    return {eng.asset for eng in (engine_for(engine_arch.X86_64, False),
+                                  engine_for(engine_arch.X86_64),
+                                  engine_for(engine_arch.ARM64EC))
+            if eng.build_rev}
+
+
+def _published_sha256(sidecar: Path):
+    """The SHA-256 a ``.sha256`` sidecar gives (``sha256sum`` format)."""
+    try:
+        text = sidecar.read_text(encoding="ascii", errors="replace")
+    except OSError as exc:
+        raise ValueError(f"unreadable checksum file ({exc})") from exc
+    word = (text.split() or [""])[0].lower()
+    if len(word) != 64 or any(c not in "0123456789abcdef" for c in word):
+        raise ValueError("the published checksum file holds no SHA-256")
+    return word
+
+
+def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
     """Fetch + unpack a prebuilt GDK-Proton-xuser engine so end users never
     compile a full Wine. Downloads the asset from the deterministic release tag
     used by the engine publication workflow, or uses BOL_ENGINE_ARCHIVE for an
     explicit local archive.  The candidate is validated and transactionally
     activated.  False means no safe replacement was installed; callers may keep
     the current one."""
-    asset = f"GDK-Proton-xuser-{WINEGDK_BUILD_REV}.tar.gz"
+    eng = eng or engine_for(engine_arch.X86_64)
+    asset = eng.asset
     override = os.environ.get("BOL_ENGINE_ARCHIVE", "").strip()
     if not override:
         # Portable candidates are shipped beside their exact engine archive.
@@ -308,24 +438,54 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False):
             return False
         info(f"Using local game engine archive: {archive}")
     else:
-        # Engine releases have a stable tag/asset contract.  Addressing that
-        # contract directly avoids the generic release-list cache hiding an
-        # engine published shortly after the launcher metadata was cached.
-        url = (
-            f"https://github.com/{WINEGDK_PREBUILT_REPO}/releases/download/"
-            f"engine-{WINEGDK_BUILD_REV}/{asset}"
-        )
+        # An engine is addressed by its file name, in the launcher's file
+        # store and else in the release of its own it was published under
+        # before the store (engine-<rev>): no release list to page through,
+        # and none whose cache could hide an engine published since.
+        urls = (files_url(asset),
+                release_asset_url(f"engine-{eng.build_rev}", asset))
         archive = CACHE / asset
         if force:
             # A release asset may have been corrected under the same filename;
             # --force must not silently reinstall the stale cached bytes.
             remove_path(archive)
             remove_path(archive.with_suffix(archive.suffix + ".part"))
-        _prune_stale_engine_archives(asset)
-        if not archive.exists():
-            info("Downloading the game engine (prebuilt, one-time) …")
+        _prune_stale_engine_archives(_current_archive_names() | {asset})
+        if not eng.reviewed:
+            # A revision chosen in Settings has no pin here: its archive is
+            # checked against the SHA-256 published beside it, fetched anew
+            # each time from where the archive comes from.
+            sidecar = CACHE / (asset + ".sha256")
+            remove_path(sidecar)
             try:
-                download(url, archive, "Game engine", progress)
+                download_first([u + ".sha256" for u in urls], sidecar,
+                               "Game engine checksum", fetch=download)
+                eng = dataclasses.replace(
+                    eng, archive_sha256=_published_sha256(sidecar))
+            except AssetMissing as e:
+                warn(f"Game engine {eng.build_rev} is not published ({e}).")
+                _UNPUBLISHED_REVS.add(eng.build_rev)
+                return False
+            except Exception as e:
+                warn(f"Game engine checksum download failed ({e}).")
+                return False
+            finally:
+                remove_path(sidecar)
+        if not archive.exists():
+            info("Downloading the %s (prebuilt, one-time) …" %
+                 ("ARM game engine" if eng.arch == engine_arch.ARM64EC
+                  else "game engine %s" % eng.build_rev if not eng.reviewed
+                  else "game engine"))
+            try:
+                download_first(urls, archive, "Game engine",
+                               progress=progress, fetch=download)
+            except AssetMissing as e:
+                # Neither the store nor the engine's own release has it: it
+                # is not coming back by retrying, only with a launcher that
+                # pins an engine that is published (#400).
+                warn(f"Game engine download failed ({e}).")
+                _UNPUBLISHED_REVS.add(eng.build_rev)
+                return False
             except Exception as e:
                 warn(f"Game engine download failed ({e}).")
                 return False
@@ -334,7 +494,10 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False):
     PROTON_DIR.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=".xuser-dl-", dir=PROTON_DIR))
     try:
-        _verify_engine_archive(archive)
+        # An archive the player supplied for a revision they chose has no
+        # SHA-256 to be held to: its manifest is still checked below.
+        if eng.reviewed or not local_archive:
+            _verify_engine_archive(archive, eng)
         with tarfile.open(archive) as t:
             _extract_archive(t, tmp)
         root = tmp if (tmp / "proton").is_file() else next(
@@ -342,9 +505,9 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False):
              and (p / "proton").is_file()), None)
         if root is None:
             raise ValueError("archive has no Proton tree")
-        _validate_engine_candidate(root)
+        _validate_engine_candidate(root, eng)
         # The installer already owns the stable lock.
-        _activate_engine_locked(root)
+        _activate_engine_locked(root, eng)
     except Exception as e:
         warn(f"Prebuilt engine rejected ({e}) — keeping the installed engine.")
         if not local_archive:
@@ -358,57 +521,116 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False):
 
 def ensure_winegdk(force=False, progress=None):
     """Provide the WineGDK engine (XUser + request signing) and wire it in:
-    install only the reviewed, manifest-pinned compatibility archive."""
+    install the reviewed, manifest-pinned compatibility archive, or the
+    published revision the player chose in Settings instead.
+
+    Which engine follows bol.engine_arch: the x86-64 one everywhere, or the
+    experimental ARM64EC one on an ARM computer whose player chose it. When
+    that one cannot be had -- not published yet, refused, offline on first
+    use -- the x86-64 engine is installed or kept instead, never nothing.
+    A chosen x86-64 revision that cannot be had gives way to the pinned one
+    the same way, and says so.
+    """
+    settings = load_settings()
+    notice = engine_arch.fallback_notice(settings)
+    if notice:
+        warn(notice)
+    eng = active_engine(settings)
+    if eng.arch == engine_arch.ARM64EC:
+        wired = _ensure_engine(eng, force, progress, required=False)
+        if wired is not None:
+            return wired
+        warn("The ARM game engine could not be installed; using the x86-64 "
+             "engine this time.")
+        eng = engine_for(engine_arch.X86_64, settings=settings)
+    if not eng.reviewed:
+        info(f"Game engine chosen in Settings: {eng.build_rev} (instead of "
+             f"{WINEGDK_BUILD_REV}).")
+        wired = _ensure_engine(eng, force, progress, required=False)
+        if wired is not None:
+            return wired
+        why = ("it is not published"
+               if eng.build_rev in _UNPUBLISHED_REVS
+               else "it could not be installed")
+        warn(f"The game engine chosen in Settings ({eng.build_rev}) is not "
+             f"used: {why}. Playing with the recommended one "
+             f"({WINEGDK_BUILD_REV}) this time; choose Automatic in Settings "
+             "▸ Advanced ▸ Game engine to stop this message.")
+        eng = engine_for(engine_arch.X86_64, chosen=False)
+    return _ensure_engine(eng, force, progress)
+
+
+def _ensure_engine(eng, force=False, progress=None, required=True):
+    """Install or keep ``eng`` and wire it in; its directory, or None when
+    ``required`` is False and it could not be installed."""
     s = load_settings()
     installed_current = False
+    replaced = None
+    out = eng.out
+    rev = eng.build_rev
+    stamp_key = ("winegdk_arm64_built" if eng.arch == engine_arch.ARM64EC
+                 else "winegdk_built")
     # Inspect and recover the on-disk state under the same stable lock used by
     # activation.  Without this, a power loss after active→rollback but before
     # candidate→active made an offline launch report "no engine" even though a
     # complete, verified rollback was still present.
     with managed_engine_lock(PROTON_DIR):
-        _recover_interrupted_engine_swap_locked()
-        installed = (WINEGDK_OUT / "proton").is_file()
+        _recover_interrupted_engine_swap_locked(eng)
+        installed = (out / "proton").is_file()
         if installed:
             try:
                 # Settings are only a cache. Releases up to 1.2.9 could leave
                 # the setting and extracted tree on different revisions. The
                 # hash-pinned on-disk manifest is authoritative.
-                _validate_engine_candidate(WINEGDK_OUT)
+                _validate_engine_candidate(out, eng)
                 installed_current = True
             except Exception as exc:  # invalid candidates auto-heal
-                warn("Installed game engine needs replacement (%s)." % exc)
+                had = engine_arch.installed_rev(out)
+                if had and had != rev:
+                    # Another revision, not a damaged one: a launcher
+                    # update, or a switch to or from one chosen in Settings.
+                    replaced = had
+                else:
+                    warn("Installed game engine needs replacement (%s)." %
+                         exc)
     if not force and installed_current:
-        expected_stamp = "prebuilt:" + WINEGDK_BUILD_REV
-        if s.get("winegdk_built") != expected_stamp:
-            s["winegdk_built"] = expected_stamp
+        expected_stamp = "prebuilt:" + rev
+        if s.get(stamp_key) != expected_stamp:
+            s[stamp_key] = expected_stamp
             save_settings(s)
-        info(f"WineGDK engine ready ({WINEGDK_BUILD_REV}).")
-        return _wire_winegdk()
+        info(f"WineGDK engine ready ({rev}).")
+        return _wire_winegdk(eng)
     if installed:
-        info(f"Updating the game engine → {WINEGDK_BUILD_REV} …")
-    if _install_prebuilt_winegdk(progress, force=force):
+        info(f"Updating the game engine {replaced} → {rev} …" if replaced
+             else f"Updating the game engine → {rev} …")
+    if _install_prebuilt_winegdk(progress, force=force, eng=eng):
         s = load_settings()
-        s["winegdk_built"] = "prebuilt:" + WINEGDK_BUILD_REV
+        s[stamp_key] = "prebuilt:" + rev
         save_settings(s)
-        return _wire_winegdk()
+        return _wire_winegdk(eng)
     # An unavailable/invalid update must never destroy a working engine or fall
     # into the source builder, which historically removed the active tree before
     # compilation had succeeded.  Keep the old revision and retry next launch.
     if installed_current:
-        warn(f"Game engine {WINEGDK_BUILD_REV} is unavailable — keeping the "
+        warn(f"Game engine {rev} is unavailable — keeping the "
              "installed engine.")
-        return _wire_winegdk()
+        return _wire_winegdk(eng)
+    if not required:
+        return None
+    if rev in _UNPUBLISHED_REVS:
+        die("The game engine this version of BedrockOnLinux needs (%s) is "
+            "not published any more, so retrying will not download it. "
+            "Update BedrockOnLinux: install the newest version from "
+            "https://github.com/%s/releases over this one. Your worlds, "
+            "accounts and settings are kept." % (rev, WINEGDK_PREBUILT_REPO))
     if installed:
         die("Required game engine %s could not be installed. The previous "
             "engine was preserved but is incompatible with this launcher. "
             "Check network access and retry. AppImage/zipapp users can also "
             "keep %s beside the launcher; Flatpak and packaged-app users "
             "should retry Install / Update after connectivity is restored." %
-            (WINEGDK_BUILD_REV,
-             f"GDK-Proton-xuser-{WINEGDK_BUILD_REV}.tar.gz"))
+            (rev, eng.asset))
     die("No verified game-engine archive is available for %s. Connect to the "
         "network and retry. AppImage/zipapp users can also place %s beside "
         "the launcher; Flatpak and packaged-app users should retry Install / "
-        "Update after connectivity is restored." %
-        (WINEGDK_BUILD_REV,
-         f"GDK-Proton-xuser-{WINEGDK_BUILD_REV}.tar.gz"))
+        "Update after connectivity is restored." % (rev, eng.asset))

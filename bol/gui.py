@@ -3,9 +3,14 @@
 
 from __future__ import annotations
 
+import ctypes
+import gc
 import html
+from html.parser import HTMLParser
 import inspect
+import math
 import os
+import random
 import re
 import shutil
 import signal
@@ -15,40 +20,66 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import (
-    QObject, QPoint, QPointF, QSocketNotifier, Qt, QThread, QTimer, Signal,
-    Slot,
+    QEasingCurve, QObject, QPoint, QPointF, QRect, QSize, QSocketNotifier, Qt,
+    QThread, QTimer, QVariantAnimation, Signal, Slot, qInstallMessageHandler,
 )
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QPainter,
+    QPainterPath, QPen, QPixmap, QTextCursor,
+)
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
-    QHBoxLayout, QInputDialog, QLabel,
+    QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
+    QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTabWidget, QTextBrowser, QTextEdit,
-    QToolButton, QVBoxLayout, QWidget,
+    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
+    QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit,
+    QVBoxLayout, QWidget,
 )
 
-from .auth import NativeAuth, msa_logout, msa_signed_in, msa_gamertag
+from .auth import (
+    NativeAuth, cached_xbl_avatar, fetch_xbl_avatar, msa_gamertag, msa_logout,
+    msa_signed_in, msa_signed_out_by_update, msa_xuid,
+)
 from .config import (
-    GAMES, LOGS, PRETTY, VERSION, get_install_location, clear_install_location,
-    default_install_location, is_relocation_allowed,
+    APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, WINEGDK_BUILD_REV,
+    get_install_location, clear_install_location, default_install_location,
+    is_relocation_allowed,
 )
 from .relocation import migrate_data, paths_overlap, DIRS_TO_MOVE, FILES_TO_MOVE
 from .content import game_content_dir, import_content
 from .doctor import acknowledge_gpu_crash, gpu_crash_acknowledgement_status
-from .games import installed_builds, list_editions, list_versions, remove_build
-from .gamesetup import do_setup
-from . import betterrtx, gpus
-from .inject import run_injector
-from .launch import direct_launch_readiness, launch, single_window_session
+from .games import (installed_builds, installed_versions, list_editions,
+                    list_versions, remove_build)
+from .gamesetup import setup_or_join
+from . import artwork, betterrtx, discord, engine_arch, gpus, i18n
+from .i18n import tr
+from .branding import LINUX_SPLASHES, launcher_splashes
+from .inject import dll_settings_dir, run_injector
+from . import icons
+from .gui_installations import InstallationsPage
+from .gui_profiles import ProfilesPage
+from .launch import (direct_launch_readiness, launch, session_notice_title,
+                     single_window_session)
 from . import saves
+from .mc_style import (
+    McAvatarBadge, McChevron, McClickableBox, McHeaderTab, McIconToggleButton,
+    McPlayButton, McRailActionButton, McRailEditionButton, MinecraftStage,
+    OreHelpBadge, OreInputDialog, OreMessageBox, OreScrollArea, OreTabWidget,
+    _HoverAnimMixin, _lerp_color, enable_smooth_scroll, fade_in_widget,
+    load_minecraft_font, make_block_pixmap, make_chest_pixmap,
+    make_edition_fallback_pixmap, make_edition_mascot_pixmap,
+    make_instant_press, make_news_pixmap, make_settings_pixmap, ui_font,
+    wrap_ore_dialog,
+)
 from .navigation import ControllerNav
 from . import log, supervision
-from .log import BolError, _LEVELS, desktop_notify, warn
+from .log import BolError, Cancelled, _LEVELS, desktop_notify, is_fixable, warn
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
     create_profile, current_profile_info, current_profile_name, delete_profile,
@@ -57,7 +88,8 @@ from .profiles import (
     rename_profile, require_profile_shortcuts_supported,
     require_shortcuts_supported, write_play_shortcut, write_profile_shortcut,
 )
-from .update import check_for_update, self_update
+from . import feed, netpolicy, rollback
+from .update import check_for_update, describe_install, self_update
 from .util import load_settings, save_settings, format_display_version, mc_releases, gh_releases
 
 try:
@@ -110,6 +142,416 @@ def _guard_links(view):
     view.setOpenLinks(False)
     view.anchorClicked.connect(_open_web_link)
     return view
+
+
+#: Approximate visual lines rendered per batch in the What's New browser.
+CHANGELOG_LINES_PER_BATCH = 100
+
+
+def _strip_tags_text(fragment: str) -> str:
+    """Visible plain text of an HTML fragment, with entities decoded."""
+    if not fragment:
+        return ""
+    plain = re.sub(r"<[^>]+>", " ", fragment)
+    plain = html.unescape(plain).replace("\xa0", " ")
+    return " ".join(plain.split())
+
+
+def _estimate_html_lines(fragment: str, chars_per_line: int = 84) -> int:
+    """Estimate rendered visual lines for a single HTML block or list item."""
+    low = fragment.lower()
+    text = _strip_tags_text(fragment)
+    if not text:
+        return 1 if ("<hr" in low or "<br" in low) else 0
+    lines = max(1, (len(text) + chars_per_line - 1) // chars_per_line)
+    # Account for explicit <br> breaks and nested list items inside an <li>.
+    br_count = low.count("<br")
+    inner_li = max(0, low.count("<li") - 1)
+    lines += br_count + inner_li
+    if any(tag in low for tag in ("<h1", "<h2", "<h3", "<h4")):
+        lines += 1
+    return max(1, lines)
+
+
+class _ChangelogBlockSplitter(HTMLParser):
+    """Split arbitrary release-note HTML into balanced, splittable block chunks.
+
+    Each emitted chunk is a ``(kind, html_fragment, approx_lines)`` tuple where
+    ``kind`` is ``"block"``, ``"ul_li"`` or ``"ol_li"``. Splitting inside large
+    articles and long bullet lists lets the changelog browser cap initial
+    layout at ~100 lines and append subsequent batches on scroll without ever
+    stalling the UI thread.
+    """
+
+    _VOID_TAGS = frozenset({
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr",
+    })
+    _SKIP_CONTAINERS = frozenset({
+        "figure", "picture", "video", "iframe", "svg", "script", "style",
+    })
+    _SKIP_VOIDS = frozenset({"img", "source"})
+    _BLOCK_TAGS = frozenset({
+        "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table",
+    })
+    _WRAPPER_TAGS = frozenset({"div", "section", "article", "main", "header", "footer"})
+    _LIST_TAGS = frozenset({"ul", "ol"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.chunks: list[tuple[str, str, int]] = []
+        self._skip_depth = 0
+        self._list_stack: list[str] = []
+        self._li_depth = 0
+        self._block_tag: Optional[str] = None
+        self._block_depth = 0
+        self._buf: list[str] = []
+
+    def _flush_loose(self):
+        if not self._buf:
+            return
+        raw = "".join(self._buf).strip()
+        self._buf = []
+        if not _strip_tags_text(raw):
+            return
+        frag = f"<p>{raw}</p>"
+        self.chunks.append(("block", frag, _estimate_html_lines(frag)))
+
+    def _flush_block(self):
+        if self._block_tag is None:
+            self._flush_loose()
+            return
+        tag = self._block_tag
+        raw = "".join(self._buf).strip()
+        self._buf = []
+        self._block_tag = None
+        self._block_depth = 0
+        if not raw:
+            return
+        if not raw.lower().endswith(f"</{tag}>"):
+            raw = f"{raw}</{tag}>"
+        if _strip_tags_text(raw) or "<hr" in raw.lower():
+            self.chunks.append(("block", raw, _estimate_html_lines(raw)))
+
+    def _flush_li(self):
+        raw = "".join(self._buf).strip()
+        self._buf = []
+        self._li_depth = 0
+        if not raw:
+            return
+        if not raw.lower().endswith("</li>"):
+            raw = f"{raw}</li>"
+        if _strip_tags_text(raw):
+            kind = "ol_li" if (self._list_stack and self._list_stack[0] == "ol") else "ul_li"
+            self.chunks.append((kind, raw, _estimate_html_lines(raw)))
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        if self._skip_depth > 0:
+            if t not in self._VOID_TAGS:
+                self._skip_depth += 1
+            return
+        if t in self._SKIP_CONTAINERS:
+            self._skip_depth = 1
+            return
+        if t in self._SKIP_VOIDS:
+            return
+        raw = self.get_starttag_text() or f"<{t}>"
+        if t == "hr" and self._li_depth == 0 and self._block_tag is None:
+            self._flush_loose()
+            self.chunks.append(("block", "<hr>", 1))
+            return
+        if t in self._LIST_TAGS:
+            if self._li_depth == 0:
+                self._flush_block()
+                self._list_stack.append(t)
+            else:
+                self._list_stack.append(t)
+                self._buf.append(raw)
+            return
+        if t == "li":
+            if self._li_depth == 0:
+                self._flush_block()
+                self._li_depth = 1
+                self._buf = [raw]
+            else:
+                self._li_depth += 1
+                self._buf.append(raw)
+            return
+        if self._li_depth > 0:
+            self._buf.append(raw)
+            return
+        if t in self._BLOCK_TAGS:
+            if self._block_tag is None:
+                self._flush_loose()
+                self._block_tag = t
+                self._block_depth = 1
+                self._buf = [raw]
+            else:
+                if t == self._block_tag:
+                    self._block_depth += 1
+                self._buf.append(raw)
+            return
+        if t in self._WRAPPER_TAGS and self._block_tag is None:
+            self._flush_loose()
+            return
+        self._buf.append(raw)
+
+    def handle_startendtag(self, tag, attrs):
+        t = tag.lower()
+        if self._skip_depth > 0 or t in self._SKIP_VOIDS or t in self._SKIP_CONTAINERS:
+            return
+        if t == "hr" and self._li_depth == 0 and self._block_tag is None:
+            self._flush_loose()
+            self.chunks.append(("block", "<hr>", 1))
+            return
+        raw = self.get_starttag_text() or f"<{t}/>"
+        self._buf.append(raw)
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if self._skip_depth > 0:
+            if t not in self._VOID_TAGS:
+                self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if t in self._SKIP_VOIDS or t in self._VOID_TAGS:
+            return
+        if t == "li" and self._li_depth > 0:
+            self._buf.append("</li>")
+            self._li_depth -= 1
+            if self._li_depth == 0:
+                self._flush_li()
+            return
+        if t in self._LIST_TAGS:
+            if self._li_depth > 0:
+                self._buf.append(f"</{t}>")
+            if self._list_stack:
+                self._list_stack.pop()
+            return
+        if self._li_depth > 0:
+            self._buf.append(f"</{t}>")
+            return
+        if self._block_tag is not None and t == self._block_tag:
+            self._buf.append(f"</{t}>")
+            self._block_depth -= 1
+            if self._block_depth <= 0:
+                self._flush_block()
+            return
+        if t in self._WRAPPER_TAGS and self._block_tag is None:
+            self._flush_loose()
+            return
+        if self._buf:
+            self._buf.append(f"</{t}>")
+
+    def handle_data(self, data):
+        if self._skip_depth > 0:
+            return
+        self._buf.append(html.escape(data, quote=False))
+
+    def handle_entityref(self, name):
+        if self._skip_depth > 0:
+            return
+        self._buf.append(f"&{name};")
+
+    def handle_charref(self, name):
+        if self._skip_depth > 0:
+            return
+        self._buf.append(f"&#{name};")
+
+    def finish(self) -> list[tuple[str, str, int]]:
+        self.close()
+        if self._li_depth > 0:
+            self._flush_li()
+        elif self._block_tag is not None:
+            self._flush_block()
+        else:
+            self._flush_loose()
+        return self.chunks
+
+
+def _split_html_to_chunks(body_html: str) -> list[tuple[str, str, int]]:
+    if not body_html:
+        return []
+    splitter = _ChangelogBlockSplitter()
+    splitter.feed(body_html)
+    return splitter.finish()
+
+
+def _join_changelog_batch(batch: list[tuple[str, str, int]]) -> str:
+    """Assemble a slice of changelog chunks into valid HTML, coalescing
+    adjacent list items into a single <ul> or <ol>."""
+    out: list[str] = []
+    open_list: Optional[str] = None
+    for kind, frag, _lines in batch:
+        if kind == "ul_li":
+            if open_list != "ul":
+                if open_list:
+                    out.append(f"</{open_list}>")
+                out.append("<ul>")
+                open_list = "ul"
+            out.append(frag)
+        elif kind == "ol_li":
+            if open_list != "ol":
+                if open_list:
+                    out.append(f"</{open_list}>")
+                out.append("<ol>")
+                open_list = "ol"
+            out.append(frag)
+        else:
+            if open_list:
+                out.append(f"</{open_list}>")
+                open_list = None
+            out.append(frag)
+    if open_list:
+        out.append(f"</{open_list}>")
+    return "".join(out)
+
+
+class _PagedChangelogController:
+    """Lazy-scroll renderer for a QTextBrowser changelog view.
+
+    Renders at most ~``lines_per_batch`` (100) visual lines initially so opening
+    or switching to What's New never stalls Qt's QTextDocument layout, and
+    appends the next ~100 lines incrementally via QTextCursor.insertHtml when
+    the user scrolls near the bottom.
+    """
+
+    def __init__(self, view: QTextBrowser, css_fn: Callable[[], str],
+                 lines_per_batch: int = CHANGELOG_LINES_PER_BATCH):
+        self.view = view
+        self._css_fn = css_fn
+        self.lines_per_batch = max(20, int(lines_per_batch))
+        self._chunks: list[tuple[str, str, int]] = []
+        self._cursor_idx = 0
+        self._rendered = False
+        self._sentinel_pos: Optional[int] = None
+        self._loading_more = False
+        self._load_more_scheduled = False
+        bar = self.view.verticalScrollBar()
+        if bar is not None:
+            bar.valueChanged.connect(self._on_scroll)
+
+    def _apply_css(self):
+        doc = self.view.document()
+        if doc is not None:
+            doc.setDefaultStyleSheet(self._css_fn())
+
+    def set_message(self, body_html: str):
+        self._chunks = []
+        self._cursor_idx = 0
+        self._rendered = True
+        self._sentinel_pos = None
+        self._load_more_scheduled = False
+        self._apply_css()
+        self.view.setHtml(body_html)
+
+    def set_chunks(self, chunks: list[tuple[str, str, int]],
+                   empty_html: str = "<i class='empty'>No releases found.</i>",
+                   defer_if_hidden: bool = False):
+        self._chunks = list(chunks or [])
+        self._cursor_idx = 0
+        self._sentinel_pos = None
+        self._load_more_scheduled = False
+        self._empty_html = empty_html
+        if not self._chunks:
+            self.set_message(empty_html)
+            return
+        if defer_if_hidden and not self.view.isVisible():
+            self._rendered = False
+            return
+        self._render_initial()
+
+    def ensure_rendered(self):
+        if not self._rendered and self._chunks:
+            self._render_initial()
+
+    def _take_batch(self) -> list[tuple[str, str, int]]:
+        if self._cursor_idx >= len(self._chunks):
+            return []
+        batch: list[tuple[str, str, int]] = []
+        lines = 0
+        n = len(self._chunks)
+        while self._cursor_idx < n:
+            chunk = self._chunks[self._cursor_idx]
+            chunk_lines = max(1, chunk[2])
+            if batch and (lines + chunk_lines) > self.lines_per_batch:
+                break
+            batch.append(chunk)
+            lines += chunk_lines
+            self._cursor_idx += 1
+        return batch
+
+    @staticmethod
+    def _more_footer_html() -> str:
+        return (
+            f"<p class='load-more'>{html.escape(tr('Scroll down to load more…'))}</p>"
+        )
+
+    def _render_initial(self):
+        if not _alive(self.view):
+            return
+        self._rendered = True
+        self._cursor_idx = 0
+        self._sentinel_pos = None
+        batch = self._take_batch()
+        body = _join_changelog_batch(batch)
+        self._apply_css()
+        self.view.setHtml(body)
+        if self._cursor_idx < len(self._chunks):
+            cur = QTextCursor(self.view.document())
+            cur.movePosition(QTextCursor.MoveOperation.End)
+            self._sentinel_pos = cur.position()
+            cur.insertHtml(self._more_footer_html())
+        bar = self.view.verticalScrollBar()
+        if bar is not None:
+            bar.setValue(0)
+
+    def _on_scroll(self, value: int):
+        if (self._loading_more or self._load_more_scheduled
+                or not self._rendered
+                or self._cursor_idx >= len(self._chunks)):
+            return
+        bar = self.view.verticalScrollBar()
+        if bar is None or bar.maximum() <= 0:
+            return
+        if value >= bar.maximum() - 180:
+            self._load_more_scheduled = True
+            QTimer.singleShot(0, self._append_next_batch)
+
+    def _append_next_batch(self):
+        self._load_more_scheduled = False
+        if (not _alive(self.view) or self._loading_more
+                or self._cursor_idx >= len(self._chunks)):
+            return
+        self._loading_more = True
+        bar = self.view.verticalScrollBar()
+        old_val = bar.value() if bar is not None else 0
+        try:
+            batch = self._take_batch()
+            if not batch:
+                return
+            batch_html = _join_changelog_batch(batch)
+            doc = self.view.document()
+            cur = QTextCursor(doc)
+            if self._sentinel_pos is not None:
+                pos = min(self._sentinel_pos, max(0, doc.characterCount() - 1))
+                cur.setPosition(pos)
+                cur.movePosition(QTextCursor.MoveOperation.End,
+                                 QTextCursor.MoveMode.KeepAnchor)
+                cur.removeSelectedText()
+            else:
+                cur.movePosition(QTextCursor.MoveOperation.End)
+            cur.insertHtml(batch_html)
+            if self._cursor_idx < len(self._chunks):
+                cur.movePosition(QTextCursor.MoveOperation.End)
+                self._sentinel_pos = cur.position()
+                cur.insertHtml(self._more_footer_html())
+            else:
+                self._sentinel_pos = None
+        finally:
+            if bar is not None:
+                bar.setValue(old_val)
+            self._loading_more = False
 
 
 def _alive(widget) -> bool:
@@ -233,6 +675,57 @@ def _resolve_gui_display(environ=None, socket_dir=None, uid=None,
     return current
 
 
+def _desktop_file_name(environ=None, flatpak_info="/.flatpak-info") -> str:
+    """Desktop entry basename for Qt's Wayland app_id / desktop integration.
+
+    Flatpak ships ``io.github.wyze3306.BedrockOnLinux.desktop``; every other
+    packaging layout ships ``bedrock-on-linux.desktop``. Leaving
+    ``QGuiApplication.desktopFileName`` unset makes Qt fall back to
+    ``argv[0]`` (often ``python3``), breaking taskbar grouping and icons on
+    Wayland desktops such as GNOME.
+    """
+    source = os.environ if environ is None else environ
+    flatpak_id = str(source.get("FLATPAK_ID") or "").strip()
+    if flatpak_id:
+        return flatpak_id
+    if Path(flatpak_info).is_file():
+        return FLATPAK_APP_ID
+    return APP
+
+
+def _qt_argv(argv=None) -> list[str]:
+    """Build QApplication argv with ``PRETTY`` as argv[0].
+
+    On X11 Qt derives ``WM_CLASS`` from ``argv[0]`` during QApplication
+    construction; passing ``sys.argv`` directly leaves ``WM_CLASS`` as
+    ``python3`` or the script filename instead of ``BedrockOnLinux``, which
+    our desktop entries advertise in ``StartupWMClass``.
+    """
+    args = list(sys.argv if argv is None else argv)
+    return [PRETTY, *args[1:]]
+
+
+def _set_process_name(name: str = PRETTY) -> bool:
+    """Set the Linux process comm name (best-effort) so monitors show the app
+    name instead of ``python3``."""
+    if not sys.platform.startswith("linux"):
+        return False
+    raw = str(name or "").encode("utf-8")[:15]
+    if not raw:
+        return False
+    try:
+        libc = ctypes.CDLL(None)
+        prctl = libc.prctl
+        prctl.argtypes = (
+            ctypes.c_int, ctypes.c_char_p,
+            ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+        )
+        prctl.restype = ctypes.c_int
+        return prctl(15, raw, 0, 0, 0) == 0  # PR_SET_NAME
+    except Exception:
+        return False
+
+
 def icon_candidates(module_file=None):
     """Where data/icon.png can be, in the order to try.
 
@@ -267,201 +760,546 @@ def icon_candidates(module_file=None):
 # Theme
 # ======================================================================
 
+# Swatches offered by Settings -> Accent color (Ore's official hue set).
+ORE_ACCENT_PRESETS = (
+    "#3c8527",  # Ore green (release)
+    "#e3a832",  # Ore gold (preview)
+    "#c2352b",  # Ore red
+    "#4a90d9",  # Ore blue
+    "#8b5cf6",  # Ore purple
+    "#14b8a6",  # Ore teal
+)
+
+
+def _auto_accent_pixmap(size: int) -> QPixmap:
+    """The "follow game" swatch: pizza-cut wedges in the editions' accents."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    colours = ("#3c8527", "#e3a832", "#e07a1f", "#1ca7d6")
+    # Each wedge is a triangle: apex at the centre, base on one edge.
+    edges = (
+        (0, 0, size, 0),          # top
+        (size, 0, size, size),    # right
+        (size, size, 0, size),    # bottom
+        (0, size, 0, 0),          # left
+    )
+    c = size / 2
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    for hexv, (x1, y1, x2, y2) in zip(colours, edges):
+        path = QPainterPath()
+        path.moveTo(c, c)
+        path.lineTo(x1, y1)
+        path.lineTo(x2, y2)
+        path.closeSubpath()
+        p.fillPath(path, QColor(hexv))
+    p.end()
+    return pm
+
+
+def _chevron(color, up=False):
+    """A chevron for drop-downs, as a file Qt style sheets can point at.
+
+    Styling a combo box's drop-down takes its native arrow away, and a style
+    sheet only reads images from files. Written once per colour into the
+    cache; on any failure the arrow is simply missing, never the window.
+    """
+    from .config import CACHE  # noqa: PLC0415 - GUI-only helper
+    name = f"chevron-{'up' if up else 'down'}-{color.lstrip('#')}.svg"
+    path = CACHE / "ui" / name
+    points = "2,8 6,4 10,8" if up else "2,4 6,8 10,4"
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" '
+           'viewBox="0 0 12 12"><polyline points="' + points + '" fill="none" '
+           f'stroke="{color}" stroke-width="1.8" stroke-linecap="round" '
+           'stroke-linejoin="round"/></svg>')
+    try:
+        if not path.is_file() or path.read_text() != svg:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(svg)
+    except OSError:
+        return ""
+    return path.as_posix()
+
+
 @dataclass
 class Theme:
-    """Palette used to generate the app's QSS."""
+    """Minecraft Launcher / Ore-UI palette used to generate the app's QSS."""
     dark: bool = True
     beta: bool = False
+    edition: str = "release"
+    custom_accent: str | None = None
 
     def _pick(self, light, dark):
         return dark if self.dark else light
 
+    def _effective_edition(self) -> str:
+        ed = str(self.edition or "release").lower()
+        if self.beta and ed == "release":
+            return "preview"
+        return ed
+
+    @staticmethod
+    def _mix(a: QColor, b: QColor, t: float) -> str:
+        """``t`` of ``a`` over ``b``, as a hex string."""
+        return QColor(
+            round(a.red() * t + b.red() * (1 - t)),
+            round(a.green() * t + b.green() * (1 - t)),
+            round(a.blue() * t + b.blue() * (1 - t)),
+        ).name()
+
+    def _custom_accent_triplet(self) -> tuple[str, str, str] | None:
+        """(accent, accent_hov, accent_dim) derived from the user's hex, or
+        None when the setting is empty or not a colour."""
+        q = QColor(self.custom_accent or "")
+        if not q.isValid():
+            return None
+        ground = QColor(self.bg if self.dark else "#ffffff")
+        return (q.name(), q.lighter(112).name(),
+                self._mix(q, ground, 0.18 if self.dark else 0.15))
+
+    def _accent_triplet(self) -> tuple[str, str, str]:
+        """Return (accent, accent_hov, accent_dim) for the active edition."""
+        custom = self._custom_accent_triplet()
+        if custom is not None:
+            return custom
+        return self._edition_accent_triplet()
+
+    def _edition_accent_triplet(self) -> tuple[str, str, str]:
+        """(accent, accent_hov, accent_dim) of the active edition, ignoring
+        any user override."""
+        ed = self._effective_edition()
+        if ed == "preview":
+            return (self.gold, self.gold_hov, self.gold_dim)
+        if ed == "dungeons":
+            return (
+                self._pick("#c46212", "#e07a1f"),
+                self._pick("#ad540c", "#f59436"),
+                self._pick("#fae5d2", "#332011"),
+            )
+        if ed == "legends":
+            return (
+                self._pick("#1284ad", "#1ca7d6"),
+                self._pick("#0d7196", "#3cc2f0"),
+                self._pick("#d4eff7", "#122c36"),
+            )
+        if ed == "education":
+            return (
+                self._pick("#2b63c2", "#3f7de0"),
+                self._pick("#2152a8", "#5c96f2"),
+                self._pick("#dce8fa", "#17253b"),
+            )
+        if ed == "uwp":
+            return (
+                self._pick("#566d87", "#748ca8"),
+                self._pick("#475c73", "#8aa3bf"),
+                self._pick("#e0e7ef", "#222933"),
+            )
+        return (self.green, self.green_hov, self.green_dim)
+
     @property
-    def bg(self):        return self._pick("#eef1f6", "#0d0f14")
+    def bg(self):        return self._pick("#e6e6e6", "#181818")
     @property
-    def fg(self):         return self._pick("#12141a", "#eef1f6")
+    def fg(self):        return self._pick("#161616", "#f2f2f2")
     @property
-    def sub(self):        return self._pick("#5a6273", "#9198ab")
+    def sub(self):       return self._pick("#525252", "#b0b0b0")
     @property
-    def muted(self):      return self._pick("#8890a1", "#5a6273")
+    def muted(self):     return self._pick("#737373", "#7d7d7d")
     @property
-    def card(self):       return self._pick("#ffffff", "#161922")
+    def card(self):      return self._pick("#f5f5f5", "#242424")
     @property
-    def card2(self):      return self._pick("#e6e9f0", "#1d212c")
+    def card2(self):     return self._pick("#dedede", "#2e2e2e")
     @property
-    def card3(self):      return self._pick("#d6dae4", "#272c39")
+    def card3(self):     return self._pick("#cccccc", "#3a3a3a")
     @property
-    def border(self):     return self._pick("#cdd2de", "#2a2f3d")
+    def border(self):    return self._pick("#a8a8a8", "#444444")
     @property
-    def red(self):        return "#e0574a"
+    def rail_bg(self):   return self._pick("#dad7d2", "#312e2d")
     @property
-    def red_hov(self):    return "#c94b3f"
+    def rail_hov(self):  return self._pick("#e6e4e0", "#3e3a38")
     @property
-    def green(self):      return self._pick("#43a047", "#43a047")
+    def rail_sel(self):  return self._pick("#c4c1bc", "#22201f")
     @property
-    def green_hov(self):  return self._pick("#3b8e3f", "#4fc153")
+    def rail_div(self):  return self._pick("#8c8983", "#080808")
     @property
-    def green_dim(self):  return self._pick("#e6f4e6", "#1c2c1c")
+    def rail_hi(self):   return self._pick("#f5f4f0", "#4d4947")
     @property
-    def gold(self):       return self._pick("#d8a230", "#e3b34a")
+    def header_bg(self): return self._pick("#ededed", "#1a1a1a")
     @property
-    def gold_hov(self):   return self._pick("#c2912a", "#f3c35a")
+    def bar_bg(self):    return self._pick("#dedede", "#141414")
     @property
-    def gold_dim(self):   return self._pick("#fcf3e1", "#33291a")
+    def bar_box(self):   return self._pick("#ebebeb", "#202020")
     @property
-    def blue(self):       return "#4a90d9"
+    def red(self):       return "#d64237"
     @property
-    def accent(self):     return self.gold if self.beta else self.green
+    def red_hov(self):   return "#be342a"
     @property
-    def accent_hov(self): return self.gold_hov if self.beta else self.green_hov
+    def green(self):     return self._pick("#367d22", "#3c8527")
     @property
-    def accent_dim(self): return self.gold_dim if self.beta else self.green_dim
+    def green_hov(self): return self._pick("#2e6b1d", "#4ca032")
     @property
-    def console_bg(self): return self._pick("#f7f9fb", "#0a0c10")
+    def green_dim(self): return self._pick("#dfeedb", "#1e301a")
     @property
-    def console_fg(self): return self._pick("#2f9a5c", "#7fe0a0")
+    def gold(self):      return self._pick("#c28419", "#e3a832")
+    @property
+    def gold_hov(self):  return self._pick("#a87114", "#f2ba49")
+    @property
+    def gold_dim(self):  return self._pick("#f7ead0", "#332816")
+    @property
+    def blue(self):      return "#4a90d9"
+    @property
+    def accent(self):     return self._accent_triplet()[0]
+    @property
+    def accent_hov(self): return self._accent_triplet()[1]
+    @property
+    def accent_dim(self): return self._accent_triplet()[2]
+    @property
+    def console_bg(self): return self._pick("#f3f2ee", "#0e0e0d")
+    @property
+    def console_fg(self): return self._pick("#277a3c", "#6ed888")
 
     def qss(self) -> str:
         return f"""
         QWidget {{
             background: transparent;
             color: {self.fg};
-            font-family: -apple-system, "Segoe UI", "Inter", sans-serif;
+            font-family: "Noto Sans", "Segoe UI", "Inter", sans-serif;
             font-size: 13px;
         }}
         QMainWindow, #Root {{ background: {self.bg}; }}
+        #Sidebar {{
+            background: {self.rail_bg};
+            border-right: 2px solid {self.rail_div};
+        }}
+        #HeaderBar {{
+            background: {self.header_bg};
+            border-bottom: 2px solid {self.rail_div};
+        }}
+        #ActionBar {{
+            background: {self.bar_bg};
+            border-top: 2px solid {self.rail_div};
+            border-bottom: 1px solid {self.border};
+        }}
+        #SubPageWrap {{ background: {self.bg}; }}
         QDialog {{
             background: {self.bg};
-            border: 1px solid {self.border};
-            border-radius: 14px;
+            border: 2px solid {self.border};
+            border-radius: 0px;
         }}
         QDialog QFrame#Card {{
             background: {self.card};
             border: 1px solid {self.border};
-            border-radius: 16px;
+            border-radius: 0px;
         }}
         QFrame#Card {{
             background: {self.card};
             border: 1px solid {self.border};
-            border-radius: 18px;
+            border-radius: 0px;
+        }}
+        QFrame#FeaturedSection {{
+            background: transparent;
+            border: none;
+        }}
+        QFrame#PlayBar {{
+            background: {self._pick("#e0e0e0", "#1b1b1b")};
+            border: none;
+            border-top: 1px solid {self._pick("#b4b4b4", "#3c3c3c")};
+            border-radius: 0px;
+        }}
+        QFrame#FeaturedBand {{
+            background: {self._pick("#e6e6e6", "#1e1e1e")};
+            border: none;
+            border-top: 1px solid {self._pick("#ffffff", "#2c2c2c")};
+            border-radius: 0px;
+        }}
+        QFrame#ContentHeaderBand {{
+            background: {self._pick("#e8e8e8", "#1c1c1c")};
+            border: none;
+            border-bottom: 1px solid {self._pick("#bdbdbd", "#0e0e0e")};
+            border-radius: 0px;
+        }}
+        QFrame#OreDialogFrame {{
+            background: {self.bg};
+            border: 2px solid {self._pick("#888888", "#080808")};
+            border-radius: 0px;
+        }}
+        QFrame#OreDialogFooter {{
+            background: {self.bar_bg};
+            border: none;
+            border-top: 1px solid {self._pick("#bdbdbd", "#0c0c0c")};
+            border-radius: 0px;
         }}
         QFrame#CardFlat {{
             background: {self.card};
+            border: 1px solid {self._pick("#9e9e9e", "#0e0e0e")};
+            border-top: 1px solid {self._pick("#ffffff", "#3a3a3a")};
+            border-radius: 0px;
+        }}
+        QFrame#Pill, QFrame#PillOnCard {{
+            background: {self.card2};
             border: 1px solid {self.border};
-            border-radius: 14px;
+            border-radius: 0px;
         }}
-        QFrame#Pill {{
-            background: {self.card2};
-            border-radius: 14px;
-        }}
-        QFrame#PillOnCard {{
-            background: {self.card2};
-            border-radius: 12px;
-        }}
-        QLabel#Title {{ font-size: 16px; font-weight: 700; }}
+        QLabel#Title {{ font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }}
         QLabel#Sub {{ color: {self.sub}; }}
         QLabel#Muted {{ color: {self.muted}; font-size: 11px; }}
         QLabel#Hero {{ font-size: 26px; font-weight: 700; }}
-        QLabel#Chip {{
-            color: {self.accent};
-            background: {self.accent_dim};
-            border-radius: 9px;
-            padding: 4px 12px;
+        QLabel#EditionHeader {{
+            color: {self.fg};
+            font-size: 11px;
             font-weight: 700;
+            letter-spacing: 0.6px;
+        }}
+        QFrame#ProfileCard {{
+            background: {self.card};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+        }}
+        QFrame#ProfileCard[active="true"] {{ border: 1px solid {self.accent}; }}
+        QFrame#InstanceRow {{
+            background: {self.card};
+            border: 1px solid {self.border};
+            border-left: 3px solid {self.green};
+            border-radius: 0px;
+        }}
+        QFrame#EmptyHint {{
+            background: transparent;
+            border: 1px dashed {self.card3};
+            border-radius: 0px;
+        }}
+        QLabel#HintTitle {{ font-weight: 700; }}
+        QLabel#ProfileName {{ font-size: 15px; font-weight: 700; }}
+        QLabel#SectionTitle {{
+            color: {self.sub}; font-size: 11px; font-weight: 700; letter-spacing: 0.6px;
+        }}
+        QLabel#Warn {{ color: {self.red}; padding: 0px 4px 4px 4px; }}
+        QLabel#Badge {{
+            color: {self.sub};
+            background: {self.card2};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 700;
+        }}
+        QLabel#Badge[tone="accent"] {{
+            color: {self.accent}; background: {self.accent_dim}; border-color: {self.accent};
+        }}
+        QLabel#Badge[tone="live"] {{
+            color: {self.green}; background: {self.green_dim}; border-color: {self.green};
+        }}
+        QPushButton#MoreBtn {{ padding: 6px 9px; }}
+        QPushButton#DangerGhost {{
+            background: {self.card2}; border: 1px solid {self.border}; color: {self.red}; font-weight: 600;
+        }}
+        QPushButton#DangerGhost:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
+        QPushButton#DangerGhost:disabled {{ color: {self.muted}; background: {self.card2}; }}
+        QLabel#Chip {{
+            color: #f2f2f2;
+            background: rgba(14, 14, 14, 215);
+            border: 1px solid {self.accent};
+            border-radius: 0px;
+            padding: 3px 10px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
         }}
         QPushButton {{
-            border: none;
-            border-radius: 10px;
-            padding: 6px 14px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 4px 12px;
             background: {self.card2};
             color: {self.fg};
+            font-weight: 600;
         }}
-        QPushButton:hover {{ background: {self.card3}; }}
-        QPushButton#Play {{
-            background: {self.accent};
-            color: white;
-            font-weight: 700;
-            font-size: 15px;
-            border-radius: 12px;
-        }}
-        QPushButton#Play:hover {{ background: {self.accent_hov}; }}
-        QPushButton#Kill {{
-            background: {self.red};
-            color: white;
-            font-weight: 700;
-            font-size: 15px;
-            border-radius: 12px;
-        }}
-        QPushButton#Kill:hover {{ background: {self.red_hov}; }}
+        QPushButton:hover {{ background: {self.card3}; border-color: {self.sub}; }}
         QPushButton#Primary {{
             background: {self.accent};
+            border: 1px solid #0a0a0a;
+            border-bottom: 3px solid {self._pick("#1d4a11", "#1e4d12") if not self.beta else "#7a4b0b"};
             color: white;
             font-weight: 700;
         }}
         QPushButton#Primary:hover {{ background: {self.accent_hov}; }}
-        QPushButton#Danger {{ background: {self.red}; color: white; }}
+        QPushButton#Primary:disabled {{ background: {self.card3}; border-color: {self.border}; color: {self.muted}; }}
+        QPushButton#Ghost:disabled, QPushButton#GhostSmall:disabled,
+        QPushButton#DangerSmall:disabled {{ color: {self.muted}; }}
+        QPushButton#Danger {{
+            background: {self.red};
+            border: 1px solid #0a0a0a;
+            border-bottom: 3px solid #781b15;
+            color: white;
+            font-weight: 700;
+        }}
         QPushButton#Danger:hover {{ background: {self.red_hov}; }}
-        QPushButton#Ghost {{ background: transparent; color: {self.sub}; }}
-        QPushButton#Ghost:hover {{ background: {self.card2}; color: {self.fg}; }}
-        QPushButton#GhostSmall {{ background: transparent; color: {self.sub}; font-size: 11px; padding: 4px 8px; }}
-        QPushButton#GhostSmall:hover {{ background: {self.card2}; color: {self.fg}; }}
-        QPushButton#DangerSmall {{ background: {self.card2}; color: {self.red}; font-size: 11px; padding: 4px 8px; border-radius: 10px; }}
-        QPushButton#DangerSmall:hover {{ background: {self.red}; color: white; }}
+        QPushButton#Ghost {{
+            background: {self.card2};
+            border: 1px solid {self.border};
+            color: {self.fg};
+            font-weight: 600;
+        }}
+        QPushButton#Ghost:hover {{ background: {self.card3}; border-color: {self.sub}; }}
+        QPushButton#GhostSmall {{
+            background: transparent;
+            border: 1px solid transparent;
+            color: {self.sub};
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 8px;
+        }}
+        QPushButton#GhostSmall:hover {{
+            background: {self.card2};
+            border: 1px solid {self.border};
+            color: {self.fg};
+        }}
+        QPushButton#EditionRow {{ background: transparent; border: none; border-radius: 0px; padding: 0px; }}
+        QPushButton#EditionRow:hover {{ background: {self.card2}; }}
+        QPushButton#EditionRow:checked {{ background: {self.accent_dim}; }}
+        QFrame#Page {{ background: transparent; border: none; }}
+        QPushButton#FoldBtn {{
+            background: transparent; border: none; color: {self.muted};
+            padding: 0px; font-size: 16px; font-weight: 700;
+        }}
+        QPushButton#FoldBtn:hover {{ background: {self.card2}; color: {self.fg}; }}
+        QPushButton#FoldBtn:disabled {{ color: {self.card3}; }}
+        QPushButton#DangerSmall {{
+            background: {self.card2}; border: 1px solid {self.border};
+            color: {self.red}; font-size: 11px; padding: 4px 8px; border-radius: 0px;
+        }}
+        QPushButton#DangerSmall:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
         QPushButton#IconBtn {{
             background: {self.card2};
-            border-radius: 8px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 0px;
+            font-size: 15px;
         }}
         QPushButton#IconBtn:hover {{ background: {self.card3}; }}
         QPushButton#ToolRow {{
             background: {self.card2};
-            border-radius: 10px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
             padding: 10px 14px;
             text-align: left;
             font-size: 13px;
             font-weight: 600;
         }}
-        QPushButton#ToolRow:hover {{ background: {self.card3}; }}
+        QPushButton#ToolRow:hover {{ background: {self.card3}; border-color: {self.accent}; }}
         QPushButton#ToolRowDanger {{
             background: {self.card2};
+            border: 1px solid {self.border};
             color: {self.red};
-            border-radius: 10px;
+            border-radius: 0px;
             padding: 10px 14px;
             text-align: left;
             font-size: 13px;
             font-weight: 600;
         }}
-        QPushButton#ToolRowDanger:hover {{ background: {self.red}; color: white; }}
+        QPushButton#ToolRowDanger:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
+        QFrame#Rail {{
+            background: {self.rail_bg};
+            border-right: 2px solid {self.rail_div};
+        }}
+        QLabel#PageTitle {{ font-size: 18px; font-weight: 700; }}
+        QLabel#Brand {{ font-size: 14px; font-weight: 800; }}
+        QFrame#Tile {{
+            background: {self.card};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+        }}
+        QFrame#Tile:hover {{ background: {self.card2}; border-color: {self.accent}; }}
         QPushButton#Toggle {{
-            background: transparent;
+            background: {self.card2};
+            border: 1px solid {self.border};
             color: {self.sub};
-            border-radius: 8px;
+            border-radius: 0px;
+            padding: 4px 12px;
             font-weight: 700;
         }}
+        QPushButton#Toggle:hover {{ background: {self.card3}; color: {self.fg}; }}
         QPushButton#Toggle:checked {{
-            background: {self.accent_dim};
-            color: {self.accent};
+            background: {self.accent};
+            border: 1px solid #0a0a0a;
+            color: white;
         }}
         QLineEdit, QPlainTextEdit {{
             background: {self.card2};
-            border: 1px solid transparent;
-            border-radius: 10px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
             padding: 6px 10px;
             selection-background-color: {self.accent};
         }}
         QLineEdit:focus {{ border: 1px solid {self.accent}; }}
-        QListWidget {{
+        QComboBox, QSpinBox {{
             background: {self.card2};
+            color: {self.fg};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 5px 30px 5px 12px;
+            min-height: 20px;
+        }}
+        QSpinBox {{ padding-right: 22px; }}
+        QComboBox:hover, QSpinBox:hover {{
+            background: {self.card3};
+            border: 1px solid {self.sub};
+        }}
+        QComboBox:focus, QSpinBox:focus, QComboBox:on {{
+            border: 1px solid {self.accent};
+        }}
+        QComboBox:disabled, QSpinBox:disabled {{ color: {self.muted}; }}
+        QComboBox::drop-down {{
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
+            width: 26px;
             border: none;
-            border-radius: 8px;
+            background: transparent;
+        }}
+        QComboBox::down-arrow {{
+            image: url("{_chevron(self.sub)}");
+            width: 12px; height: 12px;
+        }}
+        QComboBox::down-arrow:on {{ image: url("{_chevron(self.accent, up=True)}"); }}
+        QSpinBox::up-button, QSpinBox::down-button {{
+            subcontrol-origin: border;
+            width: 20px;
+            border: none;
+            background: transparent;
+        }}
+        QSpinBox::up-button {{ subcontrol-position: top right; }}
+        QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+        QSpinBox::up-arrow {{
+            image: url("{_chevron(self.sub, up=True)}"); width: 9px; height: 9px;
+        }}
+        QSpinBox::down-arrow {{
+            image: url("{_chevron(self.sub)}"); width: 9px; height: 9px;
+        }}
+        QComboBox QAbstractItemView {{
+            padding: 4px;
+            border-radius: 0px;
+        }}
+        QComboBox QAbstractItemView::item {{
+            min-height: 26px;
+            padding: 2px 10px;
+            border-radius: 0px;
+        }}
+        QComboBox QAbstractItemView::item:selected,
+        QComboBox QAbstractItemView::item:hover {{
+            background: {self.accent_dim};
+            color: {self.accent};
+        }}
+        QListWidget {{
+            background: {self.card};
+            border: 1px solid {self.border};
+            border-radius: 0px;
             outline: none;
         }}
         QListWidget::item {{
-            padding: 6px 10px;
-            border-radius: 6px;
+            padding: 7px 10px;
+            border-radius: 0px;
         }}
         QListWidget::item:selected {{
             background: {self.accent_dim};
-            color: {self.accent};
+            color: {self._pick(self.fg, "#ffffff")};
+            border-left: 3px solid {self.accent};
         }}
         QListWidget::item:hover {{ background: {self.card3}; }}
         /* A combo box's list, a context menu and a tooltip are windows of
@@ -472,80 +1310,116 @@ class Theme:
             background: {self.card};
             color: {self.fg};
             border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 0px;
             outline: none;
             selection-background-color: {self.accent_dim};
             selection-color: {self.accent};
         }}
-        QMenu::item {{ padding: 5px 18px; background: transparent; }}
+        QMenu::item {{ padding: 7px 16px; background: transparent; }}
+        QMenu::separator {{ height: 1px; background: {self.border}; margin: 0px; }}
         QMenu::item:selected {{ background: {self.accent_dim}; color: {self.accent}; }}
         QMenu::item:disabled {{ color: {self.muted}; }}
         QToolTip {{
-            background: {self.card};
+            background: {self._pick("#f4f4f4", "#1f1f1f")};
             color: {self.fg};
-            border: 1px solid {self.border};
-            padding: 3px 5px;
+            border: 1px solid {self._pick("#888888", "#0a0a0a")};
+            border-radius: 0px;
+            padding: 8px 10px;
         }}
         QProgressBar {{
             background: {self.card2};
-            border-radius: 4px;
-            height: 8px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            height: 6px;
             text-align: center;
             color: transparent;
         }}
-        QProgressBar::chunk {{ background: {self.accent}; border-radius: 4px; }}
+        QProgressBar::chunk {{ background: {self.accent}; border-radius: 0px; }}
         QTabWidget::pane {{
             border: none;
-            background: {self.bg};
-            border-radius: 12px;
-            top: 4px;
+            border-top: 1px solid {self.border};
+            background: transparent;
+            top: 0px;
+        }}
+        QTabWidget#StandaloneTabs::tab-bar {{
+            left: 24px;
+        }}
+        QTabWidget#StandaloneTabs QTabBar::tab {{
+            padding: 10px 16px;
         }}
         QTabBar {{ background: transparent; }}
         QTabBar::tab {{
-            background: {self.card2};
+            background: transparent;
             color: {self.sub};
             padding: 8px 18px;
-            border-radius: 8px;
-            margin: 4px 3px 4px 0px;
-            font-weight: 600;
+            border: none;
+            border-bottom: 3px solid transparent;
+            margin: 0px 4px 0px 0px;
+            font-weight: 700;
         }}
-        QTabBar::tab:hover {{ background: {self.card3}; color: {self.fg}; }}
-        QTabBar::tab:selected {{ background: {self.accent}; color: white; }}
+        QTabBar::tab:hover {{ color: {self.fg}; background: {self.card2}; }}
+        QTabBar::tab:selected {{ color: {self.fg}; border-bottom: 3px solid {self.accent}; }}
+        QTabWidget[oreAnim="true"] QTabBar::tab {{ margin: 0px; }}
+        QTabWidget[oreAnim="true"] QTabBar::tab:selected {{ border-bottom: 3px solid transparent; }}
         QScrollArea, QScrollArea > QWidget > QWidget {{ border: none; background: transparent; }}
         QScrollBar:vertical {{ width: 10px; background: transparent; }}
         QScrollBar::handle:vertical {{
-            background: {self.card3}; border-radius: 5px; min-height: 24px;
+            background: {self.card3}; border-radius: 0px; min-height: 24px;
         }}
         QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
-        QTextBrowser {{
+        QSlider::groove:horizontal {{
+            height: 6px;
             background: {self.card2};
-            border-radius: 12px;
-            border: none;
-        }}
-        QMessageBox {{ background: {self.card}; }}
-        /* Qt draws a message box's checkbox with the platform style, which on
-           a dark palette comes out as an unlit square nobody can see they are
-           allowed to tick. */
-        QMessageBox QCheckBox {{ color: {self.sub}; }}
-        QMessageBox QCheckBox::indicator {{
-            width: 14px; height: 14px;
             border: 1px solid {self.border};
-            border-radius: 4px;
+            border-radius: 0px;
+        }}
+        QSlider::sub-page:horizontal {{
+            background: {self.accent};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+        }}
+        QSlider::handle:horizontal {{
+            width: 14px;
+            height: 16px;
+            margin: -6px 0px;
+            background: {self.fg};
+            border: 1px solid #0a0a0a;
+            border-radius: 0px;
+        }}
+        QSlider::handle:horizontal:hover {{ background: #ffffff; }}
+        QTextBrowser {{
+            background: {self.card};
+            border: 1px solid {self.border};
+            border-radius: 0px;
+            padding: 8px;
+        }}
+        QCheckBox {{ color: {self.sub}; spacing: 8px; }}
+        QCheckBox::indicator {{
+            width: 15px; height: 15px;
+            border: 1px solid {self.border};
+            border-radius: 0px;
             background: {self.card2};
         }}
-        QMessageBox QCheckBox::indicator:checked {{
+        QCheckBox::indicator:checked {{
             background: {self.accent};
             border-color: {self.accent};
+        }}
+        #ActivityLog {{
+            background: {self.bar_bg};
+            border-top: 1px solid {self.border};
         }}
         #ActivityLog QTextEdit {{
             background: {self.console_bg};
             color: {self.console_fg};
+            border: 1px solid {self.border};
             font-family: monospace;
-            border-radius: 12px;
+            border-radius: 0px;
         }}
         #Popup {{
-            background: {self.card2};
-            border: 1px solid {self.border};
-            border-radius: 12px;
+            background: {self.card};
+            border: 2px solid {self.border};
+            border-radius: 0px;
         }}
         """
 
@@ -573,7 +1447,7 @@ def _park_worker(worker) -> None:
     worker.finished.connect(lambda: _release_worker(worker))
     # finished() may already have fired between the caller's isRunning()
     # check and this connect, in which case nothing would drop it again.
-    if not worker.isRunning():
+    if not worker.isRunning() and worker.isFinished():
         _release_worker(worker)
 
 
@@ -654,6 +1528,9 @@ class AuthBridge(QObject):
     online = Signal()
     refreshed = Signal()
     refused = Signal()
+    unreachable = Signal(str)
+    window = Signal()
+    failed = Signal(str)
 
 
 # ======================================================================
@@ -679,26 +1556,568 @@ def btn(text, cmd=None, kind="ghost", w=None, h=32, tip=None, parent=None) -> QP
     return b
 
 
-class SettingComboBox(QComboBox):
-    """A drop-down that a wheel turn on the way past leaves alone (#363).
+class ChoiceCard(QFrame):
+    """One answer of a choice dialog: a title over a line of help, picked
+    by a click, Space or Enter. Shown lit when it is the current pick."""
 
-    The Settings tabs scroll, and Qt hands a wheel turn to whichever combo
-    box is under the pointer, focused or not, as a new choice. The graphics
-    card choice is saved on every change, so scrolling the Advanced tab could
-    move the game onto the processor's iGPU without anyone seeing it happen,
-    and the next PLAY crawled. Unfocused, the turn goes to the page, which is
-    what the player meant; clicked or tabbed into, the wheel works as before.
+    picked = Signal()
+
+    def __init__(self, title, help_text, badge=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ChoiceCard")
+        self.setProperty("checked", False)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(16, 12, 16, 14)
+        v.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.title = QLabel(title)
+        self.title.setObjectName("ChoiceTitle")
+        head.addWidget(self.title)
+        if badge:
+            tag = QLabel(badge)
+            tag.setObjectName("ChoiceBadge")
+            head.addWidget(tag)
+        head.addStretch(1)
+        v.addLayout(head)
+        self.help = QLabel(help_text)
+        self.help.setObjectName("Sub")
+        self.help.setWordWrap(True)
+        v.addWidget(self.help)
+        for label in self.findChildren(QLabel):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def setChecked(self, on):
+        self.setProperty("checked", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def isChecked(self):
+        return bool(self.property("checked"))
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(
+                event.position().toPoint()):
+            self.picked.emit()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.picked.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class NetworkChoiceDialog(QDialog):
+    """First run: what the launcher contacts and how updates are checked.
+
+    Nothing is fetched while it is open. ``chosen`` carries the mode the
+    player confirmed; closing it without one only emits ``rejected``.
+    """
+
+    chosen = Signal(str)
+    ORDER = ("auto", "ask", "off")
+
+    def __init__(self, parent, theme):
+        super().__init__(parent)
+        self.setObjectName("Root")
+        self.setModal(True)
+        self.setFixedWidth(560)
+        self.mode = "auto"
+
+        _frame, _tb, outer = wrap_ore_dialog(
+            self, f"{PRETTY}: updates", theme
+        )
+        self.setStyleSheet(theme.qss() + f"""
+            QFrame#ChoiceCard {{
+                background: {theme.card};
+                border: 1px solid {theme.border};
+                border-radius: 0px;
+            }}
+            QFrame#ChoiceCard:hover {{ background: {theme.card2}; }}
+            QFrame#ChoiceCard:focus {{ border: 1px solid {theme.sub}; }}
+            QFrame#ChoiceCard[checked="true"] {{
+                background: {theme.accent_dim};
+                border: 2px solid {theme.accent};
+            }}
+            QLabel#ChoiceTitle {{ font-size: 14px; font-weight: 700; }}
+            QLabel#ChoiceBadge {{
+                background: {theme.accent}; color: white;
+                font-size: 10px; font-weight: 700;
+                padding: 2px 8px; border-radius: 0px;
+            }}
+            QLabel#Privacy {{
+                background: {theme.card2}; border-radius: 0px;
+                padding: 10px 12px; color: {theme.sub};
+            }}
+        """)
+
+        title = QLabel(f"How should {PRETTY} go online?")
+        title.setObjectName("Title")
+        title.setStyleSheet("font-size: 19px;")
+        title.setWordWrap(True)
+        outer.addWidget(title)
+
+        fetched = ("So far only the Qt interface was downloaded (from "
+                   "files.pythonhosted.org)."
+                   if os.environ.get("BOL_BOOTSTRAP_FETCHED")
+                   else "Nothing has been contacted yet.")
+        intro = QLabel(
+            f"{fetched} The launcher can check GitHub for its own updates "
+            "and for a small signed data file of fixes (new Minecraft "
+            "builds, incident notices). Installing Minecraft and signing in "
+            "reach Microsoft and GitHub only when you use them.")
+        intro.setObjectName("Sub")
+        intro.setWordWrap(True)
+        intro.setTextFormat(Qt.PlainText)
+        outer.addWidget(intro)
+        outer.addSpacing(4)
+
+        self.cards = {}
+        # Wrapped labels in a fixed-width dialog get no height-for-width
+        # pass: give each help line the height its known width needs.
+        help_width = 560 - 2 * 26 - 2 * 16 - 4
+        for key in self.ORDER:
+            card = ChoiceCard(netpolicy.MODE_LABELS[key],
+                              netpolicy.MODE_HELP[key],
+                              badge="Recommended" if key == "auto" else None)
+            card.help.setMinimumHeight(card.help.heightForWidth(help_width))
+            card.picked.connect(lambda k=key: self._pick(k))
+            self.cards[key] = card
+            outer.addWidget(card)
+        self._pick("auto")
+
+        privacy = QLabel(netpolicy.NO_TELEMETRY)
+        privacy.setObjectName("Privacy")
+        privacy.setWordWrap(True)
+        outer.addSpacing(2)
+        outer.addWidget(privacy)
+
+        self.disclosure = QLabel(netpolicy.disclosure_html())
+        self.disclosure.setObjectName("Sub")
+        self.disclosure.setWordWrap(True)
+        self.disclosure.setTextFormat(Qt.RichText)
+        self.disclosure.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.disclosure_box = enable_smooth_scroll(QScrollArea())
+        self.disclosure_box.setWidgetResizable(True)
+        self.disclosure_box.setFrameShape(QFrame.NoFrame)
+        self.disclosure_box.setWidget(self.disclosure)
+        self.disclosure_box.setFixedHeight(200)
+        self.disclosure_box.hide()
+        outer.addWidget(self.disclosure_box)
+
+        outer.addSpacing(6)
+        foot = QHBoxLayout()
+        self.details_btn = btn("What is contacted…", self._toggle_details,
+                               kind="flat", h=36)
+        foot.addWidget(self.details_btn)
+        foot.addStretch(1)
+        self.continue_btn = btn("Continue", self._confirm, kind="primary",
+                                w=130, h=36)
+        self.continue_btn.setDefault(True)
+        foot.addWidget(self.continue_btn)
+        outer.addLayout(foot)
+
+    def _pick(self, mode):
+        self.mode = mode
+        for key, card in self.cards.items():
+            card.setChecked(key == mode)
+
+    def _toggle_details(self):
+        showing = not self.disclosure_box.isVisible()
+        self.disclosure_box.setVisible(showing)
+        self.details_btn.setText("Hide the list" if showing
+                                 else "What is contacted…")
+        self._fit()
+
+    def _fit(self):
+        layout = self.layout()
+        layout.activate()
+        self.setFixedHeight(layout.totalHeightForWidth(self.width()))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit()
+
+    def _confirm(self):
+        mode = self.mode
+        self.accept()
+        self.chosen.emit(mode)
+
+
+class _OreComboItemDelegate(QStyledItemDelegate):
+    """Crisp 0px Ore-UI dropdown row with left accent bar and active checkmark."""
+
+    def __init__(self, popup: "_OreComboPopup", parent=None):
+        super().__init__(parent)
+        self._popup = popup
+
+    def sizeHint(self, _option, _index):
+        return QSize(160, 34)
+
+    def paint(self, p: QPainter, option, index):
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        r = option.rect
+        t = self._popup._theme()
+        dark = getattr(t, "dark", True)
+        accent = QColor(getattr(t, "accent", "#3c8527"))
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        row = index.row()
+        is_current = (row == self._popup._current_index)
+        is_focused = bool(option.state & QStyle.State_Selected)
+
+        if is_focused:
+            bg = QColor("#3a3c3f" if dark else "#dcdcdc")
+        elif hovered:
+            bg = QColor("#353638" if dark else "#e4e4e4")
+        elif is_current:
+            bg = QColor("#2c2d2e" if dark else "#e8e8e8")
+        else:
+            bg = QColor("#242424" if dark else "#f5f5f5")
+        p.fillRect(r, bg)
+
+        # Subtle horizontal divider between stacked items
+        if row > 0:
+            p.fillRect(r.left(), r.top(), r.width(), 1,
+                       QColor("#171718" if dark else "#c4c4c4"))
+
+        # Active selection: crisp 3px left Ore accent bar
+        if is_current:
+            p.fillRect(r.left(), r.top(), 3, r.height(), accent)
+        elif hovered or is_focused:
+            p.fillRect(r.left(), r.top(), 3, r.height(),
+                       QColor("#ffffff" if dark else "#1e1e1f"))
+
+        # Item text
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        f = ui_font(
+            option.font, 13,
+            weight=QFont.Weight.Bold if (is_current or is_focused) else QFont.Weight.Medium,
+        )
+        p.setFont(f)
+        fg = QColor("#ffffff" if dark else "#111111") if (
+            is_current or hovered or is_focused
+        ) else QColor("#d8d8d8" if dark else "#222222")
+        p.setPen(fg)
+        text_r = QRect(r.left() + 12, r.top(), r.width() - 36, r.height())
+        elided = p.fontMetrics().elidedText(
+            str(index.data() or ""), Qt.ElideRight, max(10, text_r.width())
+        )
+        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, elided)
+
+        # Crisp pixel-sharp checkmark on the selected item
+        if is_current:
+            cx = r.right() - 18
+            cy = r.center().y()
+            p.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(accent, 2.2)
+            pen.setCapStyle(Qt.SquareCap)
+            pen.setJoinStyle(Qt.MiterJoin)
+            p.setPen(pen)
+            p.drawLine(cx - 4, cy, cx - 1, cy + 3)
+            p.drawLine(cx - 1, cy + 3, cx + 5, cy - 4)
+
+        # Crisp Ore-UI inner focus border on keyboard / gamepad highlighted row
+        if is_focused:
+            p.setRenderHint(QPainter.Antialiasing, False)
+            fc = QColor("#e6e8eb" if dark else "#1e1e1f")
+            p.fillRect(r.left(), r.top(), r.width(), 1, fc)
+            p.fillRect(r.left(), r.bottom(), r.width(), 1, fc)
+            p.fillRect(r.right(), r.top(), 1, r.height(), fc)
+
+        p.restore()
+
+
+class _OreComboPopup(QFrame):
+    """Frameless 0px Ore-UI dropdown list for SettingComboBox."""
+
+    def __init__(self, combo: "SettingComboBox"):
+        super().__init__(
+            combo.window(),
+            Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint,
+        )
+        self._combo = combo
+        self._current_index = combo.currentIndex()
+        self.setAttribute(Qt.WA_DeleteOnClose, False)
+        self.setStyleSheet("background: transparent; border: none;")
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(0)
+
+        self.list = enable_smooth_scroll(QListWidget(self))
+        self.list._nav_no_ring = True
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setFocusPolicy(Qt.StrongFocus)
+        self.list.setStyleSheet(
+            "QListWidget { background: transparent; border: none; padding: 0px; outline: none; }"
+            "QListWidget::item { padding: 0px; border: none; }"
+        )
+        self.list.setItemDelegate(_OreComboItemDelegate(self, self.list))
+        self.list.itemClicked.connect(self._on_item_clicked)
+        self.list.itemActivated.connect(self._on_item_clicked)
+        lay.addWidget(self.list)
+
+    def _theme(self):
+        win = self._combo.window()
+        return getattr(win, "theme", None)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        t = self._theme()
+        dark = getattr(t, "dark", True)
+        w, h = self.width(), self.height()
+        # Hard 0px 2px outer border + matte Ore-UI surface + 1px inner top highlight
+        p.fillRect(0, 0, w, h, QColor("#0a0a0a" if dark else "#222222"))
+        p.fillRect(2, 2, w - 4, h - 4, QColor("#242424" if dark else "#f5f5f5"))
+        p.fillRect(2, 2, w - 4, 1, QColor("#3e4042" if dark else "#ffffff"))
+        p.end()
+
+    def _on_item_clicked(self, item: QListWidgetItem):
+        row = self.list.row(item)
+        if 0 <= row < self._combo.count():
+            self._combo.setCurrentIndex(row)
+            self._combo.activated.emit(row)
+        self.close()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.close()
+            event.accept()
+            return
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            cur = self.list.currentItem()
+            if cur is not None:
+                self._on_item_clicked(cur)
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self._combo._on_ore_popup_closed()
+        super().closeEvent(event)
+
+
+class SettingComboBox(_HoverAnimMixin, QComboBox):
+    """Ore-UI oblique 3D drop-down that ignores accidental unfocused wheel turns (#363).
+
+    Keeps full ``QComboBox`` API compatibility while rendering strict 0px
+    Minecraft Ore UI geometry (2px dark border, matte face, 1px top highlight,
+    4px 3D bottom skirt, smooth hover glow, and a crisp frameless Ore-UI list
+    popup with active accent bar + checkmark).
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setMinimumHeight(34)
+        self._init_hover_anim(140)
+        self._ore_popup: Optional[_OreComboPopup] = None
+        self._popup_open: bool = False
+        self._pressed: bool = False
+        self._last_popup_closed_at: float = 0.0
+
+    def _theme(self):
+        win = self.window()
+        return getattr(win, "theme", None)
 
     def wheelEvent(self, event):
         if self.hasFocus():
             super().wheelEvent(event)
         else:
             event.ignore()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isEnabled():
+            self._pressed = True
+            self.update()
+            # If the popup just closed from clicking this button, don't reopen it.
+            if time.monotonic() - self._last_popup_closed_at < 0.18:
+                event.accept()
+                return
+            self.showPopup()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._pressed:
+            self._pressed = False
+            self.update()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+            self.showPopup()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def showPopup(self):
+        if not self.isEnabled() or self.count() <= 0:
+            return
+        if self._ore_popup is not None and self._ore_popup.isVisible():
+            self._ore_popup.close()
+            return
+        if self._ore_popup is None:
+            self._ore_popup = _OreComboPopup(self)
+
+        popup = self._ore_popup
+        popup._current_index = self.currentIndex()
+        popup.list.clear()
+        fm = QFontMetrics(ui_font(self.font(), 13, bold=True))
+        max_text_w = 0
+        for i in range(self.count()):
+            txt = self.itemText(i)
+            max_text_w = max(max_text_w, fm.horizontalAdvance(txt))
+            it = QListWidgetItem(txt)
+            popup.list.addItem(it)
+        if 0 <= popup._current_index < popup.list.count():
+            popup.list.setCurrentRow(popup._current_index)
+
+        visible_rows = min(self.count(), 8)
+        need_scroll = self.count() > visible_rows
+        popup_w = max(self.width(), max_text_w + 48 + (12 if need_scroll else 0))
+        popup_h = visible_rows * 34 + 4
+        popup.setFixedSize(popup_w, popup_h)
+
+        # Place cleanly below the combo (or above if near the bottom screen edge)
+        below = self.mapToGlobal(QPoint(0, self.height() + 3))
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            sg = screen.availableGeometry()
+            x = min(max(sg.left() + 4, below.x()), sg.right() - popup_w - 4)
+            y = below.y()
+            if y + popup_h > sg.bottom() - 6:
+                above_y = self.mapToGlobal(QPoint(0, -popup_h - 3)).y()
+                if above_y >= sg.top() + 4:
+                    y = above_y
+            popup.move(x, y)
+        else:
+            popup.move(below)
+
+        self._popup_open = True
+        self._pressed = False
+        self.update()
+        popup.show()
+        popup.list.setFocus()
+        fade_in_widget(popup, duration=120)
+
+    def hidePopup(self):
+        if self._ore_popup is not None and self._ore_popup.isVisible():
+            self._ore_popup.close()
+
+    def _on_ore_popup_closed(self):
+        self._popup_open = False
+        self._pressed = False
+        self._last_popup_closed_at = time.monotonic()
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        t = self._theme()
+        dark = getattr(t, "dark", True)
+        accent = QColor(getattr(t, "accent", "#3c8527"))
+        enabled = self.isEnabled()
+        ht = self._hover_t if enabled else 0.0
+        down = (self._pressed or self._popup_open) and enabled
+
+        w, h = self.width(), self.height()
+        press_shift = 2 if down else 0
+        y0 = press_shift
+        bh = max(8, h - y0)
+
+        # Outer 2px Ore-UI hard border (accent while popup is open, crisp dark otherwise)
+        if not enabled:
+            outer = QColor("#181818" if dark else "#9a9a9a")
+            face = QColor("#252526" if dark else "#dcdcdc")
+            top_hi = QColor("#303032" if dark else "#ececec")
+            skirt = QColor("#161617" if dark else "#b5b5b5")
+        else:
+            if self._popup_open:
+                outer = accent
+            else:
+                outer = QColor("#0a0a0a" if dark else "#222222")
+            base_face = QColor("#313233" if dark else "#e6e6e6")
+            hov_face = QColor("#3f4042" if dark else "#f2f2f2")
+            face = _lerp_color(base_face, hov_face, ht)
+            if down:
+                face = face.darker(108)
+            top_hi = _lerp_color(
+                QColor("#4a4c4f" if dark else "#ffffff"),
+                QColor("#626569" if dark else "#ffffff"),
+                ht,
+            )
+            skirt = QColor("#1a1b1c" if dark else "#9e9e9e")
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(outer)
+        p.drawRect(0, y0, w, bh)
+
+        ix, iy = 2, y0 + 2
+        iw, ih = max(0, w - 4), max(0, bh - 4)
+        skirt_h = 2 if down else 4
+
+        p.setBrush(face)
+        p.drawRect(ix, iy, iw, ih)
+
+        # Crisp 1px top inner highlight
+        if ih > skirt_h + 1:
+            p.setBrush(top_hi)
+            p.drawRect(ix, iy, iw, 1)
+
+        # Thicker bottom 3D skirt
+        if ih > skirt_h:
+            p.setBrush(skirt)
+            p.drawRect(ix, iy + ih - skirt_h, iw, skirt_h)
+
+        # Text label (centered vertically in the visual face above the 3D skirt)
+        face_h = max(1, ih - skirt_h)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        f = ui_font(self.font(), 13, weight=QFont.Weight.DemiBold)
+        p.setFont(f)
+        fg = (
+            QColor("#787878") if not enabled
+            else QColor("#f5f5f5" if dark else "#141414")
+        )
+        p.setPen(fg)
+        text_r = QRect(ix + 10, iy, max(10, iw - 34), face_h)
+        elided = p.fontMetrics().elidedText(
+            self.currentText(), Qt.ElideRight, text_r.width()
+        )
+        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, elided)
+
+        # Crisp right-side chevron (points up in Ore accent when popup is open)
+        cx = ix + iw - 14
+        cy = iy + face_h // 2
+        chev_col = accent if self._popup_open else (
+            QColor("#686868") if not enabled else _lerp_color(
+                QColor("#b8b8b8" if dark else "#444444"),
+                QColor("#ffffff" if dark else "#111111"),
+                ht,
+            )
+        )
+        p.setRenderHint(QPainter.Antialiasing, True)
+        pen = QPen(chev_col, 2.0)
+        pen.setCapStyle(Qt.SquareCap)
+        pen.setJoinStyle(Qt.MiterJoin)
+        p.setPen(pen)
+        if self._popup_open:
+            p.drawLine(cx - 4, cy + 2, cx, cy - 2)
+            p.drawLine(cx, cy - 2, cx + 4, cy + 2)
+        else:
+            p.drawLine(cx - 4, cy - 2, cx, cy + 2)
+            p.drawLine(cx, cy + 2, cx + 4, cy - 2)
+        p.end()
 
 
 class SettingSpinBox(QSpinBox):
@@ -714,6 +2133,57 @@ class SettingSpinBox(QSpinBox):
             super().wheelEvent(event)
         else:
             event.ignore()
+
+
+def pick_paths(parent, title, name_filter, on_chosen, multiple=True,
+               folder=False, start=""):
+    """Ask for files (or a folder) without blocking the launcher.
+
+    QFileDialog's static functions run an application-modal loop: when the
+    dialog never reaches the screen -- placed off-screen or behind the
+    window by the compositor, as reported on KDE Plasma (#368) -- every
+    window stays blocked and the launcher looks frozen until it is killed.
+    This one is modeless: the launcher keeps working, and asking again
+    brings the same dialog back instead of opening a second one.
+    ``on_chosen`` gets a list of paths, never an empty one.
+    """
+    dialog = getattr(parent, "_bol_path_picker", None)
+    if dialog is not None and _alive(dialog) and dialog.isVisible():
+        dialog.showNormal()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+    dialog = QFileDialog(parent, title, start or str(Path.home()),
+                         name_filter)
+    if folder:
+        dialog.setFileMode(QFileDialog.FileMode.Directory)
+        dialog.setOption(QFileDialog.Option.ShowDirsOnly, True)
+    else:
+        dialog.setFileMode(QFileDialog.FileMode.ExistingFiles if multiple
+                           else QFileDialog.FileMode.ExistingFile)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.setWindowModality(Qt.WindowModality.NonModal)
+
+    def chosen(paths):
+        paths = [p for p in paths if p]
+        if paths:
+            on_chosen(paths)
+
+    dialog.filesSelected.connect(chosen)
+    parent._bol_path_picker = dialog
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()
+    return dialog
+
+
+# Where ForceCloseOreUI and other client DLLs keep their settings (#399).
+DLL_SETTINGS_TIP = (
+    "Open the folder client DLLs keep their settings in, made if needed: "
+    "%APPDATA%\\Minecraft Bedrock\\mods in the game's Wine prefix. "
+    "ForceCloseOreUI writes ForceCloseOreUI\\config.json there the first "
+    "time it runs; set a screen to true to keep its new look, then restart "
+    "the game.")
 
 
 def tool_row(text, cmd, tip=None, danger=False) -> QPushButton:
@@ -746,14 +2216,97 @@ def card_section(parent_layout, title, desc=None) -> QVBoxLayout:
 
 
 class ToggleSwitch(QAbstractButton):
-    """A painted pill-and-knob switch."""
+    """Authentic in-game Minecraft Ore UI oblique-3D toggle switch.
+
+    Matches the bedrock Ore UI toggle anatomy:
+    - Recessed track sits 3px lower at the top than the raised 3D thumb block.
+    - ON (left track exposed): Ore Green (#3c8527) with inner rim & white '|' glyph.
+    - OFF (right track exposed): Mid gray (#8c8d90) with inner rim & dark pixel 'O'.
+    - Raised thumb: Matte light gray cap with crisp bright inner rim & dark 3D bottom skirt.
+    """
 
     def __init__(self, theme: "Theme", parent=None):
         super().__init__(parent)
         self._theme = theme
+        self._pos = 0.0
+        self._anim_start = 0.0
+        self._anim_end = 0.0
+        self._hovered = False
+        self._nav_focused = False
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(42, 24)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setFixedSize(54, 28)
+
+        self._slide_anim = QVariantAnimation(self)
+        self._slide_anim.setDuration(220)
+        self._slide_anim.setEasingCurve(QEasingCurve.Linear)
+        self._slide_anim.setStartValue(0.0)
+        self._slide_anim.setEndValue(1.0)
+        self._slide_anim.valueChanged.connect(self._on_slide_tick)
+        self.toggled.connect(self._animate_slide)
+        make_instant_press(self)
+
+    @staticmethod
+    def _damped_rebound(t: float, start: float, end: float) -> float:
+        """Damped glide to the mechanical end-stop + subtle ~2px inward rebound."""
+        if t >= 1.0:
+            return end
+        if t <= 0.0:
+            return start
+        delta = end - start
+        if abs(delta) < 1e-6:
+            return end
+        # Phase 1 [0.00, 0.56]: damped glide to the end-stop (~123ms)
+        if t < 0.56:
+            u = t / 0.56
+            ease = 1.0 - (1.0 - u) ** 2.4
+            return start + delta * ease
+        # Phase 2 [0.56, 1.00]: subtle ~2px mechanical rebound off the stop (~97ms)
+        u = (t - 0.56) / 0.44
+        rebound = 0.082 * math.sin(math.pi * u) * (1.0 - 0.35 * u)
+        direction = 1.0 if delta > 0 else -1.0
+        pos = end - direction * rebound * min(1.0, abs(delta))
+        return max(0.0, min(1.0, pos))
+
+    def _on_slide_tick(self, value):
+        self._pos = self._damped_rebound(
+            float(value), self._anim_start, self._anim_end)
+        self.update()
+
+    def _animate_slide(self, checked: bool):
+        target = 1.0 if checked else 0.0
+        self._slide_anim.stop()
+        if not self.isVisible():
+            self._pos = target
+            self._anim_start = target
+            self._anim_end = target
+            self.update()
+            return
+        self._anim_start = self._pos
+        self._anim_end = target
+        self._slide_anim.start()
+
+    def setChecked(self, checked: bool):
+        super().setChecked(checked)
+        if not self.isVisible():
+            self._slide_anim.stop()
+            self._pos = 1.0 if checked else 0.0
+            self.update()
+
+    def enterEvent(self, event):
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def set_nav_focused(self, focused: bool):
+        self._nav_focused = bool(focused)
+        self.update()
 
     def set_theme(self, theme: "Theme"):
         self._theme = theme
@@ -761,29 +2314,110 @@ class ToggleSwitch(QAbstractButton):
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        rect = self.rect().adjusted(1, 1, -1, -1)
-        on = self.isChecked()
-        track = QColor(self._theme.accent if on else self._theme.card3)
-        p.setPen(Qt.NoPen)
-        p.setBrush(track)
-        p.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
-        knob_d = rect.height() - 4
-        x = rect.right() - knob_d - 2 if on else rect.left() + 2
-        p.setBrush(QColor("#ffffff"))
-        p.drawEllipse(x, rect.top() + 2, knob_d, knob_d)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
+
+        w, h = self.width(), self.height()
+        border_col = QColor("#1e1e1f")
+
+        thumb_w = 28
+        thumb_x = int(round(self._pos * (w - thumb_w)))
+        split_x = thumb_x + thumb_w // 2
+
+        # 1. Recessed track (starts 3px below top edge, flush with bottom edge)
+        track_y = 3
+        track_h = h - track_y
+        p.fillRect(0, track_y, w, track_h, border_col)
+
+        ix, iy, iw, ih = 2, track_y + 2, w - 4, track_h - 4
+
+        # Left exposed track half: Ore Green + bright inner rim + white '|' glyph
+        left_w = max(0, min(iw, split_x - ix))
+        if left_w > 0:
+            p.save()
+            p.setClipRect(ix, iy, left_w, ih)
+            p.fillRect(ix, iy, iw, ih, QColor("#3c8527"))
+            p.fillRect(ix, iy, iw, 2, QColor("#5a9d44"))
+            p.fillRect(ix, iy, 2, ih, QColor("#5a9d44"))
+            p.fillRect(ix, iy + ih - 2, iw, 2, QColor("#52933c"))
+            # Centered white '|' glyph in left slot (x=2..26 -> cx=14)
+            p.fillRect(13, iy + 5, 2, 11, QColor("#ffffff"))
+            p.restore()
+
+        # Right exposed track half: Mid gray + bright inner rim + dark pixel 'O'
+        right_x = ix + left_w
+        right_w = max(0, (ix + iw) - right_x)
+        if right_w > 0:
+            p.save()
+            p.setClipRect(right_x, iy, right_w, ih)
+            p.fillRect(ix, iy, iw, ih, QColor("#8c8d90"))
+            p.fillRect(ix, iy, iw, 2, QColor("#a8a9ac"))
+            p.fillRect(ix + iw - 2, iy, 2, ih, QColor("#a8a9ac"))
+            p.fillRect(ix, iy + ih - 2, iw, 2, QColor("#9c9da0"))
+            # Centered dark chamfered pixel 'O' in right slot (x=28..52 -> cx=39)
+            ox, oy = 34, iy + 6
+            p.fillRect(ox + 2, oy, 6, 2, border_col)
+            p.fillRect(ox + 2, oy + 7, 6, 2, border_col)
+            p.fillRect(ox, oy + 2, 2, 5, border_col)
+            p.fillRect(ox + 8, oy + 2, 2, 5, border_col)
+            p.restore()
+
+        # 2. Raised oblique-3D thumb block (protrudes 3px above recessed track)
+        press = 2 if self.isDown() else 0
+        ty = press
+        th = h - press
+        # Ore-UI controller focus highlights the raised white thumb block directly
+        # with a crisp 2px pure-white outer frame and brightened cap face.
+        thumb_border = QColor("#ffffff") if self._nav_focused else border_col
+        p.fillRect(thumb_x, ty, thumb_w, th, thumb_border)
+
+        skirt_h = max(1, 3 - press)
+        inner_x = thumb_x + 2
+        inner_w = thumb_w - 4
+        cap_y = ty + 2
+        cap_h = max(2, th - 4 - skirt_h)
+
+        # Dark 3D bottom skirt above bottom outer border
+        skirt_col = QColor("#74767a") if self._nav_focused else QColor("#58585a")
+        p.fillRect(inner_x, h - 2 - skirt_h, inner_w, skirt_h, skirt_col)
+
+        # Matte light-gray cap face with crisp bright Ore inner bevel
+        if self._nav_focused:
+            face_col = QColor("#eef0f2")
+            top_bevel = QColor("#ffffff")
+            side_bevel = QColor("#f7f8fa")
+        else:
+            face_col = QColor("#dcdddf" if self._hovered else "#d0d1d4")
+            top_bevel = QColor("#f4f5f6")
+            side_bevel = QColor("#ededef")
+        p.fillRect(inner_x, cap_y, inner_w, cap_h, face_col)
+        p.fillRect(inner_x, cap_y, inner_w, 2, top_bevel)
+        p.fillRect(inner_x, cap_y, 2, cap_h, side_bevel)
+        p.fillRect(inner_x + inner_w - 2, cap_y, 2, cap_h, QColor("#e3e4e6"))
+        p.fillRect(inner_x, cap_y + cap_h - 2, inner_w, 2, QColor("#e3e4e6"))
+
+        p.end()
 
 
 class SwitchRow(QWidget):
     """A labelled toggle row used everywhere in Settings."""
     toggled = Signal(bool)
 
-    def __init__(self, text, checked=False, tip=None, theme: Optional["Theme"] = None):
+    def __init__(self, text, checked=False, tip=None, theme: Optional["Theme"] = None,
+                 show_help: bool = False):
         super().__init__()
+        self._nav_no_ring = True
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
         label = QLabel(text)
+        self.label = label
         lay.addWidget(label)
+        self.help_badge = None
+        if show_help and tip:
+            self.help_badge = OreHelpBadge(tip, theme=theme, title=text, parent=self)
+            lay.addWidget(self.help_badge, 0, Qt.AlignVCenter)
         lay.addStretch(1)
         self.switch = ToggleSwitch(theme or Theme())
         self.switch.setChecked(checked)
@@ -794,12 +2428,25 @@ class SwitchRow(QWidget):
             label.setToolTip(tip)
             self.switch.setToolTip(tip)
 
+    def set_nav_focused(self, focused: bool):
+        self.switch.set_nav_focused(focused)
+
     def isChecked(self):
         return self.switch.isChecked()
 
 
+class _ChipLabel(QLabel):
+    """A chip that is not drawn while it has nothing to say."""
+
+    def setText(self, text):
+        super().setText(text)
+        self.setVisible(bool(str(text).strip()))
+
+
 class Popup(QFrame):
     """A borderless floating panel positioned relative to an anchor widget."""
+
+    closed = Signal()
 
     def __init__(self, parent, width=260, height=300):
         super().__init__(parent, Qt.Popup)
@@ -807,77 +2454,381 @@ class Popup(QFrame):
         self.setFixedSize(width, height)
         self.setAttribute(Qt.WA_TranslucentBackground, False)
 
-    def show_below(self, anchor: QWidget, gap=4):
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.closed.emit()
+
+    def _clamp_to_screen(self, anchor: QWidget, pos: QPoint) -> QPoint:
+        screen = anchor.screen().availableGeometry() if anchor.screen() else None
+        if screen is not None:
+            x = max(screen.left() + 4, min(pos.x(), screen.right() - self.width() - 4))
+            y = max(screen.top() + 4, min(pos.y(), screen.bottom() - self.height() - 4))
+            return QPoint(x, y)
+        return pos
+
+    def show_below(self, anchor: QWidget, gap=0):
         pos = anchor.mapToGlobal(QPoint(0, anchor.height() + gap))
-        self.move(pos)
+        self.move(self._clamp_to_screen(anchor, pos))
         self.show()
 
-    def show_above(self, anchor: QWidget, gap=4):
-        pos = anchor.mapToGlobal(QPoint(0, -self.height() - gap))
-        self.move(pos)
+    def show_beside(self, anchor: QWidget, gap=8):
+        """To the right of ``anchor``, bottom edges level, kept on screen:
+        how a menu opens from the foot of the navigation rail."""
+        self.adjustSize()
+        top_left = anchor.mapToGlobal(QPoint(anchor.width() + gap,
+                                             anchor.height() - self.height()))
+        self.move(self._clamp_to_screen(anchor, top_left))
         self.show()
+
+    def show_above(self, anchor: QWidget, gap=0):
+        pos = anchor.mapToGlobal(QPoint(0, -self.height() - gap))
+        self.move(self._clamp_to_screen(anchor, pos))
+        self.show()
+
+
+# ======================================================================
+# Edition picker
+# ======================================================================
+
+def rounded_pixmap(source, size, radius=None):
+    """``source`` scaled to fill a ``size`` square with rounded corners."""
+    ratio = 2
+    out = QPixmap(size * ratio, size * ratio)
+    out.setDevicePixelRatio(ratio)
+    out.fill(Qt.transparent)
+    scaled = source.scaled(size * ratio, size * ratio,
+                           Qt.KeepAspectRatioByExpanding,
+                           Qt.SmoothTransformation)
+    scaled.setDevicePixelRatio(ratio)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    path = QPainterPath()
+    r = size * 0.22 if radius is None else radius
+    path.addRoundedRect(0, 0, size, size, r, r)
+    painter.setClipPath(path)
+    painter.drawPixmap(QRect(0, 0, size, size), scaled)
+    painter.end()
+    return out
+
+
+def edition_pixmap(logo, size, theme):
+    """An edition's Store logo, rounded; until it is known, a quiet tile
+    with a controller drawn on it."""
+    if logo is not None and not logo.isNull():
+        return rounded_pixmap(logo, size)
+    ratio = 2
+    out = QPixmap(size * ratio, size * ratio)
+    out.setDevicePixelRatio(ratio)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(theme.card3))
+    painter.drawRoundedRect(0, 0, size, size, size * 0.22, size * 0.22)
+    glyph = icons.pixmap("game", theme.sub, int(size * 0.62))
+    offset = (size - int(size * 0.62)) / 2
+    painter.drawPixmap(QPointF(offset, offset), glyph)
+    painter.end()
+    return out
+
+
+def edition_caption(entry):
+    """The second line of an edition in the menu."""
+    if entry.get("id") == "release":
+        return "Minecraft Bedrock"
+    if entry.get("id") == "preview":
+        return "Minecraft Bedrock, beta builds"
+    return entry.get("name") or ""
+
+
+class EditionMenu(Popup):
+    """The editions, one row each with its badge; opens from the dock."""
+
+    def __init__(self, parent, editions, logo_for):
+        super().__init__(parent, width=270, height=12 + 52 * len(editions))
+        self._logo_for = logo_for
+        self.badges = {}
+        self.setObjectName("Popup")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(6, 6, 6, 6)
+        v.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons = {}
+        for entry in editions:
+            b = QPushButton()
+            b.setObjectName("EditionRow")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(48)
+            make_instant_press(b)
+            # The row draws its own labels; this is its name for screen
+            # readers (and for anything else asking what the row is).
+            b.setAccessibleName(entry.get("short") or entry["name"])
+            row = QHBoxLayout(b)
+            row.setContentsMargins(10, 4, 10, 4)
+            row.setSpacing(10)
+            badge = QLabel()
+            badge.setPixmap(logo_for(entry["id"], 32))
+            badge.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.badges[entry["id"]] = badge
+            row.addWidget(badge)
+            words = QVBoxLayout()
+            words.setSpacing(0)
+            name = QLabel(entry.get("short") or entry["name"])
+            name.setStyleSheet("font-weight:700;")
+            name.setAttribute(Qt.WA_TransparentForMouseEvents)
+            words.addWidget(name)
+            caption = QLabel(edition_caption(entry))
+            caption.setObjectName("Muted")
+            caption.setAttribute(Qt.WA_TransparentForMouseEvents)
+            words.addWidget(caption)
+            row.addLayout(words, 1)
+            self.group.addButton(b)
+            self.buttons[entry["id"]] = b
+            v.addWidget(b)
+
+    def repaint_logos(self):
+        for edition_id, badge in self.badges.items():
+            badge.setPixmap(self._logo_for(edition_id, 32))
 
 
 # ======================================================================
 # Version picker
 # ======================================================================
 
+class _VersionRowDelegate(QStyledItemDelegate):
+    """Official Minecraft Launcher-style 2-line installation row (no box-in-box).
+
+    Draws a crisp 28x28 software-rendered pixel block icon on the left,
+    bold title + muted version subtitle on the right, and a sharp Ore-UI
+    focus/selection border on the active row.
+    """
+    ROLE = Qt.UserRole + 1          # bool: installed on disk (compat alias)
+    ROLE_TITLE = Qt.UserRole + 2    # str: "Latest release" / "Bedrock 26.65"
+    ROLE_SUBTITLE = Qt.UserRole + 3 # str: "26.65"
+    ROLE_PREVIEW = Qt.UserRole + 4  # bool: preview edition
+
+    ROW_H = 54
+
+    def sizeHint(self, _option, _index):
+        return QSize(0, self.ROW_H)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing, False)
+        rect = option.rect
+        theme = getattr(self.parent().window().parent(), "theme", None)
+        dark = getattr(theme, "dark", True)
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+
+        if selected:
+            bg = QColor("#3e3e3e" if dark else "#d4d4d4")
+        elif hovered:
+            bg = QColor("#303030" if dark else "#e5e5e5")
+        else:
+            bg = QColor("#222222" if dark else "#f2f2f2")
+        painter.fillRect(rect, bg)
+
+        is_preview = bool(index.data(self.ROLE_PREVIEW))
+        pm = make_block_pixmap(28, preview=is_preview)
+        ix = rect.left() + 14
+        iy = rect.top() + (rect.height() - 28) // 2
+        painter.drawPixmap(ix, iy, pm)
+
+        tx = ix + 40
+        installed = bool(index.data(self.ROLE))
+        right_pad = 12 if installed else 92
+        tw = max(40, rect.right() - tx - right_pad)
+
+        title = str(index.data(self.ROLE_TITLE) or index.data(Qt.DisplayRole) or "")
+        subtitle = str(index.data(self.ROLE_SUBTITLE) or "")
+
+        f_title = painter.font()
+        f_title.setBold(True)
+        f_title.setPointSizeF(10.0)
+        painter.setFont(f_title)
+        painter.setPen(QColor("#ffffff" if dark else "#1a1a1a"))
+        painter.drawText(QRect(tx, rect.top() + 8, tw, 20),
+                         Qt.AlignLeft | Qt.AlignVCenter, title)
+
+        f_sub = painter.font()
+        f_sub.setBold(False)
+        f_sub.setPointSizeF(8.5)
+        painter.setFont(f_sub)
+        painter.setPen(QColor(getattr(theme, "sub", "#a0a0a0")))
+        painter.drawText(QRect(tx, rect.top() + 28, tw, 18),
+                         Qt.AlignLeft | Qt.AlignVCenter, subtitle)
+
+        if not installed:
+            f_tag = painter.font()
+            f_tag.setBold(False)
+            f_tag.setPointSizeF(8.0)
+            painter.setFont(f_tag)
+            painter.setPen(QColor(getattr(theme, "muted", "#888888")))
+            painter.drawText(rect.adjusted(0, 0, -12, 0),
+                             Qt.AlignRight | Qt.AlignVCenter, tr("Not installed"))
+
+        painter.restore()
+
+
+# Backwards-compatible alias referenced by tests/tools
+_InstalledMark = _VersionRowDelegate
+
+
+class _VersionPickerBorderOverlay(QWidget):
+    """Paints the single 1px outer border of VersionPicker, dynamically
+    highlighting the selected row's outer edges in Ore accent colour without
+    any nested inner rectangle."""
+
+    def __init__(self, picker: "VersionPicker"):
+        super().__init__(picker)
+        self._picker = picker
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        w, h = self.width(), self.height()
+        if w <= 2 or h <= 2:
+            p.end()
+            return
+        theme = getattr(self._picker.parent(), "theme", None)
+        dark = getattr(theme, "dark", True)
+
+        # Base single 1px outer frame (fillRect stays strictly inside [0, w)x[0, h) at all HiDPI scales)
+        base = QColor("#484848" if dark else "#a0a0a0")
+        p.fillRect(0, 0, w, 1, base)
+        p.fillRect(0, h - 1, w, 1, base)
+        p.fillRect(0, 0, 1, h, base)
+        p.fillRect(w - 1, 0, 1, h, base)
+
+        # Dynamically recolour the outer frame & row seams along the selected row
+        lst = self._picker.list
+        it = lst.currentItem()
+        if it is not None and not it.isHidden():
+            vr = lst.visualItemRect(it)
+            if not vr.isNull():
+                tl = lst.viewport().mapTo(self._picker, vr.topLeft())
+                br = lst.viewport().mapTo(self._picker, vr.bottomRight())
+                list_geom = lst.geometry()
+                top_y = max(0, max(list_geom.top() - 1, tl.y() - 1))
+                bot_y = min(h - 1, min(list_geom.bottom() + 1, br.y() + 1))
+                if bot_y > top_y:
+                    accent = QColor(getattr(theme, "accent_hov", "#4ca332"))
+                    seg_h = bot_y - top_y + 1
+                    p.fillRect(0, top_y, w, 1, accent)
+                    p.fillRect(0, bot_y, w, 1, accent)
+                    p.fillRect(0, top_y, 1, seg_h, accent)
+                    p.fillRect(w - 1, top_y, 1, seg_h, accent)
+        p.end()
+
+
 class VersionPicker(Popup):
+    """Official Minecraft Launcher-style installed-versions dropdown (no box-in-box)."""
+
     picked = Signal(str)
     refresh_requested = Signal()
+    new_install_requested = Signal()
 
     def __init__(self, parent):
-        super().__init__(parent, width=260, height=320)
+        super().__init__(parent, width=280, height=220)
+        self.setStyleSheet(
+            "#Popup { background: #222222; border: none; border-radius: 0px; }"
+        )
         v = QVBoxLayout(self)
-        v.setContentsMargins(8, 8, 8, 8)
-        row = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Filter versions…")
-        row.addWidget(self.search, 1)
-        self.refresh_btn = btn("↻", lambda: self.refresh_requested.emit(),
-                                kind="ghost", w=28, h=28)
-        # QPushButton's base rule pads 14px each side -- fine for a text
-        # label, but on a fixed 28px box it leaves no room to draw the glyph
-        # at all, so #Ghost's transparent background made this button
-        # invisible rather than merely tight.
-        self.refresh_btn.setStyleSheet("padding: 0px;")
-        self.refresh_btn.setToolTip(
-            "Check Microsoft's build index again — the list is otherwise "
-            "cached for up to 12 hours")
-        row.addWidget(self.refresh_btn)
-        v.addLayout(row)
-        self.list = QListWidget()
-        v.addWidget(self.list)
-        self.search.textChanged.connect(self._filter)
-        self.list.itemClicked.connect(lambda it: self.picked.emit(it.text()))
+        v.setContentsMargins(1, 1, 1, 1)
+        v.setSpacing(0)
 
-    def set_labels(self, labels, current):
+        # Compatibility stubs (hidden; new versions & index refresh live in Installations)
+        self.search = QLineEdit(self)
+        self.search.hide()
+        self.refresh_btn = QPushButton(self)
+        self.refresh_btn.hide()
+
+        self.list = enable_smooth_scroll(QListWidget())
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setStyleSheet(
+            "QListWidget { border: none; background: transparent; padding: 0px; margin: 0px; outline: none; }"
+            "QListWidget::item { padding: 0px; border: none; }"
+        )
+        self.list.setItemDelegate(_VersionRowDelegate(self.list))
+        self.list.itemPressed.connect(lambda it: self.picked.emit(it.text()))
+        v.addWidget(self.list, 1)
+
+        div = QFrame()
+        div.setFixedHeight(1)
+        div.setStyleSheet("background: #383838;")
+        v.addWidget(div)
+
+        self.new_install_btn = QPushButton("＋  " + tr("New installation…"))
+        self.new_install_btn.setCursor(Qt.PointingHandCursor)
+        self.new_install_btn.setFixedHeight(40)
+        self.new_install_btn.setStyleSheet(
+            "QPushButton { background: #1d1d1d; color: #d8d8d8; border: none;"
+            " text-align: left; padding: 0px 14px; font-weight: 600; font-size: 12px; }"
+            "QPushButton:hover { background: #2e2e2e; color: #ffffff; }"
+            "QPushButton:pressed { background: #252525; }"
+        )
+        self.new_install_btn.clicked.connect(self._on_new_install)
+        make_instant_press(self.new_install_btn)
+        v.addWidget(self.new_install_btn)
+
+        self._border_overlay = _VersionPickerBorderOverlay(self)
+        self._border_overlay.raise_()
+        self.list.currentItemChanged.connect(lambda *_: self._border_overlay.update())
+        self.list.itemSelectionChanged.connect(self._border_overlay.update)
+        self.list.verticalScrollBar().valueChanged.connect(self._border_overlay.update)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "_border_overlay", None) is not None:
+            self._border_overlay.setGeometry(self.rect())
+            self._border_overlay.raise_()
+
+    def _on_new_install(self):
+        self.close()
+        self.new_install_requested.emit()
+
+    def set_labels(self, labels, current, installed=(), latest_label=None):
+        """Populate installed builds in official Minecraft Launcher 2-line format."""
+        installed = set(installed)
         self.list.clear()
-        for lab in labels:
+        for idx, lab in enumerate(labels):
             it = QListWidgetItem(lab)
+            is_preview = "BETA" in lab or "Preview" in lab
+            ver_num = lab.split("  ")[0].strip()
+            is_latest = (lab == latest_label) if latest_label is not None else (idx == 0)
+            if is_latest:
+                title = tr("Latest preview") if is_preview else tr("Latest release")
+            else:
+                title = f"{tr('Preview')} {ver_num}" if is_preview else f"{tr('Stable')} {ver_num}"
+            it.setData(_VersionRowDelegate.ROLE, lab in installed)
+            it.setData(_VersionRowDelegate.ROLE_TITLE, title)
+            it.setData(_VersionRowDelegate.ROLE_SUBTITLE, ver_num)
+            it.setData(_VersionRowDelegate.ROLE_PREVIEW, is_preview)
             self.list.addItem(it)
             if lab == current:
                 self.list.setCurrentItem(it)
-        self.search.clear()
+
+        visible_rows = max(1, min(6, len(labels)))
+        self.setFixedHeight(visible_rows * _VersionRowDelegate.ROW_H + 43)
+        self._border_overlay.update()
 
     def showEvent(self, e):
         super().showEvent(e)
-        # A Qt::Popup takes focus itself, so without this the filter field
-        # ignores everything typed until it is clicked.
-        self.search.setFocus(Qt.PopupFocusReason)
-
-    def _filter(self, text):
-        text = text.strip().lower()
-        for i in range(self.list.count()):
-            it = self.list.item(i)
-            it.setHidden(bool(text) and text not in it.text().lower())
+        self._border_overlay.setGeometry(self.rect())
+        self._border_overlay.raise_()
+        self._border_overlay.update()
+        self.list.setFocus(Qt.PopupFocusReason)
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
-            # The highlighted row wins when there is one: arrowing down the
-            # list (or walking it with a controller) and pressing Enter has
-            # to pick what is highlighted, not the first row that survived
-            # the filter.
             current = self.list.currentItem()
             if current is not None and not current.isHidden():
                 self.picked.emit(current.text())
@@ -893,17 +2844,81 @@ class VersionPicker(Popup):
             super().keyPressEvent(e)
 
 
+class _ProfileMenuBorderOverlay(QWidget):
+    """Paints the single 1px outer border of ProfileMenu using fillRect so
+    all 4 edges stay razor-sharp at any HiDPI scale, with dynamic accent edges
+    along the active profile row (zero nested boxes)."""
+
+    def __init__(self, menu: "ProfileMenu"):
+        super().__init__(menu)
+        self._menu = menu
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        w, h = self.width(), self.height()
+        if w <= 2 or h <= 2:
+            p.end()
+            return
+        theme = getattr(self._menu.parent(), "theme", None)
+        dark = getattr(theme, "dark", True)
+
+        base = QColor("#484848" if dark else "#a0a0a0")
+        p.fillRect(0, 0, w, 1, base)
+        p.fillRect(0, h - 1, w, 1, base)
+        p.fillRect(0, 0, 1, h, base)
+        p.fillRect(w - 1, 0, 1, h, base)
+
+        active_row = getattr(self._menu, "_active_row", None)
+        if active_row is not None and _alive(active_row) and active_row.isVisible():
+            geom = active_row.geometry()
+            top_y = max(0, geom.top() - 1)
+            bot_y = min(h - 1, geom.bottom() + 1)
+            if bot_y > top_y:
+                accent = QColor(getattr(theme, "accent_hov", "#4ca332"))
+                seg_h = bot_y - top_y + 1
+                p.fillRect(0, top_y, w, 1, accent)
+                p.fillRect(0, bot_y, w, 1, accent)
+                p.fillRect(0, top_y, 1, seg_h, accent)
+                p.fillRect(w - 1, top_y, 1, seg_h, accent)
+        p.end()
+
+
 class ProfileMenu(Popup):
     switch = Signal(object)   # profile path or None for default
     new_window = Signal(object)
     create_profile = Signal()
     manage = Signal()
 
+    ROW_H = 38
+    ACTION_H = 36
+
     def __init__(self, parent):
-        super().__init__(parent, width=260, height=260)
+        super().__init__(parent, width=204, height=160)
+        self.setStyleSheet(
+            "#Popup { background: #222222; border: none; border-radius: 0px; }"
+        )
+        self._active_row = None
         self._v = QVBoxLayout(self)
-        self._v.setContentsMargins(6, 6, 6, 6)
-        self._v.setSpacing(2)
+        self._v.setContentsMargins(1, 1, 1, 1)
+        self._v.setSpacing(0)
+        self._border_overlay = _ProfileMenuBorderOverlay(self)
+        self._border_overlay.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "_border_overlay", None) is not None:
+            self._border_overlay.setGeometry(self.rect())
+            self._border_overlay.raise_()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_border_overlay", None) is not None:
+            self._border_overlay.setGeometry(self.rect())
+            self._border_overlay.raise_()
+            self._border_overlay.update()
 
     def rebuild(self, profiles, active_path):
         # setParent(None) as well as deleteLater(): deleteLater only schedules
@@ -911,6 +2926,7 @@ class ProfileMenu(Popup):
         # still children of this popup -- connected to the same signals, and
         # findable. rebuild() runs immediately before show(), so detaching now
         # is what makes the menu on screen the menu that was just built.
+        self._active_row = None
         while self._v.count():
             item = self._v.takeAt(0)
             widget = item.widget()
@@ -918,19 +2934,59 @@ class ProfileMenu(Popup):
                 widget.setParent(None)
                 widget.deleteLater()
 
+        theme = getattr(self.parent(), "theme", None)
+        dark = getattr(theme, "dark", True)
+        bg_row = "#222222" if dark else "#f2f2f2"
+        bg_active = "#3e3e3e" if dark else "#d4d4d4"
+        bg_hover = "#303030" if dark else "#e5e5e5"
+        fg = "#ffffff" if dark else "#1a1a1a"
+        sub = "#a0a0a0" if dark else "#555555"
+        div_col = "#383838" if dark else "#c8c8c8"
+        foot_bg = "#1d1d1d" if dark else "#eaeaea"
+        foot_fg = "#d8d8d8" if dark else "#222222"
+
+        row_count = 0
+
         def add_row(name, path, active):
+            nonlocal row_count
+            row_count += 1
             row = QWidget()
+            row.setFixedHeight(self.ROW_H)
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
-            b = btn(name, lambda: self.switch.emit(path), kind="ghost", h=30)
-            b.setStyleSheet("text-align:left;" + ("font-weight:700;color:%s;" % "#37b06b" if active else ""))
-            h.addWidget(b, 1)
-            wb = btn("New Win", lambda: self.new_window.emit(path), kind="ghost", w=64, h=30,
-                     tip=f"Open {name} in a new window")
-            h.addWidget(wb)
-            self._v.addWidget(row)
+            h.setSpacing(0)
 
-        add_row("Default", None, active_path is None)
+            base_bg = bg_active if active else bg_row
+            b = QPushButton(name)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(self.ROW_H)
+            b.setStyleSheet(
+                f"QPushButton {{ background: {base_bg}; color: {fg}; border: none; "
+                f"text-align: left; padding: 0px 12px; font-weight: {'700' if active else '600'}; "
+                f"font-size: 12.5px; }}"
+                f"QPushButton:hover {{ background: {bg_hover if not active else '#484848'}; }}"
+            )
+            b.clicked.connect(lambda _=False, p=path: self.switch.emit(p))
+            make_instant_press(b)
+            h.addWidget(b, 1)
+
+            wb = QPushButton("↗")
+            wb.setAccessibleName(f"Open {name} in a new window")
+            wb.setCursor(Qt.PointingHandCursor)
+            wb.setFixedSize(34, self.ROW_H)
+            wb.setStyleSheet(
+                f"QPushButton {{ background: {base_bg}; color: {sub}; border: none; "
+                f"border-left: 1px solid {div_col}; padding: 0px; font-size: 13px; font-weight: 700; }}"
+                f"QPushButton:hover {{ background: {bg_hover if not active else '#484848'}; color: {fg}; }}"
+            )
+            wb.clicked.connect(lambda _=False, p=path: self.new_window.emit(p))
+            h.addWidget(wb)
+
+            self._v.addWidget(row)
+            if active:
+                self._active_row = row
+
+        add_row(tr("Default"), None, active_path is None)
         for p in profiles:
             path = p.get("path")
             is_active = active_path is not None and str(Path(active_path).resolve()) == str(Path(path).resolve())
@@ -938,11 +2994,34 @@ class ProfileMenu(Popup):
 
         div = QFrame()
         div.setFixedHeight(1)
-        div.setStyleSheet("background:#5a6273;")
+        div.setStyleSheet(f"background: {div_col};")
         self._v.addWidget(div)
-        self._v.addWidget(btn("+ New Profile…", lambda: self.create_profile.emit(), kind="ghost", h=30))
-        self._v.addWidget(btn("Manage Profiles…", lambda: self.manage.emit(), kind="ghost", h=30))
-        self._v.addStretch(1)
+
+        action_qss = (
+            f"QPushButton {{ background: {foot_bg}; color: {foot_fg}; border: none; "
+            f"text-align: left; padding: 0px 12px; font-weight: 600; font-size: 12px; }}"
+            f"QPushButton:hover {{ background: {bg_hover}; color: {fg}; }}"
+        )
+        new_b = QPushButton(tr("+ New Profile…"))
+        new_b.setCursor(Qt.PointingHandCursor)
+        new_b.setFixedHeight(self.ACTION_H)
+        new_b.setStyleSheet(action_qss)
+        new_b.clicked.connect(lambda _=False: self.create_profile.emit())
+        self._v.addWidget(new_b)
+
+        manage_b = QPushButton(tr("Manage Profiles…"))
+        manage_b.setCursor(Qt.PointingHandCursor)
+        manage_b.setFixedHeight(self.ACTION_H)
+        manage_b.setStyleSheet(action_qss)
+        manage_b.clicked.connect(lambda _=False: self.manage.emit())
+        make_instant_press(manage_b)
+        self._v.addWidget(manage_b)
+
+        total_h = 2 + row_count * self.ROW_H + 1 + self.ACTION_H * 2
+        self.setFixedHeight(total_h)
+        self._border_overlay.setGeometry(self.rect())
+        self._border_overlay.raise_()
+        self._border_overlay.update()
 
 
 
@@ -959,79 +3038,120 @@ STORE_LINK_EXPLAINER = (
 
 OFFLINE_PLAY_EXPLAINER = (
     "Minecraft will start, but in offline mode: no Realms, no servers, no "
-    "friends and no Marketplace. Signing in for online play is a separate "
-    "step from the sign-in that downloaded the game — the launcher never "
-    "does it on its own, because playing offline is a legitimate thing to "
-    "want."
+    "friends, no Marketplace, and none of the skin packs your account owns, "
+    "free ones included. Signing in for online play is a separate step from "
+    "the sign-in that downloaded the game — the launcher never does it on "
+    "its own, because playing offline is a legitimate thing to want."
 )
+
+# The same warning for a player this version signed out (#386): they were
+# signed in the day before, so the warning has to say why they no longer
+# are, or the skin packs gone from the Dressing Room read as lost (#396).
+UPDATE_SIGNED_OUT_EXPLAINER = (
+    "Xbox Live now signs in another way, so the Microsoft account an earlier "
+    "version of the launcher linked has to sign in once more. Nothing it "
+    "owns is lost: until it signs in, Minecraft starts in offline mode, "
+    "with no Realms, no servers, no friends, no Marketplace, and none of the "
+    "skin packs your account owns, free ones included."
+)
+
+# Set once the update's sign-out has been told: that warning shows even to a
+# player who turned the offline one off, but only the one time.
+UPDATE_SIGNOUT_TOLD = "update_signout_told"
 
 
 class AccountRow(QWidget):
-    """One account inside the menu: what it is for, where it stands, and the
-    one thing you can do about it."""
+    """One account row inside AccountsMenu: 2-column layout so hiding/showing
+    the action button never shifts text rhythm."""
     acted = Signal()
 
     def __init__(self, title, purpose, parent=None):
         super().__init__(parent)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(10, 8, 10, 8)
-        v.setSpacing(2)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(12)
+
+        meta = QVBoxLayout()
+        meta.setContentsMargins(0, 0, 0, 0)
+        meta.setSpacing(3)
 
         head = QHBoxLayout()
-        head.setSpacing(6)
-        self.dot = QLabel("●")
-        head.addWidget(self.dot)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(8)
+        self.dot = QFrame()
+        self.dot.setFixedSize(8, 8)
+        self.dot.setStyleSheet("background: #888888; border: none;")
+        head.addWidget(self.dot, 0, Qt.AlignVCenter)
         name = QLabel(title)
-        name.setStyleSheet("font-weight:700;")
+        name.setStyleSheet("font-weight: 700; font-size: 13px;")
         head.addWidget(name)
         head.addStretch(1)
-        self.button = btn("Sign in", self.acted.emit, kind="ghost", w=92, h=28)
-        head.addWidget(self.button)
-        v.addLayout(head)
+        meta.addLayout(head)
 
         self.status = QLabel("")
-        self.status.setObjectName("Sub")
-        v.addWidget(self.status)
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size: 12px; font-weight: 600; padding-left: 16px;")
+        meta.addWidget(self.status)
 
         why = QLabel(purpose)
         why.setObjectName("Muted")
         why.setWordWrap(True)
-        why.setStyleSheet("font-size:11px;")
-        v.addWidget(why)
+        why.setStyleSheet("font-size: 11px; padding-left: 16px;")
+        meta.addWidget(why)
+        root.addLayout(meta, 1)
+
+        # As wide as its longest label needs ("Sign in again", "Sign out?"),
+        # never narrower than the short ones: a fixed width cut the longer
+        # labels down mid-word.
+        self.button = btn(tr("Sign in"), self.acted.emit, kind="ghost", h=30)
+        self.button.setMinimumWidth(88)
+        root.addWidget(self.button, 0, Qt.AlignVCenter)
 
     def show_state(self, dot_color, status, action, danger=False):
-        self.dot.setStyleSheet(f"color:{dot_color};")
+        self.dot.setStyleSheet(f"background: {dot_color}; border: none;")
         self.status.setText(status)
-        self.button.setText(action)
-        self.button.setStyleSheet(
-            f"background:{danger}; color:white;" if danger else "")
+        self.status.setStyleSheet(
+            f"color: {dot_color}; font-size: 12px; font-weight: 600; padding-left: 16px;"
+        )
+        if action:
+            self.button.setText(action)
+            if danger:
+                self.button.setObjectName("DangerSmall")
+                self.button.setStyleSheet(f"background: {danger}; color: white; padding: 0px 10px;")
+            elif action in {
+                "Sign in", "Sign in again", "Verify", "Retry", "Use another account",
+                tr("Sign in"), tr("Sign in again"), tr("Verify"), tr("Retry"),
+                tr("Use another account"),
+            }:
+                self.button.setObjectName("Primary")
+                self.button.setStyleSheet("padding: 0px 10px;")
+            else:
+                self.button.setObjectName("Ghost")
+                self.button.setStyleSheet("padding: 0px 10px;")
+            self.button.style().unpolish(self.button)
+            self.button.style().polish(self.button)
+            self.button.show()
+        else:
+            self.button.hide()
 
 
 class AccountsMenu(Popup):
-    """Both sign-ins in one place.
-
-    They were in two: the in-game one at the top of the window, the download's
-    buried in Settings, with nothing anywhere saying they were different
-    accounts at all. A player who had signed in once met "you have to sign in"
-    at PLAY with nothing to click.
-
-    Being a Qt::Popup also settles the confirmation problem the top-bar button
-    had. "Sign out?" is a question, and a question left armed on screen is one
-    the next stray click answers; a popup closes on any click outside itself,
-    so hiding is the moment to withdraw it.
-    """
+    """Unified Play online sign-in + Microsoft Store ownership status."""
     xbox = Signal()
     store = Signal()
 
     def __init__(self, parent):
-        super().__init__(parent, width=352, height=272)
+        super().__init__(parent, width=360, height=156)
+        self.setStyleSheet(
+            "#Popup { background: #222222; border: 1px solid #484848; border-radius: 0px; }"
+        )
         v = QVBoxLayout(self)
-        v.setContentsMargins(8, 8, 8, 8)
-        v.setSpacing(2)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
 
         self.online = AccountRow(
-            "Play online",
-            "Friends, servers and Realms, from inside the game.")
+            tr("Play online"),
+            tr("Friends, servers and Realms in-game."))
         self.online.acted.connect(self.xbox)
         v.addWidget(self.online)
 
@@ -1040,63 +3160,28 @@ class AccountsMenu(Popup):
         v.addWidget(self.divider)
 
         self.download = AccountRow(
-            "Download Minecraft",
-            "Fetches and updates the game from the Microsoft Store.")
+            tr("Download Minecraft"),
+            tr("Fetches and updates builds from Microsoft Store."))
         self.download.acted.connect(self.store)
         v.addWidget(self.download)
 
-        note = QLabel(STORE_LINK_EXPLAINER)
-        note.setObjectName("Muted")
-        note.setWordWrap(True)
-        note.setStyleSheet("font-size:10px; padding:6px 10px 0 10px;")
-        v.addWidget(note)
-        v.addStretch(1)
-
     def set_theme(self, theme: "Theme"):
-        self.divider.setStyleSheet(f"background:{theme.border};")
+        dark = getattr(theme, "dark", True)
+        self.setStyleSheet(
+            f"#Popup {{ background: {'#222222' if dark else '#f2f2f2'};"
+            f" border: 1px solid {'#484848' if dark else '#b0b0b0'}; border-radius: 0px; }}"
+        )
+        line = "#323232" if dark else "#d4d4d4"
+        self.divider.setStyleSheet(f"background: {line};")
+
+    def fit_height(self):
+        self.layout().activate()
+        self.setFixedHeight(self.sizeHint().height() + 2)
 
     def hideEvent(self, event):
         # Withdraw any armed confirmation with the menu that was asking it.
         self.parent().disarm_account_confirms()
         super().hideEvent(event)
-
-
-class GearButton(QAbstractButton):
-    """A drawn settings-gear icon (painted, not a font glyph/emoji)."""
-
-    def __init__(self, theme: "Theme", parent=None):
-        super().__init__(parent)
-        self._theme = theme
-        self.setFixedSize(52, 52)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover, True)
-        self.setToolTip("Settings")
-
-    def set_theme(self, theme: "Theme"):
-        self._theme = theme
-        self.update()
-
-    def paintEvent(self, _event):
-        import math
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        rect = self.rect()
-        bg = QColor(self._theme.card3 if self.underMouse() else self._theme.card2)
-        p.setPen(Qt.NoPen)
-        p.setBrush(bg)
-        p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 12, 12)
-
-        cx, cy = rect.center().x(), rect.center().y()
-        outer_r, inner_r, hole_r, teeth = 11.5, 8.0, 4.2, 8
-        p.setBrush(QColor(self._theme.fg))
-        points = [
-            QPointF(cx + (outer_r if i % 2 == 0 else inner_r) * math.cos(math.pi * i / teeth),
-                    cy + (outer_r if i % 2 == 0 else inner_r) * math.sin(math.pi * i / teeth))
-            for i in range(teeth * 2)
-        ]
-        p.drawPolygon(points)
-        p.setBrush(bg)
-        p.drawEllipse(QPointF(cx, cy), hole_r, hole_r)
 
 
 # ======================================================================
@@ -1120,6 +3205,11 @@ class LaunchWorker(QThread):
     # it is reported apart from failed() rather than being recovered by
     # matching on the message text.
     needs_store_signin = Signal(str)
+    not_owned = Signal(str)
+    # A failure whose message already says what the player does about it
+    # (bol.log.fixable): shown without "Report a problem", since there is
+    # nothing for the launcher's side to look into.
+    fixable_failure = Signal(str)
     # qint64: this is the signal that carries the Minecraft download, and that
     # package is well past the 2 GiB a Qt `int` holds (#216).
     progress = Signal("qint64", "qint64")
@@ -1129,16 +3219,46 @@ class LaunchWorker(QThread):
     # What the session left the player to know, said in a dialog rather than
     # in a log nobody has open when the game closes.
     session_notice = Signal(str)
+    # The player pressed KILL before the game was started: nothing failed.
+    cancelled = Signal(str)
 
-    def __init__(self, ver, editor=False):
+    def __init__(self, ver, editor=False, hidden=False):
         super().__init__()
         self._ver = ver
         self._editor = editor
+        self._hidden = hidden
+        self._setting_up = True
+        self._stop = False
+
+    def cancel(self):
+        """Stop the download or setup still ahead of the game (#202).
+
+        False once the game has been started: what is running then is Wine,
+        and KILL stops Wine as it always has.
+        """
+        if not self._setting_up:
+            return False
+        self._stop = True
+        from .xodus import cancel_download
+        cancel_download()
+        return True
+
+    def _progress(self, got, total):
+        # Every downloader reports here, so this is where any of them stops:
+        # the engine, a Windows Update package, another title's files.
+        if self._stop:
+            from .xodus import DOWNLOAD_CANCELLED_MESSAGE
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        self.progress.emit(got, total)
 
     def run(self):
         try:
-            do_setup(mc_edition=self._ver["edition"], mc_version=self._ver["tag"],
-                      progress=lambda g, t: self.progress.emit(g, t))
+            setup_or_join(self._ver["edition"], self._ver["tag"],
+                          progress=self._progress)
+            if self._stop:
+                from .xodus import DOWNLOAD_CANCELLED_MESSAGE
+                raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+            self._setting_up = False
             action = window_action_for_launch(load_settings(), single_window_session())
 
             def on_started():
@@ -1149,29 +3269,79 @@ class LaunchWorker(QThread):
 
             notices = []
             try:
+                # Passed only when asked for: a visible launch is the call
+                # it has always been.
+                options = {"hidden": True} if self._hidden else {}
                 launch(on_started=on_started, notices=notices,
-                       editor=self._editor)
+                       editor=self._editor, **options)
             finally:
                 self.come_back.emit()
             for notice in notices:
                 self.session_notice.emit(notice)
             self.done.emit("closed")
+        except Cancelled as exc:
+            self.come_back.emit()
+            self.cancelled.emit(str(exc))
         except Exception as exc:
             self.come_back.emit()
             message = str(exc) or type(exc).__name__
-            from .xodus import NotSignedIn
+            from .xodus import NotOwned, NotSignedIn
             if isinstance(exc, NotSignedIn):
                 self.needs_store_signin.emit(message)
+            elif isinstance(exc, NotOwned):
+                self.not_owned.emit(message)
+            elif is_fixable(exc):
+                self.fixable_failure.emit(message)
             else:
                 self.failed.emit(message)
+
+
+def _version_edition_id(v):
+    """The edition id of one picker entry, whatever shape it was given in."""
+    edition = (v or {}).get("edition")
+    if isinstance(edition, dict):
+        return edition.get("id") or "release"
+    if isinstance(edition, str) and edition:
+        return edition
+    return "preview" if (v or {}).get("beta") else "release"
+
+
+def _version_label(v):
+    """What the picker shows for one entry.
+
+    A Bedrock build by its shortened number. Another title has one entry,
+    the build the Store serves: its name, and that build's number once it
+    is installed.
+    """
+    edition = v.get("edition")
+    if isinstance(edition, dict) and edition.get("catalogue") == "store":
+        name = edition.get("short") or edition.get("name") or "Minecraft"
+        return f"{name}  ·  {v.get('build') or 'latest'}"
+    # Education follows Bedrock's build numbers, and the label is how a pick
+    # is found again: never the same for two editions.
+    label = format_display_version(v["tag"], v["beta"])
+    if v["beta"]:
+        label += "  ·  BETA"
+    elif _version_edition_id(v) == "education":
+        label += "  ·  EDU"
+    elif _version_edition_id(v) == "uwp":
+        label += "  ·  UWP"
+    return label
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setAcceptDrops(True)
         self.settings = load_settings()
+        i18n.init_language(self.settings, save_fn=save_settings)
+        init_edition = (
+            str(self.settings.get("ui_edition") or "").strip().lower()
+            or ("preview" if self.settings.get("ui_is_beta", False) else "release")
+        )
         self.theme = Theme(dark=not self.settings.get("light_theme", False),
-                            beta=self.settings.get("ui_is_beta", False))
+                            beta=(init_edition == "preview"),
+                            edition=init_edition)
 
         self.ui_state = {
             "versions": [], "labels": [], "busy": False, "details": False,
@@ -1204,53 +3374,118 @@ class MainWindow(QMainWindow):
         self._auth_bridge.online.connect(self._on_online)
         self._auth_bridge.refreshed.connect(self._on_refreshed)
         self._auth_bridge.refused.connect(self._on_refused)
+        self._auth_bridge.unreachable.connect(self._on_auth_unreachable)
+        self._auth_bridge.window.connect(self._on_auth_window)
+        self._auth_bridge.failed.connect(self._on_auth_failed)
+        self._acct_health = "unknown"
+        self._acct_health_error = ""
+        self._warm_preauth_running = False
+        self._store_not_owned = False
 
+        load_minecraft_font()
         self.setWindowTitle(PRETTY)
-        self.resize(1000, 660)
-        self.setMinimumSize(880, 640)
+        self.resize(1225, 660)
+        self.setMinimumSize(1000, 640)
+        self._fill_single_window_screen()
+        self._splash_pool = list(launcher_splashes(i18n.get_language()))
+        random.shuffle(self._splash_pool)
+        self._splash_index = 0
+        self._artwork_req_id = 0
+        self._artwork_last_key = None
+        self._artwork_pixmap_cache: dict[tuple, QPixmap] = {}
+        self._settings_save_timer = QTimer(self)
+        self._settings_save_timer.setSingleShot(True)
+        self._settings_save_timer.setInterval(250)
+        self._settings_save_timer.timeout.connect(self._flush_pending_settings)
+        self._settings_dirty = False
 
         self._load_icon()
 
         root = QWidget()
         root.setObjectName("Root")
         self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
-        outer.setContentsMargins(22, 18, 22, 16)
-        outer.setSpacing(8)
+        frame = QHBoxLayout(root)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
 
-        outer.addLayout(self._build_topbar())
+        # Edition metadata & popup menu (supports Bedrock, Preview, Education, UWP...)
+        editions = list_editions(include_beta=True)
+        self._edition_logos = {}
+        self.edition_menu = EditionMenu(self, editions, self.edition_logo)
+        self.edition_group = self.edition_menu.group
+        self.edition_buttons = self.edition_menu.buttons
+        self._edition_entries = {e["id"]: e for e in editions}
+        for edition_id, b in self.edition_buttons.items():
+            b.clicked.connect(
+                lambda _checked=False, eid=edition_id: self._pick_edition(eid))
+            b.toggled.connect(
+                lambda on, eid=edition_id: on and self._paint_edition_field(eid))
+        self.education_btn = self.edition_buttons.get("education")
+
+        # Narrow Ore-UI left rail (184px) cleanly clipped by a 2px dark right border
+        frame.addWidget(self._build_rail())
+
+        right_pane = QWidget()
+        outer = QVBoxLayout(right_pane)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        frame.addWidget(right_pane, 1)
+        # Banners (_banner) go here, right under the header bar.
+        self._outer = outer
+
+        self.header_bar = self._build_header()
+        outer.addWidget(self.header_bar)
 
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
         self.hero_page = self._build_hero()
-        self.settings_page = self._build_settings()
-        self.changelog_page = self._build_changelog()
-        self.profiles_page = self._build_profiles_page()
+        # Selective cold startup: only build the active Play page synchronously.
+        # Secondary pages are constructed lazily on first access or quietly
+        # staggered in during idle time after startup settles.
+        self._installations_page = None
+        self._settings_page = None
+        self._changelog_page = None
+        self._profiles_page = None
+        self.mods_page = None
+        self.content_page = None
+        self.shortcuts_page = None
         self.stack.addWidget(self.hero_page)
-        self.stack.addWidget(self.settings_page)
-        self.stack.addWidget(self.changelog_page)
-        self.stack.addWidget(self.profiles_page)
         self.stack.setCurrentWidget(self.hero_page)
+        self.stack.currentChanged.connect(lambda _: self._sync_rail())
 
-        self.status_row = self._build_status_row()
-        outer.addLayout(self.status_row)
-
-        outer.addWidget(self._build_dock())
-
-        self.log_drawer = self._build_log_drawer()
-        outer.addWidget(self.log_drawer)
-        self.log_drawer.hide()
+        edition_id = self.settings.get("ui_edition")
+        if edition_id not in self.edition_buttons:
+            edition_id = ("preview" if self.settings.get("show_betas", False)
+                          else "release")
+        self.edition_buttons[edition_id].setChecked(True)
+        self._paint_edition_field(edition_id)
+        self._sync_rail()
 
         self.apply_theme()
+        self._artwork_active_sig = None
+        self._preload_cached_hero_artwork()
         self._wire_version_picker()
         self._wire_profile_menu()
         self._wire_accounts_menu()
         self._refresh_account_row("in" if msa_signed_in() else "out")
 
         self._changelog_loaded = False
+        self._changelog_game_beta: Optional[bool] = None
+        self._changelog_launcher_loaded = False
+        self._changelog_req_id = 0
+        self._page_nav_gen = 0
 
-        QTimer.singleShot(50, self.refresh_versions)
-        QTimer.singleShot(200, self.check_for_update_async)
+        # Nothing connects by itself until the player has seen what the
+        # launcher contacts and said how updates are checked (bol.netpolicy).
+        self._network_started = False
+        if netpolicy.decided(self.settings):
+            self._start_network()
+        else:
+            QTimer.singleShot(0, self._show_network_notice)
+        # Three seconds on screen is a launcher that starts: the one an
+        # update replaced is no longer needed (bol.rollback).
+        QTimer.singleShot(3000, rollback.confirm)
+        QTimer.singleShot(0, self._report_rollback)
 
         if self.settings.get("show_changelog_on_startup", False):
             QTimer.singleShot(0, self.toggle_changelog)
@@ -1260,6 +3495,77 @@ class MainWindow(QMainWindow):
         if (self.settings.get("controller_nav", True)
                 and os.environ.get("BOL_CONTROLLER") != "0"):
             self.apply_controller_nav(True)
+
+        # Staggered idle pre-warm of secondary pages after cold startup settles
+        # so initial window show stays instant while later tab clicks stay snappy.
+        self._prewarm_queue: list[str] = []
+        QTimer.singleShot(900, self._start_idle_page_prewarm)
+
+    @property
+    def installations_page(self):
+        if self._installations_page is None:
+            page = InstallationsPage(self)
+            self._installations_page = page
+            self.stack.addWidget(page)
+        return self._installations_page
+
+    @property
+    def builds_summary(self):
+        return self.installations_page.summary_label
+
+    @property
+    def backups_summary(self):
+        return self.installations_page.backups_summary
+
+    @property
+    def backups_list(self):
+        return self.installations_page.backups_layout
+
+    @property
+    def settings_page(self):
+        if self._settings_page is None:
+            page = self._build_settings()
+            self._settings_page = page
+            self.stack.addWidget(page)
+            self._sync_store_settings_row()
+        return self._settings_page
+
+    @property
+    def changelog_page(self):
+        if self._changelog_page is None:
+            page = self._build_changelog()
+            self._changelog_page = page
+            self.stack.addWidget(page)
+        return self._changelog_page
+
+    @property
+    def profiles_page(self):
+        if self._profiles_page is None:
+            page = self._build_profiles_page()
+            self._profiles_page = page
+            self.stack.addWidget(page)
+        return self._profiles_page
+
+    def _start_idle_page_prewarm(self):
+        if not _alive(self) or self.ui_state.get("launch_active"):
+            return
+        self._prewarm_queue = ["installations", "profiles", "changelog", "settings"]
+        self._prewarm_next_page()
+
+    def _prewarm_next_page(self):
+        if not _alive(self) or not self._prewarm_queue or self.ui_state.get("launch_active"):
+            return
+        key = self._prewarm_queue.pop(0)
+        if key == "installations" and self._installations_page is None:
+            _ = self.installations_page
+        elif key == "profiles" and self._profiles_page is None:
+            _ = self.profiles_page
+        elif key == "changelog" and self._changelog_page is None:
+            _ = self.changelog_page
+        elif key == "settings" and self._settings_page is None:
+            _ = self.settings_page
+        if self._prewarm_queue:
+            QTimer.singleShot(260, self._prewarm_next_page)
 
     def _start_worker(self, slot, worker) -> bool:
         """Start `worker`, holding the only reference the GUI thread keeps.
@@ -1279,11 +3585,22 @@ class MainWindow(QMainWindow):
         previous = self._workers.get(slot)
         if previous is not None and previous.isRunning():
             return False
+        if previous is not None and not previous.isFinished():
+            _park_worker(previous)
+        # Reap already-finished ephemeral artwork-* slots so the dict stays small.
+        if slot.startswith("artwork-"):
+            stale = [
+                k for k, w in self._workers.items()
+                if k.startswith("artwork-") and w is not None
+                and not w.isRunning() and w.isFinished()
+            ]
+            for k in stale:
+                self._workers.pop(k, None)
         self._workers[slot] = worker
         worker.start()
         return True
 
-    def _release_workers(self) -> None:
+    def _release_workers(self, *, stopping: bool = False) -> None:
         """Let the window go without taking a running thread with it.
 
         `_workers` holds the only reference to each background job, so it
@@ -1295,10 +3612,48 @@ class MainWindow(QMainWindow):
         window when Minecraft starts is a feature, and it is what supervises
         the session afterwards.
         """
+        # The report window owns two threads of its own and waits for them
+        # when it closes: close it before the window that parents it goes.
+        report_dialog = getattr(self, "_report_dialog", None)
+        if report_dialog is not None and _alive(report_dialog):
+            report_dialog.done(0)
         for worker in self._workers.values():
-            if worker is not None and worker.isRunning():
+            if worker is None:
+                continue
+            if stopping and not isinstance(worker, LaunchWorker):
+                if hasattr(worker, "stop"):
+                    try:
+                        worker.stop()
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        worker.requestInterruption()
+                    except Exception:
+                        pass
+            if worker.isRunning() or not worker.isFinished():
                 _park_worker(worker)
         self._workers.clear()
+
+    def _fill_single_window_screen(self):
+        """Open at the screen's size where Gamescope shows one window.
+
+        Gamescope (Steam Game Mode) scales the one window it shows to the
+        whole screen, and there is no window manager to resize it with: on
+        a Steam Deck the 1120x700 window was stretched to 1280x800, its text
+        soft, with no room gained for it. The screen's own size is drawn one
+        to one.
+        """
+        if not single_window_session():
+            return
+        screen = self.screen()
+        if screen is None:
+            return
+        size = screen.availableGeometry().size()
+        minimum = self.minimumSize()
+        if size.width() >= minimum.width() and \
+                size.height() >= minimum.height():
+            self.resize(size)
 
     # ------------------------------------------------------------ icon
     def _load_icon(self):
@@ -1310,174 +3665,1232 @@ class MainWindow(QMainWindow):
         self.icon_pixmap = None
 
     # ------------------------------------------------------------ theme
-    def _switch(self, text, checked=False, tip=None) -> SwitchRow:
+    def _switch(self, text, checked=False, tip=None, show_help: bool = False) -> SwitchRow:
         """Themed toggle row; tracked so a later theme change repaints it."""
-        row = SwitchRow(text, checked, tip, theme=self.theme)
+        row = SwitchRow(text, checked, tip, theme=self.theme, show_help=show_help)
         self._switches.append(row)
         return row
 
+    def _schedule_save_settings(self):
+        """Coalesce rapid in-memory settings updates (e.g. Stable/Preview switches)
+        so clicking never blocks the UI thread on synchronous disk I/O."""
+        self._settings_dirty = True
+        if getattr(self, "_settings_save_timer", None) is not None:
+            self._settings_save_timer.start()
+        else:
+            save_settings(self.settings)
+            self._settings_dirty = False
+
+    def _flush_pending_settings(self):
+        if not getattr(self, "_settings_dirty", False):
+            return
+        self._settings_dirty = False
+        try:
+            on_disk = load_settings()
+            for key in ("show_betas", "ui_edition", "ui_is_beta", "mc_version"):
+                if key in self.settings:
+                    on_disk[key] = self.settings[key]
+            save_settings(on_disk)
+        except Exception:
+            pass
+
     def apply_theme(self):
-        self.theme.beta = self.settings.get("ui_is_beta", False)
+        cur_eid = self._checked_edition_id()
+        self.theme.edition = cur_eid
+        self.theme.beta = (cur_eid == "preview")
         self.theme.dark = not self.settings.get("light_theme", False)
-        QApplication.instance().setStyleSheet(self.theme.qss())
+        self.theme.custom_accent = (
+            self.settings.get("ui_accent") or "").strip() or None
+        dark_changed = getattr(self, "_last_dark", None) != self.theme.dark
+        # The accent is baked into the QSS string, so an edition or custom
+        # accent switch must regenerate the sheet even when light/dark
+        # stayed the same.
+        style_key = (self.theme.dark, self.theme.edition, self.theme.beta,
+                     self.theme.custom_accent)
+        if getattr(self, "_last_style_key", None) != style_key:
+            was = getattr(self, "_last_style_key", None)
+            self._last_dark = self.theme.dark
+            self._last_style_key = style_key
+            qss = self.theme.qss()
+            if was is None or dark_changed:
+                # A stray top-level (QToolTip) has no window parent, so the
+                # first pass and light/dark flips still restyle the app —
+                # and refresh the window override if one is installed.
+                QApplication.instance().setStyleSheet(qss)
+                if getattr(self, "_window_sheet_set", False):
+                    self.setStyleSheet(qss)
+            else:
+                # Accent-only change: scoping the sheet to the window
+                # repolishes just the widget subtree (~5x cheaper than an
+                # app-wide restyle). Menus/dialogs are parented and inherit
+                # it; tooltips keep the app sheet, which is accent-free.
+                self._window_sheet_set = True
+                self.setStyleSheet(qss)
+        # Update progress bar accent in O(1) without repolishing the whole app QSS.
+        if getattr(self, "progress", None) is not None:
+            self.progress.setStyleSheet(
+                f"QProgressBar::chunk {{ background: {self.theme.accent}; border-radius: 0px; }}"
+            )
         self._paint_edition_toggle()
-        for row in getattr(self, "_switches", ()):
-            row.switch.set_theme(self.theme)
-        if getattr(self, "settings_btn", None):
-            self.settings_btn.set_theme(self.theme)
+        if dark_changed or (self._settings_page is not None
+                            and self.stack.currentWidget() is self._settings_page):
+            for row in getattr(self, "_switches", ()):
+                row.switch.set_theme(self.theme)
+                if getattr(row, "help_badge", None) is not None:
+                    row.help_badge.set_theme(self.theme)
+        for attr in (
+            "hero_stage", "ver_field", "play_btn", "ver_caret",
+        ) + ((
+            "acct_card", "whats_new_btn", "settings_btn", "prof_card",
+            "details_btn", "acct_caret", "prof_caret",
+        ) if dark_changed else ()):
+            w = getattr(self, attr, None)
+            if w is not None and hasattr(w, "set_theme"):
+                w.set_theme(self.theme)
+        for rb in getattr(self, "rail_edition_buttons", {}).values():
+            if hasattr(rb, "set_theme"):
+                rb.set_theme(self.theme)
+        for b in getattr(self, "rail_buttons", {}).values():
+            if hasattr(b, "set_theme"):
+                b.set_theme(self.theme)
+        for label, name in getattr(self, "_tile_icons", ()):
+            label.setPixmap(icons.pixmap(name, self.theme.accent, 20))
+        if getattr(self, "ver_icon_lbl", None) is not None:
+            self.ver_icon_lbl.setPixmap(self.edition_logo(cur_eid, 26))
+        if dark_changed and getattr(self, "edition_menu", None) is not None:
+            self.edition_menu.repaint_logos()
+            self._paint_edition_field(cur_eid)
         if getattr(self, "nav", None) is not None:
             self.nav.set_accent(self.theme.accent)
-        if _alive(getattr(self, "accounts_menu", None)):
+        if getattr(self, "_accent_swatches", None) is not None:
+            # The "follow game" swatch wears the edition's own accent.
+            self._refresh_accent_row()
+        if getattr(self, "_nav_devices", ()):
+            self._refresh_nav_legend()
+        if getattr(self, "mods_page", None) is not None and \
+                self.stack.currentWidget() is self.mods_page:
+            self.mods_page.refresh_builds()
+        if dark_changed and _alive(getattr(self, "accounts_menu", None)):
             self.accounts_menu.set_theme(self.theme)
             self._refresh_accounts()
 
-    # ------------------------------------------------------------ top bar
+    def _wrap_subpage(self, page: QWidget) -> QWidget:
+        wrap = QFrame()
+        wrap.setObjectName("SubPageWrap")
+        lay = QVBoxLayout(wrap)
+        lay.setContentsMargins(24, 14, 24, 14)
+        lay.setSpacing(0)
+        lay.addWidget(page, 1)
+        return wrap
+
+    # ------------------------------------------------------------ left sidebar
+    RAIL_WIDE = 208
+    RAIL_NARROW = 184
+    RAIL_AUTO_FOLD = 0
+
+    def _build_rail(self) -> QFrame:
+        rail = QFrame(); rail.setObjectName("Sidebar")
+        rail.setFixedWidth(self.RAIL_WIDE)
+        self.rail = rail
+        col = QVBoxLayout(rail)
+        col.setContentsMargins(0, 0, 2, 0)  # Reserve right 2px for hard sidebar border cut
+        col.setSpacing(0)
+
+        # Top account card (Ore-UI stacked sidebar tile)
+        self.acct_card = McClickableBox(self.theme, subtle=True)
+        self.acct_card.setFixedHeight(62)
+        al = QHBoxLayout(self.acct_card)
+        al.setContentsMargins(10, 8, 8, 8)
+        al.setSpacing(8)
+
+        self.acct_avatar = McAvatarBadge(32)
+        al.addWidget(self.acct_avatar)
+
+        acct_meta = QVBoxLayout()
+        acct_meta.setContentsMargins(0, 0, 0, 0)
+        acct_meta.setSpacing(2)
+        self.acct_text = QLabel(tr("Sign in"))
+        self.acct_text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.acct_text.setStyleSheet("font-weight:700; font-size:13px;")
+        acct_meta.addWidget(self.acct_text)
+        sub_row = QHBoxLayout()
+        sub_row.setContentsMargins(0, 0, 0, 0)
+        sub_row.setSpacing(5)
+        self.acct_dot = QFrame()
+        self.acct_dot.setFixedSize(6, 6)
+        self.acct_dot.setStyleSheet(
+            f"background:{self.theme.sub}; border:none; border-radius:0px;")
+        sub_row.addWidget(self.acct_dot, 0, Qt.AlignVCenter)
+        self.acct_sub_label = QLabel(tr("Offline"))
+        self.acct_sub_label.setObjectName("Sub")
+        self.acct_sub_label.setStyleSheet("font-size:10.5px;")
+        sub_row.addWidget(self.acct_sub_label, 0, Qt.AlignVCenter)
+        sub_row.addStretch(1)
+        acct_meta.addLayout(sub_row)
+        al.addLayout(acct_meta, 1)
+
+        self.acct_caret = McChevron("down", self.theme)
+        al.addWidget(self.acct_caret)
+        self.acct_card.clicked.connect(self.open_accounts_menu)
+        col.addWidget(self.acct_card)
+
+        # Official Minecraft Launcher-style left-rail game list (all 3.0.0 editions)
+        _RAIL_LABELS = {
+            "release": tr("BEDROCK EDITION"),
+            "preview": tr("PREVIEW"),
+            "dungeons": tr("DUNGEONS"),
+            "legends": tr("LEGENDS"),
+            "education": tr("EDUCATION"),
+            "uwp": tr("BEDROCK UWP"),
+        }
+        self._rail_edition_group = QButtonGroup(self)
+        self._rail_edition_group.setExclusive(True)
+        self.rail_edition_buttons: dict[str, McRailEditionButton] = {}
+        for eid, entry in self._edition_entries.items():
+            label = _RAIL_LABELS.get(
+                eid, str(entry.get("short") or entry.get("name") or eid).upper()
+            )
+            rb = McRailEditionButton(
+                label, preview=(eid == "preview"), theme=self.theme,
+                edition_id=eid,
+            )
+            self._rail_edition_group.addButton(rb)
+            rb.clicked.connect(
+                lambda _checked=False, target=eid: self._on_edition_rail_clicked(target)
+            )
+            self.rail_edition_buttons[eid] = rb
+            col.addWidget(rb)
+
+        self.rail_stable_btn = self.rail_edition_buttons.get("release")
+        self.rail_preview_btn = self.rail_edition_buttons.get("preview")
+        # Compatibility alias for controller-nav discovery & legacy tests
+        self.edition_field = self.rail_stable_btn
+        self.edition_badge = None
+        self.edition_name = None
+        self.edition_caret = None
+
+        # Keep aliases expected by existing tests & edition switching
+        self.stable_btn = self.edition_buttons["release"]
+        self.preview_btn = self.edition_buttons["preview"]
+
+        col.addStretch(1)
+
+        # Bottom rail destinations: WHAT'S NEW & SETTINGS (separate from Installations)
+        self.rail_group = QButtonGroup(self)
+        self.rail_group.setExclusive(True)
+        self.rail_buttons = {}
+
+        self.whats_new_btn = McRailActionButton(tr("WHAT'S NEW"), "news", self.theme)
+        self.whats_new_btn.clicked.connect(self.open_changelog)
+        self.rail_group.addButton(self.whats_new_btn)
+        self.rail_buttons["changelog"] = self.whats_new_btn
+        col.addWidget(self.whats_new_btn)
+
+        self.settings_btn = McRailActionButton(tr("SETTINGS"), "sliders", self.theme)
+        self.settings_btn.clicked.connect(self.open_settings)
+        self.rail_group.addButton(self.settings_btn)
+        self.rail_buttons["settings"] = self.settings_btn
+        col.addWidget(self.settings_btn)
+
+        # Footer version strip + Report + GitHub
+        self.rail_foot = QFrame()
+        self.rail_foot.setFixedHeight(30)
+        foot = QHBoxLayout(self.rail_foot)
+        foot.setContentsMargins(10, 0, 6, 0)
+        foot.setSpacing(2)
+        ver_lbl = QLabel(f"v{VERSION}"); ver_lbl.setObjectName("Muted")
+        foot.addWidget(ver_lbl)
+        foot.addStretch(1)
+        foot.addWidget(btn(tr("Report"), self.open_report, kind="ghost-small",
+                           h=22))
+        foot.addWidget(btn("GitHub", self._open_github, kind="ghost-small",
+                           h=22))
+        col.addWidget(self.rail_foot)
+        return rail
+
+    def _on_edition_rail_clicked(self, edition_id: str):
+        if self.stack.currentWidget() is not self.hero_page:
+            self.go_home()
+        self.select_edition(edition_id)
+
+    def _sync_edition_rail(self, edition_id: str):
+        btns = getattr(self, "rail_edition_buttons", None)
+        if not btns:
+            return
+        if self._page_key() in self._STANDALONE_PAGES or edition_id not in btns:
+            self._rail_edition_group.setExclusive(False)
+            for b in btns.values():
+                b.setChecked(False)
+            self._rail_edition_group.setExclusive(True)
+            return
+        target = btns.get(edition_id)
+        if target is not None and not target.isChecked():
+            target.setChecked(True)
+
+    def _sync_edition_tabs(self, edition_id: str):
+        """Show only the header tabs that genuinely apply to ``edition_id``."""
+        tabs = getattr(self, "rail_buttons", None)
+        if not tabs:
+            return
+        eid = str(edition_id or "release").lower()
+        is_bedrock_ed = eid in ("release", "preview")
+        has_versions = eid in ("release", "preview", "education", "uwp")
+        visibility = {
+            "home": True,
+            "installations": has_versions,
+            "content": is_bedrock_ed,
+            "mods": is_bedrock_ed,
+            "profiles": True,
+            "shortcuts": True,
+        }
+        if getattr(self, "_last_tab_edition", None) != eid:
+            self._last_tab_edition = eid
+            for key, visible in visibility.items():
+                btn_tab = tabs.get(key)
+                # Use isHidden() (not isVisible(), which is always False before
+                # window.show() and caused Bedrock-only tabs to leak on cold start).
+                if btn_tab is not None and btn_tab.isHidden() == visible:
+                    btn_tab.setVisible(visible)
+        cur_key = self._page_key()
+        if cur_key in visibility and not visibility[cur_key]:
+            self.go_home()
+
+    def set_rail_collapsed(self, collapsed, save=True):
+        """Kept for 3.0.0 compatibility; the narrow Ore-UI rail stays fixed."""
+        if save:
+            self.settings = load_settings()
+            self.settings["rail_collapsed"] = bool(collapsed)
+            save_settings(self.settings)
+
+    def _build_header(self) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("HeaderBar")
+        bar.setFixedHeight(62)
+        v = QVBoxLayout(bar)
+        v.setContentsMargins(24, 9, 24, 0)
+        v.setSpacing(2)
+
+        top_line = QHBoxLayout()
+        top_line.setContentsMargins(0, 0, 0, 0)
+        self.header_edition_label = QLabel("MINECRAFT: BEDROCK EDITION")
+        self.header_edition_label.setObjectName("EditionHeader")
+        top_line.addWidget(self.header_edition_label)
+        top_line.addStretch(1)
+        self.page_title = QLabel("Play")
+        self.page_title.setObjectName("Muted")
+        self.page_title.hide()
+        top_line.addWidget(self.page_title)
+        self.nav_legend = QLabel()
+        self.nav_legend.setObjectName("Muted")
+        self.nav_legend.setTextFormat(Qt.RichText)
+        self.nav_legend.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.nav_legend.setStyleSheet("font-size: 11.5px;")
+        self.nav_legend.hide()
+        top_line.addWidget(self.nav_legend, 0, Qt.AlignRight | Qt.AlignVCenter)
+        v.addLayout(top_line)
+
+        tabs = QHBoxLayout()
+        tabs.setContentsMargins(0, 0, 0, 0)
+        tabs.setSpacing(12)
+
+        def add_tab(key, label, slot, _tip=""):
+            tb = McHeaderTab(label, self.theme)
+            tb.clicked.connect(lambda _=False: slot())
+            self.rail_group.addButton(tb)
+            self.rail_buttons[key] = tb
+            tabs.addWidget(tb)
+            return tb
+
+        add_tab("home", tr("Play"), self.go_home)
+        add_tab("installations", tr("Installations"), self.open_installations)
+        add_tab("content", tr("Add-ons & Maps"), self.open_content)
+        self.mods_card = add_tab("mods", tr("Mods"), self.open_mods)
+        add_tab("profiles", tr("Profiles"), self.open_profiles)
+        add_tab("shortcuts", tr("Shortcuts"), self.open_shortcuts)
+        tabs.addStretch(1)
+        v.addLayout(tabs)
+        return bar
+
+    # Top-level rail pages that stand on their own outside the game header bar.
+    _STANDALONE_PAGES = frozenset({"settings", "changelog"})
+
+    # Page name shown above it, by page.
+    _PAGE_TITLES = {
+        "home": "Play", "installations": "Installations",
+        "content": "Add-ons & Maps", "mods": "Mods",
+        "profiles": "Profiles", "shortcuts": "Shortcuts",
+        "settings": "Settings", "changelog": "What's New",
+    }
+
+    def _page_key(self, page=None):
+        page = self.stack.currentWidget() if page is None else page
+        for key, attr in (("home", "hero_page"),
+                          ("installations", "_installations_page"),
+                          ("content", "content_page"),
+                          ("mods", "mods_page"),
+                          ("profiles", "_profiles_page"),
+                          ("shortcuts", "shortcuts_page"),
+                          ("settings", "_settings_page"),
+                          ("changelog", "_changelog_page")):
+            target = getattr(self, attr, None)
+            if page is not None and target is not None and page is target:
+                return key
+        return "home"
+
+    def _sync_rail(self):
+        """Light up the active header tab or sidebar destination."""
+        key = self._page_key()
+        is_standalone = key in self._STANDALONE_PAGES
+        if getattr(self, "header_bar", None) is not None:
+            self.header_bar.setVisible(not is_standalone)
+        for k, button in getattr(self, "rail_buttons", {}).items():
+            active = (k == key)
+            if hasattr(button, "set_current"):
+                button.set_current(active)
+            elif hasattr(button, "set_active_page"):
+                button.set_active_page(active)
+            elif button.isChecked() != active:
+                button.setChecked(active)
+        if getattr(self, "_rail_edition_group", None) is not None:
+            self._sync_edition_rail(self._checked_edition_id())
+        if getattr(self, "page_title", None) is not None:
+            self.page_title.setText(self._PAGE_TITLES.get(key, ""))
+
+    def _defer_page_load(self, page, callback):
+        """Schedule a page's data load after the current tab switch paints.
+
+        Rapidly hopping across tabs increments ``_page_nav_gen`` so skipped
+        intermediate pages never start redundant scans or network fetches.
+        """
+        self._page_nav_gen += 1
+        gen = self._page_nav_gen
+
+        def _run():
+            if (not _alive(self) or self._page_nav_gen != gen
+                    or self.stack.currentWidget() is not page):
+                return
+            callback()
+
+        QTimer.singleShot(0, _run)
+
+    def open_installations(self):
+        if self.stack.currentWidget() is not self.installations_page:
+            self.stack.setCurrentWidget(self.installations_page)
+            self._nav_follow_page(self.installations_page)
+        self._defer_page_load(
+            self.installations_page, self.installations_page.opened)
+
+    def _show_page(self, page, entered=None):
+        self._page_nav_gen += 1
+        self.stack.setCurrentWidget(page)
+        self._nav_follow_page(entered)
+
+    def go_home(self):
+        self._show_page(self.hero_page)
+
+    def open_settings(self):
+        if self.stack.currentWidget() is not self.settings_page:
+            self.toggle_settings()
+
+    def open_changelog(self):
+        if self.stack.currentWidget() is not self.changelog_page:
+            self.toggle_changelog()
+
+    def open_profiles(self):
+        if self.stack.currentWidget() is not self.profiles_page:
+            self.toggle_profiles()
+
+    def open_mods(self):
+        if self.mods_page is None or \
+                self.stack.currentWidget() is not self.mods_page:
+            self.toggle_mods()
+
+    def open_shortcuts(self):
+        """The Shortcuts page (bol.gui_shortcuts, #392)."""
+        if self.shortcuts_page is None:
+            from .gui_shortcuts import ShortcutsPage  # noqa: PLC0415
+            self.shortcuts_page = ShortcutsPage(self)
+            self.stack.addWidget(self.shortcuts_page)
+        if self.stack.currentWidget() is not self.shortcuts_page:
+            self.stack.setCurrentWidget(self.shortcuts_page)
+            self._nav_follow_page(self.shortcuts_page)
+        opener = getattr(self.shortcuts_page, "opened_async",
+                         self.shortcuts_page.opened)
+        self._defer_page_load(self.shortcuts_page, opener)
+
+    # Files dropped anywhere on the window are imported into the game, the
+    # way the Add-ons & Maps page imports them.
+    def dragEnterEvent(self, event):  # noqa: N802 - Qt override
+        from .gui_content import dropped_paths  # noqa: PLC0415
+        if dropped_paths(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):  # noqa: N802 - Qt override
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):  # noqa: N802 - Qt override
+        from .gui_content import dropped_paths  # noqa: PLC0415
+        paths = dropped_paths(event.mimeData())
+        if not paths:
+            return
+        event.acceptProposedAction()
+        self.open_content()
+        self.content_page.import_files(paths)
+
+    def open_content(self, kind=None, query=None, slug=None):
+        """Show the Add-ons & Maps page, optionally on a kind, a search or
+        one project's page."""
+        if self.content_page is None:
+            # Imported with the page: most sessions never open it.
+            from .gui_content import ContentPage
+            self.content_page = ContentPage(self)
+            self.stack.addWidget(self.content_page)
+        switched = self.stack.currentWidget() is not self.content_page
+        if switched:
+            self.stack.setCurrentWidget(self.content_page)
+            self._nav_follow_page(self.content_page)
+        if kind or query or slug:
+            if switched:
+                self.content_page.opened()
+            if kind:
+                self.content_page.show_kind(kind)
+            if query:
+                self.content_page.search_for(query)
+            if slug:
+                self.content_page.open_slug(slug)
+        elif switched:
+            self._defer_page_load(self.content_page, self.content_page.opened)
+
+    def toggle_content(self):
+        if self.content_page is not None and \
+                self.stack.currentWidget() is self.content_page:
+            self.go_home()
+        else:
+            self.open_content()
+
     def _build_topbar(self) -> QHBoxLayout:
         row = QHBoxLayout()
-
-        brand = QFrame(); brand.setObjectName("Pill")
-        bl = QHBoxLayout(brand); bl.setContentsMargins(10, 6, 10, 6)
-        icon_lbl = QLabel()
-        if self.icon_pixmap:
-            icon_lbl.setPixmap(self.icon_pixmap.scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        bl.addWidget(icon_lbl)
-        whats_new = QToolButton(); whats_new.setText("What's New")
-        whats_new.setCursor(Qt.PointingHandCursor)
-        whats_new.setStyleSheet("font-weight:700; border:none; background:transparent;")
-        whats_new.clicked.connect(self.toggle_changelog)
-        bl.addWidget(whats_new)
-        ver_lbl = QLabel(f"v{VERSION}"); ver_lbl.setObjectName("Sub")
-        bl.addWidget(ver_lbl)
-        gh_btn = btn("GitHub", self._open_github, kind="ghost", h=26)
-        bl.addWidget(gh_btn)
-        row.addWidget(brand)
+        self.page_title = QLabel("Play"); self.page_title.setObjectName("PageTitle")
+        row.addWidget(self.page_title)
         row.addStretch(1)
-
-        # Profile switcher pill
-        self.prof_card = QFrame(); self.prof_card.setObjectName("Pill")
-        self.prof_card.setCursor(Qt.PointingHandCursor)
-        pl = QHBoxLayout(self.prof_card); pl.setContentsMargins(14, 6, 10, 6)
-        self.prof_label = QLabel(f"Profile: {current_profile_name()}")
-        pl.addWidget(self.prof_label)
-        pl.addWidget(QLabel("▾"))
-        self.prof_card.mousePressEvent = lambda e: self.open_profile_menu()
-        row.addWidget(self.prof_card)
-
-        # Accounts pill -- opens the menu holding both sign-ins
-        self.acct_card = QFrame(); self.acct_card.setObjectName("Pill")
-        self.acct_card.setCursor(Qt.PointingHandCursor)
-        al = QHBoxLayout(self.acct_card); al.setContentsMargins(14, 6, 10, 6)
-        self.acct_dot = QLabel("●")
-        al.addWidget(self.acct_dot)
-        self.acct_text = QLabel("Sign in")
-        al.addWidget(self.acct_text)
-        al.addWidget(QLabel("▾"))
-        self.acct_card.mousePressEvent = lambda e: self.open_accounts_menu()
-        row.addWidget(self.acct_card)
         return row
 
     def _open_github(self):
         subprocess.Popen(["xdg-open", "https://github.com/Wyze3306/BedrockOnLinux"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # ------------------------------------------------------------ hero
+    # ------------------------------------------------------------ hero (scrollable Play page)
     def _build_hero(self) -> QWidget:
-        card = QFrame(); card.setObjectName("Card")
-        v = QVBoxLayout(card)
-        v.setAlignment(Qt.AlignCenter)
-        if self.icon_pixmap:
-            lbl = QLabel()
-            lbl.setPixmap(self.icon_pixmap.scaled(118, 118, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            lbl.setAlignment(Qt.AlignCenter)
-            v.addWidget(lbl)
-        title = QLabel("Minecraft Bedrock"); title.setObjectName("Hero")
-        title.setAlignment(Qt.AlignCenter)
-        v.addWidget(title)
-        sub = QLabel("Bedrock Edition for Linux"); sub.setObjectName("Sub")
-        sub.setAlignment(Qt.AlignCenter)
-        v.addWidget(sub)
-        self.selected_chip = QLabel(""); self.selected_chip.setObjectName("Chip")
-        self.selected_chip.setAlignment(Qt.AlignCenter)
-        v.addWidget(self.selected_chip, 0, Qt.AlignCenter)
-        return card
+        scroll = OreScrollArea()
+        scroll.setObjectName("PlayScroll")
+
+        content = QWidget()
+        col = QVBoxLayout(content)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+
+        # 1 + 2. Official Minecraft Launcher hero artwork + PlayBar composite
+        # where the PLAY button straddles the top seam of #PlayBar (half in hero, half in dock).
+        init_splash = (
+            self._splash_pool[0] if getattr(self, "_splash_pool", None)
+            else LINUX_SPLASHES[0]
+        )
+        self.hero_stage = MinecraftStage(self.theme, splash_text=init_splash)
+        self.hero_stage.setFixedHeight(352)
+        self.hero_stage.splash_clicked.connect(self._cycle_splash)
+        # Kept hidden for test compatibility; version is already shown in the Play bar below.
+        self.selected_chip = QLabel(self.hero_stage)
+        self.selected_chip.setObjectName("Chip")
+        self.selected_chip.hide()
+
+        dock = self._build_dock()
+        self.play_btn = McPlayButton(tr("PLAY"), self.do_play, self.theme,
+                                     w=240, h=52)
+
+        class _HeroPlayComposite(QWidget):
+            def __init__(self, hero_w, dock_w, play_w):
+                super().__init__()
+                self._hero = hero_w
+                self._dock = dock_w
+                self._play = play_w
+                v = QVBoxLayout(self)
+                v.setContentsMargins(0, 0, 0, 0)
+                v.setSpacing(0)
+                v.addWidget(hero_w)
+                v.addWidget(dock_w)
+                play_w.setParent(self)
+                play_w.raise_()
+
+            def _place_play(self):
+                seam_y = self._hero.height()
+                px = (self.width() - self._play.width()) // 2
+                py = seam_y - self._play.height() // 2
+                self._play.move(px, py)
+                self._play.raise_()
+
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                self._place_play()
+
+            def showEvent(self, event):
+                super().showEvent(event)
+                self._place_play()
+
+        self._hero_play_wrap = _HeroPlayComposite(self.hero_stage, dock, self.play_btn)
+        col.addWidget(self._hero_play_wrap)
+
+        # 3. Collapsible Activity Log drawer (toggled from the right-side logs button)
+        self.log_drawer = self._build_log_drawer()
+        self.log_drawer.hide()
+        col.addWidget(self.log_drawer)
+
+        # 4. Below the Play bar: layered Ore-UI tonal band for MCPEDL Popular this week
+        self._tile_icons = []
+        self.featured_band = QFrame()
+        self.featured_band.setObjectName("FeaturedBand")
+        fb = QVBoxLayout(self.featured_band)
+        fb.setContentsMargins(24, 24, 24, 24)
+        fb.setSpacing(0)
+
+        from .gui_content import FeaturedShelf  # noqa: PLC0415
+        self.featured = FeaturedShelf(self)
+        fb.addWidget(self.featured)
+        col.addWidget(self.featured_band, 1)
+        if not self.settings.get("home_featured", True):
+            self.featured.hide()
+            self.featured_band.hide()
+
+        # 5. Focused Ore-UI game overview band shown below PlayBar for
+        #    non-Bedrock / UWP editions (Dungeons, Legends, Education, UWP).
+        self.edition_info_band = QFrame()
+        self.edition_info_band.setObjectName("FeaturedBand")
+        eb = QVBoxLayout(self.edition_info_band)
+        eb.setContentsMargins(24, 18, 24, 18)
+        eb.setSpacing(12)
+
+        info_card = QFrame()
+        info_card.setObjectName("Card")
+        icl = QHBoxLayout(info_card)
+        icl.setContentsMargins(20, 14, 20, 14)
+        icl.setSpacing(16)
+
+        self._edition_info_icon = QLabel()
+        self._edition_info_icon.setAlignment(Qt.AlignCenter)
+        self._edition_info_icon.setFixedSize(48, 48)
+        icl.addWidget(self._edition_info_icon, 0, Qt.AlignVCenter)
+
+        info_text = QVBoxLayout()
+        info_text.setContentsMargins(0, 0, 0, 0)
+        info_text.setSpacing(6)
+        self._edition_info_title = QLabel("")
+        self._edition_info_title.setStyleSheet("font-size:16px; font-weight:800;")
+        info_text.addWidget(self._edition_info_title)
+        self._edition_info_desc = QLabel("")
+        self._edition_info_desc.setObjectName("Sub")
+        self._edition_info_desc.setWordWrap(True)
+        self._edition_info_desc.setStyleSheet("font-size:12.5px;")
+        info_text.addWidget(self._edition_info_desc)
+
+        self._edition_info_tags_row = QHBoxLayout()
+        self._edition_info_tags_row.setContentsMargins(0, 4, 0, 0)
+        self._edition_info_tags_row.setSpacing(8)
+        info_text.addLayout(self._edition_info_tags_row)
+        icl.addLayout(info_text, 1)
+
+        info_actions = QVBoxLayout()
+        info_actions.setContentsMargins(0, 0, 0, 0)
+        info_actions.setSpacing(8)
+        self._edition_info_installs_btn = btn(
+            tr("Installations"), self.open_installations, kind="flat", h=32
+        )
+        self._edition_info_installs_btn.setMinimumWidth(132)
+        info_actions.addWidget(self._edition_info_installs_btn)
+        info_actions.addWidget(
+            btn(tr("Profiles"), self.open_profiles, kind="flat", h=32)
+        )
+        info_actions.addWidget(
+            btn(tr("Shortcuts"), self.open_shortcuts, kind="flat", h=32)
+        )
+        info_actions.addStretch(1)
+        icl.addLayout(info_actions, 0)
+
+        eb.addWidget(info_card)
+        eb.addStretch(1)
+        self.edition_info_band.hide()
+        col.addWidget(self.edition_info_band, 1)
+
+        scroll.setWidget(content)
+        scroll.viewport_resized.connect(
+            lambda vw: self.featured.sync_to_width(max(1, vw - 48))
+        )
+        return scroll
+
+    _EDITION_INFO_META = {
+        "dungeons": (
+            "Where is the play button!?",
+            "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" "
+            "Turns out your Linux box IS a PC (Direct3D 11 via DXVK, Microsoft Store licence required).",
+            ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
+            False,
+        ),
+        "legends": (
+            "Where is the play button!?",
+            "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" "
+            "Surprise — Linux runs it anyway through WineGDK (Microsoft Store licence required).",
+            ("Microsoft Store", "WineGDK", "Yes, Linux is a PC"),
+            False,
+        ),
+        "education": (
+            "School's in — on Linux!",
+            "No Windows laptop or Chromebook required. Downloads the free Windows Update build directly — "
+            "sign in inside the game with your school or work Microsoft account.",
+            ("Windows Update", "Free download", "School / Work sign-in"),
+            True,
+        ),
+        "uwp": (
+            "Back when Bedrock was UWP!",
+            "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux "
+            "inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.",
+            ("wine-uwp", "≤ 1.21.51", "Isolated prefix"),
+            True,
+        ),
+    }
+
+    def _apply_edition_info_icon(self, eid: str):
+        mascot = make_edition_mascot_pixmap(eid, max_w=44, max_h=74)
+        if mascot is not None and not mascot.isNull():
+            self._edition_info_icon.setFixedSize(max(48, mascot.width() + 4),
+                                                 mascot.height())
+            self._edition_info_icon.setPixmap(mascot)
+        else:
+            self._edition_info_icon.setFixedSize(48, 48)
+            self._edition_info_icon.setPixmap(self.edition_logo(eid, 48))
+
+    def _sync_home_for_edition(self, edition_id: str, force: bool = False):
+        eid = str(edition_id or "release").lower()
+        show_feat_setting = bool(self.settings.get("home_featured", True))
+        state_key = (eid, show_feat_setting)
+        if not force and getattr(self, "_last_home_state", None) == state_key:
+            return
+        self._last_home_state = state_key
+        is_bedrock_ed = eid in ("release", "preview")
+        show_feat = is_bedrock_ed and show_feat_setting
+        # Use isHidden() rather than isVisible() because before MainWindow.show(),
+        # isVisible() is always False and would skip hiding featured_band on cold start.
+        if _alive(getattr(self, "featured_band", None)):
+            if self.featured_band.isHidden() == show_feat:
+                self.featured_band.setVisible(show_feat)
+        if _alive(getattr(self, "featured", None)):
+            if self.featured.isHidden() == show_feat:
+                self.featured.setVisible(show_feat)
+            if (show_feat and getattr(self, "_network_started", False)
+                    and not self.featured.shelves and not self.featured._loading):
+                QTimer.singleShot(120, self.featured.load)
+        info_band = getattr(self, "edition_info_band", None)
+        if not _alive(info_band):
+            return
+        meta = self._EDITION_INFO_META.get(eid)
+        if is_bedrock_ed or meta is None:
+            if not info_band.isHidden():
+                info_band.hide()
+            return
+        title, desc, tags, show_installs = meta
+        self._apply_edition_info_icon(eid)
+        self._edition_info_title.setText(tr(title))
+        self._edition_info_desc.setText(tr(desc))
+        self._edition_info_installs_btn.setVisible(show_installs)
+        while self._edition_info_tags_row.count():
+            item = self._edition_info_tags_row.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        for tag in tags:
+            chip = QLabel(tr(tag))
+            chip.setStyleSheet(
+                "background:#2e2e2e; color:#d4d2cf; border:1px solid #141414;"
+                "border-radius:0px; padding:3px 8px; font-size:11px; font-weight:700;"
+            )
+            self._edition_info_tags_row.addWidget(chip)
+        self._edition_info_tags_row.addStretch(1)
+        if info_band.isHidden():
+            info_band.show()
+
+    def _home_tile(self, glyph, name, hint, slot) -> QFrame:
+        tile = QFrame(); tile.setObjectName("Tile")
+        tile.setCursor(Qt.PointingHandCursor)
+        tile.setFixedHeight(58)
+        t = QHBoxLayout(tile); t.setContentsMargins(12, 6, 12, 6); t.setSpacing(10)
+        icon = QLabel(); icon.setFixedSize(20, 20)
+        icon.setPixmap(icons.pixmap(glyph, self.theme.accent, 20))
+        self._tile_icons.append((icon, glyph))
+        t.addWidget(icon)
+        words = QVBoxLayout(); words.setSpacing(1)
+        label = QLabel(name); label.setStyleSheet("font-weight:700; font-size:12.5px;")
+        words.addWidget(label)
+        note = QLabel(hint); note.setObjectName("Muted")
+        note.setStyleSheet("font-size:10.5px;")
+        words.addWidget(note)
+        t.addLayout(words, 1)
+        tile.mousePressEvent = lambda e: slot() if e.button() == Qt.LeftButton else None
+        return tile
+
+    def _cycle_splash(self):
+        pool = getattr(self, "_splash_pool", None)
+        if not pool:
+            pool = list(launcher_splashes(i18n.get_language()))
+            random.shuffle(pool)
+            self._splash_pool = pool
+            self._splash_index = 0
+        else:
+            self._splash_index += 1
+            if self._splash_index >= len(pool):
+                last = pool[-1] if pool else None
+                random.shuffle(pool)
+                if len(pool) > 1 and pool[0] == last:
+                    pool[0], pool[-1] = pool[-1], pool[0]
+                self._splash_index = 0
+        self.hero_stage.set_splash(pool[self._splash_index])
+
+    def _hero_stage_target_size(self) -> tuple[int, int]:
+        stage = getattr(self, "hero_stage", None)
+        if _alive(stage) and stage.width() > 64 and stage.height() > 64:
+            return (stage.width(), stage.height())
+        return (artwork.HERO_COVER_WIDTH, artwork.HERO_COVER_HEIGHT)
+
+    def _preload_cached_hero_artwork(self):
+        """Immediately decode & pre-bake an already-cached local cover at t=0ms.
+
+        Zero network I/O (safe before netpolicy is decided) so cold startups
+        display the real hero cover without waiting for the 80ms network timer
+        or stalling the UI thread on full-resolution image scaling.
+        """
+        eid = self._checked_edition_id()
+        is_beta = (eid == "preview")
+        saved_ver = str(self.settings.get("mc_version") or "").strip()
+        entry = (getattr(self, "_edition_entries", None) or {}).get(eid) or {}
+        product_id = entry.get("product")
+        custom_path = artwork.get_custom_cover(eid) if eid in ("release", "preview") else None
+        local_path = custom_path or artwork.get_memory_cached_artwork_path(
+            saved_ver, is_beta=is_beta, edition_id=eid, product_id=product_id,
+        )
+        if local_path is None:
+            return
+        try:
+            sig = (str(local_path), local_path.stat().st_mtime_ns)
+        except OSError:
+            return
+        stage_w, stage_h = self._hero_stage_target_size()
+        y_align = MinecraftStage.y_align_for(eid)
+        self._artwork_last_key = (eid, saved_ver, is_beta, sig if custom_path else None)
+        self._artwork_inflight_key = self._artwork_last_key
+        self._artwork_req_id += 1
+        req_id = self._artwork_req_id
+
+        def _decode_local():
+            full_img, baked_img = MinecraftStage.bake_backdrop_image(
+                local_path, stage_w, stage_h, eid
+            )
+            return (sig, full_img, baked_img)
+
+        worker = Worker(_decode_local)
+
+        def _on_ready(result):
+            if not _alive(self) or not _alive(self.hero_stage):
+                return
+            if req_id != self._artwork_req_id:
+                return
+            self._artwork_inflight_key = None
+            r_sig, full_img, baked_img = result
+            if baked_img is None:
+                return
+            pm = QPixmap.fromImage(baked_img)
+            if pm.isNull():
+                return
+            prebaked = (stage_w, stage_h, y_align)
+            cache = getattr(self, "_artwork_pixmap_cache", None)
+            if cache is not None:
+                cache[(r_sig, prebaked)] = (pm, full_img, prebaked)
+            self._artwork_active_sig = (r_sig, eid)
+            # Instant paint on cold startup if stage has not yet rendered a cover
+            self.hero_stage.set_backdrop_pixmap(
+                pm, prebaked=prebaked, raw_image=full_img,
+                animate=(self.hero_stage._art_pixmap is not None),
+            )
+
+        worker.done.connect(_on_ready)
+        self._start_worker(f"artwork-{req_id}", worker)
+
+    def refresh_hero_artwork(self, version_tag: str = "", is_beta: Optional[bool] = None,
+                             edition_id: Optional[str] = None, force: bool = False):
+        """Load custom cover if configured, otherwise official Mojang/Store hero art."""
+        if edition_id is None:
+            edition_id = self._checked_edition_id()
+        edition_id = str(edition_id or "release").lower()
+        if is_beta is None:
+            is_beta = (edition_id == "preview")
+        entry = (getattr(self, "_edition_entries", None) or {}).get(edition_id) or {}
+        product_id = entry.get("product")
+
+        custom_path = None
+        if edition_id in ("release", "preview"):
+            custom_path = artwork.get_custom_cover(edition_id)
+        custom_sig = None
+        if custom_path is not None:
+            try:
+                custom_sig = (str(custom_path), custom_path.stat().st_mtime_ns)
+            except OSError:
+                custom_path = None
+        key = (edition_id, version_tag or "", bool(is_beta), custom_sig)
+        if not force and key == self._artwork_last_key and (
+            self.hero_stage._art_pixmap is not None
+            or key == getattr(self, "_artwork_inflight_key", None)
+        ):
+            return
+        prev_edition = self._artwork_last_key[0] if isinstance(self._artwork_last_key, tuple) and self._artwork_last_key else None
+        self._artwork_last_key = key
+
+        stage_w, stage_h = self._hero_stage_target_size()
+        y_align = MinecraftStage.y_align_for(edition_id)
+        prebaked_spec = (stage_w, stage_h, y_align)
+
+        # Fast synchronous RAM-cache / same-file hit (0.1ms, zero thread spawn & zero decode)
+        cache = getattr(self, "_artwork_pixmap_cache", None)
+        fast_path = custom_path or artwork.get_memory_cached_artwork_path(
+            version_tag, is_beta=is_beta, edition_id=edition_id, product_id=product_id,
+        )
+        if fast_path is not None:
+            try:
+                fast_sig = (str(fast_path), fast_path.stat().st_mtime_ns)
+            except OSError:
+                fast_sig = None
+            if not force and fast_sig is not None and (fast_sig, edition_id) == getattr(self, "_artwork_active_sig", None) and self.hero_stage._art_pixmap is not None:
+                return
+            if cache is not None and fast_sig is not None:
+                cached_entry = cache.get((fast_sig, prebaked_spec))
+                if cached_entry is not None:
+                    pm, raw_img, spec = cached_entry
+                    self._artwork_req_id += 1
+                    self._artwork_active_sig = (fast_sig, edition_id)
+                    self.hero_stage.set_backdrop_pixmap(pm, prebaked=spec, raw_image=raw_img)
+                    return
+
+        # When switching to a different game without a RAM-cached image yet,
+        # clear the previous game's cover so the new game's voxel horizon shows
+        # cleanly while its official cover downloads/decodes.
+        if prev_edition is not None and prev_edition != edition_id:
+            self._artwork_active_sig = None
+            self.hero_stage.set_backdrop_pixmap(None)
+
+        self._artwork_inflight_key = key
+        self._artwork_req_id += 1
+        req_id = self._artwork_req_id
+
+        def _fetch_and_decode():
+            src_path = custom_path
+            sig = custom_sig
+            if src_path is None:
+                src_path = artwork.get_cached_artwork(
+                    version_tag, is_beta=is_beta, edition_id=edition_id, product_id=product_id,
+                )
+                if not src_path:
+                    return (None, None, None)
+                try:
+                    sig = (str(src_path), src_path.stat().st_mtime_ns)
+                except OSError:
+                    sig = None
+            full_img, baked_img = MinecraftStage.bake_backdrop_image(
+                src_path, stage_w, stage_h, edition_id
+            )
+            return (sig, full_img, baked_img)
+
+        worker = Worker(_fetch_and_decode)
+
+        def on_done(result):
+            if not _alive(self) or not _alive(self.hero_stage):
+                return
+            if req_id != self._artwork_req_id:
+                return
+            self._artwork_inflight_key = None
+            sig, full_img, baked_img = result if isinstance(result, tuple) and len(result) == 3 else (None, None, None)
+            if baked_img is None:
+                if force or prev_edition != edition_id:
+                    self._artwork_active_sig = None
+                    self.hero_stage.set_backdrop_pixmap(None)
+                return
+            pm = QPixmap.fromImage(baked_img)
+            if not pm.isNull():
+                if sig is not None and cache is not None:
+                    if len(cache) >= 12:
+                        cache.pop(next(iter(cache)))
+                    cache[(sig, prebaked_spec)] = (pm, full_img, prebaked_spec)
+                self._artwork_active_sig = (sig, edition_id)
+                self.hero_stage.set_backdrop_pixmap(
+                    pm, prebaked=prebaked_spec, raw_image=full_img,
+                )
+
+        worker.done.connect(on_done)
+        self._start_worker(f"artwork-{req_id}", worker)
+
+    def _save_home_featured(self, on):
+        self._save_setting("home_featured", on)
+        self._sync_home_for_edition(self._checked_edition_id())
+        if on and not self.featured.shelves:
+            self.featured.load()
+
+    def _import_from_home(self):
+        self.open_content()
+        self.content_page.import_files()
 
     # ------------------------------------------------------------ status row
     def _build_status_row(self) -> QVBoxLayout:
         col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
         line = QHBoxLayout()
-        self.status_label = QLabel("Ready to play.")
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+
+        class _ElidedStatusLabel(QLabel):
+            """Centered status line that uses the full dock center span and
+            elides gracefully instead of clipping both left and right edges."""
+
+            def __init__(self, text: str = "", parent=None):
+                super().__init__(parent)
+                self._full_text = ""
+                self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+                self.setMinimumWidth(0)
+                self.setAlignment(Qt.AlignCenter)
+                self.setText(text)
+
+            def text(self) -> str:
+                return self._full_text
+
+            def setText(self, text: str):
+                self._full_text = str(text or "")
+                self._update_elide()
+
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                self._update_elide()
+
+            def _update_elide(self):
+                avail = max(40, self.width() - 4) if self.width() > 4 else 10_000
+                shown = self.fontMetrics().elidedText(
+                    self._full_text, Qt.ElideRight, avail)
+                super().setText(shown)
+                self.setToolTip(
+                    self._full_text if shown != self._full_text else "")
+
+        self.status_label = _ElidedStatusLabel(tr("Ready to play."))
         self.status_label.setObjectName("Sub")
-        line.addWidget(self.status_label)
-        line.addStretch(1)
-        # Which button does what, shown only while a controller is connected.
-        # The names are spelled out rather than drawn as circled glyphs: the
-        # Ⓐ/Ⓑ characters are missing from most Linux default fonts and would
-        # come out as boxes.
-        self.nav_legend = QLabel()
-        self.nav_legend.setObjectName("Muted")
-        self.nav_legend.setTextFormat(Qt.RichText)
-        self.nav_legend.hide()
-        line.addWidget(self.nav_legend)
+        self.status_label.setStyleSheet("font-size: 11.5px;")
+        line.addWidget(self.status_label, 1)
         col.addLayout(line)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
+        self.progress.setFixedSize(240, 4)
         self.progress.hide()
-        col.addWidget(self.progress)
+        prog_row = QHBoxLayout()
+        prog_row.setContentsMargins(0, 0, 0, 0)
+        prog_row.setSpacing(0)
+        prog_row.addStretch(1)
+        prog_row.addWidget(self.progress)
+        prog_row.addStretch(1)
+        col.addLayout(prog_row)
         return col
 
-    # ------------------------------------------------------------ dock
+    # ------------------------------------------------------------ dock (PLAY bar)
     def _build_dock(self) -> QFrame:
-        dock = QFrame(); dock.setObjectName("Card")
+        dock = QFrame()
+        dock.setObjectName("PlayBar")
+        dock.setFixedHeight(62)
         h = QHBoxLayout(dock)
-        h.setContentsMargins(16, 14, 16, 14)
+        h.setContentsMargins(24, 5, 24, 5)
+        h.setSpacing(12)
 
-        # Version field
-        self.ver_field = QFrame(); self.ver_field.setObjectName("PillOnCard")
-        self.ver_field.setFixedSize(220, 52)
-        self.ver_field.setCursor(Qt.PointingHandCursor)
-        vfl = QHBoxLayout(self.ver_field); vfl.setContentsMargins(14, 0, 12, 0)
-        self.ver_label = QLabel("Loading…")
-        vfl.addWidget(self.ver_label, 1)
-        vfl.addWidget(QLabel("▾"))
-        self.ver_field.mousePressEvent = lambda e: self.open_picker()
-        h.addWidget(self.ver_field)
+        # Left wing (fixed symmetric 258px to match right wing so center_holder
+        # stays dead-center under PLAY while expanding across the full middle span)
+        left_wing = QWidget()
+        left_wing.setFixedWidth(258)
+        lw = QHBoxLayout(left_wing)
+        lw.setContentsMargins(0, 0, 0, 0)
+        lw.setSpacing(0)
+        lw.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
-        # Edition toggle
-        ed_field = QFrame(); ed_field.setObjectName("PillOnCard")
-        ed_field.setFixedHeight(52)
-        efl = QHBoxLayout(ed_field); efl.setContentsMargins(6, 8, 6, 8)
-        self.edition_group = QButtonGroup(self)
-        self.edition_group.setExclusive(True)
-        self.stable_btn = btn("Stable", None, kind="ghost", w=78, h=32)
-        self.preview_btn = btn("Preview", None, kind="ghost", w=78, h=32)
-        for b in (self.stable_btn, self.preview_btn):
-            b.setObjectName("Toggle")
-            b.setCheckable(True)
-        self.edition_group.addButton(self.stable_btn)
-        self.edition_group.addButton(self.preview_btn)
-        efl.addWidget(self.stable_btn)
-        efl.addWidget(self.preview_btn)
-        self.stable_btn.clicked.connect(lambda: self.select_edition("release"))
-        self.preview_btn.clicked.connect(lambda: self.select_edition("preview"))
-        h.addWidget(ed_field)
+        self.ver_field = McClickableBox(self.theme, flat=True, accent_bar=True)
+        self.ver_field.setFixedHeight(46)
+        self.ver_field.setMinimumWidth(210)
+        self.ver_field.setMaximumWidth(232)
+        self.ver_field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        vfl = QHBoxLayout(self.ver_field)
+        vfl.setContentsMargins(14, 4, 14, 5)
+        vfl.setSpacing(10)
+        self.ver_icon_lbl = QLabel()
+        self.ver_icon_lbl.setFixedSize(26, 26)
+        self.ver_icon_lbl.setPixmap(make_block_pixmap(26, preview=self.theme.beta))
+        vfl.addWidget(self.ver_icon_lbl)
+        ver_meta = QVBoxLayout()
+        ver_meta.setContentsMargins(0, 0, 0, 0)
+        ver_meta.setSpacing(0)
+        self.ver_label = QLabel(tr("Loading…"))
+        self.ver_label.setStyleSheet("font-weight:700; font-size:13px;")
+        ver_meta.addWidget(self.ver_label)
+        self.ver_sub_label = QLabel(tr("Latest release"))
+        self.ver_sub_label.setObjectName("Sub")
+        self.ver_sub_label.setStyleSheet("font-size:10.5px;")
+        ver_meta.addWidget(self.ver_sub_label)
+        vfl.addLayout(ver_meta, 1)
+        self.ver_caret = McChevron("up", self.theme)
+        vfl.addWidget(self.ver_caret)
+        self.ver_field.clicked.connect(self.open_picker)
+        lw.addWidget(self.ver_field, 1)
+        h.addWidget(left_wing, 0)
 
-        h.addStretch(1)
+        # Center reserve below the straddling PLAY button (expands across full center gap)
+        center_holder = QWidget()
+        center_holder.setMinimumWidth(240)
+        center_holder.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        center = QVBoxLayout(center_holder)
+        center.setContentsMargins(0, 22, 0, 2)
+        center.setSpacing(2)
+        center.addLayout(self._build_status_row())
+        center.addStretch(1)
+        h.addWidget(center_holder, 1)
 
-        self.details_btn = btn("Details", self.toggle_details, kind="ghost", w=76, h=52,
-                                tip="Show Activity Logs")
-        h.addWidget(self.details_btn)
-        self.settings_btn = GearButton(self.theme)
-        self.settings_btn.clicked.connect(self.toggle_settings)
-        h.addWidget(self.settings_btn)
-        self.play_btn = btn("▶  PLAY", self.do_play, kind="play", w=120, h=52, tip="Play Game")
-        h.addWidget(self.play_btn)
+        # Right wing (fixed symmetric 258px = 204 profile + 8 gap + 46 log btn)
+        right_wing = QWidget()
+        right_wing.setFixedWidth(258)
+        rw = QHBoxLayout(right_wing)
+        rw.setContentsMargins(0, 0, 0, 0)
+        rw.setSpacing(8)
+        rw.addStretch(1)
 
-        edition_id = "preview" if self.settings.get("show_betas", False) else "release"
-        (self.preview_btn if edition_id == "preview" else self.stable_btn).setChecked(True)
+        self.prof_card = McClickableBox(self.theme, flat=True)
+        self.prof_card.setFixedSize(204, 46)
+        pfl = QHBoxLayout(self.prof_card)
+        pfl.setContentsMargins(12, 4, 12, 5)
+        pfl.setSpacing(10)
+        chest_lbl = QLabel()
+        chest_lbl.setFixedSize(28, 28)
+        chest_lbl.setPixmap(make_chest_pixmap(28))
+        pfl.addWidget(chest_lbl)
+        prof_meta = QVBoxLayout()
+        prof_meta.setContentsMargins(0, 0, 0, 0)
+        prof_meta.setSpacing(0)
+        prof_cap = QLabel(tr("Profile"))
+        prof_cap.setObjectName("Sub")
+        prof_cap.setStyleSheet("font-size:10px;")
+        prof_meta.addWidget(prof_cap)
+        self.prof_label = QLabel(self._display_profile_name())
+        self.prof_label.setStyleSheet("font-weight:700; font-size:13px;")
+        prof_meta.addWidget(self.prof_label)
+        pfl.addLayout(prof_meta, 1)
+        self.prof_caret = McChevron("up", self.theme)
+        pfl.addWidget(self.prof_caret)
+        self.prof_card.clicked.connect(self.open_profile_menu)
+        rw.addWidget(self.prof_card, 0, Qt.AlignVCenter)
+
+        self.details_btn = McIconToggleButton(
+            "Show Activity Logs", "terminal", self.theme, flat=True)
+        self.details_btn.setFixedSize(46, 46)
+        self.details_btn.clicked.connect(self.toggle_details)
+        rw.addWidget(self.details_btn, 0, Qt.AlignVCenter)
+        h.addWidget(right_wing, 0)
+
         return dock
 
     def _paint_edition_toggle(self):
-        pass  # QSS handles the checked-state colouring via #Toggle:checked
+        pass  # QSS handles the checked-state colouring via #EditionRow:checked
+
+    # What the home banner calls each edition.
+    _HERO_NAMES = {
+        "release": ("Minecraft Bedrock", "Bedrock Edition for Linux"),
+        "preview": ("Minecraft Preview", "Bedrock's beta builds, on Linux"),
+        "uwp": ("Minecraft Bedrock UWP", "Every release up to 1.21.51, on "
+                "wine-uwp"),
+    }
+
+    # Editions that use crisp official 8x8 Minecraft Launcher pixel blocks
+    # instead of Microsoft Store promotional posters.
+    _PIXEL_ICON_EDITIONS = frozenset({"release", "preview", "dungeons", "legends", "uwp"})
+
+    def edition_logo(self, edition_id, size):
+        eid = str(edition_id or "release").lower()
+        if eid in self._PIXEL_ICON_EDITIONS:
+            return make_edition_fallback_pixmap(eid, size)
+        store_pm = self._edition_logos.get(eid)
+        if store_pm is not None and not store_pm.isNull():
+            return edition_pixmap(store_pm, size, self.theme)
+        return make_edition_fallback_pixmap(eid, size)
+
+    def _load_edition_logos(self):
+        from . import storeart  # noqa: PLC0415 - network, worker only
+        editions = [
+            e for e in self._edition_entries.values()
+            if e.get("id") not in self._PIXEL_ICON_EDITIONS
+        ]
+        if not editions:
+            return
+        worker = Worker(lambda: storeart.logos(editions))
+        worker.done.connect(self._edition_logos_loaded)
+        self._start_worker("edition-logos", worker)
+
+    def _edition_logos_loaded(self, logos):
+        rail_btns = getattr(self, "rail_edition_buttons", None) or {}
+        for edition_id, data in (logos or {}).items():
+            pixmap = QPixmap()
+            if pixmap.loadFromData(data):
+                self._edition_logos[edition_id] = pixmap
+                if edition_id not in self._PIXEL_ICON_EDITIONS:
+                    rb = rail_btns.get(edition_id)
+                    if rb is not None and hasattr(rb, "set_icon_pixmap"):
+                        rb.set_icon_pixmap(pixmap)
+        self.edition_menu.repaint_logos()
+        cur_eid = self._checked_edition_id()
+        if _alive(getattr(self, "edition_info_band", None)) and self.edition_info_band.isVisible():
+            self._apply_edition_info_icon(cur_eid)
+        self._paint_edition_field(cur_eid)
+
+    _EDITION_HEADER_TITLES = {
+        "release": "MINECRAFT: BEDROCK EDITION",
+        "preview": "MINECRAFT: PREVIEW",
+        "dungeons": "MINECRAFT: DUNGEONS",
+        "legends": "MINECRAFT: LEGENDS",
+        "education": "MINECRAFT: EDUCATION",
+        "uwp": "MINECRAFT: BEDROCK UWP",
+    }
+
+    def _paint_edition_field(self, edition_id):
+        eid = str(edition_id or "release").lower()
+        entry = self._edition_entries.get(eid) or {}
+        if getattr(self, "edition_badge", None) is not None:
+            self.edition_badge.setPixmap(self.edition_logo(eid, 22))
+        if getattr(self, "edition_name", None) is not None:
+            short = entry.get("short") or entry.get("name") or eid
+            self.edition_name.setText(tr(short))
+        self._sync_edition_rail(eid)
+        self._sync_edition_tabs(eid)
+        self._sync_home_for_edition(eid)
+        if getattr(self, "ver_icon_lbl", None) is not None:
+            self.ver_icon_lbl.setPixmap(self.edition_logo(eid, 26))
+        if getattr(self, "hero_stage", None) is not None:
+            self.hero_stage.set_edition(eid)
+        if getattr(self, "header_edition_label", None) is not None:
+            hdr = self._EDITION_HEADER_TITLES.get(
+                eid, (entry.get("name") or eid).upper()
+            )
+            self.header_edition_label.setText(hdr)
+
+    def open_edition_menu(self):
+        self.edition_menu.show_beside(self.edition_field, gap=6)
+
+    def _pick_edition(self, edition_id):
+        self.edition_menu.close()
+        self.select_edition(edition_id)
+        if self._page_key() in self._STANDALONE_PAGES:
+            self.go_home()
 
     # ------------------------------------------------------------ log drawer
     def _build_log_drawer(self) -> QFrame:
@@ -1485,17 +4898,16 @@ class MainWindow(QMainWindow):
         wrap.setFixedHeight(220)
         v = QVBoxLayout(wrap)
         head = QHBoxLayout()
-        lab = QLabel("ACTIVITY LOG"); lab.setObjectName("Muted")
+        lab = QLabel(tr("ACTIVITY LOG")); lab.setObjectName("Muted")
         head.addWidget(lab)
         head.addStretch(1)
-        head.addWidget(btn("Clear", lambda: self.log_view.clear(), kind="flat",
-                            w=64, h=24, tip="Empty the activity log"))
+        head.addWidget(btn(tr("Clear"), lambda: self.log_view.clear(), kind="flat",
+                            w=64, h=24))
         # Wide enough for "Copied ✓", which replaces the label on click.
-        self.copy_log_btn = btn("Copy", self._copy_log, kind="flat", w=84, h=24,
-                                 tip="Copy the whole log, for a bug report")
+        self.copy_log_btn = btn(tr("Copy"), self._copy_log, kind="flat", w=84, h=24)
         head.addWidget(self.copy_log_btn)
         v.addLayout(head)
-        self.log_view = QTextEdit(); self.log_view.setReadOnly(True)
+        self.log_view = enable_smooth_scroll(QTextEdit()); self.log_view.setReadOnly(True)
         v.addWidget(self.log_view)
         return wrap
 
@@ -1507,6 +4919,8 @@ class MainWindow(QMainWindow):
     def toggle_details(self):
         self.ui_state["details"] = not self.ui_state["details"]
         self.log_drawer.setVisible(self.ui_state["details"])
+        if hasattr(self.details_btn, "set_open_state"):
+            self.details_btn.set_open_state(self.ui_state["details"])
 
     # ------------------------------------------------------------ logging
     _FRIENDLY = (
@@ -1528,12 +4942,12 @@ class MainWindow(QMainWindow):
     def _friendly(self, line: str):
         low = line.lower()
         if "minecraft is running" in low:
-            return "Minecraft is running — close the game to come back here.", True
+            return tr("Minecraft is running — close the game to come back here."), True
         if "game closed" in low:
-            return "Minecraft closed.", True
+            return tr("Minecraft closed."), True
         for needle, msg in self._FRIENDLY:
             if needle in low:
-                return msg, False
+                return (tr(msg) if msg else None), False
         return None
 
     def set_status(self, text, color=None):
@@ -1583,8 +4997,24 @@ class MainWindow(QMainWindow):
             self.set_status(txt, self.theme.green if steady else None)
             if steady:
                 self.progress.hide()
+                # The game is up: the launch's Xbox Live sign-in is settled.
+                self._show_refused_sign_in()
             else:
                 self._show_bar_busy()
+
+    def _show_refused_sign_in(self):
+        """Turn the account row to "Sign in again" when the launch found
+        that Microsoft refuses the saved sign-in.
+
+        The row goes green on the saved token alone and only the warm-up
+        after a sign-in ever checked it, so a refused sign-in looked signed
+        in while every server and Realm failed to join. The launch runs in
+        this process (LaunchWorker), so its pre-auth diagnostic is here.
+        """
+        from .auth import xbl_preauth_diagnostic  # noqa: PLC0415
+        diagnostic = xbl_preauth_diagnostic() or {}
+        if diagnostic.get("category") == "signin" and msa_signed_in():
+            self._refresh_account_row("refused")
 
     def _show_bar_busy(self):
         self.progress.show()
@@ -1619,47 +5049,131 @@ class MainWindow(QMainWindow):
     def _wire_version_picker(self):
         self.version_popup = VersionPicker(self)
         self.version_popup.picked.connect(self.set_version)
+        self.version_popup.closed.connect(lambda: self.ver_field.set_open_state(False))
         self.version_popup.refresh_requested.connect(
             self._refresh_versions_from_picker)
+        self.version_popup.new_install_requested.connect(
+            self._open_new_installation)
+
+    def _open_new_installation(self):
+        self.open_installations()
+        if hasattr(self.installations_page, "open_new_install_dialog"):
+            QTimer.singleShot(0, self.installations_page.open_new_install_dialog)
+
+    def _installed_labels(self):
+        """The picker labels whose build is on disk right now (#376).
+
+        Read from the game folders rather than from the catalogue loaded at
+        startup, so a build downloaded since then is marked too.
+        """
+        on_disk = {}
+        marked = set()
+        for label, version in zip(self.ui_state.get("labels") or [],
+                                  self.ui_state.get("versions") or []):
+            edition_id = _version_edition_id(version)
+            if edition_id not in on_disk:
+                try:
+                    on_disk[edition_id] = installed_versions(edition_id)
+                except Exception:
+                    on_disk[edition_id] = None
+            builds = on_disk[edition_id]
+            if (version["tag"] in builds if builds is not None
+                    else version.get("installed")):
+                marked.add(label)
+        return marked
 
     def open_picker(self):
-        labels = [l for l, v in zip(self.ui_state.get("labels") or [],
-                                     self.ui_state.get("versions") or [])
-                  if self._edition_matches(v)]
-        if not labels:
+        all_labels = [l for l, v in zip(self.ui_state.get("labels") or [],
+                                         self.ui_state.get("versions") or [])
+                      if self._edition_matches(v)]
+        if not all_labels:
             return
-        self.version_popup.set_labels(labels, self.ver_label.text())
-        self.version_popup.setFixedWidth(max(260, self.ver_field.width()))
-        self.version_popup.show_above(self.ver_field)
+        installed = self._installed_labels()
+        # Show ONLY already-installed versions in the Play bar selector;
+        # new versions are installed from the Installations page.
+        shown = [l for l in all_labels if l in installed]
+        if not shown:
+            shown = [all_labels[0]]
+        self.version_popup.set_labels(
+            shown, self.ver_label.text(), installed, latest_label=all_labels[0]
+        )
+        self.version_popup.setFixedWidth(self.ver_field.width())
+        self.ver_field.set_open_state(True)
+        self.version_popup.show_above(self.ver_field, gap=1)
 
     def set_version(self, label):
         self.version_popup.close()
         self.ver_label.setText(label)
         self._update_selected_chip()
 
+    def _checked_edition_id(self):
+        for edition_id, button in getattr(self, "edition_buttons", {}).items():
+            if button.isChecked():
+                return edition_id
+        return "release"
+
     def _edition_matches(self, v, wanted=None):
-        wanted = (wanted or ("preview" if self.preview_btn.isChecked() else "release")) == "preview"
-        return bool(v.get("beta", False)) == wanted
+        return _version_edition_id(v) == (wanted or self._checked_edition_id())
 
     def select_edition(self, edition_id):
-        self.settings = load_settings()
-        self.settings["show_betas"] = edition_id == "preview"
-        save_settings(self.settings)
+        eid = str(edition_id or "release").lower()
+        if eid in getattr(self, "edition_buttons", {}):
+            if not self.edition_buttons[eid].isChecked():
+                self.edition_buttons[eid].setChecked(True)
+        changed = False
+        want_beta = (eid == "preview")
+        if self.settings.get("show_betas") != want_beta:
+            self.settings["show_betas"] = want_beta
+            changed = True
+        if self.settings.get("ui_edition") != eid:
+            self.settings["ui_edition"] = eid
+            changed = True
+        if changed:
+            self._schedule_save_settings()
         matches = [l for l, v in zip(self.ui_state.get("labels") or [],
                                       self.ui_state.get("versions") or [])
-                   if self._edition_matches(v, edition_id)]
+                   if self._edition_matches(v, eid)]
         if matches:
-            self.set_version(matches[0])
+            if self.ver_label.text() != matches[0]:
+                self.set_version(matches[0])
+            else:
+                self._update_selected_chip()
         else:
             self.selected_chip.setText("")
+            self._paint_edition_field(eid)
+            if self.theme.edition != eid or self.theme.beta != want_beta:
+                self.theme.edition = eid
+                self.theme.beta = want_beta
+                self.apply_theme()
+            if getattr(self, "ver_sub_label", None) is not None:
+                self.ver_sub_label.setText(self._edition_sub_label(eid))
+            if self._network_started:
+                self.refresh_hero_artwork("", is_beta=want_beta, edition_id=eid)
+
+    @staticmethod
+    def _edition_sub_label(edition_id: str) -> str:
+        eid = str(edition_id or "release").lower()
+        if eid == "preview":
+            return tr("Preview build")
+        if eid == "dungeons":
+            return tr("Microsoft Store · Dungeons")
+        if eid == "legends":
+            return tr("Microsoft Store · Legends")
+        if eid == "education":
+            return tr("Education edition")
+        if eid == "uwp":
+            return tr("UWP build")
+        return tr("Bedrock release")
 
     def _update_selected_chip(self):
         lab = self.ver_label.text()
-        if not lab or lab == "Loading…":
+        if not lab or lab in ("Loading…", tr("Loading…")):
             self.selected_chip.setText("")
             return
-        is_beta = "BETA" in lab
-        self.settings = load_settings()
+        picked = self.selected_version()
+        edition_id = (_version_edition_id(picked) if picked else
+                      ("preview" if "BETA" in lab else "release"))
+        is_beta = edition_id == "preview"
         changed = False
         if self.settings.get("ui_is_beta") != is_beta:
             self.settings["ui_is_beta"] = is_beta
@@ -1671,84 +5185,172 @@ class MainWindow(QMainWindow):
         # restarted after playing an older build quietly downloaded another
         # 2.5 GB of game nobody had asked for (#214).
         display = lab.split("  ")[0]
-        picked = self.selected_version()
         cur_mc_ver = picked["tag"] if picked else display
         if self.settings.get("mc_version") != cur_mc_ver:
             self.settings["mc_version"] = cur_mc_ver
             changed = True
+        if picked and self.settings.get("ui_edition") != edition_id:
+            self.settings["ui_edition"] = edition_id
+            changed = True
         if changed:
-            save_settings(self.settings)
-        self.selected_chip.setText(f"  {display}{'  ·  BETA' if is_beta else ''}  ")
-        (self.preview_btn if is_beta else self.stable_btn).setChecked(True)
-        self.theme.beta = is_beta
-        self.apply_theme()
-        cur_kill = self.ui_state.get("busy")
-        self.play_btn.setToolTip(f"{'Kill' if cur_kill else 'Play'} {display}")
+            self._schedule_save_settings()
+        suffix = ("  ·  BETA" if is_beta
+                  else "  ·  EDU" if edition_id == "education" else "")
+        self.selected_chip.setText(f"  {display}{suffix}  ")
+        if getattr(self, "ver_sub_label", None) is not None:
+            self.ver_sub_label.setText(self._edition_sub_label(edition_id))
+        btn_ed = self.edition_buttons.get(edition_id, self.stable_btn)
+        if not btn_ed.isChecked():
+            btn_ed.setChecked(True)
+        self._paint_edition_field(edition_id)
+        if self.theme.edition != edition_id or self.theme.beta != is_beta:
+            self.theme.edition = edition_id
+            self.theme.beta = is_beta
+            self.apply_theme()
+        if self._network_started:
+            self.refresh_hero_artwork(cur_mc_ver, is_beta=is_beta, edition_id=edition_id)
 
     def selected_version(self):
         lab = self.ver_label.text()
-        if not self.ui_state["versions"] or not lab:
+        versions = self.ui_state.get("versions") or []
+        if not versions or not lab:
             return None
-        labels = [format_display_version(v["tag"], v["beta"]) + ("  ·  BETA" if v["beta"] else "")
-                  for v in self.ui_state["versions"]]
+        labels = self.ui_state.get("labels")
+        if not labels or len(labels) != len(versions):
+            labels = [_version_label(v) for v in versions]
         try:
             idx = labels.index(lab)
-            return self.ui_state["versions"][idx]
+            return versions[idx]
         except ValueError:
             return None
 
-    def refresh_versions(self, ignore_cache=False):
-        def work():
-            # Always fetch the full catalogue, stable and preview alike.
-            # Which edition is *shown* is a purely client-side filter
-            # (_edition_matches / open_picker / select_edition all filter
-            # self.ui_state["versions"] after the fact) -- this only runs
-            # once per app launch, so gating the fetch itself by the
-            # currently-saved show_betas left the other edition's versions
-            # never loaded for the rest of the session. That's what made
-            # Preview un-selectable after a restart that happened to land
-            # on Stable: the version list was fetched with
-            # include_beta=False and never refetched, so no amount of
-            # clicking "Preview" afterward could produce a match.
-            editions = list_editions(include_beta=True)
-            versions = []
-            for ed in editions:
-                # Per edition, so one catalogue being unreachable costs that
-                # edition and not the whole picker. Without this a Preview
-                # outage left the player with no Stable builds either.
-                try:
-                    builds = list_versions(ed["id"], ignore_cache=ignore_cache)
-                except Exception as exc:
-                    log._LOG_SINK(f"xx versions for {ed['id']}: {exc}")
-                    continue
-                for b in builds:
-                    versions.append({"tag": b["version"], "beta": ed.get("beta", False),
-                                      "edition": ed, "installed": b.get("installed", False)})
-            return versions
+    @staticmethod
+    def _fetch_edition_versions(ed, ignore_cache=False):
+        try:
+            builds = list_versions(ed["id"], ignore_cache=ignore_cache)
+        except Exception as exc:
+            log._LOG_SINK(f"xx versions for {ed['id']}: {exc}")
+            return []
+        return [
+            {"tag": b["version"], "beta": ed.get("beta", False),
+             "edition": ed, "installed": b.get("installed", False),
+             "build": b.get("build")}
+            for b in builds
+        ]
+
+    def refresh_versions(self, ignore_cache=False, on_done=None):
+        """Selective 2-phase catalogue load: active edition first, others async.
+
+        On startup, only the active edition is queried first so the Play bar
+        becomes interactive immediately instead of waiting on Windows Update
+        (Education) or versiondb (UWP). Remaining editions are fetched in
+        parallel in the background and merged silently.
+        """
+        from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+        editions = list_editions(include_beta=True)
+        active_eid = self._checked_edition_id()
 
         if ignore_cache:
             self.version_popup.refresh_btn.setEnabled(False)
 
-        def done(versions):
-            if ignore_cache and _alive(self.version_popup):
-                self.version_popup.refresh_btn.setEnabled(True)
-            self._on_versions_loaded(versions)
+            def work_all():
+                by_id = {}
+                with ThreadPoolExecutor(max_workers=max(1, len(editions))) as pool:
+                    futs = {
+                        ed["id"]: pool.submit(self._fetch_edition_versions, ed, True)
+                        for ed in editions
+                    }
+                    for ed in editions:
+                        by_id[ed["id"]] = futs[ed["id"]].result()
+                out = []
+                for ed in editions:
+                    out.extend(by_id.get(ed["id"], ()))
+                return out
 
-        def failed(exc):
-            if ignore_cache and _alive(self.version_popup):
+            def done_all(versions):
+                if _alive(self.version_popup):
+                    self.version_popup.refresh_btn.setEnabled(True)
+                self._on_versions_loaded(versions, merge=False)
+                if on_done is not None:
+                    on_done()
+
+            def failed_all(exc):
+                if _alive(self.version_popup):
+                    self.version_popup.refresh_btn.setEnabled(True)
+                log._LOG_SINK(f"xx versions: {exc}")
+                if on_done is not None:
+                    on_done()
+
+            worker = Worker(work_all)
+            worker.done.connect(done_all)
+            worker.failed.connect(failed_all)
+            if not self._start_worker("versions", worker) and _alive(self.version_popup):
                 self.version_popup.refresh_btn.setEnabled(True)
+                if on_done is not None:
+                    on_done()
+            return
+
+        primary = [e for e in editions if e["id"] == active_eid] or editions[:1]
+        primary_ids = {e["id"] for e in primary}
+        rest = [e for e in editions if e["id"] not in primary_ids]
+
+        def work_primary():
+            out = []
+            for ed in primary:
+                out.extend(self._fetch_edition_versions(ed, False))
+            return out
+
+        def start_rest():
+            if not rest or not _alive(self):
+                if on_done is not None:
+                    on_done()
+                return
+
+            def work_rest():
+                by_id = {}
+                with ThreadPoolExecutor(max_workers=min(5, len(rest))) as pool:
+                    futs = {
+                        ed["id"]: pool.submit(self._fetch_edition_versions, ed, False)
+                        for ed in rest
+                    }
+                    for ed in rest:
+                        by_id[ed["id"]] = futs[ed["id"]].result()
+                out = []
+                for ed in rest:
+                    out.extend(by_id.get(ed["id"], ()))
+                return out
+
+            def done_rest(extra_versions):
+                if extra_versions:
+                    self._on_versions_loaded(extra_versions, merge=True)
+                if on_done is not None:
+                    on_done()
+
+            def failed_rest(exc):
+                log._LOG_SINK(f"xx versions (background): {exc}")
+                if on_done is not None:
+                    on_done()
+
+            w_rest = Worker(work_rest)
+            w_rest.done.connect(done_rest)
+            w_rest.failed.connect(failed_rest)
+            self._start_worker("versions-rest", w_rest)
+
+        def done_primary(versions):
+            if versions:
+                self._on_versions_loaded(versions, merge=False)
+            start_rest()
+
+        def failed_primary(exc):
             log._LOG_SINK(f"xx versions: {exc}")
+            start_rest()
 
-        worker = Worker(work)
-        worker.done.connect(done)
-        worker.failed.connect(failed)
-        if not self._start_worker("versions", worker) and ignore_cache \
-                and _alive(self.version_popup):
-            # Already fetching (e.g. the once-per-launch load is still in
-            # flight) -- nothing will call done()/failed() to undo the
-            # disable above, so undo it here instead of leaving the button
-            # stuck.
-            self.version_popup.refresh_btn.setEnabled(True)
+        worker = Worker(work_primary)
+        worker.done.connect(done_primary)
+        worker.failed.connect(failed_primary)
+        if not self._start_worker("versions", worker) and on_done is not None:
+            on_done()
 
     def _refresh_versions_from_picker(self):
         """The picker's ↻: re-check the build index past its 12-hour cache.
@@ -1760,24 +5362,55 @@ class MainWindow(QMainWindow):
         """
         self.refresh_versions(ignore_cache=True)
 
-    def _on_versions_loaded(self, versions):
+    def _on_versions_loaded(self, versions, merge: bool = False):
         if not _alive(self) or not _alive(self.ver_label):
             return
         if not versions:
-            log._LOG_SINK("xx no versions loaded")
+            if not merge:
+                log._LOG_SINK("xx no versions loaded")
             return
+        if merge:
+            order = [e["id"] for e in list_editions(include_beta=True)]
+            order_idx = {eid: i for i, eid in enumerate(order)}
+            incoming_eds = {_version_edition_id(v) for v in versions}
+            existing = [
+                v for v in (self.ui_state.get("versions") or [])
+                if _version_edition_id(v) not in incoming_eds
+            ]
+            combined = existing + list(versions)
+            combined.sort(key=lambda v: order_idx.get(_version_edition_id(v), 99))
+            versions = combined
+
         self.ui_state["versions"] = versions
-        labels = [format_display_version(v["tag"], v["beta"]) + ("  ·  BETA" if v["beta"] else "")
-                  for v in versions]
+        labels = [_version_label(v) for v in versions]
         self.ui_state["labels"] = labels
         if _alive(self.version_popup) and self.version_popup.isVisible():
             current = self.version_popup.list.currentItem()
             current_label = current.text() if current else self.ver_label.text()
             open_labels = [l for l, v in zip(labels, versions)
                            if self._edition_matches(v)]
-            self.version_popup.set_labels(open_labels, current_label)
-        self.ver_label.setText(
-            labels[self._saved_version_index(versions)])
+            installed = self._installed_labels()
+            shown = [l for l in open_labels if l in installed]
+            if not shown and open_labels:
+                shown = [open_labels[0]]
+            self.version_popup.set_labels(
+                shown, current_label, installed,
+                latest_label=open_labels[0] if open_labels else None,
+            )
+        cur_eid = self._checked_edition_id()
+        cur_picked = self.selected_version()
+        if merge and cur_picked is not None and _version_edition_id(cur_picked) == cur_eid:
+            # Active edition already has a valid selection; merge silently.
+            return
+        # Prefer a version matching the currently checked edition; fall back to saved index.
+        ed_matches = [
+            l for l, v in zip(labels, versions)
+            if _version_edition_id(v) == cur_eid
+        ]
+        if merge and ed_matches:
+            self.ver_label.setText(ed_matches[0])
+        else:
+            self.ver_label.setText(labels[self._saved_version_index(versions)])
         self._update_selected_chip()
 
     @staticmethod
@@ -1791,9 +5424,18 @@ class MainWindow(QMainWindow):
         build is the part that has to be rare -- it is a silent 2.5 GB
         download the next time PLAY is pressed.
         """
-        wanted = (load_settings().get("mc_version") or "").strip()
+        settings = load_settings()
+        wanted = (settings.get("mc_version") or "").strip()
         if not wanted:
             return 0
+        # Every title the Store alone serves has the same tag ("current"),
+        # so the edition picks between them; then the tag alone, as before.
+        edition = (settings.get("ui_edition") or settings.get("mc_edition")
+                   or "").strip()
+        for index, version in enumerate(versions):
+            if version["tag"] == wanted and edition and \
+                    _version_edition_id(version) == edition:
+                return index
         for index, version in enumerate(versions):
             if version["tag"] == wanted:
                 return index
@@ -1811,25 +5453,29 @@ class MainWindow(QMainWindow):
         self.profile_popup.new_window.connect(lambda p: open_profile_window(p))
         self.profile_popup.create_profile.connect(self._prompt_create_profile)
         self.profile_popup.manage.connect(self._open_profile_manager)
+        self.profile_popup.closed.connect(lambda: self.prof_card.set_open_state(False))
 
     def open_profile_menu(self):
         info = current_profile_info()
         self.profile_popup.rebuild(list_profiles(), info.get("path"))
-        self.profile_popup.setFixedWidth(max(260, self.prof_card.width()))
-        self.profile_popup.show_below(self.prof_card)
+        self.profile_popup.setFixedWidth(self.prof_card.width())
+        self.prof_card.set_open_state(True)
+        self.profile_popup.show_above(self.prof_card, gap=1)
 
     def _profile_switch_blocked(self) -> bool:
         if self.ui_state.get("launch_active"):
-            self.warn_box("Minecraft is running",
-                "Close Minecraft first and wait for the game to exit before "
-                "switching profiles in this window.\n\nThe \"New Win\" button "
-                "opens another profile in a second launcher window, but only "
-                "one profile can play at a time.")
+            self.warn_box(
+                tr("Minecraft is running"),
+                tr("Close Minecraft first and wait for the game to exit before "
+                   "switching profiles in this window.\n\nAnother profile can "
+                   "play at the same time: start it from the Profiles page, or "
+                   "open it in a second launcher window with \"New window\"."))
             return True
         if self.ui_state.get("busy"):
-            self.warn_box("Operation in progress",
-                "Wait for the current preparation task to finish before "
-                "switching profiles.")
+            self.warn_box(
+                tr("Operation in progress"),
+                tr("Wait for the current preparation task to finish before "
+                   "switching profiles."))
             return True
         return False
 
@@ -1847,7 +5493,7 @@ class MainWindow(QMainWindow):
                 "Wait for the current preparation task to finish before "
                 "creating a profile.")
             return
-        name, ok = QInputDialog.getText(self, "Create account profile",
+        name, ok = OreInputDialog.getText(self, "Create account profile",
             "Profile name (each profile has its own Xbox login, prefix and worlds):")
         if not ok or not name.strip():
             return
@@ -1872,13 +5518,19 @@ class MainWindow(QMainWindow):
 
     def _prompt_create_profile_and_refresh(self):
         self._prompt_create_profile()
-        if self.stack.currentWidget() is self.profiles_page:
+        if (self._profiles_page is not None
+                and self.stack.currentWidget() is self._profiles_page):
             self.refresh_profiles()
+
+    @staticmethod
+    def _display_profile_name() -> str:
+        name = current_profile_name()
+        return tr("Default") if name == "Default" else name
 
     def _open_profile_manager(self):
         self.profile_popup.close()
         self.toggle_profiles()
-        self.prof_label.setText(f"Profile: {current_profile_name()}")
+        self.prof_label.setText(self._display_profile_name())
 
     # ------------------------------------------------------------ accounts
     def _refresh_account_row(self, phase):
@@ -1893,72 +5545,113 @@ class MainWindow(QMainWindow):
         self._refresh_accounts()
 
     def _online_state(self):
-        """(dot colour, status line, button label, danger) for the online
-        account, from _acct_mode and any armed confirmation."""
+        """(dot colour, status line, button label, danger) for the unified
+        Play online entry."""
         mode = getattr(self, "_acct_mode", "in")
+        health = getattr(self, "_acct_health", "unknown")
         red = self.theme.red
         if mode == "loading":
-            return self.theme.gold, "Starting sign-in…", "Loading…", None
+            return self.theme.gold, tr("Starting sign-in…"), tr("Loading…"), None
         if mode == "out":                      # signed in; the action is out
+            if health == "checking":
+                return (self.theme.gold,
+                        tr("Verifying Xbox Live connection…"),
+                        tr("Sign out?") if self._acct_confirm else tr("Sign out"),
+                        red if self._acct_confirm else None)
+            if health == "unreachable":
+                err_txt = getattr(self, "_acct_health_error", "")
+                detail = (tr("Cannot reach Xbox Live: {error}").format(error=err_txt)
+                          if err_txt else tr("Cannot reach Xbox Live — check network or proxy."))
+                return (red, detail, tr("Retry"), None)
             gt = msa_gamertag()
             return (self.theme.green,
-                    f"Signed in as {gt}" if gt else "Signed in",
-                    "Sign out?" if self._acct_confirm else "Sign out",
+                    tr("Signed in as {gamertag}", gamertag=gt) if gt else tr("Signed in"),
+                    tr("Sign out?") if self._acct_confirm else tr("Sign out"),
                     red if self._acct_confirm else None)
         if mode == "cancel":                   # a device code is on screen
-            return (self.theme.gold, "Waiting for the sign-in to finish…",
-                    "Cancel?" if self._acct_confirm else "Cancel",
+            return (self.theme.gold, tr("Waiting for the sign-in to finish…"),
+                    tr("Cancel?") if self._acct_confirm else tr("Cancel"),
                     red if self._acct_confirm else None)
         if mode == "relink":
             return (self.theme.gold,
-                    "Microsoft refused the saved sign-in",
-                    "Sign in again", None)
-        return self.theme.sub, "Not signed in", "Sign in", None
+                    tr("Microsoft refused the saved sign-in"),
+                    tr("Sign in again"), None)
+        return self.theme.sub, tr("Offline"), tr("Sign in"), None
 
     def _store_state(self):
-        """The same, for the download account."""
+        """Ownership / download status (3 states: Offline / Not owned / Signed in).
+
+        Never displays a Sign out button here — unified sign-in & sign-out live
+        on Play online above.
+        """
         if self.ui_state.get("store_login_active"):
-            # A sign-in window that stops making progress is the whole of
-            # issue #214, and a row that can only say "Signing in…" leaves
-            # nothing to do about it but restart the launcher.
-            return (self.theme.gold, "Waiting for the sign-in window…",
-                    "Cancel?" if self._store_confirm else "Cancel",
+            return (self.theme.gold, tr("Verifying ownership in Microsoft Store…"),
+                    tr("Cancel?") if self._store_confirm else tr("Cancel"),
                     self.theme.red if self._store_confirm else None)
         try:
             from . import xodus
             linked = xodus.signed_in()
         except Exception:
             linked = False
+        online_in = getattr(self, "_acct_mode", "in") == "out"
+        if online_in and getattr(self, "_store_not_owned", False):
+            return (self.theme.gold, tr("Not owned on this account"),
+                    tr("Use another account"), None)
         if linked:
-            return (self.theme.green, "Signed in",
-                    "Sign out?" if self._store_confirm else "Sign out",
-                    self.theme.red if self._store_confirm else None)
-        return self.theme.sub, "Not signed in", "Sign in", None
+            return (self.theme.green,
+                    tr("Signed in · Ready to download") if online_in
+                    else tr("Owned · Ready to download"),
+                    None, None)
+        if online_in:
+            return (self.theme.gold, tr("Not owned (Store not verified)"),
+                    tr("Verify"), None)
+        return self.theme.sub, tr("Offline"), None, None
 
     def _refresh_accounts(self):
-        """Redraw the pill and the menu from the two account states."""
+        """Redraw the top-left account card and popup in 3 clear states:
+        Offline / Not owned / Signed in."""
         if not _alive(self) or not _alive(self.acct_dot):
             return
         online_dot, online_status, online_action, online_danger = self._online_state()
         store_dot, store_status, store_action, store_danger = self._store_state()
 
-        # The pill carries the combined state: green only when both are in,
-        # because "Signed in" while the download account is missing is exactly
-        # the half-truth that sent people to PLAY with nothing to click.
-        if online_dot == self.theme.green and store_dot == self.theme.green:
-            pill_dot = self.theme.green
-        elif self.theme.gold in (online_dot, store_dot) or online_dot == self.theme.green:
+        mode = getattr(self, "_acct_mode", "in")
+        health = getattr(self, "_acct_health", "unknown")
+        online_in = mode == "out"
+        store_ok = store_dot == self.theme.green
+        signing_in = (mode in ("loading", "cancel")
+                      or bool(self.ui_state.get("store_login_active")))
+
+        if online_in and health == "unreachable":
+            pill_dot = self.theme.red
+            sub_text = tr("Connection error")
+        elif online_in and health == "checking":
             pill_dot = self.theme.gold
+            sub_text = tr("Verifying…")
+        elif online_in and store_ok:
+            pill_dot = self.theme.green
+            sub_text = tr("Signed in")
+        elif online_in:
+            pill_dot = self.theme.gold
+            sub_text = tr("Not owned")
+        elif mode == "relink":
+            pill_dot = self.theme.gold
+            sub_text = tr("Sign in again")
+        elif signing_in:
+            pill_dot = self.theme.gold
+            sub_text = tr("Signing in…")
         else:
             pill_dot = self.theme.sub
-        self.acct_dot.setStyleSheet(f"color:{pill_dot};")
-        mode = getattr(self, "_acct_mode", "in")
-        gt = msa_gamertag() if mode == "out" else None
+            sub_text = tr("Offline")
+
+        self.acct_dot.setStyleSheet(
+            f"background:{pill_dot}; border:none; border-radius:0px;")
+        self._sync_account_avatar(fetch=False)
+        gt = msa_gamertag() if online_in else None
         self.acct_text.setText(
-            gt or ("Signing in…" if mode in ("loading", "cancel")
-                   else "Sign in"))
-        self.acct_card.setToolTip(
-            f"Play online: {online_status}\nDownload Minecraft: {store_status}")
+            gt or (tr("Signing in…") if signing_in else tr("Sign in")))
+        if getattr(self, "acct_sub_label", None) is not None:
+            self.acct_sub_label.setText(sub_text)
 
         menu = getattr(self, "accounts_menu", None)
         if _alive(menu):
@@ -1966,6 +5659,57 @@ class MainWindow(QMainWindow):
                                     online_danger)
             menu.download.show_state(store_dot, store_status, store_action,
                                       store_danger)
+        self._sync_store_settings_row(store_ok)
+
+    def _apply_xbl_avatar_path(self, path):
+        avatar = getattr(self, "acct_avatar", None)
+        if not _alive(self) or not _alive(avatar):
+            return
+        if getattr(self, "_acct_mode", "in") != "out" or not path:
+            avatar.set_pixmap(None)
+            return
+        path = Path(path)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            avatar.set_pixmap(None)
+            return
+        cache = getattr(self, "_xbl_avatar_cache", None)
+        if cache is not None and cache[0] == str(path) and cache[1] == mtime:
+            avatar.set_pixmap(cache[2])
+            return
+        pix = QPixmap(str(path))
+        if pix.isNull():
+            avatar.set_pixmap(None)
+            return
+        self._xbl_avatar_cache = (str(path), mtime, pix)
+        avatar.set_pixmap(pix)
+
+    def _sync_account_avatar(self, fetch: bool = False):
+        """Show the Xbox Live Gamerpic when signed in, or Steve when signed out."""
+        avatar = getattr(self, "acct_avatar", None)
+        if not _alive(self) or not _alive(avatar):
+            return
+        if getattr(self, "_acct_mode", "in") != "out":
+            self._xbl_avatar_fetched_xuid = None
+            avatar.set_pixmap(None)
+            return
+        cached = cached_xbl_avatar()
+        if cached is not None:
+            self._apply_xbl_avatar_path(cached)
+        else:
+            avatar.set_pixmap(None)
+        xuid = msa_xuid()
+        if not xuid:
+            return
+        if fetch or (cached is None and getattr(self, "_network_started", False)):
+            if not fetch and getattr(self, "_xbl_avatar_fetched_xuid", None) == xuid:
+                return
+            self._xbl_avatar_fetched_xuid = xuid
+            w = Worker(fetch_xbl_avatar)
+            w.done.connect(
+                lambda p: _alive(self) and self._apply_xbl_avatar_path(p))
+            self._start_worker("xbl-avatar", w)
 
     def _wire_accounts_menu(self):
         self.accounts_menu = AccountsMenu(self)
@@ -1975,7 +5719,8 @@ class MainWindow(QMainWindow):
 
     def open_accounts_menu(self):
         self._refresh_accounts()
-        self.accounts_menu.setFixedWidth(max(352, self.acct_card.width()))
+        self.accounts_menu.setFixedWidth(max(360, self.acct_card.width()))
+        self.accounts_menu.fit_height()
         self.accounts_menu.show_below(self.acct_card)
 
     def disarm_account_confirms(self):
@@ -2003,12 +5748,27 @@ class MainWindow(QMainWindow):
             # codes for the same sign-in.
             return
         if mode == "out":
+            if getattr(self, "_acct_health", "unknown") == "unreachable":
+                self._acct_confirm = False
+                self._verify_xbox_session()
+                return
             if self._acct_confirm:
                 self.na.stop()
+                self._acct_health = "unknown"
+                self._acct_health_error = ""
+                self._store_not_owned = False
                 try:
                     msa_logout()
                 except BolError as exc:
                     warn(str(exc))
+                # Unified sign-out: also unlink the Store session synchronously
+                # so a delayed worker never races and wipes a fresh sign-in.
+                try:
+                    from . import xodus
+                    if xodus.signed_in():
+                        xodus.logout()
+                except Exception:
+                    pass
                 self._acct_confirm = False
                 self._refresh_account_row("in" if msa_signed_in() else "out")
             else:
@@ -2042,7 +5802,9 @@ class MainWindow(QMainWindow):
             threading.Thread(
                 target=lambda: self.na.start(
                     self._auth_bridge.auth.emit,
-                    self._auth_bridge.online.emit),
+                    self._auth_bridge.online.emit,
+                    on_window=self._auth_bridge.window.emit,
+                    on_failed=self._auth_bridge.failed.emit),
                 daemon=True).start()
 
     # ---------------------------------------------------------- download account
@@ -2056,16 +5818,37 @@ class MainWindow(QMainWindow):
                 self._refresh_accounts()
             return
         from . import xodus
+        if getattr(self, "_store_not_owned", False):
+            # Primary account does not own Minecraft: allow linking a separate
+            # Microsoft Store account that owns the game while keeping the
+            # primary Xbox Live account for playing.
+            self.accounts_menu.close()
+            self._link_shared_store_account()
+            return
         if not xodus.signed_in():
+            # A real sign-in, never a copy of the Xbox Live keyring: this is
+            # also how a refused Store session is replaced (#367), and the
+            # Xbox Live keyring carries the same device session. The first
+            # Xbox Live sign-in already links the download (bol.auth).
             self.accounts_menu.close()
             self._link_store_account()
             return
-        if self._store_confirm:
-            self._store_confirm = False
-            self._unlink_store_account()
-        else:
-            self._store_confirm = True
-            self._refresh_accounts()
+
+    def _link_shared_store_account(self, then=None):
+        """Link a separate Microsoft Store account that owns Minecraft without
+        signing out the primary Xbox Live play account."""
+        from . import xodus
+        if not xodus.signed_in():
+            self._link_store_account(then=then)
+            return
+        # xodus-cli logout loads WebKit and has no timeout: never on the UI
+        # thread, the same as _unlink_store_account.
+        w = Worker(xodus.logout)
+        w.done.connect(lambda _r: _alive(self)
+                       and self._link_store_account(then=then))
+        w.failed.connect(lambda _e: _alive(self)
+                         and self._link_store_account(then=then))
+        self._start_worker("store-account", w)
 
     def _unlink_store_account(self):
         from . import xodus
@@ -2122,6 +5905,8 @@ class MainWindow(QMainWindow):
         def finished(_result):
             if not settled():
                 return
+            self._store_not_owned = False
+            self._refresh_accounts()
             self.set_status("Microsoft account linked.", self.theme.green)
             if then:
                 then()
@@ -2239,7 +6024,7 @@ class MainWindow(QMainWindow):
             return True
         return False
 
-    def _offer_online_sign_in(self):
+    def _offer_online_sign_in(self, signed_out_by_update=False):
         """PLAY was pressed with no account for online play.
 
         Nothing has failed -- offline is a real way to play -- so this warns
@@ -2248,10 +6033,18 @@ class MainWindow(QMainWindow):
         one never does, and its absence used to show up only inside the game,
         as Realms and servers quietly missing (#240).
 
+        ``signed_out_by_update`` words it for an account an earlier version
+        linked, which this one signs out once (#386, #396).
+
         Returns "signin" or "play".
         """
-        box = self._box(QMessageBox.Warning, "Not signed in for online play",
-                        OFFLINE_PLAY_EXPLAINER)
+        if signed_out_by_update:
+            box = self._box(QMessageBox.Warning, "Sign in again to play online",
+                            UPDATE_SIGNED_OUT_EXPLAINER)
+        else:
+            box = self._box(QMessageBox.Warning,
+                            "Not signed in for online play",
+                            OFFLINE_PLAY_EXPLAINER)
         again = QCheckBox("Don't warn me again")
         box.setCheckBox(again)
         # RejectRole so Escape lands here too: dismissing the warning leaves
@@ -2266,19 +6059,64 @@ class MainWindow(QMainWindow):
         # with no button at all -- leaves PLAY doing what it has always done.
         return "signin" if box.clickedButton() is sign else "play"
 
+    def _offer_unreachable_xbox_action(self) -> str:
+        """Warn before launching when startup/retry Xbox Live verification failed."""
+        reason = getattr(self, "_acct_health_error", "").strip()
+        detail = (
+            tr("Could not connect to Microsoft / Xbox Live:\n{error}\n\n"
+               "If you launch now, online servers and Realms may not connect. "
+               "Check your network or proxy rules for login.live.com and xboxlive.com.").format(
+                error=reason)
+            if reason else
+            tr("Could not connect to Microsoft / Xbox Live.\n\n"
+               "If you launch now, online servers and Realms may not connect. "
+               "Check your network or proxy rules for login.live.com and xboxlive.com.")
+        )
+        box = self._box(QMessageBox.Warning, tr("Cannot reach Xbox Live"), detail)
+        box.addButton(tr("Cancel"), QMessageBox.RejectRole)
+        offline_btn = box.addButton(tr("Play offline"), QMessageBox.ActionRole)
+        retry_btn = box.addButton(tr("Retry"), QMessageBox.AcceptRole)
+        box.setDefaultButton(retry_btn)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is retry_btn:
+            return "retry"
+        if clicked is offline_btn:
+            return "play"
+        return "cancel"
+
     def _online_sign_in_settled(self):
         """Whether PLAY may go ahead now.
 
         False means the warning sent the player to the sign-in instead, and
         PLAY resumes on its own once that finishes.
         """
-        if msa_signed_in() or not self.settings.get("warn_offline_play", True):
+        if msa_signed_in():
+            if getattr(self, "_acct_health", "unknown") == "unreachable":
+                choice = self._offer_unreachable_xbox_action()
+                if choice == "play":
+                    return True
+                if choice == "retry":
+                    self.ui_state["play_after_signin"] = True
+                    self._verify_xbox_session()
+                return False
+            return True
+        signed_out_by_update = msa_signed_out_by_update()
+        # The update's sign-out is told once even to a player who turned this
+        # warning off: they did so while playing offline on purpose, not to
+        # find their account's skin packs missing in-game one day (#396).
+        tell_update = (signed_out_by_update
+                       and not self.settings.get(UPDATE_SIGNOUT_TOLD, False))
+        if not tell_update and not self.settings.get("warn_offline_play", True):
             return True
         if getattr(self, "_acct_mode", "in") in ("loading", "cancel"):
             # A device code is already in flight or on screen; warning about
             # the sign-in the player is in the middle of doing helps nobody.
             return True
-        if self._offer_online_sign_in() == "play":
+        if tell_update:
+            self._save_setting(UPDATE_SIGNOUT_TOLD, True)
+        if self._offer_online_sign_in(
+                signed_out_by_update=signed_out_by_update) == "play":
             return True
         self.ui_state["play_after_signin"] = True
         if _alive(getattr(self, "accounts_menu", None)):
@@ -2293,6 +6131,27 @@ class MainWindow(QMainWindow):
         self._refresh_account_row("auth")
         self._code_dialog(url, code)
 
+    def _on_auth_window(self):
+        # Reached via AuthBridge.window: the sign-in window is up, and the
+        # button offers to cancel it while it is.
+        if not _alive(self):
+            return
+        self._refresh_account_row("auth")
+
+    def _on_auth_failed(self, message: str = ""):
+        # Reached via AuthBridge.failed: the window was closed or Microsoft
+        # refused. Without this the button stayed on "Loading…", which
+        # ignores clicks, until the launcher was restarted.
+        if not _alive(self):
+            return
+        self.ui_state.pop("play_after_signin", None)
+        self._refresh_account_row("in" if msa_signed_in() else "out")
+        self.set_status(tr("Microsoft sign-in failed."), self.theme.red)
+        detail = (message or "").strip() or tr(
+            "Microsoft sign-in did not complete. Check your internet "
+            "connection or proxy settings and try again.")
+        self.error_box(tr("Microsoft sign-in failed"), detail[:2000])
+
     def _on_online(self):
         # Reached via AuthBridge.online, already queued onto the UI thread.
         if not _alive(self):
@@ -2300,7 +6159,9 @@ class MainWindow(QMainWindow):
         # Read before closing the dialog below: closing it runs the same
         # teardown a cancel does, which withdraws a pending PLAY.
         resume = bool(self.ui_state.pop("play_after_signin", False))
+        self._store_not_owned = False
         self._refresh_account_row("in")
+        self._sync_account_avatar(fetch=True)
         if getattr(self, "_auth_dialog", None) and _alive(self._auth_dialog):
             self._auth_dialog.close()
         self._warm_xbox_preauth()
@@ -2323,60 +6184,110 @@ class MainWindow(QMainWindow):
         # Qt a real receiver thread to marshal the call onto.
         if not _alive(self):
             return
+        self._acct_health = "ok"
+        self._acct_health_error = ""
+        resume = bool(self.ui_state.pop("play_after_signin", False))
+        self._store_not_owned = False
         self._refresh_account_row("in")
+        self._sync_account_avatar(fetch=True)
+        if resume:
+            self.do_play()
 
     def _on_refused(self):
         """Show that a present token is not necessarily a usable sign-in."""
         if not _alive(self):
             return
+        self._acct_health = "unknown"
+        self._acct_health_error = ""
+        self.ui_state.pop("play_after_signin", None)
         self._refresh_account_row("refused")
 
+    def _on_auth_unreachable(self, reason: str = ""):
+        """Surface Xbox Live / Microsoft connectivity failure instead of
+        leaving a misleading green 'Signed in' indicator."""
+        if not _alive(self):
+            return
+        self._acct_health = "unreachable"
+        self._acct_health_error = (reason or "").strip()
+        resume = bool(self.ui_state.pop("play_after_signin", False))
+        self._refresh_accounts()
+        if resume:
+            msg = (
+                tr("Still unable to connect to Microsoft / Xbox Live:\n{error}").format(
+                    error=self._acct_health_error)
+                if self._acct_health_error else
+                tr("Still unable to connect to Microsoft / Xbox Live. "
+                   "Check your internet connection or proxy settings.")
+            )
+            self.error_box(tr("Cannot reach Xbox Live"), msg[:2000])
+
+    def _verify_xbox_session(self):
+        """Proactively verify the saved Xbox Live session off the UI thread."""
+        if not _alive(self) or not msa_signed_in():
+            return
+        if getattr(self, "_warm_preauth_running", False):
+            return
+        self._acct_health = "checking"
+        self._acct_health_error = ""
+        self._refresh_accounts()
+        self._warm_xbox_preauth()
+
     def _warm_xbox_preauth(self):
-        """Mint the Xbox token chain now rather than at PLAY.
+        """Mint/verify the Xbox token chain now rather than waiting until PLAY.
 
         launch.py calls xbl_preauth again on its own, so nothing breaks
-        without this -- but a still-fresh cache from here is what lets that
-        call skip its network round trip, moving the whole SISU/XSTS chain
-        off PLAY and into the moment the player is already waiting on a
-        sign-in. It also settles the account row: the row goes green on the
-        MSA token alone, and only this says whether Xbox agreed.
+        without this -- but running it at startup and after sign-in lets the
+        launcher immediately detect unreachable Microsoft/Xbox services and
+        turn the top-left indicator red instead of leaving a stale green badge
+        until the game finishes booting.
         """
+        if getattr(self, "_warm_preauth_running", False):
+            return
+        self._warm_preauth_running = True
+
         def work():
             from .auth import (
-                account_epoch_is_current, msa_refresh_result,
-                msa_save_for_account_epoch, msa_session_snapshot, xbl_preauth)
+                account_epoch_is_current, msa_app_id, msa_refresh_result,
+                msa_save_for_account_epoch, msa_session_snapshot, xbl_preauth,
+                xbl_preauth_diagnostic)
+            epoch = None
             try:
                 token, epoch = msa_session_snapshot()
                 if not token:
                     return
-                fresh, error = msa_refresh_result(token.get("refresh_token"))
+                app_id = msa_app_id(self.settings.get("game_dir"))
+                fresh, error = msa_refresh_result(
+                    token.get("refresh_token"), client_id=app_id)
                 if not fresh:
-                    # A transport failure raises and follows the best-effort
-                    # path below. Only Microsoft's explicit invalid_grant
-                    # means this account needs a fresh device-code sign-in;
-                    # transient service errors must not sign the player out.
                     if (error == "invalid_grant"
                             and account_epoch_is_current(epoch)):
                         self._auth_bridge.refused.emit()
+                    elif account_epoch_is_current(epoch):
+                        self._auth_bridge.unreachable.emit(str(error or ""))
                     return
-                # Microsoft may rotate refresh tokens. The old warm-up threw
-                # that replacement away, so a later launch could find only a
-                # revoked token even though the GUI still looked signed in.
-                # Save it under the same logout generation before continuing.
-                if not msa_save_for_account_epoch(
-                        {"refresh_token": fresh["refresh_token"],
-                         "obtained": int(time.time())}, epoch):
+                saved = {"refresh_token": fresh["refresh_token"],
+                         "obtained": int(time.time())}
+                if fresh.get("device_rps"):
+                    saved["device_rps"] = fresh["device_rps"]
+                if not msa_save_for_account_epoch(saved, epoch):
                     return
-                if xbl_preauth(fresh.get("access_token"), epoch):
-                    # Runs on the raw worker thread started below, which has
-                    # no Qt event loop -- go through AuthBridge rather than
-                    # QTimer.singleShot (see AuthBridge docstring).
+                if xbl_preauth(fresh.get("access_token"), epoch,
+                               device_rps=fresh.get("device_rps"),
+                               client_id=app_id):
                     self._auth_bridge.refreshed.emit()
-            except Exception:
-                # Best-effort warm-up: PLAY re-runs the whole chain and is
-                # where a real failure has to be reported, with its
-                # diagnostic attached.
-                pass
+                elif account_epoch_is_current(epoch):
+                    diag = xbl_preauth_diagnostic() or {}
+                    self._auth_bridge.unreachable.emit(
+                        str(diag.get("message") or ""))
+            except Exception as exc:
+                if epoch is None or account_epoch_is_current(epoch):
+                    # Extract concise root cause (avoid dumping huge Rust trace)
+                    raw = str(exc).strip()
+                    if "tls handshake eof" in raw.lower():
+                        raw = "TLS handshake EOF (login.live.com)"
+                    self._auth_bridge.unreachable.emit(raw[:240])
+            finally:
+                self._warm_preauth_running = False
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2384,10 +6295,12 @@ class MainWindow(QMainWindow):
         full_url = f"https://login.live.com/oauth20_remoteconnect.srf?otc={code}"
         dlg = QDialog(self)
         dlg.setObjectName("Root")
-        dlg.setWindowTitle("Sign in to Microsoft")
-        dlg.setStyleSheet(self.theme.qss())
-        dlg.setMinimumWidth(400)
+        dlg.setMinimumWidth(420)
         self._auth_dialog = dlg
+
+        _frame, _tb, outer = wrap_ore_dialog(
+            dlg, "Sign in to Microsoft", self.theme
+        )
 
         def on_close():
             self.na.stop()
@@ -2395,10 +6308,6 @@ class MainWindow(QMainWindow):
             self._refresh_account_row("in" if msa_signed_in() else "out")
             dlg.close()
         dlg.finished.connect(lambda _r: on_close())
-
-        outer = QVBoxLayout(dlg)
-        outer.setContentsMargins(20, 20, 20, 20)
-        outer.setSpacing(14)
 
         head = QLabel("Sign in with Microsoft"); head.setObjectName("Title")
         outer.addWidget(head)
@@ -2459,7 +6368,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(1500, lambda: self._copy_btn.setText("Copy code"))
 
     # ------------------------------------------------------------ play / kill
-    def do_play(self, *, editor=False):
+    def do_play(self, *, editor=False, hidden=False):
         if self.ui_state["busy"]:
             return
         ver = self.selected_version()
@@ -2473,7 +6382,10 @@ class MainWindow(QMainWindow):
             # is what issue #214 was reported with.
             self._store_login_already_open()
             return
-        if not self._online_sign_in_settled():
+        # The Xbox sign-in is Bedrock's; Minecraft Education asks for its
+        # own school or work account once it starts.
+        xbox_live = (ver.get("edition") or {}).get("xbox_live", True)
+        if xbox_live and not self._online_sign_in_settled():
             return
         if not self._preview_data_settled(ver):
             return
@@ -2481,15 +6393,18 @@ class MainWindow(QMainWindow):
         self.set_status("Preparing…")
         self._show_bar_busy()
 
-        w = LaunchWorker(ver, editor=editor)
+        w = LaunchWorker(ver, editor=editor, hidden=hidden)
         w.progress.connect(self.set_progress)
         w.done.connect(self._play_finished)
         w.failed.connect(self._play_failed)
+        w.fixable_failure.connect(self._play_failed_fixable)
         w.needs_store_signin.connect(self._store_signin_needed)
+        w.not_owned.connect(self._play_not_owned)
         w.close_window.connect(self._close_for_game)
         w.step_aside.connect(self._step_aside_for_game)
         w.come_back.connect(self._come_back_from_game)
         w.session_notice.connect(self._show_session_notice)
+        w.cancelled.connect(self._play_cancelled)
         self.ui_state["launch_active"] = True
         if not self._start_worker("play", w):
             # The previous launch thread is still on its way out. Leaving the
@@ -2528,10 +6443,11 @@ class MainWindow(QMainWindow):
         return box.clickedButton() is copy
 
     def _show_session_notice(self, message):
+        title = session_notice_title(message)
         if self.ui_state.get("window_gone"):
-            desktop_notify(message[:400], "Your worlds are safe")
+            desktop_notify(message[:400], title)
             return
-        self.info_box("Your worlds are safe", message)
+        self.info_box(title, message)
 
     def _close_for_game(self):
         """The player asked for this in Settings ▸ General: the window goes
@@ -2570,9 +6486,68 @@ class MainWindow(QMainWindow):
         self.set_status("Minecraft closed.")
         self.end_progress()
         self._set_busy(False)
+        self._show_refused_sign_in()
         self._offer_pending_restart()
 
-    def _play_failed(self, message):
+    def _play_failed_fixable(self, message):
+        """A failure the player resolves from the message itself."""
+        self._play_failed(message, report=False)
+
+    def _play_not_owned(self, message):
+        """Primary Microsoft account does not own Minecraft: allow linking a
+        separate Microsoft Store account that owns it while keeping the primary
+        Xbox Live account for playing."""
+        self.ui_state["launch_active"] = False
+        self.ui_state.pop("store_signin_offered", None)
+        log._LOG_SINK(f"xx {message}")
+        if self.ui_state.get("window_gone"):
+            desktop_notify(message[:400], tr("Minecraft not owned on this account"))
+            QApplication.instance().quit()
+            return
+        self._store_not_owned = True
+        self.end_progress()
+        self._set_busy(False)
+        self._refresh_accounts()
+        self.set_status(tr("Minecraft is not owned on this account."), self.theme.gold)
+
+        box = self._box(
+            QMessageBox.Warning,
+            tr("Minecraft not owned on this account"),
+            tr("Your current Microsoft account does not own Minecraft for Windows.\n\n"
+               "You can keep playing with your current Xbox Live account and sign in "
+               "with another Microsoft account that owns Minecraft to download and verify the game."),
+        )
+        box.addButton(tr("Close"), QMessageBox.RejectRole)
+        other_btn = box.addButton(tr("Use another account"), QMessageBox.AcceptRole)
+        box.setDefaultButton(other_btn)
+        box.exec()
+        if box.clickedButton() is other_btn:
+            self._link_shared_store_account(then=self.do_play)
+        else:
+            self._offer_pending_restart()
+
+    def _kill_clicked(self):
+        """KILL: stop the download PLAY is still on, or else the game (#202)."""
+        worker = self._workers.get("play")
+        if isinstance(worker, LaunchWorker) and worker.isRunning() \
+                and worker.cancel():
+            self.set_status("Stopping the download…", self.theme.gold)
+            return
+        kill_wine()
+
+    def _play_cancelled(self, message):
+        self.ui_state["launch_active"] = False
+        self.ui_state.pop("store_signin_offered", None)
+        log._LOG_SINK(f"!! {message}")
+        if self.ui_state.get("window_gone"):
+            QApplication.instance().quit()
+            return
+        self.end_progress()
+        self._set_busy(False)
+        self.set_status(message, self.theme.gold)
+        self._offer_pending_restart()
+
+    def _play_failed(self, message, report=True):
         self.ui_state["launch_active"] = False
         self.ui_state.pop("store_signin_offered", None)
         log._LOG_SINK(f"xx {message}")
@@ -2595,8 +6570,18 @@ class MainWindow(QMainWindow):
                                  title="Minecraft could not start",
                                  then=self._play_again_after_ack)
         else:
-            self.error_box("Minecraft could not start", message[:2000])
+            # With the way to report it one click away (see error_box).
+            # With the way to report it one click away (see error_box), but
+            # only for what the launcher may have got wrong.
+            self.error_box("Minecraft could not start", message[:2000],
+                           report=report)
         self._offer_pending_restart()
+
+    def open_report(self, title="", comment=""):
+        """The "Report a problem" window (bol.gui_report)."""
+        from .gui_report import open_report_dialog
+        return open_report_dialog(self, title=title or "",
+                                  comment=comment or "")
 
     def _play_again_after_ack(self):
         """The player pressed PLAY and answered Yes: carry on with PLAY.
@@ -2646,16 +6631,17 @@ class MainWindow(QMainWindow):
         self.ui_state["busy"] = on
         if on:
             self.play_btn.setObjectName("Kill")
-            self.play_btn.setText("⏹  KILL")
+            self.play_btn.setText(tr("KILL"))
             self.play_btn.clicked.disconnect()
-            self.play_btn.clicked.connect(kill_wine)
+            self.play_btn.clicked.connect(self._kill_clicked)
         else:
             self.play_btn.setObjectName("Play")
-            self.play_btn.setText("▶  PLAY")
+            self.play_btn.setText(tr("PLAY"))
             self.play_btn.clicked.disconnect()
             self.play_btn.clicked.connect(self.do_play)
         self.play_btn.style().unpolish(self.play_btn)
         self.play_btn.style().polish(self.play_btn)
+        self.play_btn.update()
 
     def _offer_gpu_ack(self, ack_status, prefix="", title="Acknowledge previous GPU incident",
                        then=None):
@@ -2665,21 +6651,21 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ settings / changelog toggles
     def toggle_settings(self):
         if self.stack.currentWidget() is self.settings_page:
-            self.stack.setCurrentWidget(self.hero_page)
-            self._nav_follow_page()
+            self._show_page(self.hero_page)
         else:
             self.stack.setCurrentWidget(self.settings_page)
-            self._on_settings_tab(self.settings_tabs.currentIndex())
             self._nav_follow_page(self.settings_page)
+            self._defer_page_load(
+                self.settings_page,
+                lambda: self._on_settings_tab(self.settings_tabs.currentIndex()))
 
     def toggle_changelog(self):
         if self.stack.currentWidget() is self.changelog_page:
-            self.stack.setCurrentWidget(self.hero_page)
-            self._nav_follow_page()
+            self._show_page(self.hero_page)
         else:
             self.stack.setCurrentWidget(self.changelog_page)
-            self.load_changelogs()
             self._nav_follow_page(self.changelog_page)
+            self._defer_page_load(self.changelog_page, self.load_changelogs)
 
     def _nav_follow_page(self, page=None):
         """Move the controller highlight onto the page just opened.
@@ -2690,7 +6676,7 @@ class MainWindow(QMainWindow):
         panel full of controls it has not reached.
         """
         nav = getattr(self, "nav", None)
-        if nav is None or not nav.is_showing():
+        if nav is None or not nav.is_showing() or getattr(nav, "_auto_activating", False):
             return
         if page is None:
             nav.move_to_entry()
@@ -2699,91 +6685,254 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ settings page
     def _build_settings(self) -> QWidget:
-        page = QFrame(); page.setObjectName("Card")
+        page = QFrame(); page.setObjectName("SubPageWrap")
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(20, 18, 20, 18)
-        head = QHBoxLayout()
-        t = QLabel("Settings"); t.setObjectName("Title")
-        head.addWidget(t)
-        head.addStretch(1)
-        head.addWidget(btn("← Back", self.toggle_settings, kind="flat", w=76, h=28))
-        outer.addLayout(head)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        tabs = QTabWidget()
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
+        head.setSpacing(12)
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel(tr("Settings"))
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
+        sub = QLabel(tr("Launcher preferences, graphics, engine, tools, and network."))
+        sub.setObjectName("Muted")
+        title_col.addWidget(sub)
+        head.addLayout(title_col, 1)
+        settings_icon = QLabel()
+        settings_icon.setPixmap(make_settings_pixmap(scale=3))
+        head.addWidget(settings_icon, 0, Qt.AlignRight | Qt.AlignVCenter)
+        outer.addWidget(header_band)
+
+        tabs = OreTabWidget()
+        tabs.setObjectName("StandaloneTabs")
         outer.addWidget(tabs, 1)
 
-        tabs.addTab(self._scrollable(self._build_general_tab()), "General")
-        self._versions_tab = tabs.addTab(
-            self._scrollable(self._build_versions_tab()), "Versions")
-        tabs.addTab(self._scrollable(self._build_advanced_tab()), "Advanced")
-        tabs.addTab(self._scrollable(self._build_tools_tab()), "Tools")
-        # Adding up what every build weighs means walking tens of thousands
-        # of files, so it happens when someone opens the tab that shows the
-        # figure -- not on the way to a window that may never show it.
+        tabs.addTab(self._scrollable(self._build_general_tab()), tr("General"))
+        tabs.addTab(self._scrollable(self._build_advanced_tab()), tr("Advanced"))
+        tabs.addTab(self._scrollable(self._build_tools_tab()), tr("Tools"))
+        self._network_tab = tabs.addTab(
+            self._scrollable(self._build_network_tab()), tr("Network"))
         self.settings_tabs = tabs
         tabs.currentChanged.connect(self._on_settings_tab)
         return page
 
     def _on_settings_tab(self, index):
-        if index == getattr(self, "_versions_tab", -1):
-            self.refresh_builds()
-            self.refresh_backups()
+        if index == getattr(self, "_network_tab", -1):
+            self._refresh_network_status()
 
     def _scrollable(self, inner: QWidget) -> QScrollArea:
-        area = QScrollArea()
-        area.setWidgetResizable(True)
+        area = OreScrollArea()
         area.setWidget(inner)
         return area
 
-    def _build_general_tab(self) -> QWidget:
+    @staticmethod
+    def _settings_tab_layout() -> tuple[QWidget, QVBoxLayout]:
+        """Standardized 24px left keyline + right scrollbar gutter (14px + 10px = 24px)."""
         w = QWidget()
         v = QVBoxLayout(w)
+        v.setContentsMargins(24, 16, 14, 24)
+        v.setSpacing(12)
+        return w, v
 
-        appearance = card_section(v, "Appearance")
-        theme_row = self._switch("Light theme", self.settings.get("light_theme", False),
-                               "Switch the launcher between dark and light appearance.")
-        theme_row.toggled.connect(self._save_theme_toggle)
-        appearance.addWidget(theme_row)
+    def _build_general_tab(self) -> QWidget:
+        w, v = self._settings_tab_layout()
 
-        startup = card_section(v, "Startup")
-        cl_row = self._switch("Show changelog on startup",
+        lang_sec = card_section(
+            v,
+            tr("Language"),
+            tr("Choose the launcher interface language. First launch matches your system locale automatically."),
+        )
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(10)
+        self.lang_combo = SettingComboBox()
+        self.lang_combo.setMinimumWidth(216)
+        self.lang_combo.setFixedHeight(36)
+        cur_lang = i18n.get_language()
+        for code, native_name in i18n.LANGUAGES:
+            self.lang_combo.addItem(native_name, code)
+        idx = self.lang_combo.findData(cur_lang)
+        self.lang_combo.setCurrentIndex(max(0, idx))
+        self._startup_lang = cur_lang
+        self.lang_combo.currentIndexChanged.connect(self._on_language_changed)
+        lang_row.addWidget(self.lang_combo)
+
+        self.lang_restart_btn = btn(
+            tr("Restart"), self.relaunch_app, kind="primary", h=36
+        )
+        self.lang_restart_btn.setMinimumWidth(92)
+        self.lang_restart_btn.hide()
+        lang_row.addWidget(self.lang_restart_btn)
+        lang_row.addStretch(1)
+        lang_sec.addLayout(lang_row)
+
+        self.lang_hint = QLabel("")
+        self.lang_hint.setStyleSheet(f"color:{self.theme.gold};")
+        self.lang_hint.hide()
+        lang_sec.addWidget(self.lang_hint)
+
+        accent_sec = card_section(
+            v,
+            tr("Accent color"),
+            tr("Colour for buttons, selections and the controller's focus outline."),
+        )
+        accent_row = QHBoxLayout()
+        accent_row.setSpacing(8)
+        self._accent_group = QButtonGroup(self)
+        self._accent_group.setExclusive(True)
+        self.accent_default_sw = QPushButton()
+        self.accent_default_sw.setObjectName("Swatch")
+        self.accent_default_sw.setCheckable(True)
+        self.accent_default_sw.setFixedSize(30, 30)
+        self.accent_default_sw.setCursor(Qt.PointingHandCursor)
+        self.accent_default_sw.setIcon(
+            QIcon(_auto_accent_pixmap(26)))
+        self.accent_default_sw.setIconSize(QSize(26, 26))
+        self.accent_default_sw.setToolTip(tr("Follow game"))
+        self.accent_default_sw.setAccessibleName(tr("Follow game"))
+        self.accent_default_sw.clicked.connect(lambda _=False: self._pick_accent(""))
+        self._accent_group.addButton(self.accent_default_sw)
+        accent_row.addWidget(self.accent_default_sw)
+        accent_row.addSpacing(8)
+        self._accent_swatches = {}
+        for hexv in ORE_ACCENT_PRESETS:
+            sw = QPushButton()
+            sw.setObjectName("Swatch")
+            sw.setCheckable(True)
+            sw.setFixedSize(30, 30)
+            sw.setCursor(Qt.PointingHandCursor)
+            sw.setAccessibleName(tr("Accent {color}", color=hexv))
+            sw.clicked.connect(lambda _=False, h=hexv: self._pick_accent(h))
+            self._accent_group.addButton(sw)
+            self._accent_swatches[hexv] = sw
+            accent_row.addWidget(sw)
+        self.accent_custom_btn = QPushButton()
+        self.accent_custom_btn.setObjectName("Swatch")
+        self.accent_custom_btn.setCheckable(True)
+        self.accent_custom_btn.setFixedSize(30, 30)
+        self.accent_custom_btn.setCursor(Qt.PointingHandCursor)
+        self.accent_custom_btn.setIcon(
+            QIcon(icons.pixmap("plus", "#ffffff", 14)))
+        self.accent_custom_btn.setIconSize(QSize(14, 14))
+        self.accent_custom_btn.setAccessibleName(tr("Custom accent colour"))
+        self.accent_custom_btn.clicked.connect(self._pick_accent_custom)
+        self._accent_group.addButton(self.accent_custom_btn)
+        accent_row.addWidget(self.accent_custom_btn)
+        accent_row.addStretch(1)
+        accent_sec.addLayout(accent_row)
+        self._refresh_accent_row()
+
+        cover_sec = card_section(
+            v,
+            tr("Launcher cover"),
+            tr("Replace the launch banner for Bedrock Edition and Preview (target cover size: {w} × {h} px).",
+               w=artwork.HERO_COVER_WIDTH, h=artwork.HERO_COVER_HEIGHT),
+        )
+        self._cover_rows = {}
+        for edition_key, title_txt in (
+            ("release", tr("Minecraft: Bedrock Edition")),
+            ("preview", tr("Minecraft: Preview")),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(12)
+
+            thumb = QLabel(tr("Default"))
+            thumb.setFixedSize(148, 50)
+            thumb.setAlignment(Qt.AlignCenter)
+            accent = "#e3a832" if edition_key == "preview" else "#3c8527"
+            thumb.setStyleSheet(
+                f"background: #181818; border: 1px solid #141414; "
+                f"border-bottom: 2px solid {accent}; color: #8c8c8c; "
+                f"font-size: 11px; font-weight: 600;"
+            )
+            row.addWidget(thumb)
+
+            meta = QVBoxLayout()
+            meta.setContentsMargins(0, 0, 0, 0)
+            meta.setSpacing(2)
+            name_lbl = QLabel(title_txt)
+            name_lbl.setStyleSheet("font-weight: 700; font-size: 13px;")
+            meta.addWidget(name_lbl)
+            status_lbl = QLabel(tr("Default official artwork"))
+            status_lbl.setObjectName("Muted")
+            meta.addWidget(status_lbl)
+            row.addLayout(meta, 1)
+
+            replace_btn = btn(
+                tr("Replace…"),
+                lambda _=False, ed=edition_key: self._replace_cover(ed),
+                kind="ghost", h=32,
+            )
+            replace_btn.setMinimumWidth(92)
+            row.addWidget(replace_btn)
+
+            reset_btn = btn(
+                tr("Reset"),
+                lambda _=False, ed=edition_key: self._reset_cover(ed),
+                kind="flat", h=32,
+            )
+            reset_btn.setMinimumWidth(72)
+            row.addWidget(reset_btn)
+
+            cover_sec.addLayout(row)
+            self._cover_rows[edition_key] = (thumb, status_lbl, reset_btn)
+        self._refresh_cover_previews()
+
+        startup = card_section(v, tr("Startup"))
+        cl_row = self._switch(tr("Show changelog on startup"),
                             self.settings.get("show_changelog_on_startup", False),
-                            "Open the What's New tab automatically each time the launcher starts.")
+                            tr("Open the What's New tab automatically each time the launcher starts."))
         cl_row.toggled.connect(lambda on: self._save_setting("show_changelog_on_startup", on))
         startup.addWidget(cl_row)
 
-        confine_row = self._switch("Keep the mouse inside the window",
+        featured_row = self._switch(
+            tr("Show popular add-ons on the home page"),
+            self.settings.get("home_featured", True),
+            tr("Fetches this week's most popular add-ons, maps and texture packs from MCPEDL when the launcher starts."))
+        featured_row.toggled.connect(self._save_home_featured)
+        startup.addWidget(featured_row)
+
+        confine_row = self._switch(tr("Keep the mouse inside the window"),
                                  self.settings.get("confine_cursor", False),
-                                 "Fixes the cursor escaping the game in windowed mode.")
+                                 tr("Fixes the cursor escaping the game in windowed mode."))
         confine_row.toggled.connect(lambda on: self._save_setting("confine_cursor", on))
         startup.addWidget(confine_row)
 
-        close_row = self._switch("Close the launcher when Minecraft starts",
+        close_row = self._switch(tr("Close the launcher when Minecraft starts"),
                                self.settings.get("close_on_launch", False),
-                               "The window closes as soon as the game starts, instead of "
-                               "waiting for it. Off by default.")
+                               tr("The window closes as soon as the game starts, instead of waiting for it. Off by default."))
         close_row.toggled.connect(lambda on: self._save_setting("close_on_launch", on))
         startup.addWidget(close_row)
 
         update_row = self._switch(
-            "Update Minecraft when started from a shortcut",
+            tr("Update Minecraft when started from a shortcut"),
             self.settings.get("auto_update_game", False),
-            "A direct launch shortcut installs the newest build before the "
-            "game starts, instead of staying on the one picked here. Off by "
-            "default: a server that has not updated yet refuses a newer game.")
+            tr("A direct launch shortcut installs the newest build before the game starts, instead of staying on the one picked here. Off by default: a server that has not updated yet refuses a newer game."))
         update_row.toggled.connect(lambda on: self._save_setting("auto_update_game", on))
         startup.addWidget(update_row)
 
-        controller = card_section(v, "Controller",
-            "Move a highlight around the launcher with a gamepad, for Steam "
-            "Game Mode and any other couch setup with no mouse in reach.")
+        in_game = card_section(v, tr("In the game"))
+        browser_row = self._switch(
+            tr("BedrockOnLinux server browser"),
+            self.settings.get("server_browser", True),
+            tr("Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY."),
+            show_help=True)
+        browser_row.toggled.connect(
+            lambda on: self._save_setting("server_browser", on))
+        in_game.addWidget(browser_row)
+
+        controller = card_section(v, tr("Controller"),
+            tr("Move a highlight around the launcher with a gamepad, for Steam Game Mode and any other couch setup with no mouse in reach."))
         controller_row = self._switch(
-            "Navigate with a controller",
+            tr("Navigate with a controller"),
             self.settings.get("controller_nav", True),
-            "D-pad or left stick moves the highlight, A activates it, B goes "
-            "back, the shoulder buttons change tab and Start plays. The "
-            "highlight only appears once the controller is used, and goes "
-            "away as soon as the mouse moves.")
+            tr("D-pad or left stick moves the highlight, A activates it, B goes back, the shoulder buttons change tab and Start plays. The highlight only appears once the controller is used, and goes away as soon as the mouse moves."))
         controller_row.toggled.connect(self._toggle_controller_nav)
         controller.addWidget(controller_row)
         self.controller_status = QLabel()
@@ -2792,37 +6941,40 @@ class MainWindow(QMainWindow):
         controller.addWidget(self.controller_status)
         self._refresh_controller_status()
 
-        accounts = card_section(v, "Accounts",
-            "Minecraft is downloaded from the Microsoft Store with the account "
-            "that owns it — a separate, device-bound session from the "
-            "in-game sign-in above.")
+        accounts = card_section(v, tr("Accounts"),
+            tr("Minecraft is downloaded from the Microsoft Store with the account that owns it — a separate, device-bound session from the in-game sign-in above."))
         store_row = QHBoxLayout()
-        self.store_label = QLabel("Store account: …")
+        self.store_label = QLabel(tr("Store account: …"))
         store_row.addWidget(self.store_label)
         store_row.addStretch(1)
-        self.store_btn = btn("Link…", self._toggle_store_account, kind="ghost", w=88, h=28)
+        self.store_btn = btn(tr("Link…"), self._toggle_store_account, kind="ghost", h=28)
+        self.store_btn.setMinimumWidth(88)
         store_row.addWidget(self.store_btn)
         accounts.addLayout(store_row)
         self._refresh_store_row()
 
-        offline_row = self._switch("Warn before playing offline",
+        offline_row = self._switch(tr("Warn before playing offline"),
                                  self.settings.get("warn_offline_play", True),
-                                 "PLAY says so first when nothing is signed in "
-                                 "for online play, instead of leaving Realms, "
-                                 "servers and friends to come up missing "
-                                 "in-game.")
+                                 tr("PLAY says so first when nothing is signed in for online play, instead of leaving Realms, servers and friends to come up missing in-game."))
         offline_row.toggled.connect(lambda on: self._save_setting("warn_offline_play", on))
         accounts.addWidget(offline_row)
 
-        presence_row = self._switch("Appear online to your Xbox friends",
+        presence_row = self._switch(tr("Appear online to your Xbox friends"),
                                   self.settings.get("xbl_presence", True),
-                                  "Nothing in the game tells Xbox Live it is "
-                                  "running under Wine, so the launcher does "
-                                  "it while you play. Off means your friends "
-                                  "see you as offline and cannot join your "
-                                  "world or invite you.")
+                                  tr("Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you."))
         presence_row.toggled.connect(lambda on: self._save_setting("xbl_presence", on))
         accounts.addWidget(presence_row)
+
+        # Only once there is a Discord application to appear as: without one
+        # the switch would promise something nothing sends (bol.discord).
+        if discord.presence_app_id():
+            discord_row = self._switch(
+                tr("Show what you play on Discord"),
+                self.settings.get("discord_presence", True),
+                tr("While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer."))
+            discord_row.toggled.connect(
+                lambda on: self._save_setting("discord_presence", on))
+            accounts.addWidget(discord_row)
 
         v.addStretch(1)
         return w
@@ -2831,38 +6983,195 @@ class MainWindow(QMainWindow):
         self._save_setting("controller_nav", on)
         self.apply_controller_nav(on)
 
+    def _on_language_changed(self, index: int):
+        code = self.lang_combo.itemData(index)
+        if not code:
+            return
+        self._save_setting(i18n.SETTING_KEY, code)
+        i18n.set_language(code)
+        changed = (code != getattr(self, "_startup_lang", code))
+        self.lang_restart_btn.setVisible(changed)
+        if changed:
+            self.lang_hint.setText(tr("Restart the launcher to apply the new language."))
+            self.lang_hint.show()
+        else:
+            self.lang_hint.hide()
+
     def _save_theme_toggle(self, on):
         self._save_setting("light_theme", on)
         self.apply_theme()
 
+    def _pick_accent(self, hexv):
+        self._save_setting("ui_accent", (hexv or "").lower())
+        self._refresh_accent_row()
+        self.apply_theme()
+
+    def _pick_accent_custom(self):
+        cur = QColor(self.settings.get("ui_accent") or self.theme.accent)
+        color = QColorDialog.getColor(cur, self, tr("Accent color"))
+        if color.isValid():
+            self._pick_accent(color.name())
+
+    def _refresh_accent_row(self):
+        """Paint the swatches to match the current ``ui_accent`` setting."""
+        active = (self.settings.get("ui_accent") or "").lower()
+        border = self.theme.border
+        mark = self.theme.fg
+        on = not active
+        self.accent_default_sw.setChecked(on)
+        self.accent_default_sw.setStyleSheet(
+            f"QPushButton#Swatch{{background:#3a3a3a;"
+            f"border:2px solid {'#ffffff' if on else border};}}"
+            f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
+        for hexv, sw in self._accent_swatches.items():
+            on = active == hexv
+            sw.setChecked(on)
+            sw.setStyleSheet(
+                f"QPushButton#Swatch{{background:{hexv};"
+                f"border:2px solid {'#ffffff' if on else border};}}"
+                f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
+        is_custom = bool(active) and active not in self._accent_swatches
+        self.accent_custom_btn.setChecked(is_custom)
+        face = active if is_custom else "#3a3a3a"
+        self.accent_custom_btn.setStyleSheet(
+            f"QPushButton#Swatch{{background:{face};"
+            f"border:2px solid {'#ffffff' if is_custom else border};}}"
+            f"QPushButton#Swatch:hover{{border:2px solid {mark};}}")
+
+    def _refresh_cover_previews(self):
+        rows = getattr(self, "_cover_rows", None)
+        if not rows:
+            return
+        for edition_key, (thumb, status_lbl, reset_btn) in rows.items():
+            if not _alive(thumb):
+                continue
+            path = artwork.get_custom_cover(edition_key)
+            if path is not None:
+                pm = QPixmap(str(path))
+                if not pm.isNull():
+                    scaled = pm.scaled(
+                        thumb.width(), thumb.height(),
+                        Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation,
+                    )
+                    sx = max(0, (scaled.width() - thumb.width()) // 2)
+                    sy = max(0, (scaled.height() - thumb.height()) // 2)
+                    thumb.setPixmap(scaled.copy(sx, sy, thumb.width(), thumb.height()))
+                    status_lbl.setText(tr("Custom cover ({w} × {h} px)", w=pm.width(), h=pm.height()))
+                    reset_btn.setEnabled(True)
+                    continue
+            thumb.setPixmap(QPixmap())
+            thumb.setText(tr("Default"))
+            status_lbl.setText(tr("Default official artwork"))
+            reset_btn.setEnabled(False)
+
+    def _replace_cover(self, edition_key: str):
+        from .gui_cover import CoverCropDialog, IMAGE_FILE_FILTER, save_cover_image  # noqa: PLC0415
+
+        label = "Minecraft: Preview" if edition_key == "preview" else "Minecraft: Bedrock Edition"
+
+        def on_chosen(paths):
+            if not _alive(self) or not paths:
+                return
+            img = QImage(paths[0])
+            if img.isNull():
+                OreMessageBox.warning(
+                    self, "Could not open image",
+                    "The selected file is not a supported image format."
+                )
+                return
+
+            dlg = CoverCropDialog(
+                img,
+                label,
+                target_w=artwork.HERO_COVER_WIDTH,
+                target_h=artwork.HERO_COVER_HEIGHT,
+                is_preview=(edition_key == "preview"),
+                theme=self.theme,
+                parent=self,
+            )
+            if dlg.exec() != QDialog.Accepted or dlg.result_image is None:
+                return
+
+            dest = artwork.custom_cover_path(edition_key)
+            try:
+                save_cover_image(dlg.result_image, dest)
+            except OSError as exc:
+                OreMessageBox.warning(self, "Could not save cover", str(exc))
+                return
+
+            self._refresh_cover_previews()
+            active_is_beta = self.theme.beta
+            if (edition_key == "preview") == bool(active_is_beta):
+                picked = self.selected_version()
+                tag = picked["tag"] if picked else ""
+                self.refresh_hero_artwork(tag, is_beta=active_is_beta, force=True)
+
+        pick_paths(
+            self,
+            f"Select cover image for {label}",
+            IMAGE_FILE_FILTER,
+            on_chosen,
+            multiple=False,
+        )
+
+    def _reset_cover(self, edition_key: str):
+        artwork.remove_custom_cover(edition_key)
+        self._refresh_cover_previews()
+        active_is_beta = self.theme.beta
+        if (edition_key == "preview") == bool(active_is_beta):
+            picked = self.selected_version()
+            tag = picked["tag"] if picked else ""
+            self.refresh_hero_artwork(tag, is_beta=active_is_beta, force=True)
+
     def _save_setting(self, key, value):
+        self._flush_pending_settings()
         self.settings = load_settings()
         self.settings[key] = value
         save_settings(self.settings)
 
+    def _sync_store_settings_row(self, linked: Optional[bool] = None):
+        """Keep the Settings ▸ General ▸ Accounts row strictly in sync with the
+        current Store/Xbox account state without recursing into _refresh_accounts."""
+        if not (_alive(getattr(self, "store_label", None))
+                and _alive(getattr(self, "store_btn", None))):
+            return
+        if self.ui_state.get("store_login_active"):
+            self.store_label.setText(
+                tr("Store account: waiting for the sign-in window…"))
+            self.store_btn.setText(tr("Cancel"))
+            return
+        if linked is None:
+            try:
+                from . import xodus
+                linked = xodus.signed_in()
+            except Exception:
+                linked = False
+        if getattr(self, "_store_not_owned", False):
+            self.store_label.setText(
+                tr("Store account: not owned on this account"))
+            self.store_btn.setText(tr("Use another account"))
+        elif linked:
+            self.store_label.setText(tr("Store account: linked"))
+            self.store_btn.setText(tr("Unlink"))
+        else:
+            self.store_label.setText(tr("Store account: not linked"))
+            self.store_btn.setText(tr("Link…"))
+
     def _refresh_store_row(self):
         """Settings ▸ Accounts still shows the download account; the menu in
-        the top-right is the other place it lives now, and both are drawn
+        the top-left is the other place it lives now, and both are drawn
         from the same state."""
         if not _alive(self):
             return
-        if _alive(getattr(self, "store_label", None)) and _alive(self.store_btn):
-            if self.ui_state.get("store_login_active"):
-                self.store_label.setText(
-                    "Store account: waiting for the sign-in window…")
-                self.store_btn.setText("Cancel")
-            else:
-                from . import xodus
-                linked = xodus.signed_in()
-                self.store_label.setText(
-                    "Store account: " + ("linked" if linked else "not linked"))
-                self.store_btn.setText("Unlink" if linked else "Link…")
         self._refresh_accounts()
 
     def _toggle_store_account(self):
         from . import xodus
         if self.ui_state.get("store_login_active"):
             self._cancel_store_login()
+            return
+        if getattr(self, "_store_not_owned", False):
+            self._link_shared_store_account()
             return
         if xodus.signed_in():
             self._unlink_store_account()
@@ -2944,27 +7253,36 @@ class MainWindow(QMainWindow):
         return w
 
     # ------------------------------------------------------- world backups
-    def refresh_backups(self):
-        if not _alive(getattr(self, "backups_summary", None)):
+    def _show_backups(self, backups):
+        if not _alive(getattr(self, "installations_page", None)):
             return
-        while self.backups_list.count():
-            item = self.backups_list.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
-        backups = saves.list_backups()
         if not backups:
-            self.backups_summary.setText(
+            summary = (
                 "No backup yet — one is made the first time a different "
-                "version is about to open your worlds.")
+                "version is about to open your worlds."
+            )
+            self.installations_page.set_backups([], summary)
             return
         total = sum(backup.get("size") or 0 for backup in backups)
-        self.backups_summary.setText(
+        summary = (
             f"{len(backups)} backup{'s' if len(backups) != 1 else ''}, "
-            f"{self._fmt_size(total)} in total.")
-        for backup in backups:
-            self.backups_list.addWidget(self._backup_row(backup))
+            f"{self._fmt_size(total)} in total."
+        )
+        self.installations_page.set_backups(backups, summary)
+
+    def refresh_backups(self):
+        if not _alive(getattr(self, "installations_page", None)):
+            return
+        self._show_backups(saves.list_backups())
+
+    def refresh_backups_async(self):
+        """Scan world backups off the UI thread so switching tabs never stalls."""
+        if not _alive(getattr(self, "installations_page", None)):
+            return
+        worker = Worker(saves.list_backups)
+        worker.done.connect(
+            lambda backups: _alive(self) and self._show_backups(backups))
+        self._start_worker("backups", worker)
 
     @staticmethod
     def _backup_title(backup):
@@ -3010,13 +7328,9 @@ class MainWindow(QMainWindow):
         layout.addLayout(text, 1)
 
         layout.addWidget(btn("Open", lambda: self._open_folder(backup["path"]),
-                             kind="ghost-small", w=64, h=28,
-                             tip=str(backup["path"])))
+                             kind="ghost-small", w=64, h=28))
         layout.addWidget(btn("Restore", lambda: self._restore_backup(backup),
-                             kind="ghost-small", w=76, h=28,
-                             tip="Put these worlds, settings and servers "
-                                 "back. What is there now is backed up "
-                                 "first."))
+                             kind="ghost-small", w=76, h=28))
         return row
 
     def _open_folder(self, path):
@@ -3029,8 +7343,8 @@ class MainWindow(QMainWindow):
 
     def _saved_data_blocked(self, action) -> bool:
         if self.ui_state.get("launch_active") or _mc_running():
-            self.warn_box("Minecraft is running",
-                          f"Close the game before you {action}.")
+            self.warn_box(tr("Minecraft is running"),
+                          tr("Close the game before you {action}.").format(action=action))
             return True
         return False
 
@@ -3109,18 +7423,14 @@ class MainWindow(QMainWindow):
         self._start_worker("builds", worker)
 
     def _show_builds(self, builds):
-        if not _alive(getattr(self, "builds_summary", None)):
+        if not _alive(getattr(self, "installations_page", None)):
             return
-        while self.builds_list.count():
-            item = self.builds_list.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
         if not builds:
-            self.builds_summary.setText(
+            summary = (
                 "No Minecraft build is installed yet — PLAY downloads the "
-                "version selected on the main screen.")
+                "version selected on the main screen."
+            )
+            self.installations_page.set_builds([], summary)
             return
         total = sum(build["size"] or 0 for build in builds)
         summary = (f"{len(builds)} build{'s' if len(builds) != 1 else ''} "
@@ -3131,9 +7441,7 @@ class MainWindow(QMainWindow):
                         " free on this drive.")
         except OSError:
             pass
-        self.builds_summary.setText(summary)
-        for build in builds:
-            self.builds_list.addWidget(self._build_row(build))
+        self.installations_page.set_builds(builds, summary)
         # Built after this tab, so on the first pass there is no label to
         # write the new figure into yet.
         if _alive(getattr(self, "free_space_label", None)):
@@ -3189,8 +7497,9 @@ class MainWindow(QMainWindow):
 
     def _remove_build(self, build):
         if self.ui_state.get("launch_active") or _mc_running():
-            self.warn_box("Minecraft is running",
-                          "Close the game before removing a build.")
+            self.warn_box(
+                tr("Minecraft is running"),
+                tr("Close the game before removing a build."))
             return
         where = str(build["path"])
         detail = (
@@ -3235,15 +7544,13 @@ class MainWindow(QMainWindow):
     def _gpu_choice_row(self):
         """Settings ▸ Advanced ▸ Graphics card (#275)."""
         row = QHBoxLayout()
-        label = QLabel("Graphics card:")
-        tip = ("Which graphics card Minecraft renders on. Automatic leaves it "
-               "to the system, which on a laptop is the integrated one; pick "
-               "the discrete card to play on it.")
+        label = QLabel(tr("Graphics card:"))
+        tip = tr("Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.")
         label.setToolTip(tip)
         row.addWidget(label)
         combo = SettingComboBox()
         combo.setToolTip(tip)
-        combo.addItem("Automatic (system default)", gpus.AUTO)
+        combo.addItem(tr("Automatic (system default)"), gpus.AUTO)
         try:
             cards = gpus.list_gpus()
         except Exception:
@@ -3265,39 +7572,107 @@ class MainWindow(QMainWindow):
         row.addWidget(combo, 1)
         return row
 
-    def _build_advanced_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
+    def _display_backend_row(self):
+        """Settings ▸ Advanced ▸ Launcher display backend (Wayland vs XWayland)."""
+        col = QVBoxLayout()
+        col.setSpacing(4)
+        row = QHBoxLayout()
+        label = QLabel(tr("Launcher display backend:"))
+        tip = tr(
+            "Choose whether the launcher window renders with native Wayland "
+            "or XWayland (X11). Auto-detected once on first launch based on "
+            "display scaling (100%/200% -> Wayland, fractional scaling -> "
+            "XWayland). Manual changes are always kept."
+        )
+        label.setToolTip(tip)
+        row.addWidget(label)
+        row.addStretch(1)
 
-        graphics = card_section(v, "Graphics")
-        rt = self._switch("Ray tracing", self.settings.get("ray_tracing", True),
-                        "Hands DXR to Minecraft for its Ray Traced mode. Needs an "
-                        "RTX-class GPU and a ray-tracing-capable world.")
+        current = (self.settings.get("gui_display_backend") or "").strip().lower()
+        if current not in ("wayland", "xcb"):
+            app = QApplication.instance()
+            plat = app.platformName().lower() if app is not None else ""
+            current = "xcb" if "xcb" in plat else "wayland"
+
+        self.backend_group = QButtonGroup(self)
+        self.backend_group.setExclusive(True)
+        self.backend_wayland_btn = btn("Wayland", None, kind="ghost", h=30, tip=tip)
+        self.backend_xcb_btn = btn("XWayland (X11)", None, kind="ghost", h=30, tip=tip)
+        for b, val in ((self.backend_wayland_btn, "wayland"),
+                       (self.backend_xcb_btn, "xcb")):
+            b.setObjectName("Toggle")
+            b.setCheckable(True)
+            b.setChecked(current == val)
+            make_instant_press(b)
+            self.backend_group.addButton(b)
+            row.addWidget(b)
+
+        self.backend_restart_btn = btn(
+            tr("Restart"), self.relaunch_app, kind="primary", w=84, h=30)
+        self.backend_restart_btn.hide()
+        row.addWidget(self.backend_restart_btn)
+        col.addLayout(row)
+
+        self.backend_hint = QLabel(
+            tr("Initialized once from display scaling; your choice here is never overwritten."))
+        self.backend_hint.setObjectName("Muted")
+        self.backend_hint.setWordWrap(True)
+        col.addWidget(self.backend_hint)
+
+        self._initial_display_backend = current
+        self.backend_wayland_btn.clicked.connect(
+            lambda: self._select_display_backend("wayland"))
+        self.backend_xcb_btn.clicked.connect(
+            lambda: self._select_display_backend("xcb"))
+        return col
+
+    def _select_display_backend(self, backend: str):
+        self._save_setting("gui_display_backend", backend)
+        changed = backend != getattr(self, "_initial_display_backend", backend)
+        if _alive(getattr(self, "backend_restart_btn", None)):
+            self.backend_restart_btn.setVisible(changed)
+        if _alive(getattr(self, "backend_hint", None)):
+            self.backend_hint.setText(
+                tr("Restart the launcher to apply the new display backend.")
+                if changed else
+                tr("Initialized once from display scaling; your choice here is never overwritten.")
+            )
+
+    def _build_advanced_tab(self) -> QWidget:
+        w, v = self._settings_tab_layout()
+
+        graphics = card_section(v, tr("Graphics"))
+        rt = self._switch(tr("Ray tracing"), self.settings.get("ray_tracing", True),
+                        tr("Hands DXR to Minecraft for its Ray Traced mode. Needs an RTX-class GPU and a ray-tracing-capable world."))
         rt.toggled.connect(lambda on: self._save_setting("ray_tracing", on))
         graphics.addWidget(rt)
 
-        fr = self._switch("Limit frame rate to the display",
+        fr = self._switch(tr("Limit frame rate to the display"),
                         self.settings.get("limit_frame_rate", True),
-                        "Only applies when Minecraft has no limit of its own.")
+                        tr("Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay."))
         fr.toggled.connect(lambda on: self._save_setting("limit_frame_rate", on))
         graphics.addWidget(fr)
 
-        lr = self._switch("Legacy compatibility renderer",
+        lr = self._switch(tr("Legacy compatibility renderer"),
                         self.settings.get("renderer", "auto") == "opengl",
-                        "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.")
+                        tr("Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d."))
         lr.toggled.connect(lambda on: self._save_setting("renderer", "opengl" if on else "auto"))
         graphics.addWidget(lr)
 
         graphics.addLayout(self._gpu_choice_row())
+        graphics.addLayout(self._display_backend_row())
 
-        env = card_section(v, "Environment")
-        env.addWidget(QLabel("Custom environment variables"))
+        self._build_engine_choice_card(v)
+        self._build_engine_card(v)
+
+        env = card_section(v, tr("Environment"))
+        env.addWidget(QLabel(tr("Custom environment variables")))
         env_entry = QLineEdit(self.settings.get("custom_env") or "")
         env_entry.setPlaceholderText("e.g., PROTON_USE_WINED3D=1 KEY=VALUE")
         env_entry.textChanged.connect(lambda t: self._save_setting("custom_env", t))
         env.addWidget(env_entry)
 
-        env.addWidget(QLabel("Gamescope arguments"))
+        env.addWidget(QLabel(tr("Gamescope arguments")))
         gs_entry = QLineEdit(self.settings.get("gamescope") or "")
         gs_entry.setPlaceholderText("1 for auto, or e.g. -w 1920 -h 1080 -f")
         gs_entry.textChanged.connect(lambda t: self._save_setting("gamescope", t))
@@ -3305,57 +7680,216 @@ class MainWindow(QMainWindow):
 
         self._build_storage_card(v)
 
-        diagnostics = card_section(v, "Diagnostics")
-        diag = self._switch("Advanced diagnostics", self.settings.get("diagnostics", False),
-                          "Verbose logs, for attaching to bug reports.")
+        diagnostics = card_section(v, tr("Diagnostics"))
+        diag = self._switch(tr("Advanced diagnostics"), self.settings.get("diagnostics", False),
+                          tr("Verbose logs, for attaching to bug reports."))
         diag.toggled.connect(lambda on: self._save_setting("diagnostics", on))
         diagnostics.addWidget(diag)
 
         v.addStretch(1)
         return w
 
+    def _build_engine_choice_card(self, v):
+        """Settings ▸ Advanced ▸ Game engine: Automatic, the revision this
+        launcher pins and moves to with each update, or another published
+        one the player chooses (bol.engine_arch.chosen_rev)."""
+        card = card_section(
+            v, tr("Game engine"),
+            tr("Automatic plays with the engine this version of BedrockOnLinux was made with, and moves to the next one with each update. Choose another published engine to try a newer one before it is the default, or to go back to an older one. It is downloaded at the next PLAY and checked against the SHA-256 published with it."))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Engine:")))
+        combo = SettingComboBox()
+        combo.setToolTip(tr("Find engines asks GitHub which ones are published."))
+        self.engine_rev_combo = combo
+        self._fill_engine_choices(None)
+        combo.currentIndexChanged.connect(self._save_engine_rev)
+        row.addWidget(combo, 1)
+        find = btn(tr("Find engines"), self._find_engines, kind="ghost", w=112,
+                   h=30)
+        self.engine_find_btn = find
+        row.addWidget(find)
+        card.addLayout(row)
+        note = QLabel("")
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{self.theme.gold}; font-size:11px;")
+        self.engine_rev_note = note
+        card.addWidget(note)
+        self._update_engine_note()
+        return combo
+
+    @staticmethod
+    def _engine_name(rev):
+        """``native29`` for ``wow64-archs-native29``: the part that moves."""
+        prefix = "wow64-archs-"
+        return rev[len(prefix):] if rev.startswith(prefix) else rev
+
+    def _fill_engine_choices(self, engines):
+        """Automatic, then each published engine but the pinned one (it is
+        Automatic), newest first; the chosen one stays listed when GitHub
+        has not been asked or no longer has it."""
+        combo = self.engine_rev_combo
+        chosen = engine_arch.chosen_rev(self.settings, environ={})
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(f"Automatic — {self._engine_name(WINEGDK_BUILD_REV)}"
+                          " (recommended)", "")
+            listed = set()
+            for item in engines or ():
+                if item["pinned"]:
+                    continue
+                how = ("newer than this version's" if item["newer"]
+                       else "older")
+                when = f", published {item['date']}" if item["date"] else ""
+                combo.addItem(f"{self._engine_name(item['rev'])} — {how}"
+                              f"{when}", item["rev"])
+                combo.setItemData(combo.count() - 1, item["rev"],
+                                  Qt.ItemDataRole.ToolTipRole)
+                listed.add(item["rev"])
+            if chosen and chosen not in listed:
+                combo.addItem(f"{self._engine_name(chosen)} — chosen"
+                              + (", not published any more"
+                                 if engines is not None else ""), chosen)
+            index = combo.findData(chosen or "")
+            combo.setCurrentIndex(max(index, 0))
+        finally:
+            combo.blockSignals(False)
+
+    def _save_engine_rev(self, index):
+        rev = self.engine_rev_combo.itemData(index) or ""
+        self.settings = load_settings()
+        if rev:
+            self.settings[engine_arch.REV_SETTING] = rev
+        else:
+            self.settings.pop(engine_arch.REV_SETTING, None)
+        save_settings(self.settings)
+        self._update_engine_note()
+
+    def _update_engine_note(self):
+        note = getattr(self, "engine_rev_note", None)
+        if not _alive(note):
+            return
+        chosen = engine_arch.chosen_rev(self.settings, environ={})
+        note.setText(
+            f"⚠ {self._engine_name(chosen)} is not the engine this version "
+            "was made with. It takes effect at the next PLAY. If Minecraft "
+            "does not start or does not sign in, choose Automatic again."
+            if chosen else "")
+        note.setVisible(bool(chosen))
+
+    def _find_engines(self):
+        from .winegdk import published_engines
+        find = self.engine_find_btn
+        find.setEnabled(False)
+        find.setText("Looking…")
+
+        def finish():
+            if _alive(find):
+                find.setEnabled(True)
+                find.setText("Find engines")
+
+        def done(engines):
+            if not _alive(self) or not _alive(self.engine_rev_combo):
+                return
+            finish()
+            self._fill_engine_choices(engines)
+            others = sum(1 for item in engines if not item["pinned"])
+            self.set_status(
+                f"{others} other published game engine(s) found."
+                if others else "No other published game engine found.")
+
+        def failed(message):
+            if not _alive(self):
+                return
+            finish()
+            self.set_status(f"Could not list the game engines: {message}",
+                            self.theme.red)
+
+        w = Worker(published_engines, ignore_cache=True)
+        w.done.connect(done)
+        w.failed.connect(failed)
+        self._start_worker("engine-list", w)
+
+    def _build_engine_card(self, v):
+        """The ARM engine switch: shown only on an ARM computer with 4 KiB
+        pages, and only once this launcher pins a published ARM64EC engine
+        (bol.engine_arch). Everywhere else there is nothing to choose."""
+        if not engine_arch.offered():
+            return None
+        problem = engine_arch.problem()
+        engine = card_section(
+            v, "ARM engine",
+            problem or "Wine and the graphics run natively on this ARM "
+            "computer, and FEX-Emu translates only the game. Turn it off to "
+            "go back to the x86-64 engine.")
+        row = self._switch(
+            "ARM engine (experimental)",
+            engine_arch.normalise(self.settings.get(engine_arch.SETTING))
+            == engine_arch.ARM64EC,
+            "Takes effect at the next PLAY, which downloads it the first "
+            "time. If it cannot start, the x86-64 engine is used instead.")
+        row.toggled.connect(self._save_engine_arch)
+        # It cannot run here: nothing to turn on, but one already on can
+        # still be turned off.
+        if problem and not row.isChecked():
+            row.setEnabled(False)
+        engine.addWidget(row)
+        self.engine_arch_row = row
+        return row
+
+    def _save_engine_arch(self, on):
+        self._save_setting(engine_arch.SETTING,
+                           engine_arch.ARM64EC if on else engine_arch.X86_64)
+
     def _build_storage_card(self, v):
-        storage = card_section(v, "Storage",
-            "Where the engine, downloaded Minecraft versions, saves and "
-            "settings are stored. Changing this requires a restart.")
+        storage = card_section(v, tr("Storage"),
+            tr("Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart."))
 
         path_row = QHBoxLayout()
-        self.loc_label = QLabel(get_install_location())
-        self.loc_label.setStyleSheet("font-family: monospace;")
+        path_row.setSpacing(8)
+        self.loc_label = QLineEdit(get_install_location())
+        self.loc_label.setReadOnly(True)
+        self.loc_label.setFixedHeight(34)
+        self.loc_label.setStyleSheet("font-family: monospace; font-size: 12px;")
         path_row.addWidget(self.loc_label, 1)
-        copy_btn = btn("Copy", self._copy_install_path, kind="ghost", w=54, h=28, tip="Copy path")
-        copy_btn.setStyleSheet("font-size:11px;")
-        open_btn = btn("Open", self._open_install_folder, kind="ghost", w=54, h=28,
-                        tip="Open in file manager")
-        open_btn.setStyleSheet("font-size:11px;")
-        path_row.addWidget(copy_btn)
-        path_row.addWidget(open_btn)
+        browse_btn = btn(tr("Browse…"), self._do_browse_location, kind="ghost", h=34)
+        browse_btn.setMinimumWidth(96)
+        path_row.addWidget(browse_btn)
         storage.addLayout(path_row)
 
+        foot_row = QHBoxLayout()
+        foot_row.setSpacing(8)
         self.free_space_label = QLabel("")
         self.free_space_label.setObjectName("Muted")
-        storage.addWidget(self.free_space_label)
+        foot_row.addWidget(self.free_space_label, 1, Qt.AlignVCenter)
         self._refresh_free_space()
 
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_row.addWidget(btn("Browse…", self._do_browse_location, kind="ghost", w=84, h=32,
-                               tip="Choose a new folder and move your existing worlds, "
-                                   "settings and login there."))
-        btn_row.addWidget(btn("Reset", self._do_reset_location, kind="flat", w=64, h=32,
-                               tip="Clear the saved preference and go back to the default location."))
-        storage.addLayout(btn_row)
+        self.copy_loc_btn = btn(tr("Copy"), self._copy_install_path, kind="ghost", h=30)
+        self.copy_loc_btn.setMinimumWidth(72)
+        open_btn = btn(tr("Open"), self._open_install_folder, kind="ghost", h=30)
+        open_btn.setMinimumWidth(72)
+        reset_btn = btn(tr("Reset"), self._do_reset_location, kind="flat", h=30)
+        reset_btn.setMinimumWidth(72)
+        foot_row.addWidget(self.copy_loc_btn)
+        foot_row.addWidget(open_btn)
+        foot_row.addWidget(reset_btn)
+        storage.addLayout(foot_row)
 
         self.loc_status_label = QLabel("")
         self.loc_status_label.setStyleSheet(f"color:{self.theme.gold};")
+        self.loc_status_label.hide()
         storage.addWidget(self.loc_status_label)
+
+    def _set_loc_status(self, text: str):
+        self.loc_status_label.setText(text)
+        self.loc_status_label.setVisible(bool(text))
 
     def _refresh_free_space(self):
         try:
             p = Path(self.loc_label.text())
             check_p = p if p.exists() else p.parent
             free = shutil.disk_usage(check_p).free
-            self.free_space_label.setText(f"{self._fmt_size(free)} free on this drive")
+            self.free_space_label.setText(tr("{size} free on this drive", size=self._fmt_size(free)))
         except Exception:
             self.free_space_label.setText("")
 
@@ -3369,6 +7903,12 @@ class MainWindow(QMainWindow):
 
     def _copy_install_path(self):
         QApplication.clipboard().setText(self.loc_label.text())
+        if _alive(getattr(self, "copy_loc_btn", None)):
+            self.copy_loc_btn.setText(tr("Copied"))
+            QTimer.singleShot(
+                1200,
+                lambda: _alive(self.copy_loc_btn) and self.copy_loc_btn.setText(tr("Copy")),
+            )
 
     def _open_install_folder(self):
         subprocess.Popen(["xdg-open", self.loc_label.text()],
@@ -3376,13 +7916,15 @@ class MainWindow(QMainWindow):
 
     def _relocate_blocked(self):
         if self.ui_state.get("launch_active") or _mc_running():
-            self.warn_box("Minecraft is running",
-                          "Close Minecraft first before changing the game files location.")
+            self.warn_box(
+                tr("Minecraft is running"),
+                tr("Close Minecraft first before changing the game files location."))
             return True
         if self.ui_state.get("busy"):
-            self.warn_box("Operation in progress",
-                          "Wait for the current preparation task to finish before "
-                          "changing the game files location.")
+            self.warn_box(
+                tr("Operation in progress"),
+                tr("Wait for the current preparation task to finish before "
+                   "changing the game files location."))
             return True
         return False
 
@@ -3446,7 +7988,7 @@ class MainWindow(QMainWindow):
             return
 
         self.ui_state["busy"] = True
-        self.loc_status_label.setText("Moving user data…")
+        self._set_loc_status("Moving user data…")
 
         def work():
             with prefix_operation_lock("relocate user data"):
@@ -3456,7 +7998,7 @@ class MainWindow(QMainWindow):
 
         def ok(_r):
             self.ui_state["busy"] = False
-            self.loc_status_label.setText("")
+            self._set_loc_status("")
             self.loc_label.setText(str(new_dir))
             self._refresh_free_space()
             self.info_box("Relocation Successful",
@@ -3466,7 +8008,7 @@ class MainWindow(QMainWindow):
 
         def fail(msg):
             self.ui_state["busy"] = False
-            self.loc_status_label.setText("")
+            self._set_loc_status("")
             self.error_box("Relocation Error", f"Could not relocate user data:\n{msg}")
 
         w.done.connect(ok)
@@ -3495,41 +8037,37 @@ class MainWindow(QMainWindow):
         self.relaunch_app()
 
     def _build_tools_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
+        w, v = self._settings_tab_layout()
 
-        content = card_section(v, "Content")
-        content.addWidget(tool_row("Import content (.mcpack / .mcworld / .mcaddon / .mcskin)…",
+        content = card_section(v, tr("Content"))
+        content.addWidget(tool_row(tr("Import content (.mcpack / .mcworld / .mcaddon / .mcskin)…"),
                                self._do_import,
-                               tip="Add worlds, resource/behaviour packs, add-ons or "
-                                   "skins to Minecraft."))
-        content.addWidget(tool_row("Inject a client DLL…", self._do_inject,
-                               tip="Load a client-side .dll into the running game. "
-                                   "Native / AppImage only."))
-        content.addWidget(tool_row("Open Minecraft folder",
+                               tip=tr("Add worlds, resource/behaviour packs, add-ons or skins to Minecraft.")))
+        content.addWidget(tool_row(tr("Inject a client DLL…"), self._do_inject,
+                               tip=tr("Load a client-side .dll into the running game. Native / AppImage only.")))
+        content.addWidget(tool_row(tr("Open Minecraft folder"),
                                lambda: subprocess.Popen(["xdg-open", str(game_content_dir())],
                                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-                               tip="Open the folder holding your worlds, templates "
-                                   "and screenshots in your file manager."))
+                               tip=tr("Open the folder holding your worlds, templates and screenshots in your file manager.")))
 
-        injector_sec = card_section(v, "Injector Settings")
+        injector_sec = card_section(v, tr("Injector Settings"))
 
         self.auto_switch = self._switch(
-            "Auto-inject client DLL on launch",
+            tr("Auto-inject client DLL on launch"),
             self.settings.get("injector_auto_enable", False),
-            "Automatically inject a DLL when Minecraft starts."
+            tr("Automatically inject a DLL when Minecraft starts.")
         )
         self.auto_switch.toggled.connect(lambda on: self._save_setting("injector_auto_enable", on))
         injector_sec.addWidget(self.auto_switch)
 
         mode_layout = QHBoxLayout()
-        mode_label = QLabel("DLL load mode:")
-        mode_label.setToolTip("Choose whether to inject a local DLL or download one from a URL.")
+        mode_label = QLabel(tr("DLL load mode:"))
+        mode_label.setToolTip(tr("Choose whether to inject a local DLL or download one from a URL."))
         mode_layout.addWidget(mode_label)
 
         self.dll_mode_combo = SettingComboBox()
-        self.dll_mode_combo.addItem("File", "file")
-        self.dll_mode_combo.addItem("Download", "url")
+        self.dll_mode_combo.addItem(tr("File"), "file")
+        self.dll_mode_combo.addItem(tr("Download"), "url")
         current_mode = self.settings.get("injector_dll_type", "file")
         self.dll_mode_combo.setCurrentIndex(1 if current_mode == "url" else 0)
         self.dll_mode_combo.currentIndexChanged.connect(
@@ -3547,17 +8085,15 @@ class MainWindow(QMainWindow):
         self.dll_input.textChanged.connect(self._on_injector_dll_text_changed)
         dll_layout.addWidget(self.dll_input)
 
-        self.dll_browse_btn = btn("Browse…", self._do_browse_dll, kind="ghost", w=84, h=32,
-                                  tip="Select a DLL file from your computer.")
+        self.dll_browse_btn = btn(tr("Browse…"), self._do_browse_dll, kind="ghost", h=34)
+        self.dll_browse_btn.setMinimumWidth(96)
         dll_layout.addWidget(self.dll_browse_btn)
         injector_sec.addLayout(dll_layout)
 
         delay_layout = QHBoxLayout()
-        delay_label = QLabel("Injection delay (seconds):")
+        delay_label = QLabel(tr("Injection delay (seconds):"))
         delay_label.setToolTip(
-            "Wait at least this long after the game starts before injecting. "
-            "Injection also waits for the game's window, so a DLL never loads "
-            "into a game that has not opened yet.")
+            tr("Wait at least this long after the game starts before injecting. Injection also waits for the game's window, so a DLL never loads into a game that has not opened yet."))
         delay_layout.addWidget(delay_label)
 
         self.delay_spin = SettingSpinBox()
@@ -3570,68 +8106,73 @@ class MainWindow(QMainWindow):
         delay_layout.addStretch(1)
         injector_sec.addLayout(delay_layout)
 
+        self.early_switch = self._switch(
+            tr("Inject during the loading screen"),
+            self.settings.get("injector_early", False),
+            tr("Inject as soon as the delay above has run out, without waiting for the game's window and main menu. For DLLs that change how the game starts up and do nothing once the menu is up. Clients such as Flarial expect the menu and can lose the mouse when injected earlier."))
+        self.early_switch.toggled.connect(
+            lambda on: self._save_setting("injector_early", on))
+        injector_sec.addWidget(self.early_switch)
+        injector_sec.addWidget(tool_row(
+            tr("Open the DLL's settings folder"), self.open_dll_settings,
+            tip=tr(DLL_SETTINGS_TIP)))
+
         self._update_injector_settings_ui()
 
         editor = card_section(
-            v, "Bedrock Editor",
-            "Mojang's world-building tool, part of the game you already have: "
-            "projects, brushes and scripted extensions instead of survival.")
-        editor.addWidget(tool_row("Open Bedrock Editor",
+            v, tr("Bedrock Editor"),
+            tr("Mojang's world-building tool, part of the game you already have: projects, brushes and scripted extensions instead of survival."))
+        editor.addWidget(tool_row(tr("Open Bedrock Editor"),
                                   self._do_open_editor,
-                                  tip="Start the selected Minecraft version in "
-                                      "Editor mode instead of the game."))
+                                  tip=tr("Start the selected Minecraft version in Editor mode instead of the game.")))
 
         brtx = card_section(
             v, "BetterRTX",
-            "Community ray tracing shaders, installed into the selected "
-            "Minecraft version. Only presets made for that version are "
-            "installed; the original shaders are kept and can be restored.")
-        brtx.addWidget(tool_row("Install a BetterRTX preset…",
+            tr("Community ray tracing shaders, installed into the selected Minecraft version. Only presets made for that version are installed; the original shaders are kept and can be restored."))
+        brtx.addWidget(tool_row(tr("Install a BetterRTX preset…"),
                                 self._do_betterrtx_install,
-                                tip="Pick a preset published on "
-                                    "bedrock.graphics."))
-        brtx.addWidget(tool_row("Install a .rtpack file…",
+                                tip=tr("Pick a preset published on bedrock.graphics.")))
+        brtx.addWidget(tool_row(tr("Install a .rtpack file…"),
                                 self._do_betterrtx_rtpack,
-                                tip="Install a BetterRTX pack you downloaded."))
-        brtx.addWidget(tool_row("Restore Minecraft's own ray tracing shaders",
+                                tip=tr("Install a BetterRTX pack you downloaded.")))
+        brtx.addWidget(tool_row(tr("Restore Minecraft's own ray tracing shaders"),
                                 self._do_betterrtx_restore,
-                                tip="Remove BetterRTX from the selected "
-                                    "Minecraft version."))
+                                tip=tr("Remove BetterRTX from the selected Minecraft version.")))
 
-        shortcuts = card_section(v, "Shortcuts")
-        shortcuts.addWidget(tool_row("Create direct launch shortcut (skips this window)…",
+        shortcuts = card_section(v, tr("Shortcuts"))
+        shortcuts.addWidget(tool_row(tr("Shortcuts to a game, a version or a profile…"),
+                                 self.open_shortcuts,
+                                 tip=tr("Make app menu and desktop shortcuts that each start one Minecraft.")))
+        shortcuts.addWidget(tool_row(tr("Create direct launch shortcut (skips this window)…"),
                                  self._do_play_shortcut,
-                                 tip="Make a desktop/Steam shortcut that starts Minecraft "
-                                     "straight away."))
-        shortcuts.addWidget(tool_row("Create isolated Xbox account shortcut…",
+                                 tip=tr("Make a desktop/Steam shortcut that starts Minecraft straight away.")))
+        shortcuts.addWidget(tool_row(tr("Create isolated Xbox account shortcut…"),
                                  self._do_create_profile_shortcut,
-                                 tip="Make a new profile with its own Xbox login, Wine "
-                                     "prefix and worlds."))
+                                 tip=tr("Make a new profile with its own Xbox login, Wine prefix and worlds.")))
 
-        maintenance = card_section(v, "Maintenance")
+        maintenance = card_section(v, tr("Maintenance"))
         try:
             ack_status = gpu_crash_acknowledgement_status()
         except Exception:
             ack_status = None
         if ack_status and ack_status.can_acknowledge:
-            self.gpu_ack_btn = tool_row("Acknowledge previous GPU incident…",
+            self.gpu_ack_btn = tool_row(tr("Acknowledge previous GPU incident…"),
                 lambda: self._offer_gpu_ack(ack_status) and self.gpu_ack_btn.hide(),
                 danger=True,
-                tip="Confirm the previous graphics-driver incident has been "
-                    "checked, so PLAY is unblocked again.")
+                tip=tr("Confirm the previous graphics-driver incident has been checked, so PLAY is unblocked again."))
             maintenance.addWidget(self.gpu_ack_btn)
-        maintenance.addWidget(tool_row("Open logs folder",
+        maintenance.addWidget(tool_row(
+            tr("Report a problem…"), self.open_report,
+            tip=tr("Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.")))
+        maintenance.addWidget(tool_row(tr("Open logs folder"),
                                    lambda: subprocess.Popen(["xdg-open", str(LOGS)],
                                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-                                   tip="Open the folder with launch and activity logs, "
-                                       "useful for bug reports."))
-        maintenance.addWidget(tool_row("Repair (reset Wine prefix)",
+                                   tip=tr("Open the folder with launch and activity logs, useful for bug reports.")))
+        maintenance.addWidget(tool_row(tr("Repair (reset Wine prefix)"),
                                    lambda: threading.Thread(target=reset_prefix, daemon=True).start(),
-                                   tip="Reset the Wine prefix Minecraft runs in. Fixes most "
-                                       "'won't start' problems; worlds and settings are kept."))
-        maintenance.addWidget(tool_row("Force stop Minecraft", kill_wine, danger=True,
-                                   tip="Immediately terminate Minecraft and any Wine "
-                                       "processes for this profile."))
+                                   tip=tr("Reset the Wine prefix Minecraft runs in. Fixes most 'won't start' problems; worlds and settings are kept.")))
+        maintenance.addWidget(tool_row(tr("Force stop Minecraft"), kill_wine, danger=True,
+                                   tip=tr("Immediately terminate Minecraft and any Wine processes for this profile.")))
 
         self.tools_status_label = QLabel("")
         self.tools_status_label.setStyleSheet(f"color:{self.theme.gold};")
@@ -3640,7 +8181,8 @@ class MainWindow(QMainWindow):
         return w
 
     def _do_open_editor(self):
-        if self.stack.currentWidget() is self.settings_page:
+        if (self._settings_page is not None
+                and self.stack.currentWidget() is self._settings_page):
             self.toggle_settings()
         self.do_play(editor=True)
 
@@ -3686,7 +8228,7 @@ class MainWindow(QMainWindow):
                                else "  (older preset)") for p in usable]
         header = (f"Installed now: {current['installed']}\n\n"
                   if current.get("installed") else "")
-        label, chosen = QInputDialog.getItem(
+        label, chosen = OreInputDialog.getItem(
             self, "BetterRTX", header + "Preset to install:", labels, 0, False)
         if not chosen:
             return
@@ -3716,11 +8258,14 @@ class MainWindow(QMainWindow):
                 "Minecraft's own ray tracing shaders are back." if changed
                 else "BetterRTX is not installed in this Minecraft version."))
 
-    def _do_import(self):
-        files, _ = QFileDialog.getOpenFileNames(
-            self, "Import Minecraft content", "",
-            "Minecraft content (*.mcpack *.mcaddon *.mcworld *.mctemplate *.mcskin);;All files (*.*)")
+    def _do_import(self, files=None):
         if not files:
+            pick_paths(self, "Import Minecraft content",
+                       "Minecraft content (*.mcpack *.mcaddon *.mcworld "
+                       "*.mctemplate *.mcskin *.zip);;Minecraft for Windows "
+                       "UWP package (*.appx *.msix *.appxbundle "
+                       "*.msixbundle);;All files (*.*)",
+                       self._do_import)
             return
         self.tools_status_label.setText("Importing…")
 
@@ -3731,17 +8276,15 @@ class MainWindow(QMainWindow):
                     done.extend(import_content(f))
                 except Exception as e:
                     errs.append(f"{Path(f).name}: {e}")
-            return done, errs
+            return done, errs, bool(done) and _mc_running()
 
         def finished(result):
-            done, errs = result
+            from .gui_content import import_summary  # noqa: PLC0415
+            done, errs, running = result
             self.tools_status_label.setText("")
-            msg = f"Imported {len(done)} item(s)." if done else "Nothing imported."
-            if errs:
-                msg += "\n\nProblems:\n• " + "\n• ".join(errs)
-            if _mc_running():
-                msg += "\n\nMinecraft is running — restart it to see the new content."
-            self.info_box("Import", msg)
+            if any(item.startswith("Minecraft build:") for item in done):
+                self.refresh_versions()
+            self.info_box("Import", import_summary(done, errs, running))
 
         def failed(message):
             self.tools_status_label.setText("")
@@ -3806,6 +8349,26 @@ class MainWindow(QMainWindow):
             self.dll_input.setText(dll)
             self._save_setting("injector_dll_path", dll)
 
+    def open_dll_settings(self):
+        """Open where client DLLs keep their own settings (#399)."""
+        key = ("injector_dll_url"
+               if self.settings.get("injector_dll_type") == "url"
+               else "injector_dll_path")
+        dll = (self.settings.get(key) or "").strip()
+        try:
+            folder = dll_settings_dir(dll or None, create=True)
+        except OSError as error:
+            self.error_box("DLL settings",
+                           f"Could not make the settings folder:\n{error}")
+            return
+        if folder is None:
+            self.info_box(
+                "DLL settings",
+                "Play once first: client DLLs keep their settings in the "
+                "game's Wine prefix, which the first launch creates.")
+            return
+        self._open_folder(folder)
+
     def _update_injector_settings_ui(self):
         is_url = self.dll_mode_combo.currentData() == "url"
         self.dll_browse_btn.setVisible(not is_url)
@@ -3815,7 +8378,7 @@ class MainWindow(QMainWindow):
             self.dll_input.setPlaceholderText("Path to client.dll")
 
     def _do_create_profile_shortcut(self):
-        name, ok = QInputDialog.getText(self, "Create account profile",
+        name, ok = OreInputDialog.getText(self, "Create account profile",
             "Profile name (each profile has its own Xbox login, prefix and worlds):")
         if not ok or not name:
             return
@@ -3850,115 +8413,102 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ changelog page
     def _build_changelog(self) -> QWidget:
-        page = QFrame(); page.setObjectName("Card")
+        page = QFrame(); page.setObjectName("SubPageWrap")
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(20, 18, 20, 18)
-        head = QHBoxLayout()
-        t = QLabel("Changelog"); t.setObjectName("Title")
-        head.addWidget(t)
-        head.addStretch(1)
-        head.addWidget(btn("← Back", self.toggle_changelog, kind="flat", w=76, h=28))
-        outer.addLayout(head)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        self.changelog_tabs = QTabWidget()
+        header_band = QFrame()
+        header_band.setObjectName("ContentHeaderBand")
+        head = QHBoxLayout(header_band)
+        head.setContentsMargins(24, 16, 24, 14)
+        head.setSpacing(12)
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(3)
+        page_title = QLabel(tr("What's New"))
+        page_title.setObjectName("Title")
+        title_col.addWidget(page_title)
+        sub = QLabel(tr("Release notes for Minecraft and BedrockOnLinux."))
+        sub.setObjectName("Muted")
+        title_col.addWidget(sub)
+        head.addLayout(title_col, 1)
+        news_icon = QLabel()
+        news_icon.setPixmap(make_news_pixmap(scale=3))
+        head.addWidget(news_icon, 0, Qt.AlignRight | Qt.AlignVCenter)
+        outer.addWidget(header_band)
+
+        self.changelog_tabs = OreTabWidget()
+        self.changelog_tabs.setObjectName("StandaloneTabs")
         outer.addWidget(self.changelog_tabs, 1)
-        self.game_changelog_view = _guard_links(QTextBrowser())
-        self.launcher_changelog_view = _guard_links(QTextBrowser())
-        self.changelog_tabs.addTab(self.game_changelog_view, "Game")
-        self.changelog_tabs.addTab(self.launcher_changelog_view, "Launcher")
+
+        def _wrap_log_view(view: QTextBrowser) -> QWidget:
+            box = QWidget()
+            lay = QVBoxLayout(box)
+            lay.setContentsMargins(24, 14, 24, 20)
+            lay.setSpacing(0)
+            lay.addWidget(view, 1)
+            return box
+
+        self.game_changelog_view = enable_smooth_scroll(_guard_links(QTextBrowser()))
+        self.launcher_changelog_view = enable_smooth_scroll(_guard_links(QTextBrowser()))
+        self._game_changelog_pager = _PagedChangelogController(
+            self.game_changelog_view, self._changelog_css)
+        self._launcher_changelog_pager = _PagedChangelogController(
+            self.launcher_changelog_view, self._changelog_css)
+        self.changelog_tabs.addTab(_wrap_log_view(self.game_changelog_view), tr("Game"))
+        self.changelog_tabs.addTab(_wrap_log_view(self.launcher_changelog_view), tr("Launcher"))
+        self.changelog_tabs.currentChanged.connect(self._on_changelog_tab)
         return page
+
+    def _on_changelog_tab(self, index: int):
+        if index == 0 and getattr(self, "_game_changelog_pager", None) is not None:
+            self._game_changelog_pager.ensure_rendered()
+        elif index == 1 and getattr(self, "_launcher_changelog_pager", None) is not None:
+            self._launcher_changelog_pager.ensure_rendered()
 
     # ------------------------------------------------------------ profiles page
     def _build_profiles_page(self) -> QWidget:
-        page = QFrame(); page.setObjectName("Card")
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(20, 18, 20, 18)
-        outer.setSpacing(10)
+        return ProfilesPage(self)
 
-        head = QHBoxLayout()
-        t = QLabel("Manage Profiles"); t.setObjectName("Title")
-        head.addWidget(t)
-        head.addStretch(1)
-        head.addWidget(btn("← Back", self.toggle_profiles, kind="flat", w=76, h=28))
-        outer.addLayout(head)
+    def toggle_mods(self):
+        if self.mods_page is not None and \
+                self.stack.currentWidget() is self.mods_page:
+            self._show_page(self.hero_page)
+        else:
+            if self.mods_page is None:
+                from .gui_mods import ModsPage
+                self.mods_page = ModsPage(self)
+                self.stack.addWidget(self.mods_page)
+            self.stack.setCurrentWidget(self.mods_page)
+            self._nav_follow_page(self.mods_page)
+            self._defer_page_load(self.mods_page, self.mods_page.opened)
 
-        desc = QLabel("Each profile maintains an isolated Xbox sign-in, Wine "
-                       "prefix, worlds, and settings.")
-        desc.setObjectName("Sub")
-        desc.setWordWrap(True)
-        outer.addWidget(desc)
-
-        area = QScrollArea(); area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        self.profiles_list_widget = QWidget()
-        self.profiles_list_layout = QVBoxLayout(self.profiles_list_widget)
-        self.profiles_list_layout.setSpacing(8)
-        area.setWidget(self.profiles_list_widget)
-        outer.addWidget(area, 1)
-
-        footer = QHBoxLayout()
-        footer.addWidget(btn("+ New Profile", self._prompt_create_profile_and_refresh, kind="primary", h=32))
-        footer.addStretch(1)
-        outer.addLayout(footer)
-
-        return page
+    def select_build(self, version, beta, edition=None):
+        """Make the picker next to PLAY point at an installed build, as if it
+        was picked there. False when the picker does not list it."""
+        edition = edition or ("preview" if beta else "release")
+        for label, entry in zip(self.ui_state.get("labels") or [],
+                                self.ui_state.get("versions") or []):
+            if entry.get("tag") == version and \
+                    _version_edition_id(entry) == edition:
+                self.select_edition(edition)
+                self.set_version(label)
+                return True
+        return False
 
     def toggle_profiles(self):
         if self.stack.currentWidget() is self.profiles_page:
-            self.stack.setCurrentWidget(self.hero_page)
-            self._nav_follow_page()
+            self._show_page(self.hero_page)
         else:
-            self.refresh_profiles()
             self.stack.setCurrentWidget(self.profiles_page)
             self._nav_follow_page(self.profiles_page)
+            self._defer_page_load(
+                self.profiles_page,
+                lambda: self.profiles_page.refresh_async(force=False))
 
     def refresh_profiles(self):
-        layout = self.profiles_list_layout
-        while layout.count():
-            item = layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
-        active_info = current_profile_info()
-        active_path = active_info.get("path")
-
-        def add_row(name, path, subtitle, is_active):
-            row = QFrame(); row.setObjectName("CardFlat")
-            h = QHBoxLayout(row)
-            h.setContentsMargins(14, 10, 14, 10)
-            h.setSpacing(6)
-            left = QVBoxLayout()
-            nlab = QLabel(name); nlab.setStyleSheet("font-weight:700;")
-            left.addWidget(nlab)
-            slab = QLabel(subtitle); slab.setObjectName("Muted")
-            left.addWidget(slab)
-            h.addLayout(left, 1)
-
-            h.addWidget(btn("New Window", lambda: open_profile_window(path),
-                            kind="ghost-small", w=84, h=26,
-                            tip="Open this profile in another window"))
-            if path is not None:
-                h.addWidget(btn("Folder", lambda: subprocess.Popen(["xdg-open", str(path)],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-                                kind="ghost-small", w=52, h=26))
-                h.addWidget(btn("Rename", lambda: self._rename_profile_row(name, is_active),
-                                kind="ghost-small", w=58, h=26))
-                h.addWidget(btn("Delete", lambda: self._delete_profile_row(name, is_active),
-                                kind="danger-small", w=58, h=26))
-            if is_active:
-                lab = QLabel("Active"); lab.setStyleSheet(f"color:{self.theme.green}; font-weight:700; font-size:11px;")
-                h.addWidget(lab)
-            else:
-                h.addWidget(btn("Switch", lambda: self._switch_profile_row(path),
-                                kind="ghost-small", w=58, h=26))
-            layout.addWidget(row)
-
-        add_row("Default", None, "Main installation root", active_path is None)
-        for p in list_profiles():
-            path = p.get("path")
-            is_active = active_path is not None and Path(active_path).resolve() == Path(path).resolve()
-            add_row(p.get("name", ""), path, f"profiles/{p.get('slug', '')}", is_active)
-        layout.addStretch(1)
+        self.profiles_page.refresh()
 
     def _switch_profile_row(self, path):
         if self._switch_profile_target(path):
@@ -3970,7 +8520,7 @@ class MainWindow(QMainWindow):
                 "Cannot rename the active profile while Minecraft or a task "
                 "is running in this window.")
             return
-        new_name, ok = QInputDialog.getText(self, "Rename Profile", f"New name for '{name}':")
+        new_name, ok = OreInputDialog.getText(self, "Rename Profile", f"New name for '{name}':")
         if not ok or not new_name.strip() or new_name.strip() == name:
             return
         try:
@@ -3998,43 +8548,98 @@ class MainWindow(QMainWindow):
             self.error_box("Delete Profile", str(exc))
 
     def load_changelogs(self, force=False):
-        if self._changelog_loaded and not force:
+        lab = self.ver_label.text() if _alive(getattr(self, "ver_label", None)) else ""
+        ui_wants_beta = ("BETA" in lab) if lab else (self.ui_state.get("edition") == "preview")
+
+        need_game = force or (not self._changelog_loaded) or (self._changelog_game_beta != ui_wants_beta)
+        need_launcher = force or (not self._changelog_launcher_loaded)
+        if not need_game and not need_launcher:
+            self._on_changelog_tab(self.changelog_tabs.currentIndex())
             return
+
         self._changelog_loaded = True
+        self._changelog_req_id += 1
+        req_id = self._changelog_req_id
 
         from .config import SELF_REPO
-        loading = self._wrap_changelog_html("<i class='empty'>Loading…</i>")
-        self.game_changelog_view.setHtml(loading)
-        self.launcher_changelog_view.setHtml(loading)
+        loading_body = f"<i class='empty'>{html.escape(tr('Loading…'))}</i>"
 
-        def error_html(e):
-            return self._wrap_changelog_html(
+        def error_body(e):
+            return (
                 f"<b>Could not load changelog.</b><div class='release-date' "
-                f"style='text-transform:none;margin-top:6px;'>{html.escape(e)}</div>")
+                f"style='text-transform:none;margin-top:6px;'>{html.escape(str(e))}</div>"
+            )
 
-        gw = Worker(lambda: mc_releases(fetch_all=False))
-        gw.done.connect(lambda data: _alive(self) and _alive(self.game_changelog_view)
-                         and self.game_changelog_view.setHtml(self._render_game_changelog_html(data)))
-        gw.failed.connect(lambda e: _alive(self) and _alive(self.game_changelog_view)
-                           and self.game_changelog_view.setHtml(error_html(e)))
-        self._start_worker("changelog-game", gw)
+        if need_game:
+            self._changelog_game_beta = ui_wants_beta
+            self._game_changelog_pager.set_message(loading_body)
 
-        lw = Worker(lambda: gh_releases(SELF_REPO))
-        lw.done.connect(lambda data: _alive(self) and _alive(self.launcher_changelog_view)
-                         and self.launcher_changelog_view.setHtml(self._render_launcher_changelog_html(data)))
-        lw.failed.connect(lambda e: _alive(self) and _alive(self.launcher_changelog_view)
-                           and self.launcher_changelog_view.setHtml(error_html(e)))
-        self._start_worker("changelog-launcher", lw)
+            def _fetch_game_chunks(wants_beta=ui_wants_beta):
+                data = mc_releases(fetch_all=False)
+                return self._build_game_changelog_chunks(data, wants_beta)
+
+            def _on_game_done(chunks, rid=req_id):
+                if not (_alive(self) and _alive(self.game_changelog_view)):
+                    return
+                if rid != self._changelog_req_id:
+                    return
+                self._game_changelog_pager.set_chunks(
+                    chunks, defer_if_hidden=(self.changelog_tabs.currentIndex() != 0))
+
+            def _on_game_fail(e, rid=req_id):
+                if not (_alive(self) and _alive(self.game_changelog_view)):
+                    return
+                if rid != self._changelog_req_id:
+                    return
+                self._changelog_game_beta = None
+                self._game_changelog_pager.set_message(error_body(e))
+
+            gw = Worker(_fetch_game_chunks)
+            gw.done.connect(_on_game_done)
+            gw.failed.connect(_on_game_fail)
+            self._start_worker(f"changelog-game-{req_id}", gw)
+
+        if need_launcher:
+            self._changelog_launcher_loaded = True
+            self._launcher_changelog_pager.set_message(loading_body)
+
+            def _fetch_launcher_chunks():
+                rels = gh_releases(SELF_REPO)
+                return self._build_launcher_changelog_chunks(rels)
+
+            def _on_launcher_done(chunks, rid=req_id):
+                if not (_alive(self) and _alive(self.launcher_changelog_view)):
+                    return
+                if rid != self._changelog_req_id:
+                    return
+                self._launcher_changelog_pager.set_chunks(
+                    chunks, defer_if_hidden=(self.changelog_tabs.currentIndex() != 1))
+
+            def _on_launcher_fail(e, rid=req_id):
+                if not (_alive(self) and _alive(self.launcher_changelog_view)):
+                    return
+                if rid != self._changelog_req_id:
+                    return
+                self._changelog_launcher_loaded = False
+                self._launcher_changelog_pager.set_message(error_body(e))
+
+            lw = Worker(_fetch_launcher_chunks)
+            lw.done.connect(_on_launcher_done)
+            lw.failed.connect(_on_launcher_fail)
+            self._start_worker(f"changelog-launcher-{req_id}", lw)
 
     def _changelog_css(self) -> str:
         """Shared typography for both changelog tabs."""
         t = self.theme
         return f"""
         body {{
-            font-family: -apple-system, "Segoe UI", "Inter", sans-serif;
+            font-family: -apple-system, "Segoe UI", "Inter", "Noto Sans", sans-serif;
             font-size: 13.5px;
             line-height: 1.55;
             color: {t.fg};
+        }}
+        h1, h2, h3, h4 {{
+            font-size: 14px; font-weight: 700; margin: 12px 0 4px 0; color: {t.fg};
         }}
         h2.release-title {{
             font-size: 17px;
@@ -4051,34 +8656,68 @@ class MainWindow(QMainWindow):
             color: {t.sub};
             margin: 0 0 10px 0;
         }}
-        div.release-body p {{ margin: 0 0 8px 0; }}
-        div.release-body h1, div.release-body h2, div.release-body h3 {{
-            font-size: 14px; font-weight: 700; margin: 12px 0 4px 0; color: {t.fg};
-        }}
-        div.release-body li {{ margin: 0 0 4px 18px; }}
-        div.release-body code {{
+        p {{ margin: 0 0 8px 0; }}
+        ul, ol {{ margin: 2px 0 8px 0; padding-left: 22px; }}
+        li {{ margin: 0 0 4px 0; }}
+        code {{
             background: {t.card2}; color: {t.accent};
-            padding: 1px 5px; border-radius: 4px; font-family: monospace;
+            padding: 1px 5px; font-family: monospace;
         }}
-        div.release-body blockquote {{
+        blockquote {{
             margin: 6px 0; padding: 4px 12px;
             border-left: 3px solid {t.accent};
             color: {t.sub}; background: {t.card2};
         }}
-        div.release-body a {{ color: {t.accent}; }}
+        a {{ color: {t.accent}; }}
         hr {{
             border: none; border-top: 1px solid {t.border};
             margin: 18px 0;
         }}
         i.empty {{ color: {t.sub}; }}
+        p.load-more {{
+            margin: 14px 0 4px 0;
+            color: {t.sub};
+            font-size: 12px;
+            font-style: italic;
+        }}
         """
 
     def _wrap_changelog_html(self, body_html: str) -> str:
         return f"<html><head><style>{self._changelog_css()}</style></head><body>{body_html}</body></html>"
 
-    def _md_to_html(self, text: str) -> str:
+    @staticmethod
+    def _strip_changelog_media(body_html: str) -> str:
+        """Remove images and embedded media from API changelog HTML so QTextBrowser
+        renders clean, well-aligned text without broken/oversized image blocks."""
+        if not body_html:
+            return ""
+        cleaned = re.sub(
+            r"<(figure|picture|video|iframe|svg)\b[^>]*>.*?</\1>",
+            "",
+            body_html,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        cleaned = re.sub(
+            r"<(?:img|source|video|iframe)\b[^>]*?/?>",
+            "",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        # Collapse empty paragraphs/wrappers left behind by removed images
+        cleaned = re.sub(
+            r"<p\b[^>]*>(?:\s|&nbsp;|<br\s*/?>)*</p>",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        return cleaned
+
+    @staticmethod
+    def _md_to_html(text: str) -> str:
         """Small, dependency-free Markdown → HTML used for release bodies."""
         text = html.escape(text or "")
+        # Strip Markdown images ![alt](url) so release notes stay pure text
+        text = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", text)
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
         text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
         # Only web links become live; anything else keeps its text. The URL
@@ -4116,10 +8755,15 @@ class MainWindow(QMainWindow):
             lines.append("</ul>")
         return "\n".join(lines)
 
-    def _render_launcher_changelog_html(self, rels) -> str:
+    @classmethod
+    def _build_launcher_changelog_chunks(cls, rels) -> list[tuple[str, str, int]]:
+        # Launcher versions only: the repository's other releases hold the
+        # files it downloads (docs/release-files.md) and the daily test build.
+        rels = [rel for rel in rels or []
+                if re.fullmatch(r"v\d+(\.\d+)*", rel.get("tag_name") or "")]
         if not rels:
-            return self._wrap_changelog_html("<i class='empty'>No releases found.</i>")
-        parts = []
+            return []
+        chunks: list[tuple[str, str, int]] = []
         for rel in rels:
             tag = rel.get("tag_name", "Unknown")
             name = rel.get("name")
@@ -4128,20 +8772,20 @@ class MainWindow(QMainWindow):
             url = _href(rel.get("html_url"))
             title = f"{tag} — {name}" if name and name != tag else tag
             title_html = f'<a href="{url}">{html.escape(title)}</a>' if url else html.escape(title)
-            parts.append(f"<h2 class='release-title'>{title_html}</h2>")
-            parts.append(f"<div class='release-date'>{date}</div>")
+            header_html = (
+                f"<h2 class='release-title'>{title_html}</h2>"
+                f"<div class='release-date'>{html.escape(date)}</div>"
+            )
+            chunks.append(("block", header_html, 3))
             if body:
-                parts.append(f"<div class='release-body'>{self._md_to_html(body)}</div>")
-            parts.append("<hr>")
-        return self._wrap_changelog_html("".join(parts))
+                chunks.extend(_split_html_to_chunks(cls._md_to_html(body)))
+            chunks.append(("block", "<hr>", 1))
+        return chunks
 
-    def _render_game_changelog_html(self, data) -> str:
-        if not _alive(self) or not _alive(self.ver_label):
-            return ""
-        lab = self.ver_label.text()
-        ui_wants_beta = "BETA" in lab if lab else False
+    @classmethod
+    def _build_game_changelog_chunks(cls, data, ui_wants_beta: bool) -> list[tuple[str, str, int]]:
         articles = []
-        for art in data.get("articles", []):
+        for art in (data or {}).get("articles", []):
             title = art.get("title", "Unknown Release")
             if not ("bedrock" in title.lower() or "beta" in title.lower() or "preview" in title.lower()):
                 continue
@@ -4149,43 +8793,404 @@ class MainWindow(QMainWindow):
             if is_beta == ui_wants_beta:
                 articles.append(art)
         articles = articles[:40]
-
         if not articles:
-            return self._wrap_changelog_html("<i class='empty'>No releases found.</i>")
-
-        parts = []
+            return []
+        chunks: list[tuple[str, str, int]] = []
         for art in articles:
             title = art.get("title", "Unknown Release")
             is_beta = "beta" in title.lower() or "preview" in title.lower()
             title = format_display_version(title, is_beta)
             date = (art.get("updated_at") or "").split("T")[0]
-            body = art.get("body") or ""
+            body = cls._strip_changelog_media(art.get("body") or "")
             url = _href(art.get("html_url"))
             title_html = f'<a href="{url}">{html.escape(title)}</a>' if url else html.escape(title)
-            parts.append(f"<h2 class='release-title'>{title_html}</h2>")
-            parts.append(f"<div class='release-date'>{date}</div>")
-            parts.append(f"<div class='release-body'>{body}</div>")  # already HTML from the API
-            parts.append("<hr>")
-        return self._wrap_changelog_html("".join(parts))
+            header_html = (
+                f"<h2 class='release-title'>{title_html}</h2>"
+                f"<div class='release-date'>{html.escape(date)}</div>"
+            )
+            chunks.append(("block", header_html, 3))
+            if body:
+                chunks.extend(_split_html_to_chunks(body))
+            chunks.append(("block", "<hr>", 1))
+        return chunks
+
+    def _render_launcher_changelog_html(self, rels) -> str:
+        chunks = self._build_launcher_changelog_chunks(rels)
+        if not chunks:
+            return self._wrap_changelog_html("<i class='empty'>No releases found.</i>")
+        return self._wrap_changelog_html(_join_changelog_batch(chunks))
+
+    def _render_game_changelog_html(self, data) -> str:
+        if not _alive(self) or not _alive(self.ver_label):
+            return ""
+        lab = self.ver_label.text()
+        ui_wants_beta = "BETA" in lab if lab else False
+        chunks = self._build_game_changelog_chunks(data, ui_wants_beta)
+        if not chunks:
+            return self._wrap_changelog_html("<i class='empty'>No releases found.</i>")
+        return self._wrap_changelog_html(_join_changelog_batch(chunks))
+
+    # ------------------------------------------------------------ network
+    def _start_network(self):
+        """Everything the window fetches by itself, once it is allowed to."""
+        if self._network_started:
+            return
+        self._network_started = True
+        saved_ver = str(self.settings.get("mc_version") or "").strip()
+        QTimer.singleShot(0, lambda: self.refresh_hero_artwork(saved_ver))
+        QTimer.singleShot(60, self.refresh_versions)
+        QTimer.singleShot(140, self._verify_xbox_session)
+        QTimer.singleShot(220, self.check_for_update_async)
+        QTimer.singleShot(280, lambda: self._sync_account_avatar(fetch=True))
+        QTimer.singleShot(340, self._load_edition_logos)
+        if (self.settings.get("home_featured", True)
+                and self._checked_edition_id() in ("release", "preview")
+                and _alive(getattr(self, "featured", None))):
+            QTimer.singleShot(550, self.featured.load)
+
+    def _banner(self, text, color=None):
+        """A strip under the title bar; returns (frame, its button row)."""
+        bar = QFrame(); bar.setObjectName("CardFlat")
+        v = QVBoxLayout(bar)
+        v.setContentsMargins(14, 10, 14, 10)
+        lab = QLabel(text)
+        lab.setWordWrap(True)
+        lab.setTextFormat(Qt.PlainText)
+        if color:
+            lab.setStyleSheet(f"color:{color}; font-weight:700;")
+        v.addWidget(lab)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        v.addLayout(row)
+        self._outer.insertWidget(1, bar)
+        return bar, row
+
+    def _show_network_notice(self):
+        """The first-run question: what is contacted, before anything is.
+
+        A window-modal dialog over the launcher. Until it is answered the
+        launcher fetches nothing by itself; closing it without a choice
+        records nothing, loads only what the window needs to show the
+        versions (as Off does), and asks again at the next start.
+        """
+        if not _alive(self) or self.centralWidget() is None \
+                or _alive(getattr(self, "_network_notice", None)):
+            return
+        dlg = NetworkChoiceDialog(self, self.theme)
+        self._network_notice = dlg
+        dlg.chosen.connect(self._choose_network_mode)
+        dlg.rejected.connect(self._network_notice_dismissed)
+        dlg.open()
+
+    def _network_notice_dismissed(self):
+        self._network_notice = None
+        if not self._network_started:
+            self._start_network()
+
+    def _choose_network_mode(self, mode):
+        self._save_setting(netpolicy.SETTING, mode)
+        feed.forget()
+        notice = getattr(self, "_network_notice", None)
+        self._network_notice = None
+        if _alive(notice):
+            notice.blockSignals(True)
+            notice.accept()
+            notice.deleteLater()
+        combo = getattr(self, "network_mode_combo", None)
+        if _alive(combo):
+            index = combo.findData(mode)
+            if index >= 0 and index != combo.currentIndex():
+                combo.blockSignals(True)
+                combo.setCurrentIndex(index)
+                combo.blockSignals(False)
+        self._refresh_network_status()
+        if self._network_started:
+            if mode == "auto":
+                self.check_for_update_async()
+        else:
+            self._start_network()
+
+    def _show_network_details(self):
+        """Open Settings on the Network tab, where the full list is."""
+        if self.stack.currentWidget() is not self.settings_page:
+            self.stack.setCurrentWidget(self.settings_page)
+        self.settings_tabs.setCurrentIndex(self._network_tab)
+
+    def _build_network_tab(self) -> QWidget:
+        w, v = self._settings_tab_layout()
+
+        updates = card_section(
+            v, tr("Updates and data fixes"),
+            tr("The launcher can look for its own updates and for a small signed data file: fixes for new Minecraft builds, replacement components and incident notices, without a new release."))
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Check for updates:")))
+        self.network_mode_combo = SettingComboBox()
+        for key in netpolicy.MODES:
+            self.network_mode_combo.addItem(tr(netpolicy.MODE_LABELS[key]), key)
+            self.network_mode_combo.setItemData(
+                self.network_mode_combo.count() - 1,
+                tr(netpolicy.MODE_HELP[key]), Qt.ToolTipRole)
+        current = netpolicy.mode(self.settings)
+        if current is None:
+            self.network_mode_combo.setPlaceholderText(tr("Not chosen yet"))
+            self.network_mode_combo.setCurrentIndex(-1)
+        else:
+            self.network_mode_combo.setCurrentIndex(
+                self.network_mode_combo.findData(current))
+        self.network_mode_combo.currentIndexChanged.connect(
+            lambda i: i >= 0 and self._choose_network_mode(
+                self.network_mode_combo.itemData(i)))
+        row.addWidget(self.network_mode_combo)
+        row.addStretch(1)
+        updates.addLayout(row)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Release channel:")))
+        self.update_channel_combo = SettingComboBox()
+        self.update_channel_combo.addItem(tr("Stable"), "stable")
+        self.update_channel_combo.addItem(tr("Pre-release"), "prerelease")
+        self.update_channel_combo.setCurrentIndex(
+            1 if netpolicy.channel(self.settings) == "prerelease" else 0)
+        self.update_channel_combo.setToolTip(
+            tr("Pre-release also offers versions published for testing before they become the stable release."))
+        self.update_channel_combo.currentIndexChanged.connect(
+            lambda i: self._save_setting(
+                netpolicy.CHANNEL_SETTING,
+                self.update_channel_combo.itemData(i)))
+        row.addWidget(self.update_channel_combo)
+        row.addStretch(1)
+        updates.addLayout(row)
+
+        self.check_update_btn = tool_row(
+            tr("Check now"), lambda: self.check_for_update_async(manual=True))
+        updates.addWidget(self.check_update_btn)
+        self.update_check_result = QLabel("")
+        self.update_check_result.setWordWrap(True)
+        self.update_check_result.setStyleSheet(
+            f"color:{self.theme.sub}; font-size:12px; font-weight:600;")
+        self.update_check_result.hide()
+        updates.addWidget(self.update_check_result)
+        self.network_status = QLabel()
+        self.network_status.setWordWrap(True)
+        self.network_status.setObjectName("Muted")
+        updates.addWidget(self.network_status)
+        # Filled when the tab is opened: naming the install kind asks the
+        # package database, which is not worth doing for every window.
+
+        hosts = card_section(
+            v, tr("What the launcher connects to"),
+            tr("The complete list. Only the first group happens by itself, and only if you allow it above."))
+        listing = QLabel(netpolicy.disclosure_html())
+        listing.setTextFormat(Qt.RichText)
+        listing.setWordWrap(True)
+        listing.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        hosts.addWidget(listing)
+        v.addStretch(1)
+        return w
+
+    def _refresh_network_status(self):
+        label = getattr(self, "network_status", None)
+        if not _alive(label):
+            return
+
+        def _collect():
+            install_desc = describe_install()
+            try:
+                state = feed.status()
+            except Exception:
+                state = {"in_service": False, "serial": None}
+            return install_desc, state
+
+        def _apply(result):
+            if not _alive(self) or not _alive(getattr(self, "network_status", None)):
+                return
+            install_desc, state = result
+            lines = ["This install: " + install_desc]
+            if not state["in_service"]:
+                lines.append("Data file: not in service in this build.")
+            elif netpolicy.mode(self.settings) == "off":
+                lines.append("Data file: ignored (updates are off).")
+            elif state["serial"]:
+                lines.append(f"Data file: {state['serial']}, signature valid.")
+            else:
+                lines.append("Data file: none fetched yet.")
+            self.network_status.setText("\n".join(lines))
+
+        w = Worker(_collect)
+        w.done.connect(_apply)
+        self._start_worker("network-status", w)
+
+    def _report_rollback(self):
+        note = rollback.last_rollback()
+        if note and _alive(self) and self.centralWidget() is not None:
+            bar, row = self._banner(
+                f"The update to v{note.get('from')} did not start on this "
+                f"system, so v{note.get('to')} was put back. Please report "
+                "it.", self.theme.red)
+            row.addWidget(btn("OK", lambda: bar.setParent(None),
+                              kind="flat", w=64, h=30))
+
+    def _show_notices(self):
+        """Incident notices from the signed data file, once each."""
+        if not _alive(self) or self.centralWidget() is None:
+            return
+        try:
+            notices = feed.notices(
+                minecraft=self.settings.get("mc_version"),
+                settings=self.settings)
+        except Exception:
+            return
+        dismissed = set(self.settings.get("dismissed_notices") or [])
+        shown = self.__dict__.setdefault("_notices_shown", set())
+        for notice in notices:
+            key = notice["id"]
+            if key in dismissed or key in shown:
+                continue
+            shown.add(key)
+            text = notice["title"]
+            if notice.get("text"):
+                text += "\n" + notice["text"]
+            color = {"critical": self.theme.red,
+                     "warning": self.theme.blue}.get(notice.get("level"))
+            bar, row = self._banner(text, color)
+            url = notice.get("url")
+            if url:
+                row.addWidget(btn(
+                    "Open", lambda _=False, u=url: subprocess.Popen(
+                        ["xdg-open", u], stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL),
+                    kind="flat", w=64, h=30))
+            row.addWidget(btn(
+                "Dismiss", lambda _=False, b=bar, k=key:
+                self._dismiss_notice(b, k), kind="flat", w=80, h=30))
+
+    def _dismiss_notice(self, bar, key):
+        bar.setParent(None)
+        self.settings = load_settings()
+        kept = [k for k in (self.settings.get("dismissed_notices") or [])
+                if k != key][-49:]
+        self.settings["dismissed_notices"] = kept + [key]
+        save_settings(self.settings)
 
     # ------------------------------------------------------------ self-update
-    def check_for_update_async(self):
-        w = Worker(check_for_update)
-        w.done.connect(lambda rel: rel and _alive(self) and self._show_update_banner(rel))
-        self._start_worker("update-check", w)
+    def _set_update_check_ui(self, checking: bool, message: str = "",
+                             color: Optional[str] = None):
+        button = getattr(self, "check_update_btn", None)
+        if _alive(button):
+            button.setEnabled(not checking)
+            button.setText(tr("Checking…") if checking else tr("Check now"))
+        result = getattr(self, "update_check_result", None)
+        if _alive(result):
+            if message:
+                tone = color or self.theme.sub
+                result.setStyleSheet(
+                    f"color:{tone}; font-size:12px; font-weight:600;")
+                result.setText(message)
+                result.show()
+            elif not checking:
+                result.hide()
+
+    def check_for_update_async(self, manual=False):
+        """Look for a launcher update and fresh data, when that is allowed.
+
+        "auto" does it at startup. "ask" offers a button instead, and "off"
+        does nothing; `manual` is that button, or Check now in Settings, and
+        is its own permission for one check.
+        """
+        mode = netpolicy.mode(self.settings)
+        if not manual and mode != "auto":
+            self._show_notices()
+            if mode == "ask" and not _alive(getattr(self, "_ask_bar", None)):
+                bar, row = self._banner(
+                    "Check for launcher updates and data fixes?")
+                self._ask_bar = bar
+                row.addWidget(btn("Not now", lambda: bar.setParent(None),
+                                  kind="flat", w=80, h=30))
+                row.addWidget(btn(
+                    "Check now",
+                    lambda: (bar.setParent(None),
+                             self.check_for_update_async(manual=True)),
+                    kind="primary", w=112, h=30))
+            return
+
+        if manual:
+            self._set_update_check_ui(
+                True, tr("Checking for updates…"), self.theme.sub)
+            self._update_check_manual = True
+
+        channel = netpolicy.channel(self.settings)
+
+        def work():
+            data = feed.refresh() if manual else feed.refresh_if_due()
+            return data, check_for_update(channel=channel, raise_errors=manual)
+
+        def done(result):
+            if not _alive(self):
+                return
+            was_manual = manual or bool(getattr(self, "_update_check_manual", False))
+            self._update_check_manual = False
+            (data_state, _detail), rel = result
+            self._refresh_network_status()
+            self._show_notices()
+            if rel:
+                self._show_update_banner(rel)
+                if was_manual:
+                    self._set_update_check_ui(
+                        False,
+                        tr("Update available: v{version} (current: v{current})").format(
+                            version=rel["version"], current=VERSION),
+                        self.theme.green)
+            elif was_manual:
+                msg = tr("{app} v{version} is up to date.").format(
+                    app=PRETTY, version=VERSION)
+                if data_state == "updated":
+                    msg += " " + tr("Data fixes updated.")
+                self._set_update_check_ui(False, msg, self.theme.green)
+                self.set_status(msg)
+            else:
+                self._set_update_check_ui(False)
+
+        def failed(err):
+            if not _alive(self):
+                return
+            was_manual = manual or bool(getattr(self, "_update_check_manual", False))
+            self._update_check_manual = False
+            if was_manual:
+                msg = tr("Update check failed: {error}").format(error=err)
+                self._set_update_check_ui(False, msg, self.theme.red)
+                self.set_status(msg, self.theme.red)
+            else:
+                self._set_update_check_ui(False)
+
+        w = Worker(work)
+        w.done.connect(done)
+        w.failed.connect(failed)
+        if not self._start_worker("update-check", w) and manual:
+            # An earlier check is already in flight; its done/failed callback
+            # will read `_update_check_manual` and report the result inline.
+            self._set_update_check_ui(
+                True, tr("Checking for updates…"), self.theme.sub)
 
     def _show_update_banner(self, rel):
         if not _alive(self) or self.centralWidget() is None:
             return
+        old = getattr(self, "_update_banner", None)
+        if _alive(old):
+            old.setParent(None)
+            old.deleteLater()
         bar = QFrame(); bar.setObjectName("CardFlat")
+        self._update_banner = bar
         h = QHBoxLayout(bar)
-        lab = QLabel(f"⟳  Update available — v{rel['version']}  (you have {VERSION})")
-        lab.setStyleSheet(f"color:{self.theme.blue}; font-weight:700;")
+        h.setContentsMargins(14, 10, 14, 10)
+        lab = QLabel(
+            tr("Update available — v{version} (you have v{current})").format(
+                version=rel["version"], current=VERSION))
+        lab.setStyleSheet(f"color:{self.theme.green}; font-weight:700;")
         h.addWidget(lab)
         h.addStretch(1)
-        h.addWidget(btn("Later", lambda: bar.setParent(None), kind="flat", w=64, h=30))
-        h.addWidget(btn("Update now", lambda: self._run_update(rel, bar), kind="primary", w=112, h=30))
-        self.centralWidget().layout().insertWidget(1, bar)
+        h.addWidget(btn(tr("Later"), lambda: bar.setParent(None), kind="flat", w=72, h=30))
+        h.addWidget(btn(tr("Update now"), lambda: self._run_update(rel, bar), kind="primary", w=116, h=30))
+        self._outer.insertWidget(1, bar)
 
     def _run_update(self, rel, banner):
         banner.setParent(None)
@@ -4243,6 +9248,9 @@ class MainWindow(QMainWindow):
         self._restart_prompt()
 
     def relaunch_app(self):
+        # execv replaces the process: closeEvent never runs, so the edition
+        # or version picked in the last 250 ms would be lost.
+        self._flush_pending_settings()
         self.na.stop()
         try:
             if os.environ.get("APPIMAGE"):
@@ -4278,7 +9286,10 @@ class MainWindow(QMainWindow):
             # the game is running.
             on_start=self.play_btn.click,
             on_devices=self._on_nav_devices,
+            on_tab_step=self._controller_step_header_tab,
             primary_item=lambda: self.play_btn,
+            rail=self.rail,
+            active_rail_item=self._active_rail_item,
             # The pad keeps reporting while Minecraft is in the foreground
             # and this window is still alive behind it.
             accepts_input=lambda: not self.ui_state.get("launch_active"))
@@ -4294,30 +9305,86 @@ class MainWindow(QMainWindow):
         if nav is not None:
             nav.stop()
 
+    def _active_rail_item(self):
+        """The left-rail tile representing the currently active destination."""
+        page_key = self._page_key()
+        if page_key == "settings":
+            return getattr(self, "settings_btn", None)
+        if page_key == "changelog":
+            return getattr(self, "whats_new_btn", None)
+        btns = getattr(self, "rail_edition_buttons", None) or {}
+        return btns.get(self._checked_edition_id()) or getattr(self, "rail_stable_btn", None)
+
+    _HEADER_TAB_ORDER = (
+        "home", "installations", "content", "mods", "profiles", "shortcuts"
+    )
+
+    def _controller_step_header_tab(self, step: int):
+        """Step across visible top header tabs on LB/RB or Right Stick L/R."""
+        cur_key = self._page_key()
+        if cur_key in self._STANDALONE_PAGES:
+            return
+        btns = getattr(self, "rail_buttons", None) or {}
+        visible = [
+            k for k in self._HEADER_TAB_ORDER
+            if k in btns and not btns[k].isHidden()
+        ]
+        if len(visible) < 2:
+            return
+        try:
+            idx = visible.index(cur_key)
+        except ValueError:
+            idx = 0
+        target_key = visible[(idx + step) % len(visible)]
+        target_btn = btns.get(target_key)
+        if target_btn is None:
+            return
+        target_btn.click()
+        # The user is now working in the content area: move the ring out of
+        # the sidebar, retrying while the (possibly lazy) page fills in.
+        nav = getattr(self, "nav", None)
+        if nav is None:
+            return
+        nav.focus_content(
+            self.stack.currentWidget(),
+            final=nav.move_to_entry if target_key == "home" else None)
+
     def _controller_back(self):
         """What B does with nothing opened over the window: leave the page
         the user is in, which is what Escape would do with a keyboard."""
-        if self.stack.currentWidget() is self.settings_page:
+        cur = self.stack.currentWidget()
+        if self._settings_page is not None and cur is self._settings_page:
             self.toggle_settings()
-        elif self.stack.currentWidget() is self.changelog_page:
+        elif self._changelog_page is not None and cur is self._changelog_page:
             self.toggle_changelog()
-        elif self.stack.currentWidget() is self.profiles_page:
+        elif self._profiles_page is not None and cur is self._profiles_page:
             self.toggle_profiles()
+        elif self.mods_page is not None and cur is self.mods_page:
+            self.toggle_mods()
+        elif cur is not self.hero_page:
+            self.go_home()
+
+    def _refresh_nav_legend(self):
+        legend = getattr(self, "nav_legend", None)
+        if legend is None:
+            return
+        if self._nav_devices and self.nav is not None:
+            accent = self.theme.accent
+            fg = self.theme.sub
+            legend.setText("&nbsp;&nbsp;&nbsp;".join(
+                f'<b style="color:{accent};">{key}</b> '
+                f'<span style="color:{fg};">{tr(what)}</span>'
+                for key, what in (("LB/RB", "Tabs"), ("A", "Select"),
+                                  ("B", "Back"), ("Start", "Play"))
+            ))
+            legend.show()
+        else:
+            legend.hide()
 
     def _on_nav_devices(self, names):
         """A controller was plugged in or unplugged."""
         self._nav_devices = tuple(names)
-        legend = getattr(self, "nav_legend", None)
-        if legend is not None:
-            if names and self.nav is not None:
-                accent = self.theme.accent
-                legend.setText("&nbsp;&nbsp;".join(
-                    f'<b style="color:{accent}">{key}</b> {what}'
-                    for key, what in (("A", "Select"), ("B", "Back"),
-                                      ("Start", "Play"))))
-                legend.show()
-            else:
-                legend.hide()
+        self._refresh_nav_legend()
         self._refresh_controller_status()
 
     def _refresh_controller_status(self):
@@ -4334,13 +9401,8 @@ class MainWindow(QMainWindow):
                           "picked up without restarting the launcher.")
 
     # ------------------------------------------------------------ message boxes
-    def _box(self, icon, title, message) -> QMessageBox:
-        box = QMessageBox(self)
-        box.setIcon(icon)
-        box.setWindowTitle(title)
-        box.setText(message)
-        box.setStyleSheet(self.theme.qss())
-        return box
+    def _box(self, icon, title, message) -> OreMessageBox:
+        return OreMessageBox(self, icon, title, message, theme=self.theme)
 
     def info_box(self, title, message):
         self._box(QMessageBox.Information, title, message).exec()
@@ -4348,8 +9410,22 @@ class MainWindow(QMainWindow):
     def warn_box(self, title, message):
         self._box(QMessageBox.Warning, title, message).exec()
 
-    def error_box(self, title, message):
-        self._box(QMessageBox.Critical, title, message).exec()
+    def error_box(self, title, message, report=False):
+        """An error; with `report`, a button that opens "Report a problem"
+        with this error already in the comment, so a player who has no idea
+        what the message means still sends it."""
+        box = self._box(QMessageBox.Critical, title, message)
+        if not report:
+            box.exec()
+            return
+        report_button = box.addButton("Report a problem…",
+                                      QMessageBox.ActionRole)
+        box.setDefaultButton(box.addButton(QMessageBox.Ok))
+        box.exec()
+        if box.clickedButton() is report_button:
+            self.open_report(
+                title=title,
+                comment="The launcher showed this error:\n" + message[:1500])
 
     def question_box(self, title, message) -> bool:
         box = self._box(QMessageBox.Question, title, message)
@@ -4358,26 +9434,29 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ close handling
     def closeEvent(self, event):
+        self._flush_pending_settings()
         if self._force_close:
             self._stop_controller_nav()
             self._release_workers()
             event.accept()
             return
         if self.ui_state.get("launch_active"):
-            self.warn_box("Minecraft is running",
-                "Close Minecraft first and wait for the launcher to report that "
-                "it closed. To abort it, use Settings → Tools → Force stop Minecraft.")
+            self.warn_box(
+                tr("Minecraft is running"),
+                tr("Close Minecraft first and wait for the launcher to report that "
+                   "it closed. To abort it, use Settings → Tools → Force stop Minecraft."))
             event.ignore()
             return
         if self.ui_state.get("busy"):
-            self.warn_box("Operation in progress",
-                "Wait for the current preparation task to finish before closing "
-                "the launcher.")
+            self.warn_box(
+                tr("Operation in progress"),
+                tr("Wait for the current preparation task to finish before closing "
+                   "the launcher."))
             event.ignore()
             return
         self.na.stop()
         self._stop_controller_nav()
-        self._release_workers()
+        self._release_workers(stopping=True)
         event.accept()
         # The app runs with setQuitOnLastWindowClosed(False) so that
         # "close the launcher when Minecraft starts" can drop the window while
@@ -4481,14 +9560,205 @@ def _watch_stop_signals(app, fds=None):
     return notifier
 
 
+# ======================================================================
+# UI-thread stall watchdog (BOL_DEBUG_STALL=<ms>)
+# ======================================================================
+
+_DEBUG_STALL_ENV = "BOL_DEBUG_STALL"
+# Keeps the watchdog's timer, thread and app connection alive for the session.
+_STALL_WATCH = []
+
+
+def _dump_thread_stacks(stream):
+    """Every thread's stack, the UI thread's first, mid-block.
+
+    ``sys._current_frames`` asked from another thread answers with the
+    frames as they are *right now*, so the report lands while the blocking
+    call is still on the UI thread's stack rather than after it returned.
+    """
+    frames = sys._current_frames()
+    names = {t.ident: t.name for t in threading.enumerate()}
+    main_id = threading.main_thread().ident
+    order = [main_id] + [tid for tid in frames if tid != main_id]
+    for tid in order:
+        frame = frames.get(tid)
+        if frame is None:
+            continue
+        marker = " <== UI" if tid == main_id else ""
+        try:
+            print(f"--- thread {tid} ({names.get(tid, '')}){marker} ---",
+                  file=stream, flush=True)
+            traceback.print_stack(frame, file=stream)
+        except Exception:
+            pass
+
+
+class _StallWatchdog:
+    """Report what the event loop is inside when it stops answering.
+
+    A QTimer on the UI thread beats every 20 ms; a daemon thread compares
+    the last beat with now. A gap past the threshold dumps every thread's
+    stack -- which is the one thing a timer on that same loop can never
+    show: it can only report its own lateness once the blocking call has
+    already left the stack. The watchdog's dump is taken while the call is
+    still on it.
+
+    Armed by ``BOL_DEBUG_STALL=<ms>`` (a bare value means 120): an opt-in
+    profiler, so a normal start pays nothing for it.
+    """
+
+    _BEAT_MS = 20
+    _REPORT_EVERY_S = 0.25
+
+    def __init__(self, app, threshold_s=0.12, stream=None):
+        self._t0 = time.monotonic()
+        # Seeded now, not at the first beat: the silence before exec() spins
+        # the loop is a slow __init__/show(), which is also worth naming.
+        self._beat = self._t0
+        self._threshold = threshold_s
+        self._stream = stream
+        self._stop = threading.Event()
+        self._timer = QTimer(app)
+        self._timer.setInterval(self._BEAT_MS)
+        self._timer.timeout.connect(self._pulse)
+        self._thread = None
+        app.aboutToQuit.connect(self._stop.set)
+
+    def start(self):
+        self._note(
+            f"watching; a UI silence over {self._threshold * 1000:.0f} ms "
+            "dumps every thread's stack")
+        self._timer.start()
+        self._thread = threading.Thread(
+            target=self._watch, name="bol-stall-watch", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._timer.stop()
+
+    def _pulse(self):
+        self._beat = time.monotonic()
+
+    def _note(self, message):
+        line = (f"[BOL-STALL {time.monotonic() - self._t0:8.3f}s] {message}")
+        try:
+            print(line, file=self._stream or sys.stderr, flush=True)
+        except Exception:
+            pass
+
+    def _dump(self):
+        _dump_thread_stacks(self._stream or sys.stderr)
+
+    def _watch(self):
+        stalled = False
+        last_report = 0.0
+        last_quiet = 0.0
+        while not self._stop.wait(0.02):
+            now = time.monotonic()
+            quiet = now - self._beat
+            if quiet < self._threshold:
+                if stalled:
+                    self._note(
+                        f"UI thread answered after ~{last_quiet * 1000:.0f} ms")
+                    stalled = False
+                continue
+            last_quiet = quiet
+            if stalled and now - last_report < self._REPORT_EVERY_S:
+                continue
+            stalled = True
+            last_report = now
+            self._note(f"UI thread silent for {quiet * 1000:.0f} ms")
+            self._dump()
+
+
+# Qt warnings that name a painter still alive on a device. Qt prints the
+# complaint but never says whose painter it was -- the stack dump does.
+_QT_PAINT_MARKERS = ("active painter", "Cannot destroy paint device")
+
+
+def _install_qt_paint_watch(t0, stream=None):
+    """Report painter warnings with the stacks that produced them.
+
+    Returns the handler: qInstallMessageHandler does not own it, so the
+    caller keeps the reference for the life of the app.
+    """
+    previous = [None]
+    seen = [0]
+
+    def handler(mode, ctx, message):
+        text = str(message)
+        if not any(marker in text for marker in _QT_PAINT_MARKERS):
+            if previous[0] is not None:
+                previous[0](mode, ctx, message)
+            else:
+                print(text, file=sys.stderr, flush=True)
+            return
+        seen[0] += 1
+        n = seen[0]
+        if n <= 3 or n % 50 == 0:
+            print(f"[BOL-PAINT {time.monotonic() - t0:8.3f}s] {text} (#{n})",
+                  file=stream or sys.stderr, flush=True)
+        if n <= 3:
+            # A Python-made painter that outlived its paintEvent is still
+            # reachable through gc; an empty list means Qt's own painter is
+            # the one stuck, which narrows the search the other way.
+            try:
+                live = [o for o in gc.get_objects()
+                        if isinstance(o, QPainter) and o.isActive()]
+                for o in live:
+                    dev = o.device()
+                    kind = type(dev).__name__ if dev is not None else "?"
+                    print(f"    live QPainter on {kind}",
+                          file=stream or sys.stderr, flush=True)
+                # An exception thrown inside the paintEvent is the usual
+                # leak: Python 3.12+'s sys.last_exc pins the traceback --
+                # frame -- painter alive forever. Print it so the throwing
+                # line is named, not just the device.
+                last = getattr(sys, "last_exc", None)
+                if last is not None:
+                    traceback.print_exception(
+                        last, file=stream or sys.stderr)
+            except Exception:
+                pass
+            _dump_thread_stacks(stream or sys.stderr)
+
+    previous[0] = qInstallMessageHandler(handler)
+    return handler
+
+
+def _stall_watch_start(app):
+    """Arm the UI stall watchdog when BOL_DEBUG_STALL names a threshold."""
+    raw = os.environ.get(_DEBUG_STALL_ENV)
+    if raw is None:
+        return None
+    try:
+        threshold_s = max(0.04, float(raw) / 1000.0)
+    except (TypeError, ValueError):
+        threshold_s = 0.12
+    watchdog = _StallWatchdog(app, threshold_s)
+    watchdog.start()
+    _STALL_WATCH[:] = [watchdog,
+                       _install_qt_paint_watch(watchdog._t0)]
+    return watchdog
+
+
 def gui():
     """Launch the PySide6 GUI."""
     from .deps import ensure_gui_deps
     ensure_gui_deps()
     _resolve_gui_display(os.environ)
+    _set_process_name(PRETTY)
 
-    app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName(PRETTY)
+    # Set application identity before constructing QApplication so Qt 6's
+    # xdg-desktop-portal HostRegistry registers the final app ID once instead
+    # of failing a second registration on the same D-Bus connection.
+    QApplication.setApplicationName(PRETTY)
+    QApplication.setDesktopFileName(_desktop_file_name())
+    app = QApplication.instance() or QApplication(_qt_argv(sys.argv))
+    # No setApplicationDisplayName: Qt's xcb and Wayland windows append an
+    # explicit display name to every title that does not end with it, so the
+    # updates window would read "BedrockOnLinux: updates — BedrockOnLinux".
     app.setStyle("Fusion")
     # "Close the launcher when Minecraft starts" closes the window while the
     # launch thread is still supervising the game; the process itself exits
@@ -4498,6 +9768,9 @@ def gui():
     # thread finishes its teardown before the process goes (bol/supervision.py).
     if supervision.install():
         _watch_stop_signals(app)
+    # Armed before the window exists: a slow __init__ or show() is the same
+    # silence to the watchdog as a callback that blocks later.
+    _stall_watch_start(app)
 
     try:
         window = MainWindow()
@@ -4506,4 +9779,38 @@ def gui():
         return
 
     window.show()
-    app.exec()
+    # Opened by a shortcut that starts its game from the launcher (#392).
+    from .gui_shortcuts import start_pending
+    start_pending(window)
+    rc = app.exec()
+    # Gracefully stop & wait briefly for any parked background QThreads (e.g.
+    # ImageLoader or artwork decode) before Python finalizes module globals.
+    # If a blocking network QThread (urllib/Windows Update) is still mid-socket
+    # when the user already quit, exit cleanly via os._exit so Py_Finalize
+    # never invokes ~QThread() on a live thread (which aborts with core dump).
+    if _ORPHAN_WORKERS:
+        for w in list(_ORPHAN_WORKERS):
+            if hasattr(w, "stop"):
+                try:
+                    w.stop()
+                except Exception:
+                    pass
+            else:
+                try:
+                    w.requestInterruption()
+                except Exception:
+                    pass
+        deadline = time.monotonic() + 0.25
+        for w in list(_ORPHAN_WORKERS):
+            rem_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            if w.isRunning():
+                w.wait(rem_ms)
+        still_running = [w for w in _ORPHAN_WORKERS if w.isRunning()]
+        if still_running:
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+            except Exception:
+                pass
+            os._exit(int(rc or 0))
+        _ORPHAN_WORKERS.clear()

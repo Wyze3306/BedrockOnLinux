@@ -1,0 +1,1041 @@
+"""BedrockOnLinux's server list in the game's Servers page (bol/serverbrowser.py).
+
+The bundle tests run on a synthetic stand-in for the game's Servers tabs, in
+the two bundler shapes shipped so far (bare hooks from 1.26.60 on,
+``(0,r.useFacetMap)`` before) and as the 1.26.70 previews write the second
+tab, with the same anchors the real bundles carry: the patch must find every
+name, make every edit once, and leave a bundle it cannot fully understand
+exactly as it was. Where Node is installed, the patched text is parsed and
+the page's logic run for real.
+"""
+# SPDX-License-Identifier: MIT
+
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+from pathlib import Path
+
+from bol import branding, serverbrowser as sb
+
+NODE = shutil.which("node")
+
+_VANILLA_TAB = (
+    'const Ue=1,U=()=>T(({list:e},t)=>t?e[e.length-1].hash:l,[],'
+    '[(0,t.useContext)(x),W()]);'
+    'const Ki=(0,t.createContext)({translationPrefix:"hbui",'
+    'translate:e=>e,locale:"en-US"});'
+    'const vM=oi("vanilla.externalServerWorldList"),'
+    'bD=oi("vanilla.thirdPartyWorldList"),VM=oi("vanilla.networkWorldDetails"),'
+    'QM=oi("vanilla.networkWorldJoiner"),JM=oi("vanilla.notificationOptions");'
+    'function Ale({label:e,value:n,image:a,subtitle:r}){const c=Q(null!=r?r:""),'
+    's=Q(null!=a?a:"");return t.createElement(XJ.ListItem,{value:n},c,s)}'
+    'function Mle({item:e,onSelectServer:n}){const a=Fo(VM),'
+    'o=k(e=>e.label,[],[e]),i=k(e=>e.value,[],[e]),'
+    'c=k(e=>null!=e.message?e.message:"",[],[e]),'
+    's=k(e=>null!=e.image?e.image:"",[],[e]),'
+    'd=k((e,t)=>e===t.networkDetails.id,[],[i,a]),'
+    'g=()=>{n(e.value,e.type,e.label)};'
+    'return t.createElement(Ale,{label:o,value:i,image:s,subtitle:c,'
+    'selected:d,onSelect:g})}'
+    'function Fle({loading:e,routePrefix:n="/play",showFeaturedServers:a=!0,'
+    'showCreatorServers:r=!0}){const{t:l}=zu("PlayScreen.serverTab"),'
+    '{t:o}=zu("PlayScreen.serverTab.narration"),i=Fo(bD),c=Fo(vM),'
+    's=l(".addServer"),d=_(),g=()=>{d.push(`${n}/servers/add`)},'
+    'E=(e,t)=>{d.replace(`${n}/servers/${e}`)},'
+    'b=({item:e})=>t.createElement(Mle,{item:e,onSelectServer:E}),'
+    'y=k(e=>Array.from(e.featuredExperiences).map(e=>({message:e.msgOfTheDay,'
+    'image:e.image,label:e.name,type:kD.ThirdParty,value:e.id})),[],[i]),'
+    'C=k(e=>l(".featuredServer",[e.featuredExperiences.length.toString()]),'
+    '[l],[i]),P=k(e=>e.featuredExperiences.length>0&&a,[a],[i]),'
+    'I=k(e=>e.externalServerWorlds.map(e=>({label:e.name,value:e.id,'
+    'type:kD.External,message:e.msgOfTheDay})),[],[c]),'
+    'R=k(e=>e.externalServerWorlds.length>0,[],[c]);'
+    'return t.createElement(Pl,{role:m},t.createElement(of,{text:o(".context")},'
+    't.createElement(XJ,{spacingAroundSideMenu:B,loading:e},'
+    't.createElement(re,{when:D},t.createElement(XJ.Item,null,'
+    't.createElement(Cg,{onClick:g,Icon:HL.Plus,inputLegend:s},s))),'
+    't.createElement(XJ.ItemList,{items:y,renderItem:b}),'
+    't.createElement(XJ.ItemList,{items:I,renderItem:b}),'
+    't.createElement(Ud,{size:4}))))}'
+    'const Dde=()=>{const[x,R]=nt(""),W=e=>R(e);'
+    'return t.createElement(wz,{label:P(".serverNameLabel"),value:x,'
+    'onChange:W})};'
+    'function Poe(){const r=Fo(VM),i=k(e=>e.networkDetails.imagePath,[],[r]),'
+    'c=k(e=>e.networkDetails.description,[],[r]);'
+    'return t.createElement("div",null,t.createElement(Bm,{aspectRatio:'
+    'Bm.AspectRatio["10:3"],src:i}),t.createElement(Zf,{focusable:!0,'
+    'role:"neutral80",narrationText:c},t.createElement(ng,null,'
+    'a(".ServerDescription.title")),t.createElement(Ud,{size:2}),'
+    't.createElement(ag,null,c)))}'
+    'function Gle(){const n=Fo(VM),a=k(e=>e.networkDetails.newsTitle,[],[n]),'
+    'r=k(e=>e.networkDetails.newsDescription,[],[n]);return[a,r]}'
+    'function woe(){const a=Fo(VM),'
+    'r=k(e=>e.networkDetails.activities.length>0,[],[a]);return r}'
+    'function koe(){const a=k(e=>e.networkDetails.activities,[],[Fo(VM)]);'
+    'return a}'
+    'function xoe({loading:e,scrollViewRef:n,routePrefix:a="/play"}){'
+    'const l=Fo(VM),o=k(e=>e.networkDetails.type===kD.External,[],[l]);'
+    'return t.createElement(qp,{loading:e,innerRef:n,floating:!1},o)}'
+    'function Ooe({routePrefix:e="/play",showFeaturedServers:n=!0,'
+    'showCreatorServers:a=!0}){const r=Fo(VM),o=Fo(vM),i=Fo(bD),c=(0,t.useRef)(null),'
+    'd=k(e=>e.fetchThirdPartyWorldsTaskState===lU.DONE,[],[i]),g=j(),'
+    'E=k(e=>null==e?void 0:e.id,[],[g]),'
+    'b=k(e=>(null==e?void 0:e.type)===jU(kD.External)?kD.External:'
+    'kD.ThirdParty,[],[g]),h=J(e=>(t,n)=>{e.loadNetworkWorldDetails(t,n)},'
+    '[],[r]);return t.createElement(Lm,{containerRef:c,delegateFocusByAlias:'
+    'Ole.SERVER_SIDE_MENU,delegateFocusFromMemory:!0},t.createElement(AR.Row,'
+    '{noWrap:!0},t.createElement(Fle,{loading:d,routePrefix:e,'
+    'showFeaturedServers:n,showCreatorServers:a}),t.createElement(xoe,'
+    '{loading:d,scrollViewRef:c,routePrefix:e})))}'
+    'function JX({onClick:e}){return t.createElement(lf,{'
+    'options:{button:ye.Y,inputLegend:C(".viewXboxProfile")},onClick:e})}'
+    'function Noe(){const a=ele();return t.createElement(Po,{data:a},'
+    'a=>{switch(a){case"banned":return null}})}'
+)
+
+
+# The game's second Servers tab (1.26.63 on): the flag that picks it, its
+# layout, block and picture hooks, a card's and a banner's handlers, the page
+# itself and a server's page; and the world form's drop-down.
+_V2 = (
+    'const Ede=()=>{const e=z0("mc-servers-tab-v2");return t.createElement('
+    'Po,{data:e},e=>e?t.createElement(wie,null):t.createElement(Noe,null))};'
+    'function Fee(e){const t=(e=>lr("vanilla.menus.layoutQuery",e))(e);'
+    'return{fabIds:t,isLoading:t,hasError:t}}'
+    'const Mee=e=>lr("vanilla.menus.fabQuery",e);'
+    'const Dee=e=>{const t=p(e),n=(e=>lr("vanilla.menus.imageQuery",e))'
+    '(t===l?"":t);return k(e=>e.fetchStatus===Nee.Succeeded?e.localPath:"",'
+    '[],[n])};'
+    'function _oe(e){const t=_(),n=pB();return J(e=>()=>{const a=function(e)'
+    '{var t;const n=null===(t=e.linksTo)||void 0===t?void 0:t.id;'
+    'if(""!==n)return`/play/servers/experience/${e.experienceId}/${n}`}(e);'
+    'null!=a&&(n({button:"SelectExperience"}),t.push(a))},[n,t],[e])}'
+    'const Voe={"feature-play":function({fab:e}){const a=_(),r=pB(),'
+    'l=k(e=>e.experience,[],[e]),o=J(e=>()=>{r({button:"SelectExperience",'
+    'screen:"ServerTab",details:{ExperienceId:e.experienceId,'
+    'ExperienceName:e.title.value}}),a.push(`/join-experience/'
+    '${e.experienceId}`)},[r,a],[l]);return t.createElement(Goe,{fab:e,'
+    'onAction:o})}};'
+    'function Goe({fab:e}){return t.createElement(Qd,{type:"header3",'
+    'variant:"stronger"},e)}'
+    'function Cie(){const e=Jc(),n=Do(oK("mc-servers-tab-layout-id"),yie),'
+    '{fabIds:a,isLoading:r,hasError:l}=Fee(n||yie),o=k((e,t,n)=>e||!t&&'
+    '0===n.length,[],[l,r,a]);return t.createElement(qp,{floating:!0,'
+    'loading:r},t.createElement(Ud,{size:7}),t.createElement(Po,{data:o},'
+    'e=>e?null:t.createElement(Wee,{fabIds:a,registry:Sie})))}'
+    'function Ude({experienceId:e}){const a=e,l=Wde(e);return '
+    't.createElement(Gde,{layoutId:e,experienceIdFacet:a,onPlay:l})}'
+    'function $de({fabId:e,experienceIdFacet:n}){const{t:r}=zu("PlayScreen.'
+    'serverTab"),l=k(e=>{var t;return null==e||null===(t=e.fab)||void 0===t'
+    '?void 0:t.experiencePdp},[],[Mee(e)]),i=k(e=>e.description.value,[],'
+    '[l]),f=k((e,t)=>e.playerCounts.find(e=>e.experienceId===t),[],'
+    '[lr("vanilla.menus.playerCountsQuery"),n]);return t.createElement(Zf,'
+    '{focusable:!0,role:"neutral80"},t.createElement(ng,null,'
+    'r(".ServerDescription.title")),t.createElement(Ud,{size:2}),'
+    't.createElement(ag,null,i))}'
+    'function Eie(o,i){return o.featuredExperiences.length||i?"content":'
+    '"no-service-content"}'
+    'function Mbe(e){return t.createElement($be,{label:e(".generatorTypeLabel"),'
+    'options:[]})}'
+)
+_DIRECT = _VANILLA_TAB + _V2
+
+# The 1.26.70 previews: the layout id read beforehand, the image query a
+# function of its own, the card's route too, and a server's page that shows
+# its description in a banner.
+_PREVIEW = (_DIRECT
+            .replace('yie),{fabIds:a,isLoading:r,hasError:l}=Fee(n||yie)',
+                     'yie)||yie,{fabIds:a,isLoading:r,hasError:l}=Fee(n)')
+            .replace('const Dee=e=>{const t=p(e),n=(e=>lr("vanilla.menus.'
+                     'imageQuery",e))(t===l?"":t);return k(e=>e.fetchStatus'
+                     '===Nee.Succeeded?e.localPath:"",[],[n])};',
+                     'const n3=e=>lr("vanilla.menus.imageQuery",e),Dee=e=>{'
+                     'const t=p(e);return k(e=>e.fetchStatus===Nee.Succeeded'
+                     '?e.localPath:"",[],[n3(t===l?"":t)])};')
+            .replace('const a=function(e){var t;const n=null===(t=e.linksTo)'
+                     '||void 0===t?void 0:t.id;if(""!==n)return`/play/servers'
+                     '/experience/${e.experienceId}/${n}`}(e);',
+                     'const a=h9(e);')
+            .replace('t.createElement(Zf,{focusable:!0,role:"neutral80"},'
+                     't.createElement(ng,null,r(".ServerDescription.title")),'
+                     't.createElement(Ud,{size:2}),t.createElement(ag,null,i))',
+                     't.createElement(F9,{description:i})'))
+
+
+def _wrapped(text):
+    """The same tab as the 1.26.52 bundler wrote it."""
+    for bare, wrapped in (("k(", "(0,r.useFacetMap)("),
+                          ("Fo(", "(0,r.useSharedFacet)("),
+                          ("J(", "(0,r.useFacetCallback)("),
+                          ("nt(", "(0,r.useFacetState)("),
+                          ("Q(", "(0,r.useFacetWrap)("),
+                          ("oi(", "(0,r.sharedFacet)("),
+                          ("t.createElement(", "n.createElement("),
+                          ("(0,t.useRef)", "(0,n.useRef)"),
+                          ("(Po,", "(r.Unwrap,")):
+        if not bare[0].isalnum():
+            text = text.replace(bare, wrapped)
+            continue
+        text = re.sub(r"(?<![\w$.])" + re.escape(bare),
+                      lambda _m, w=wrapped: w, text)
+    return text
+
+
+def _entries():
+    common = ["Survival", "PvP", "Economy"]
+    out = []
+    for i in range(30):
+        out.append({"id": f"srv-{i}", "name": f"Server {i}",
+                    "ip": f"play{i}.example.org", "port": 19132,
+                    "lang": "fr" if i % 3 == 0 else "en",
+                    "description": f"Number {i}", "tags": common + (
+                        ["Skyblock"] if i % 2 else ["Factions"])})
+    out.append({"id": "linesia", "name": "Linesia", "ip": "play.linesia.net",
+                "port": 19132, "lang": "fr", "description": "x" * 5000,
+                "tags": common + ["Factions"], "country": "France",
+                "website": "https://linesia.net", "discord": "javascript:x"})
+    out.append({"name": "", "ip": "nameless.example.org"})
+    out.append("not a server")
+    return out
+
+
+class Payload(unittest.TestCase):
+    def setUp(self):
+        self.entries = sb._valid_entries(_entries())
+
+    def test_tags_every_server_carries_are_not_categories(self):
+        p = sb.build_payload(self.entries)
+        cats = dict(p["cats"])
+        self.assertEqual(set(cats), {"Skyblock", "Factions"})
+        for s in p["servers"]:
+            self.assertNotIn("Survival", s["t"])
+
+    def test_invalid_entries_are_dropped_and_ids_are_prefixed(self):
+        p = sb.build_payload(self.entries)
+        self.assertEqual(len(p["servers"]), 31)
+        self.assertTrue(all(s["i"].startswith("bol-") for s in p["servers"]))
+
+    def test_partner_flag_links_and_description_length(self):
+        p = sb.build_payload(self.entries, partner_hosts=["play.linesia.net"])
+        lin = next(s for s in p["servers"] if s["n"] == "Linesia")
+        self.assertEqual(lin["pt"], 1)
+        self.assertEqual(lin["w"], "https://linesia.net")
+        self.assertNotIn("dc", lin)  # not a web address
+        self.assertLessEqual(len(lin["d"]), sb._DESCRIPTION_CHARS + 1)
+
+    def test_language_names_and_strings_follow_the_game(self):
+        p = sb.build_payload(self.entries, ui=sb.ui_language("fr_FR"))
+        self.assertEqual(p["strings"]["play"], "Jouer")
+        self.assertIn(["fr", 11, "Français", "français"], p["langs"])
+        p = sb.build_payload(self.entries, ui=sb.ui_language("es_MX"))
+        self.assertEqual(p["strings"]["play"], "Jugar")
+        self.assertIn(["fr", 11, "Francés", "francés"], p["langs"])
+        p = sb.build_payload(self.entries, ui=sb.ui_language("de_DE"))
+        self.assertIn(["fr", 11, "Französisch", "Französisch"], p["langs"])
+        # A language without a translation reads English.
+        p = sb.build_payload(self.entries, ui=sb.ui_language("ar_SA"))
+        self.assertEqual(p["strings"]["play"], "Play")
+        self.assertIn(["fr", 11, "French", "French"], p["langs"])
+
+    def test_every_language_says_everything_english_says(self):
+        for code, table in sb.STRINGS.items():
+            self.assertEqual(set(table), set(sb.STRINGS["en"]), code)
+            for key, text in table.items():
+                # The same placeholders as the English text.
+                self.assertEqual(sorted(re.findall(r"\{\d\}", text)),
+                                 sorted(re.findall(r"\{\d\}",
+                                                   sb.STRINGS["en"][key])),
+                                 (code, key))
+        for code in sb.STRINGS:
+            if code != "en":
+                self.assertIn(code, sb.LANGUAGE_NAMES, code)
+
+    def test_runtime_is_one_line(self):
+        p = sb.build_payload(self.entries)
+        p["servers"][0]["d"] = "a\nb c"
+        line = sb.runtime_line(p)
+        self.assertNotIn("\n", line)
+        self.assertNotIn(" ", line)
+        self.assertTrue(line.startswith("var __bolServerBrowser={"))
+
+    def test_off_still_defines_the_global(self):
+        p = sb.build_payload([], on=False)
+        self.assertFalse(p["on"])
+        self.assertEqual(p["servers"], [])
+
+
+class ListCache(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.calls = 0
+
+    def _getter(self, blob=None, fail=False):
+        def get(url, limit, timeout):
+            self.calls += 1
+            self.assertEqual(url, sb.LIST_URL)
+            if fail:
+                raise OSError("offline")
+            return blob
+        return get
+
+    def test_first_download_is_cached(self):
+        blob = json.dumps(_entries()).encode()
+        got = sb.fetch_list(self.dir, getter=self._getter(blob))
+        self.assertEqual(len(got), 31)
+        self.assertTrue((self.dir / "servers.json").is_file())
+
+    def test_a_fresh_cache_does_not_connect(self):
+        (self.dir / "servers.json").write_text(json.dumps(_entries()))
+        got = sb.fetch_list(self.dir, getter=self._getter(fail=True))
+        self.assertEqual((len(got), self.calls), (31, 0))
+
+    def test_a_stale_cache_survives_a_failed_refresh(self):
+        path = self.dir / "servers.json"
+        path.write_text(json.dumps(_entries()))
+        old = time.time() - 2 * sb._LIST_TTL
+        import os
+        os.utime(path, (old, old))
+        got = sb.fetch_list(self.dir, getter=self._getter(fail=True))
+        self.assertEqual((len(got), self.calls), (31, 1))
+        # ... and is not retried at every launch.
+        sb.fetch_list(self.dir, getter=self._getter(fail=True))
+        self.assertEqual(self.calls, 1)
+
+    def test_nothing_at_all_is_an_empty_list(self):
+        self.assertEqual(sb.fetch_list(self.dir, getter=self._getter(
+            fail=True)), [])
+        self.assertEqual(sb.fetch_list(self.dir, getter=self._getter(
+            b"[]")), [])
+
+
+class Images(unittest.TestCase):
+    PNG = (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR"
+           + (468).to_bytes(4, "big") + (60).to_bytes(4, "big") + b"\0" * 20)
+    GIF = b"GIF89a" + (400).to_bytes(2, "little") + (100).to_bytes(
+        2, "little") + b"\0" * 20
+
+    def test_dimensions(self):
+        self.assertEqual(sb._image_dims(self.PNG), (468, 60))
+        self.assertEqual(sb._image_dims(self.GIF), (400, 100))
+        self.assertIsNone(sb._image_dims(b"<html>"))
+
+    def test_only_https_from_known_hosts(self):
+        self.assertTrue(sb._image_allowed(
+            "https://minecraftpocket-servers.com/server/1/banner.gif"))
+        self.assertFalse(sb._image_allowed(
+            "http://minecraftpocket-servers.com/server/1/banner.gif"))
+        self.assertFalse(sb._image_allowed("https://evil.example/b.png"))
+
+    def test_download_then_install(self):
+        cache = Path(tempfile.mkdtemp())
+        hbui = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        self.addCleanup(shutil.rmtree, hbui)
+        (hbui / "assets").mkdir()
+        entries = [{"id": "a", "name": "A", "ip": "a.example.org",
+                    "image": "https://minecraftpocket-servers.com/a.png"},
+                   {"id": "b", "name": "B", "ip": "b.example.org",
+                    "image": "https://minecraftpocket-servers.com/b.gif"},
+                   {"id": "c", "name": "C", "ip": "c.example.org",
+                    "image": "https://minecraftpocket-servers.com/c.png",
+                    "logo": "https://raw.githubusercontent.com/l/c-logo.gif",
+                    "cover": "https://raw.githubusercontent.com/l/c-cover.png"},
+                   {"id": "d", "name": "D", "ip": "d.example.org",
+                    "logo": "https://evil.example/d.png"}]
+        blobs = {"a.png": self.PNG, "b.gif": self.GIF, "c.png": b"<html>",
+                 "c-logo.gif": self.GIF, "c-cover.png": self.PNG}
+        asked = []
+
+        def get(url, limit, timeout):
+            asked.append(url)
+            return blobs[url.rsplit("/", 1)[1]]
+        self.assertEqual(sb.download_images(entries, cache, getter=get), 4)
+        self.assertFalse([u for u in asked if "evil" in u])
+        images = sb.install_images(hbui, entries, cache)
+        self.assertEqual(images["a"], {"img": ("assets/bol-srv-a.png", 12.82)})
+        self.assertEqual(images["b"], {"img": ("assets/bol-srv-b.gif", 25.0)})
+        self.assertEqual(images["c"], {
+            "lg": ("assets/bol-srv-lg-c.gif", 25.0),
+            "cv": ("assets/bol-srv-cv-c.png", 12.82)})
+        self.assertNotIn("d", images)
+        self.assertTrue((hbui / "assets" / "bol-srv-a.png").is_file())
+        payload = sb.build_payload(entries, images=images)
+        c = [x for x in payload["servers"] if x["n"] == "C"][0]
+        self.assertEqual((c["lg"], c["lh"], c["cv"], c["ch"]),
+                         ("assets/bol-srv-lg-c.gif", 25.0,
+                          "assets/bol-srv-cv-c.png", 12.82))
+        self.assertNotIn("img", c)
+
+    def test_a_gallery_is_cached_installed_and_listed_in_order(self):
+        cache = Path(tempfile.mkdtemp())
+        hbui = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        self.addCleanup(shutil.rmtree, hbui)
+        (hbui / "assets").mkdir()
+        raw = "https://raw.githubusercontent.com/l/"
+        entries = [{"id": "g", "name": "G", "ip": "g.example.org",
+                    "logo": raw + "g-logo.gif",
+                    "gallery": [raw + "g-0.png", "https://evil.example/x.png",
+                                raw + "g-1.gif", 7, raw + "g-2.png",
+                                raw + "g-3.png", raw + "g-4.png"]}]
+        asked = []
+
+        def get(url, limit, timeout):
+            asked.append(url.rsplit("/", 1)[1])
+            return self.GIF if url.endswith(".gif") else self.PNG
+        self.assertEqual(sb.download_images(entries, cache, getter=get), 5)
+        # The logo before any gallery picture; four pictures at most.
+        self.assertEqual(asked, ["g-logo.gif", "g-0.png", "g-1.gif",
+                                 "g-2.png", "g-3.png"])
+        self.assertEqual(sb.download_images(entries, cache, getter=get), 0)
+        images = sb.install_images(hbui, entries, cache)
+        self.assertEqual(images["g"]["g1"], ("assets/bol-srv-gl-g-1.gif",
+                                             25.0))
+        self.assertTrue((hbui / "assets" / "bol-srv-gl-g-3.png").is_file())
+        g = sb.build_payload(entries, images=images)["servers"][0]
+        self.assertEqual(g["gl"], [["assets/bol-srv-gl-g-0.png", 12.82],
+                                   ["assets/bol-srv-gl-g-1.gif", 25.0],
+                                   ["assets/bol-srv-gl-g-2.png", 12.82],
+                                   ["assets/bol-srv-gl-g-3.png", 12.82]])
+        self.assertEqual(g["lg"], "assets/bol-srv-lg-g.gif")
+
+
+class BundlePatch(unittest.TestCase):
+    def _patched(self, bundle):
+        out, status = sb.patch_body(bundle)
+        self.assertEqual(status, "applied")
+        return out
+
+    def test_direct_shape_names(self):
+        names = sb._discover(_DIRECT)
+        expect = {"R": "t", "UFM": "k", "UFC": "J", "JU": "jU", "KD": "kD",
+                  "EXT": "vM", "TP": "bD", "DET": "VM", "JOINER": "QM",
+                  "NOTIF": "JM", "USF": "Fo", "UNWRAP": "Po", "BUTTON": "Cg",
+                  "ROUTER": "_", "TEXTFIELD": "wz", "UFS": "nt",
+                  "DROPDOWN": "$be", "TEXT": "Qd", "SPACER": "Ud",
+                  "SIZE": "Jc", "LOCALE": "Ki"}
+        self.assertEqual({k: names[k] for k in expect}, expect)
+
+    def test_wrapped_shape_names(self):
+        names = sb._discover(_wrapped(_DIRECT))
+        self.assertEqual(names["UFM"], "(0,r.useFacetMap)")
+        self.assertEqual(names["USF"], "(0,r.useSharedFacet)")
+        self.assertEqual(names["UNWRAP"], "r.Unwrap")
+        self.assertEqual(names["R"], "n")
+
+    def test_the_second_tab_draws_our_layout_while_the_global_says_so(self):
+        out = self._patched(_DIRECT)
+        for edit in (
+                'e=>(bol_on()||e)?t.createElement(wie,null)',
+                'Fee(bol_on()?"bol.hub":n||yie)',
+                'registry:bol_on()?bol_registry(Sie):Sie})',
+                'function Fee(e){if(bol_on()&&bol_is(e))return bol_layout(e);'
+                'const t=(e=>lr("vanilla.menus.layoutQuery",e))(e);',
+                'const Mee=e=>bol_on()&&bol_is(e)?bol_fab(e):'
+                'lr("vanilla.menus.fabQuery",e);',
+                'bol_still(e,lr("vanilla.menus.imageQuery",'
+                'bol_img(e)!=null?"":e))',
+                'J(e=>()=>{if(bol_tap(e))return;const a=function(e)',
+                'J(e=>()=>{if(bol_tap(e,1))return;r({button:',
+                'onPlay:bol_pdpPlay(e,l)})',
+                'bol_counts(e.playerCounts,t).find(e=>e.experienceId===t)',
+                '||i||bol_on()?"content":"no-service-content"',
+                'bol_on()?t.createElement(bol_Paras,{text:i,as:ag})'
+                ':t.createElement(ag,null,i)'):
+            self.assertEqual(out.count(edit), 1, edit)
+        # The old tab's own description pane is the game's.
+        self.assertIn("t.createElement(ag,null,c)))}", out)
+
+    def test_the_previews_second_tab(self):
+        out = self._patched(_PREVIEW)
+        self.assertIn('Fee(bol_on()?"bol.hub":n)', out)
+        self.assertIn('n3=e=>bol_still(e,lr("vanilla.menus.imageQuery",'
+                      'bol_img(e)!=null?"":e))', out)
+        self.assertIn("J(e=>()=>{if(bol_tap(e))return;const a=h9(e);", out)
+        self.assertNotIn("bol_Paras,{", out)  # optional, and not there
+
+    def test_the_code_goes_next_to_the_tab_once(self):
+        for bundle in (_DIRECT, _wrapped(_DIRECT)):
+            out = self._patched(bundle)
+            self.assertEqual(out.count("function bol_registry("), 1)
+            # Pasted next to the tab, in its scope; no placeholder left.
+            self.assertLess(out.index("function bol_registry("),
+                            out.index("function Ooe("))
+            self.assertNotRegex(out, r"__[A-Z]+__")
+            self.assertNotIn("// ", out[out.index("var bol_ROW"):
+                                        out.index("function Ooe(")])
+
+    def test_already_and_missing(self):
+        out = self._patched(_DIRECT)
+        self.assertEqual(sb.patch_body(out), (out, "already"))
+        self.assertEqual(sb.patch_body("function x(){}"),
+                         ("function x(){}", "missing"))
+
+    def test_an_earlier_page_is_not_patched_over(self):
+        old = _DIRECT + "function bol_HubView(){}"
+        self.assertTrue(sb.outdated(old))
+        self.assertEqual(sb.patch_body(old), (old, "lost"))
+        self.assertFalse(sb.outdated(_DIRECT))
+        self.assertFalse(sb.outdated(self._patched(_DIRECT)))
+        # An earlier launcher run since added its page next to this one.
+        both = self._patched(_DIRECT) + "function bol_HubView(){}"
+        self.assertTrue(sb.outdated(both))
+        self.assertEqual(sb.patch_body(both), (both, "lost"))
+
+    def test_a_half_matching_tab_is_not_touched(self):
+        for broken in (_DIRECT.replace("Icon:HL.Plus", "Icon:HL.Add"),
+                       _DIRECT.replace('"vanilla.thirdPartyWorldList"',
+                                       '"vanilla.thirdPartyWorlds"'),
+                       _DIRECT.replace(".serverNameLabel", ".nameLabel"),
+                       _DIRECT.replace(".generatorTypeLabel", ".typeLabel"),
+                       _DIRECT.replace('"mc-servers-tab-v2"', '"tab-v3"'),
+                       _DIRECT.replace('"vanilla.menus.fabQuery"',
+                                       '"vanilla.menus.blockQuery"'),
+                       _DIRECT.replace("experienceIdFacet:a,onPlay:l",
+                                       "experienceIdFacet:a,play:l")):
+            self.assertEqual(sb.patch_body(broken), (broken, "lost"))
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_the_patched_bundle_parses(self):
+        for bundle in (_DIRECT, _wrapped(_DIRECT), _PREVIEW):
+            out = self._patched(bundle)
+            r = subprocess.run([NODE, "--check", "-"], input=out,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class Ping(unittest.TestCase):
+    @staticmethod
+    def _pong(text):
+        body = text.encode()
+        return (b"\x1c" + b"\0" * 16 + sb._RAKNET_MAGIC
+                + len(body).to_bytes(2, "big") + body)
+
+    def test_a_pong_gives_the_player_counts(self):
+        self.assertEqual(sb.parse_pong(self._pong(
+            "MCPE;My server;800;1.26.60;17;100;123;Sub;Survival;1;19132;")),
+            {"o": 17, "m": 100})
+        self.assertIsNone(sb.parse_pong(self._pong("MCPE;broken")))
+        self.assertIsNone(sb.parse_pong(b"\x1c" + b"\0" * 40))
+        self.assertIsNone(sb.parse_pong(self._pong(
+            "MCPE;x;1;1;many;100")))
+
+    def test_answers_are_matched_to_every_name_of_an_address(self):
+        pong = self._pong("MCPE;m;800;1.26;3;20;1;s;Survival;")
+
+        class Sock:
+            def __init__(self):
+                self.sent, self.inbox = [], []
+            def setblocking(self, flag):
+                pass
+            def sendto(self, packet, address):
+                self.sent.append(address)
+                if address == ("10.0.0.1", 19132):
+                    self.inbox.append((pong, address))
+            def recvfrom(self, size):
+                self._r.recv(1)
+                return self.inbox.pop(0)
+            def fileno(self):
+                return self._r.fileno()
+        sock = Sock()
+        import socket as real
+        a, b = real.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        sock._r = a
+        b.send(b"x")  # select() then sees the fake socket readable once
+        names = {"a.example.org": "10.0.0.1", "b.example.org": "10.0.0.1",
+                 "down.example.org": "10.0.0.2", "gone.example.org": None}
+        got = sb.ping_servers(
+            [("A.example.org", 19132), ("b.example.org", 19132),
+             ("down.example.org", 19132), ("gone.example.org", 19132)],
+            timeout=0.5, resolve=names.get, sock=sock)
+        self.assertEqual(got, {"a.example.org:19132": {"o": 3, "m": 20},
+                               "b.example.org:19132": {"o": 3, "m": 20}})
+        self.assertEqual(sorted(sock.sent), [("10.0.0.1", 19132),
+                                             ("10.0.0.2", 19132)])
+
+    def test_status_reaches_the_payload_and_its_cache_expires(self):
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        sb.save_status({"play1.example.org:19132": {"o": 5, "m": 50}},
+                       cache, now=1000)
+        status = sb.cached_status(cache, now=1000 + 60)
+        self.assertIsNone(sb.cached_status(cache, now=1000 + 2 * 86400))
+        p = sb.build_payload(sb._valid_entries(_entries()), status=status)
+        by = {s["n"]: s for s in p["servers"]}
+        self.assertEqual((by["Server 1"]["on"], by["Server 1"]["mx"]),
+                         (5, 50))
+        self.assertEqual(by["Server 2"]["off"], 1)
+        self.assertTrue(p["pinged"])
+        p = sb.build_payload(sb._valid_entries(_entries()))
+        self.assertFalse(any("off" in s for s in p["servers"]))
+        self.assertFalse(p["pinged"])
+
+
+class StatusRounds(unittest.TestCase):
+    def test_a_round_that_lost_most_answers_keeps_the_last_counts(self):
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        last = {f"s{i}:19132": {"o": i, "m": 99} for i in range(10)}
+        sb.save_status(last, cache)
+        rounds = [{"s1:19132": {"o": 50, "m": 99}},
+                  {f"s{i}:19132": {"o": 7, "m": 99} for i in range(1, 7)}]
+        got = []
+        with mock.patch.object(sb, "ping_servers",
+                               side_effect=lambda t: rounds.pop(0)):
+            for _ in range(2):
+                sb.refresh_status([], on_done=got.append, cache=cache).join()
+        self.assertEqual(len(got[0]), 10)  # 1 answer of 10: a lost round
+        self.assertEqual(got[0]["s1:19132"]["o"], 50)
+        self.assertEqual(got[0]["s4:19132"]["o"], 4)
+        self.assertEqual(len(got[1]), 6)  # 6 of 10: the others are down
+        self.assertEqual(sb.cached_status(cache), got[1])
+
+
+class PlayerServers(unittest.TestCase):
+    def test_every_account_list_is_read_by_address(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        one, two = root / "1", root / "2"
+        one.mkdir()
+        two.mkdir()
+        (one / "external_servers.txt").write_text(
+            "1:Linesia SkyFaction:play.linesia.net:19132:1791021913\n"
+            "2:Odd: name:Play.Example.org:19133:1\nbroken line\n")
+        (two / "external_servers.txt").write_text("")
+        self.assertEqual(sb.player_servers([one, two, root / "none"]), {
+            "play.linesia.net:19132": "Linesia SkyFaction",
+            "play.example.org:19133": "Odd: name"})
+
+    def test_the_language_falls_back_to_the_locale(self):
+        self.assertEqual(sb.ui_language("", {"LANG": "fr_FR.UTF-8"}), "fr")
+        self.assertEqual(sb.ui_language("", {"LC_ALL": "C",
+                                             "LANG": "fr_CA.UTF-8"}), "fr")
+        self.assertEqual(sb.ui_language("en_US", {"LANG": "fr_FR"}), "en")
+        self.assertEqual(sb.ui_language("", {}), "en")
+
+    def test_the_games_languages_pick_their_own_text(self):
+        self.assertEqual(sb.ui_language("pt_BR"), "pt")
+        self.assertEqual(sb.ui_language("zh_CN"), "zh")
+        self.assertEqual(sb.ui_language("zh_TW"), "zh-TW")
+        self.assertEqual(sb.ui_language("", {"LANG": "zh_HK.UTF-8"}), "zh-TW")
+        self.assertEqual(sb.ui_language("ru_RU"), "ru")
+        self.assertEqual(sb.ui_language("bg_BG"), "en")
+
+
+class Branding(unittest.TestCase):
+    """The browser rides on the partner patch's first line."""
+
+    def _game(self, bundle):
+        game = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, game)
+        hbui = game / branding.HBUI_REL
+        (hbui / "assets").mkdir(parents=True)
+        js = hbui / "index-0123.js"
+        js.write_text(bundle, encoding="utf-8")
+        return game, js
+
+    def test_switching_off_rewrites_the_first_line_only(self):
+        game, js = self._game(_DIRECT)
+        on = sb.build_payload(sb._valid_entries(_entries()))
+        self.assertTrue(branding.feature_partner_servers(game, browser=on))
+        first = js.read_text(encoding="utf-8")
+        head, _, body = first.partition("\n")
+        self.assertTrue(head.startswith("var __bolPartnerList="))
+        self.assertIn('var __bolServerBrowser={"on":true', head)
+        self.assertIn("function bol_registry(", body)
+        self.assertTrue((js.parent / (js.name + ".bol-orig")).is_file())
+
+        off = sb.build_payload([], on=False)
+        self.assertTrue(branding.feature_partner_servers(game, browser=off))
+        second = js.read_text(encoding="utf-8")
+        head2, _, body2 = second.partition("\n")
+        self.assertEqual(body2, body)
+        self.assertIn('var __bolServerBrowser={"on":false', head2)
+        self.assertEqual(head2.count("__bolServerBrowser="), 1)
+
+    def test_no_payload_keeps_the_partner_patch_alone(self):
+        game, js = self._game(_DIRECT)
+        self.assertTrue(branding.feature_partner_servers(game))
+        self.assertNotIn("bol_registry", js.read_text(encoding="utf-8"))
+
+    def test_the_ping_rewrites_the_global_alone(self):
+        game, js = self._game(_DIRECT)
+        entries = sb._valid_entries(_entries())
+        branding.feature_partner_servers(game,
+                                         browser=sb.build_payload(entries))
+        before = js.read_text(encoding="utf-8").partition("\n")
+        live = sb.build_payload(entries, status={
+            "play1.example.org:19132": {"o": 9, "m": 10}})
+        self.assertTrue(sb.rewrite_runtime(js, live))
+        after = js.read_text(encoding="utf-8").partition("\n")
+        self.assertEqual(after[2], before[2])
+        self.assertTrue(after[0].startswith("var __bolPartnerList="))
+        self.assertIn('"on":9', after[0])
+        self.assertEqual(after[0].count("__bolServerBrowser="), 1)
+
+    def test_an_earlier_page_is_patched_afresh_from_the_games_copy(self):
+        game, js = self._game("var __bolPartnerList=[];\n" + _DIRECT
+                              + "function bol_HubView(){}")
+        js.with_name(js.name + ".bol-orig").write_text(_DIRECT,
+                                                       encoding="utf-8")
+        on = sb.build_payload(sb._valid_entries(_entries()))
+        with mock.patch("bol.fixups.hbui_signin_patched",
+                        side_effect=lambda text: text + "/*signin*/"):
+            self.assertTrue(branding.feature_partner_servers(game,
+                                                             browser=on))
+        text = js.read_text(encoding="utf-8")
+        self.assertNotIn("bol_HubView", text)
+        self.assertIn("function bol_registry(", text)
+        self.assertIn("/*signin*/", text)  # the sign-in patches, again
+        self.assertIn("__bolPartnerOf", text)
+        self.assertEqual(js.with_name(js.name + ".bol-orig").read_text(
+            encoding="utf-8"), _DIRECT)
+
+    def test_a_tab_the_browser_cannot_read_keeps_the_partners(self):
+        game, js = self._game(_DIRECT.replace(".serverNameLabel", ".x"))
+        on = sb.build_payload(sb._valid_entries(_entries()))
+        self.assertTrue(branding.feature_partner_servers(game, browser=on))
+        text = js.read_text(encoding="utf-8")
+        self.assertIn("__bolPartnerOf", text)
+        self.assertNotIn("__bolServerBrowser", text)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TabLogic(unittest.TestCase):
+    """The page's cards, rows and search, run in Node on the real template."""
+
+    def _run(self, payload, expr):
+        names = {k: "S_" + k for k in sb._PLACEHOLDERS}
+        code = sb._render(sb._template(), names)
+        script = ("var S_KD={External:1,ThirdParty:2};"
+                  "var S_JU=function(k){return k===1?'external'"
+                  ":'third-party'};"
+                  "var S_R={memo:function(f){return f;}};"
+                  + sb.runtime_line(payload) + code
+                  + ";process.stdout.write(JSON.stringify(" + expr + "))")
+        r = subprocess.run([NODE, "-"], input=script, capture_output=True,
+                           text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def setUp(self):
+        entries = sb._valid_entries(_entries())
+        entries[4]["description"] = "Un serveur Créatif très calme"
+        status = {f"play{i}.example.org:19132": {"o": i * 10, "m": 500}
+                  for i in range(0, 30, 2)}
+        status["play.linesia.net:19132"] = {"o": 1000, "m": 2000}
+        self.payload = sb.build_payload(
+            entries, ui="fr", partner_hosts=["play.linesia.net"],
+            status=status,
+            mine={"play3.example.org:19132": "My third"})
+        self.snap = ('{favs:[{id:5,name:"My third"},{id:6,name:"Elsewhere",'
+                     'motd:"progressScreen.message.locating"}],'
+                     'partners:[],featured:[{id:"h",name:"Hive",'
+                     'image:"hive.png"}],creators:[]}')
+
+    def rows(self, query="", lang="", mode=""):
+        return self._run(self.payload, (
+            'bol_rowsFor(bol_cards(%s),bol_words(%s),%s,%s).map(function(r){'
+            'return [r.key,r.title,r.cards.map(function(c){return c.n})]})'
+            % (self.snap, json.dumps(query), json.dumps(lang),
+               json.dumps(mode))))
+
+    def test_rows_in_order_with_the_most_played_first(self):
+        rows = self.rows()
+        keys = [r[0] for r in rows]
+        self.assertEqual(keys[:4], ["mine", "featured", "local", "popular"])
+        self.assertEqual(keys[-1], "all")
+        self.assertIn("cat-Factions", keys)
+        mine = rows[0][2]
+        self.assertEqual(mine, ["Server 3", "Elsewhere"])
+        self.assertEqual(rows[1][2], ["Hive"])
+        self.assertEqual(rows[2][1], "Les plus joués en français")
+        self.assertEqual(rows[2][2][:3], ["Linesia", "Server 24",
+                                          "Server 18"])
+        popular = rows[3][2]
+        self.assertEqual(popular[:2], ["Linesia", "Server 28"])
+        self.assertNotIn("Server 1", popular)  # down: not featured
+        every = rows[-1][2]
+        self.assertEqual(len(every), 31)
+        self.assertEqual(every[-1], "Server 29")  # down ones last
+
+    def test_search_by_address_category_and_folded_keyword(self):
+        def names(q):
+            return self.rows(q)[0][2]
+        self.assertEqual(names("play7.example"), ["Server 7"])
+        self.assertEqual(names("creatif"), ["Server 4"])
+        self.assertEqual(names("elsew"), ["Elsewhere"])
+        self.assertEqual(self.rows("nothing at all"), [])
+        # Equally relevant: the ones that answered the ping first.
+        found = names("number")
+        self.assertEqual(found[:2], ["Server 28", "Server 26"])
+        self.assertEqual(found[-1], "Server 29")
+
+    def test_silent_servers_stay_in_the_language_and_category_rows(self):
+        # Odd servers never answered the ping; many real networks never do.
+        rows = {r[0]: r[2] for r in self.rows()}
+        self.assertEqual(rows["local"][-5:], ["Server 3", "Server 9",
+                                              "Server 15", "Server 21",
+                                              "Server 27"])
+        self.assertEqual(len(rows["cat-Skyblock"]), 15)
+        self.assertNotIn("Server 1", rows["popular"])
+
+    def test_mode_filter(self):
+        rows = self.rows(lang="fr", mode="Skyblock")
+        self.assertEqual([r[0] for r in rows], ["mine", "popular"])
+        self.assertEqual(rows[0][2], ["Server 3"])
+        self.assertEqual(rows[1][1], "Les plus joués en français \u00b7 "
+                         "Skyblock \u00b7 5 serveurs")
+        self.assertEqual(rows[1][2], ["Server 3", "Server 9", "Server 15",
+                                      "Server 21", "Server 27"])
+        rows = {r[0]: r for r in self.rows(mode="Factions")}
+        self.assertNotIn("partners", rows)
+        self.assertEqual(rows["popular"][2][:2], ["Linesia", "Server 28"])
+
+    def test_a_description_loses_the_markdown_and_emoji_the_font_lacks(self):
+        got = self._run(self.payload, (
+            '["> \\ud83d\\udd25 - Voici **Motaz KitMap**",'
+            '"<:pvp:123> Un PvP __fluide__ \\u2694\\ufe0f","-5% en boutique",'
+            '"  ---  ","Célestia"].map(bol_plain)'))
+        self.assertEqual(got, ["Voici Motaz KitMap", "Un PvP fluide",
+                               "-5% en boutique", "", "Célestia"])
+
+    def test_language_filter(self):
+        rows = {r[0]: r for r in self.rows(lang="en")}
+        self.assertNotIn("featured", rows)
+        self.assertNotIn("mine", rows)  # both of the player's are not English
+        self.assertTrue(rows["popular"][1].startswith(
+            "Les plus joués en anglais \u00b7 "), rows["popular"][1])
+        for _, _, names in rows.values():
+            for n in names:
+                self.assertNotEqual(int(n.split()[1]) % 3, 0, n)
+
+    def test_cards_know_the_players_servers(self):
+        got = self._run(self.payload, (
+            'bol_cards(%s).cat.filter(function(c){return c.fav})'
+            '.map(function(c){return [c.n,c.id,c.kind]})' % self.snap))
+        self.assertEqual(got, [["Server 3", 5, "mine"]])
+        got = self._run(self.payload, (
+            'bol_cards(%s).mine.map(function(c){return c.motd||""})'
+            % self.snap))
+        self.assertEqual(got[1], "")  # an untranslated key is not shown
+
+    def test_featured_walk_reads_each_servers_details_once(self):
+        # Two featured servers: the first answers its details and its ping,
+        # the second never loads; both end up tried, the first enriched.
+        got = self._run(self.payload, (
+            '(function(){var asked=[];bol_ctx.load=function(i,k){'
+            'asked.push([i,k])};var ids=["h","g"],t=0,steps=[];'
+            'steps.push(bol_featStep({ok:false},ids,t));'
+            'steps.push(bol_featStep({ok:true,id:"h",img:"b.png",on:12,'
+            'mx:99,ping:0},ids,t+=100));'
+            'steps.push(bol_featStep({ok:true,id:"h",img:"b.png",on:12,'
+            'mx:99,ping:2},ids,t+=300));'
+            'steps.push(bol_featStep({ok:true,id:"h"},ids,t+=7000));'
+            'steps.push(bol_featStep({ok:true,id:"h"},ids,t+=100));'
+            'var c=bol_withDetails(bol_cards(%s).featured[0]);'
+            'return [asked,steps,c.wide,c.wh,c.on]})()' % self.snap))
+        asked, steps, wide, wh, on = got
+        self.assertEqual(asked, [["h", 2], ["g", 2]])
+        self.assertEqual(steps, [400, 400, 400, 0, 0])
+        self.assertEqual((wide, wh, on), ("b.png", 30, 12))
+
+    def test_catalogue_cards_carry_their_art(self):
+        entries = [{"id": k, "name": k.upper(), "ip": k + ".example.org",
+                    "description": "x", "lang": "en"} for k in "abcd"]
+        payload = sb.build_payload(entries, images={
+            "a": {"lg": ("assets/l.png", 100.0), "cv": ("assets/c.jpg", 56.25),
+                  "g0": ("assets/g.jpg", 56.25)},
+            "b": {"lg": ("assets/lb.png", 100.0),
+                  "g0": ("assets/gb.jpg", 50.0)},
+            "c": {"lg": ("assets/lc.png", 100.0),
+                  "img": ("assets/thin.gif", 12.82)}},
+            stock=["assets/screenshot_1.jpg"])
+        got = self._run(payload, (
+            'bol_cards({favs:[],partners:[],featured:[],creators:[]}).cat'
+            '.map(function(c){return [c.logo,c.wide,c.shot,bol_cover(c),'
+            'bol_pdpOf(c).experiencePdp.banner.url]})'))
+        # A card shows its cover, else a screenshot, else its logo; a
+        # server's page a wide picture only, never the thin list banner.
+        self.assertEqual(got, [
+            ["assets/l.png", "assets/c.jpg", "assets/g.jpg", "assets/c.jpg",
+             "bol:assets/c.jpg"],
+            ["assets/lb.png", "", "assets/gb.jpg", "assets/gb.jpg",
+             "bol:assets/gb.jpg"],
+            ["assets/lc.png", "", "", "assets/lc.png",
+             "bol:assets/screenshot_1.jpg"],
+            ["", "", "", "assets/screenshot_1.jpg",
+             "bol:assets/screenshot_1.jpg"]])
+
+    def _with_partner(self, snap_partners="[]"):
+        """The payload with Linesia as a partner, silent to the ping."""
+        payload = dict(self.payload)
+        payload["partners"] = branding.browser_partners(ui="fr")
+        payload["servers"] = [dict(x) for x in payload["servers"]]
+        for x in payload["servers"]:
+            if x["a"] == "play.linesia.net":
+                x.pop("on", None)
+                x["off"] = 1
+        snap = self.snap.replace("partners:[]",
+                                 "partners:" + snap_partners)
+        return payload, snap
+
+    def test_the_page_follows_the_games_language_live(self):
+        payload, snap = self._with_partner()
+        got = self._run(payload, (
+            '(function(){var out=[bol_uiOf("zh_TW"),bol_uiOf("pt_BR"),'
+            'bol_uiOf("bg_BG"),bol_uiOf(""),bol_t("play")];'
+            'var pt=bol_data().partners[0];out.push(pt.acts[0].st);'
+            'bol_localize("de");out.push(bol_t("play"),bol_t("popularIn",'
+            '[bol_langName("fr",true)]),pt.d===pt.tr.en.d,'
+            'pt.acts[0].st===pt.tr.en.acts[0][0]);'
+            'bol_localize("es");out.push(bol_t("popularIn",'
+            '[bol_langName("fr",true)]));bol_localize("fr");'
+            'out.push(pt.d===pt.tr.fr.d,bol_t("play"));return out})()'))
+        self.assertEqual(got[:5], ["zh-TW", "pt", "en", "fr", "Jouer"])
+        fr_subtitle = got[5]
+        self.assertEqual(got[6:8], ["Spielen", "Meistgespielt: Französisch"])
+        self.assertEqual(got[8:10], [True, True])  # no German: English
+        self.assertEqual(got[10], "Los más jugados en francés")
+        self.assertEqual(got[11:], [True, "Jouer"])
+        self.assertTrue(fr_subtitle)
+
+    def test_the_partners_come_first(self):
+        payload, snap = self._with_partner()
+        got = self._run(payload, (
+            '(function(){var a=bol_cards(%s);'
+            'var r=bol_rowsFor(a,[],"");var p=a.partners[0];'
+            'return [r.map(function(x){return x.key}),p.n,p.kind,p.id,'
+            'p.wide,p.logo,!!p.s.off,p.s.i,p.pt.acts.length,p.pt.d]})()'
+            % snap))
+        keys, name, kind, pid, wide, logo, off, sid, acts, desc = got
+        self.assertEqual(keys[:3], ["partners", "mine", "featured"])
+        self.assertEqual((name, kind, pid), ("Linesia", "cat", None))
+        self.assertEqual(wide, "assets/bol-partner-linesia-banner.jpg")
+        self.assertEqual(logo, "assets/bol-partner-linesia-icon.png")
+        self.assertFalse(off)  # silent to the ping is not offline
+        self.assertEqual(sid, "bol-linesia")  # the catalogue's entry
+        self.assertEqual(acts, 4)
+        self.assertTrue(desc.startswith("Linesia est un serveur"))
+
+    def test_a_partner_in_the_players_list_is_theirs(self):
+        payload, snap = self._with_partner('[{id:9,name:"Linesia"}]')
+        got = self._run(payload, (
+            '(function(){var a=bol_cards(%s);var c=a.cat.filter(function(c)'
+            '{return c.n==="Linesia"})[0];return [a.partners[0].kind,'
+            'a.partners[0].id,c.kind,c.id]})()' % snap))
+        self.assertEqual(got, ["mine", 9, "mine", 9])
+
+    def test_a_hash_names_the_card_its_page_shows(self):
+        payload, snap = self._with_partner('[{id:9,name:"Linesia"}]')
+        got = self._run(payload, (
+            '(function(){var a=bol_cards(%s);function k(r){'
+            'var c=bol_findCard(a,r);return c?[c.k,c.kind,c.id]:null}'
+            'return [k("pt-linesia"),k("bol-srv-7"),k("bol-srv-3"),'
+            'k("tph"),k("tpzz"),k("zz"),k("tp"),k("")]})()' % snap))
+        self.assertEqual(got, [["pt-linesia", "mine", 9],
+                               ["bol-srv-7", "cat", None],
+                               ["bol-srv-3", "mine", 5],
+                               ["tph", "tp", "h"], ["tpzz", "tp", "zz"],
+                               None, None, None])
+
+    def test_a_card_opens_the_games_server_page(self):
+        got = self._run(self.payload, (
+            '(function(){var to=[];bol_ctx.router={push:function(r)'
+            '{to.push(r)}};bol_sb.snap=%s;bol_rebuild();var e=bol_sb.vals['
+            '"bol.f.l.popular"].pagedExperiences.experiences[1];'
+            'return [e.experienceId,e.linksTo.id,bol_tap(e),'
+            'bol_tap({experienceId:"theirs"}),bol_pdpPlay("theirs",7),'
+            'typeof bol_pdpPlay(e.experienceId,7),to]})()' % self.snap))
+        eid, lid, ours, theirs, their_play, our_play, to = got
+        self.assertEqual((eid, lid), ("bol.bol-srv-28", "bol.bol-srv-28"))
+        self.assertEqual((ours, theirs, their_play, our_play),
+                         (True, False, 7, "function"))
+        self.assertEqual(to, ["/play/servers/experience/bol.bol-srv-28/"
+                              "bol.bol-srv-28"])
+
+    def test_the_pages_blocks(self):
+        got = self._run(self.payload, (
+            '(function(){bol_sb.snap=%s;bol_rebuild();var v=bol_sb.vals,'
+            'ids=bol_sb.ids.get(),p=v["bol.f.l.popular"],'
+            'm=v["bol.f.more.popular"],e=p.pagedExperiences.experiences[0];'
+            'bol_sb.open.popular=24;bol_rebuild();return [ids,p.type,'
+            'p.variant,p.title.value,p.pagedExperiences.experiences.length,'
+            'm,e.title.value,e.listing.motd.value,'
+            'bol_sb.vals["bol.f.l.popular"].pagedExperiences.experiences'
+            '.length,bol_fab("bol.f.l.mine").get().fetchStatus,'
+            'bol_fab("bol.nope").get().fetchStatus]})()' % self.snap))
+        (ids, kind, variant, title, shown, more, name, motd, after,
+         ours, unknown) = got
+        self.assertEqual(ids[:6], ["bol.f.bar", "bol.f.l.mine",
+                                   "bol.f.l.featured", "bol.f.l.local",
+                                   "bol.f.more.local", "bol.f.l.popular"])
+        self.assertEqual(ids[-2:], ["bol.f.l.all", "bol.f.more.all"])
+        self.assertEqual((kind, variant, title, shown),
+                         ("ExperienceListFab", "grid", "Les plus joués", 8))
+        self.assertEqual(more, {"type": "bol:more", "list": "popular",
+                                "shown": 8, "left": 8})
+        self.assertEqual((name, motd), ("Linesia", "1k en ligne"))
+        self.assertEqual(after, 16)  # "Show more" opened the rest
+        self.assertEqual((ours, unknown), (2, 3))
+
+    def test_a_search_takes_the_old_blocks_away_first(self):
+        # The game draws block n where block n was: a block that changes
+        # goes away for a frame, or the game draws it with the old one's
+        # component.
+        got = self._run(self.payload, (
+            '(function(){var seen=[];bol_sb.ids.observe(function(v)'
+            '{seen.push(v.slice())});bol_show(["bol.f.bar","bol.f.l.a",'
+            '"bol.f.l.b"]);bol_show(["bol.f.bar","bol.f.l.a","bol.f.l.b",'
+            '"bol.f.l.c"]);bol_show(["bol.f.bar","bol.f.l.results"]);'
+            'return seen})()'))
+        self.assertEqual(got, [["bol.f.bar"],
+                               ["bol.f.bar", "bol.f.l.a", "bol.f.l.b"],
+                               ["bol.f.bar", "bol.f.l.a", "bol.f.l.b",
+                                "bol.f.l.c"],
+                               ["bol.f.bar"]])
+
+    def test_a_servers_page(self):
+        entries = sb._valid_entries(_entries())
+        entries[0]["description"] = ("No description provided.")
+        entries[1]["description"] = "**First** line\nsecond\n\n\nThird"
+        payload = sb.build_payload(entries, ui="fr")
+        got = self._run(payload, (
+            '(function(){var a=bol_cards({favs:[],partners:[],featured:[],'
+            'creators:[]}).cat;bol_sb.all=a;return [0,1].map(function(i){'
+            'var p=bol_pdpOf(a[i]).experiencePdp;return [p.title.value,'
+            'p.description.value,p.creatorName,p.motds]})})()'))
+        # The listing site's stand-in for nothing is nothing; the tags every
+        # server carries are not categories.
+        self.assertEqual(got[0], ["Server 0", "Adresse : play0.example.org\n"
+                                  "Factions · Français", "Server 0", []])
+        self.assertEqual(got[1][1].split("\n")[:4],
+                         ["First line", "second", "", "Third"])
+
+    def test_our_pictures_answer_the_games_image_query(self):
+        got = self._run(self.payload, (
+            '(function(){var theirs={get:function(){return 1}};var a=bol_still('
+            '"bol:assets/x.png",theirs);return [a.get(),a===bol_still('
+            '"bol:assets/x.png",theirs),bol_still("https://y/z.png",theirs)'
+            '===theirs,bol_still("",theirs)===theirs]})()'))
+        self.assertEqual(got, [{"fetchStatus": 2, "localPath": "assets/x.png"},
+                               True, True, True])
+
+    def test_strings_and_counts(self):
+        got = self._run(self.payload, '[bol_t("online",[bol_compact(1234)]),'
+                        'bol_compact(20452),bol_langName("fr"),'
+                        'bol_langName("fr",true),bol_langName("")]')
+        self.assertEqual(got, ["1.2k en ligne", "20k", "Français",
+                               "français", "Toutes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

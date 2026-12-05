@@ -97,7 +97,7 @@ if [[ -n "$WINEGDK_PREFIX" ]]; then
   WINEGDK_PREFIX="$(cd "$WINEGDK_PREFIX" && pwd -P)"
 fi
 
-for tool in cmp cp find flock grep gzip install objdump python3 readelf readlink \
+for tool in cmp cp dd find flock grep gzip install objdump python3 readelf readlink \
   sha256sum strings tar; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "!! required packaging tool is missing: $tool" >&2
@@ -226,6 +226,36 @@ PY
 # snapshot this only unlinks staging entries; ENGINE_DIR remains untouched.
 rm -rf "$STAGED_ENGINE/files/include"
 
+# Neither is read by anything the engine runs. Wine Mono is the .NET runtime:
+# none of the supported titles is managed code, and the launcher starts Wine
+# with mscoree disabled, so its 257 MiB only ever travelled. Gecko stays: it
+# is what mshtml draws Minecraft Education's sign-in with. The import
+# libraries (*.a, 111 MiB) are for linking Windows programs against Wine.
+rm -rf "$STAGED_ENGINE/files/share/wine/mono"
+find "$STAGED_ENGINE/files/lib/wine" -type f -name '*.a' -delete
+
+# The WineGDK overlay is installed stripped (build-winegdk-*.sh). Refuse a
+# prefix that still carries its debugging sections, or one whose strip lost
+# the mark Wine recognises its own modules by: without it every builtin DLL
+# would load as a native one.
+for module in ntdll.dll kernelbase.dll user32.dll xgameruntime.dll; do
+  for arch in x86_64-windows i386-windows; do
+    candidate="$STAGED_ENGINE/files/lib/wine/$arch/$module"
+    [[ -f "$candidate" ]] || continue
+    if objdump -h "$candidate" | grep -q '\.debug_info'; then
+      echo "!! $arch/$module still carries debugging sections;" \
+        "build the WineGDK prefix with INSTALL_PROGRAM_FLAGS=-s" >&2
+      exit 1
+    fi
+    [[ "$(dd if="$candidate" bs=1 skip=64 count=16 status=none)" \
+       == "Wine builtin DLL" ]] || {
+      echo "!! $arch/$module lost its Wine builtin mark when stripped" >&2
+      exit 1
+    }
+  done
+done
+echo "   stripped WineGDK modules verified; Wine Mono and import libraries removed"
+
 # GE-Proton release archives may carry maintainer bytecode caches (including
 # embedded build paths). They are neither runtime inputs nor reproducible
 # source, so never propagate them into a BedrockOnLinux engine candidate.
@@ -305,6 +335,7 @@ PROVENANCE_FILES=(
   OUTPUT-SHA256SUMS
   restore-nv-dgc.patch
   fix-occluded-frame-latency.patch
+  fix-frame-limiter-busy-wait.patch
 )
 WINEGDK_R12_PROVENANCE_FILES=(
   README.md
@@ -327,6 +358,19 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0011-winewayland-bind-wl_seat-no-newer-than-the-pointer-listener.patch
   0012-xgameruntime-run-titles-that-target-a-newer-gaming-services.patch
   0013-kernelbase-report-PrivateUsage-from-GetProcessMemoryInfo.patch
+  0014-ntdll-server-fall-back-to-fsync-without-ntsync.patch
+  0015-ntdll-reread-proc-self-status-through-a-kept-descriptor.patch
+  0016-ntdll-check-the-time-zone-at-most-once-a-second.patch
+  0017-xgameruntime-record-the-title-s-XGameEventWrite-calls.patch
+  0018-jscript-add-the-Intl-object-Internet-Explorer-11-has.patch
+  0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch
+  0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch
+  0021-xgameruntime-use-preauth-without-oauth-refresh.patch
+  0022-xgameruntime-read-the-age-group-claim-it-matches.patch
+  0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch
+  0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
+  0025-winevulkan-name-the-device-a-program-creates.patch
+  0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
 )
 
 verify_sha256() {
@@ -348,13 +392,13 @@ verify_reviewed_provenance() {
     "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551" \
     "vkd3d-proton LGPL notice"
   verify_sha256 "$root/provenance.env" \
-    "f46ed5078a90958968ff40c2c9b5caf1c79fb5adaa34ac2a1f5c1c47f5e36e58" \
+    "87549af36ef94dca229915e2c4479b58d75c58f47e7897b36f0390dfef2773b2" \
     "vkd3d-proton provenance lock"
   verify_sha256 "$root/submodules.lock" \
     "19ae5e28d0828ebf911fe99569e4de56328ea39e1a076a11506a78d98c76f3aa" \
     "vkd3d-proton submodule lock"
   verify_sha256 "$root/OUTPUT-SHA256SUMS" \
-    "09d22ca93ae4b0a2f99294a43cec6a89a2bd92b96dffb14f2fcc5cf66685b3df" \
+    "32d230b6254d2a07a63423957a025bbe422ae69fd39246a76d3c17866c93290a" \
     "vkd3d-proton output hash lock"
   verify_sha256 "$root/restore-nv-dgc.patch" \
     "91878d389dc0e315f770fa6c7fffea8f78f410a04796c38e2a6410ff0b9b4a33" \
@@ -362,6 +406,9 @@ verify_reviewed_provenance() {
   verify_sha256 "$root/fix-occluded-frame-latency.patch" \
     "aac04d2bf777345272dec90f48b715d3eaebac7b2890f2b1ece4aa8daffc3465" \
     "vkd3d-proton occluded frame-latency fix"
+  verify_sha256 "$root/fix-frame-limiter-busy-wait.patch" \
+    "509609ba06eb5b6805fcc0d6a260cc16506c2564a9f78a8b26dca3afde4ca202" \
+    "vkd3d-proton frame-limiter busy-wait fix"
 }
 
 verify_winegdk_source_provenance() {
@@ -376,10 +423,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "221e444a94c9383406e10fde93a0153e91f0d3cd43580660f4498bea7b89156f" \
+    "0690ad90426627ecd45e3d2681c93a337e7064e841234ec9f491df2b2a0cc0c4" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "e5b3763a60374f1a5b1506f459ad80f39fe302d2397f26e2d9b9d220af4e412b" \
+    "2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -433,6 +480,58 @@ verify_winegdk_source_provenance() {
     "$native_root/0013-kernelbase-report-PrivateUsage-from-GetProcessMemoryInfo.patch" \
     "850b8f80a23e1b9a5b25ab2b647125c7affe6650fe8f9c632678bba9dacae35e" \
     "WineGDK GetProcessMemoryInfo PrivateUsage"
+  verify_sha256 \
+    "$native_root/0014-ntdll-server-fall-back-to-fsync-without-ntsync.patch" \
+    "57a7cf41297df589e369f9e059a3e3d8925de785ed588a24134ffa26b5f7f81a" \
+    "WineGDK fsync fallback without ntsync"
+  verify_sha256 \
+    "$native_root/0015-ntdll-reread-proc-self-status-through-a-kept-descriptor.patch" \
+    "9fa03ed50b2a5bfb68a60f55aa4b1ce4b7d842010c6b3f2c176177528a722db6" \
+    "WineGDK process memory counters"
+  verify_sha256 \
+    "$native_root/0016-ntdll-check-the-time-zone-at-most-once-a-second.patch" \
+    "6054f33a5a95c5beaf12039dca8b303fdfa66c4e01fb95b75479659f0aebc2d9" \
+    "WineGDK time zone check"
+  verify_sha256 \
+    "$native_root/0017-xgameruntime-record-the-title-s-XGameEventWrite-calls.patch" \
+    "c791f7bcab535204649c27ade0d328f669134f6044a1130362aeb5df964b28ad" \
+    "WineGDK XGameEvent runtime class"
+  verify_sha256 \
+    "$native_root/0018-jscript-add-the-Intl-object-Internet-Explorer-11-has.patch" \
+    "154f48790e2a8eecd970438cda3caf3bfea5e0b72f5012f2dd0379d3e49de61a" \
+    "WineGDK jscript Intl object"
+  verify_sha256 \
+    "$native_root/0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch" \
+    "8e5c60b1eb3e9494abab7ff61f3e4cc8eed1f1d73a31623d76d07f24a35086fb" \
+    "WineGDK jscript call flags"
+  verify_sha256 \
+    "$native_root/0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch" \
+    "b53e95a2d11125744c5abd25ad60c53d32b35adae0c451b4ff85b47b94e4c215" \
+    "WineGDK ieframe shell browser window"
+  verify_sha256 \
+    "$native_root/0021-xgameruntime-use-preauth-without-oauth-refresh.patch" \
+    "8150133ce0f6bb7ac6d4c8076730539ee8a66d4e764a0990ae194f46731e9fe4" \
+    "WineGDK xgameruntime preauth bypass"
+  verify_sha256 \
+    "$native_root/0022-xgameruntime-read-the-age-group-claim-it-matches.patch" \
+    "fa82b95bae0bd67c7a8d991d87a534ad1011fdcede02f015c8f10ef9e0433d77" \
+    "WineGDK xgameruntime age group claim"
+  verify_sha256 \
+    "$native_root/0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch" \
+    "d7e6b25a3a24b7dff612cdc2010497c8de012d9cd5e8e07dec5a5ac88e072f40" \
+    "WineGDK ntdll mapped main image read-back"
+  verify_sha256 \
+    "$native_root/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch" \
+    "ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7" \
+    "WineGDK winex11 fullscreen frame"
+  verify_sha256 \
+    "$native_root/0025-winevulkan-name-the-device-a-program-creates.patch" \
+    "3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028" \
+    "WineGDK winevulkan device name"
+  verify_sha256 \
+    "$native_root/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch" \
+    "8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410" \
+    "WineGDK Windows App SDK save picker"
 }
 
 has_marker() {
@@ -448,15 +547,16 @@ has_text() {
 }
 
 has_file_picker_registration() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-FileOpenPicker}" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 data = Path(sys.argv[1]).read_bytes()
 registration = re.compile(
-    rb"ForceRemove Microsoft[.]Windows[.]Storage[.]Pickers[.]FileOpenPicker"
-    rb"\s*[{]\s*val 'DllPath' = s '%MODULE%'\s*[}]"
+    rb"ForceRemove Microsoft[.]Windows[.]Storage[.]Pickers[.]"
+    + re.escape(sys.argv[2].encode())
+    + rb"\s*[{]\s*val 'DllPath' = s '%MODULE%'\s*[}]"
 )
 raise SystemExit(0 if registration.search(data) else 1)
 PY
@@ -722,6 +822,16 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK native XUser request path missing for $arch" >&2; exit 1; }
   has_text "$xgdk" "unsupported GDK QueryApiImpl class" || {
     echo "!! WineGDK native interface diagnostics missing for $arch" >&2; exit 1; }
+  has_text "$xgdk" "short write of an event record" || {
+    echo "!! WineGDK XGameEvent runtime class (0017) missing for $arch" >&2; exit 1; }
+  # doctor names the card the game rendered on from this line (#333).
+  has_text "$STAGED_ENGINE/files/lib/wine/$arch/winevulkan.dll" \
+    "vendor %#x, device %#x, driver %#x." || {
+    echo "!! WineGDK winevulkan device name line (0025) missing for $arch" >&2; exit 1; }
+  # Its names are wide strings, which strings(1) only lists with -el.
+  jscript="$STAGED_ENGINE/files/lib/wine/$arch/jscript.dll"
+  LC_ALL=C strings -a -el "$jscript" | grep -Fx getCanonicalLocales >/dev/null || {
+    echo "!! WineGDK jscript Intl object (0018) missing for $arch" >&2; exit 1; }
   storage="$STAGED_ENGINE/files/lib/wine/$arch/windows.storage.dll"
   [[ -f "$storage" ]] || {
     echo "!! WineGDK windows.storage.dll missing for $arch" >&2; exit 1; }
@@ -730,12 +840,24 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK StorageFile runtime missing for $arch" >&2; exit 1; }
   has_text "$storage" "Microsoft.Windows.Storage.Pickers.FileOpenPicker" || {
     echo "!! WineGDK native FileOpenPicker class missing for $arch" >&2; exit 1; }
-  has_text "$storage" "PickSingleFileAsync" || {
+  # The two pick operations, by the name each gives its lock: a string of the
+  # code itself. The method names were only ever symbols, which a stripped
+  # module (native24) no longer carries.
+  has_text "$storage" ": file_picker_operation.cs" || {
     echo "!! WineGDK native single-file picker method missing for $arch" >&2; exit 1; }
-  has_text "$storage" "PickMultipleFilesAsync" || {
+  has_text "$storage" ": multi_file_picker_operation.cs" || {
     echo "!! WineGDK native multi-file picker method missing for $arch" >&2; exit 1; }
   has_file_picker_registration "$storage" || {
     echo "!! WineGDK native FileOpenPicker registration missing for $arch" >&2
+    exit 1
+  }
+  # Every export of Minecraft 1.26.65 and later asks for this one (#410).
+  has_text "$storage" ": app_file_save_picker.cs" || {
+    echo "!! WineGDK Windows App SDK FileSavePicker (0026) missing for $arch" >&2
+    exit 1
+  }
+  has_file_picker_registration "$storage" FileSavePicker || {
+    echo "!! WineGDK Windows App SDK FileSavePicker registration missing for $arch" >&2
     exit 1
   }
   if has_text "$xgdk" "online patches skipped:" ||
@@ -922,6 +1044,19 @@ for relative_root, names in (
         "native5/0011-winewayland-bind-wl_seat-no-newer-than-the-pointer-listener.patch",
         "native5/0012-xgameruntime-run-titles-that-target-a-newer-gaming-services.patch",
         "native5/0013-kernelbase-report-PrivateUsage-from-GetProcessMemoryInfo.patch",
+        "native5/0014-ntdll-server-fall-back-to-fsync-without-ntsync.patch",
+        "native5/0015-ntdll-reread-proc-self-status-through-a-kept-descriptor.patch",
+        "native5/0016-ntdll-check-the-time-zone-at-most-once-a-second.patch",
+        "native5/0017-xgameruntime-record-the-title-s-XGameEventWrite-calls.patch",
+        "native5/0018-jscript-add-the-Intl-object-Internet-Explorer-11-has.patch",
+        "native5/0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch",
+        "native5/0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch",
+        "native5/0021-xgameruntime-use-preauth-without-oauth-refresh.patch",
+        "native5/0022-xgameruntime-read-the-age-group-claim-it-matches.patch",
+        "native5/0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
+        "native5/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
+        "native5/0025-winevulkan-name-the-device-a-program-creates.patch",
+        "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

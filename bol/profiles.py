@@ -20,9 +20,12 @@ _PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
 # the Microsoft Store session. A keyring can hold one user, so sharing it would
 # have every profile sign the previous one out -- and profiles exist to keep
 # accounts apart, which is why "msa" is per-profile too. Each profile
-# therefore takes one Store device of its own (issue #198).
+# therefore takes one Store device of its own (issue #198). "wine-uwp" is the
+# UWP builds' runtime and the Windows files it borrows; their prefix, which
+# keeps the game's worlds and Xbox sign-in, is "wine-uwp-prefix" and stays
+# the profile's own.
 _SHARED_DIRS = ("games", "proton", "umu", "cache", "xodus", "xodus-xcurl",
-                "xodus-webview")
+                "xodus-webview", "wine-uwp")
 
 
 def profile_slug(name):
@@ -223,6 +226,25 @@ def list_profiles(base_data=None):
     return found
 
 
+def find_profile(name, base_data=None):
+    """The folder of the profile called ``name``, or None for Default.
+
+    By the name the Profiles page shows, in any case, or by its folder's
+    name: what a Steam launch option names is typed by hand (#397).
+    """
+    display = str(name).strip()
+    if display.casefold() in ("", "default"):
+        return None
+    profiles = list_profiles(base_data)
+    for item in profiles:
+        if display.casefold() in (str(item.get("name")).casefold(),
+                                  str(item.get("slug")).casefold()):
+            return Path(item["path"])
+    names = ", ".join(["Default"] + [str(item["name"]) for item in profiles])
+    raise BolError(f"There is no profile called '{display}'. The profiles "
+                   f"are: {names}.")
+
+
 def delete_profile(name, base_data=None, applications_dir=None):
     """Delete an isolated profile directory and its shortcuts."""
     display = str(name).strip()
@@ -249,6 +271,12 @@ def delete_profile(name, base_data=None, applications_dir=None):
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
     for pattern in (f"{APP}-profile-{slug}.desktop", f"{APP}-play-{slug}.desktop"):
         (apps / pattern).unlink(missing_ok=True)
+    # The shortcuts that played in it would start nothing any more (#392).
+    try:
+        from .shortcuts import profile_deleted
+        profile_deleted(slug, base)
+    except Exception:  # noqa: BLE001 - the profile itself is gone
+        pass
     return True
 
 
@@ -297,6 +325,14 @@ def rename_profile(old_name, new_name, base_data=None, applications_dir=None):
         os.replace(staged, _metadata_path(target_dir))
     finally:
         staged.unlink(missing_ok=True)
+
+    if new_slug != old_slug:
+        # Shortcuts name the profile they play in by its folder (#392).
+        try:
+            from .shortcuts import profile_renamed
+            profile_renamed(old_slug, new_slug, base)
+        except Exception:  # noqa: BLE001 - the rename itself is done
+            pass
 
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
     old_prof_desktop = apps / f"{APP}-profile-{old_slug}.desktop"
@@ -399,14 +435,19 @@ def launcher_executable(explicit=None):
     return str(Path(sys.argv[0]).expanduser().resolve())
 
 
-def _gui_command(exe):
-    """Run the launcher at `exe` in GUI mode, under this interpreter if it is
-    a Python script. The Nix flake's makeWrapper and Guix's wrap-program put
-    a shell script by that name on PATH, and Python cannot read one."""
+def _launcher_argv(exe, *arguments):
+    """Run the launcher at `exe` with `arguments`, under this interpreter if
+    it is a Python script. The Nix flake's makeWrapper and Guix's
+    wrap-program put a shell script by that name on PATH, and Python cannot
+    read one."""
     if exe.endswith(".py") or (Path(exe).name == APP
                                and _is_python_script(exe)):
-        return [sys.executable, exe, "gui"]
-    return [exe, "gui"]
+        return [sys.executable, exe, *arguments]
+    return [exe, *arguments]
+
+
+def _gui_command(exe):
+    return _launcher_argv(exe, "gui")
 
 
 def _is_python_script(path):
@@ -595,3 +636,93 @@ def open_profile_window(profile_path=None, base_data=None, executable=None):
     )
 
 
+def _profile_environment(profile_path=None, base_data=None):
+    """This process's environment, pointed at a profile (None: Default)."""
+    from .config import DEFAULT_DATA
+    base_root = _profile_base(base_data)
+    env = dict(os.environ)
+    if profile_path:
+        env["BOL_HOME"] = str(Path(profile_path).expanduser().resolve())
+    elif base_root.resolve() != DEFAULT_DATA.resolve():
+        env["BOL_HOME"] = str(base_root.resolve())
+    else:
+        env.pop("BOL_HOME", None)
+    return env
+
+
+def profile_home(profile_path=None, base_data=None):
+    """Where a profile keeps its data: its folder, or the main root."""
+    if profile_path:
+        return Path(profile_path).expanduser().resolve()
+    return _profile_base(base_data)
+
+
+def start_profile_game(profile_path=None, hidden=False, base_data=None,
+                       executable=None):
+    """Start Minecraft for a profile in a launcher process of its own.
+
+    Every profile plays in its own process: its prefix, its account and its
+    locks are that process's ``BOL_HOME``. The game it starts shows up in
+    the list of running instances (bol.instances), from where it can be
+    hidden, shown and closed. A launch that fails says so in a desktop
+    notification, like a launcher-free shortcut.
+    """
+    import subprocess
+    arguments = ["play"] + (["--hidden"] if hidden else [])
+    return subprocess.Popen(
+        _launcher_argv(launcher_executable(explicit=executable), *arguments),
+        env=_profile_environment(profile_path, base_data),
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def profile_account(profile_path=None, base_data=None):
+    """The Xbox account a profile is signed in with, read from its files.
+
+    ``{"signed_in": bool, "gamertag": str or None}``. The gamertag is only
+    known once a launch has signed that account in to Xbox Live.
+    """
+    home = profile_home(profile_path, base_data)
+    signed_in = False
+    try:
+        token = json.loads(
+            (home / "msa" / "token.json").read_text(encoding="utf-8"))
+        # The same test as bol.auth.msa_signed_in(), on another profile's
+        # file: a token from before #386 is no account.
+        from .auth import XODUS_XBL_TOKEN
+        signed_in = bool(isinstance(token, dict)
+                         and token.get("refresh_token") == XODUS_XBL_TOKEN)
+    except (OSError, ValueError):
+        pass
+    gamertag = None
+    if signed_in:
+        try:
+            device = json.loads((home / "winegdk-preauth" / "device.json")
+                                .read_text(encoding="utf-8"))
+            value = device.get("xbl_gamertag") \
+                if isinstance(device, dict) else None
+            gamertag = str(value) if value else None
+        except (OSError, ValueError):
+            pass
+    return {"signed_in": signed_in, "gamertag": gamertag}
+
+
+def profile_build(profile_path=None, base_data=None):
+    """The build a profile would start next, as "<edition> <version>"; or
+    None when it has none selected."""
+    home = profile_home(profile_path, base_data)
+    try:
+        settings = json.loads(
+            (home / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    game_dir = settings.get("game_dir") if isinstance(settings, dict) else None
+    if not game_dir:
+        return None
+    folder = Path(str(game_dir))
+    if not folder.is_dir():
+        return None
+    return f"{folder.parent.name.capitalize()} {folder.name}"

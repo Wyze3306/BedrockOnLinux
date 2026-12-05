@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sat, 5 Dec 2026 19:20:22 +0100
+Subject: [PATCH 3/3] windows.services.store: Answer GetCustomerPurchaseIdAsync
+ and GetCustomerCollectionsIdAsync.
+
+Both complete at once with an empty string, what a Store that cannot mint
+a ticket for the user gives. Minecraft for Windows 1.16 and later ask for
+both once the account is signed in; an E_NOTIMPL was an unobserved task
+exception that ended the game seconds after its title screen.
+---
+ dlls/windows.services.store/main.c | 74 ++++++++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/dlls/windows.services.store/main.c b/dlls/windows.services.store/main.c
+index 8c605e6..b4102f9 100644
+--- a/dlls/windows.services.store/main.c
++++ b/dlls/windows.services.store/main.c
+@@ -38,6 +38,10 @@
+  * E_NOTIMPL; an empty list with S_OK took a path it never meets on Windows (its shop always has add-ons) and left a
+  * shop the player could not leave. With the error it shows its own "unable to complete the action" message and the
+  * shop closes as usual.
++ *
++ * GetCustomerPurchaseIdAsync and GetCustomerCollectionsIdAsync complete with an empty string, what a Store that cannot
++ * mint a ticket for the user gives. Minecraft for Windows 1.16 and later asks for both once the account is signed in;
++ * an E_NOTIMPL there became an unobserved task exception that ended the game seconds after its title screen.
+  */
+ 
+ #include <stdarg.h>
+@@ -329,6 +333,73 @@ static HRESULT WINAPI context_GetAppLicenseAsync( struct object *iface, struct o
+     return S_OK;
+ }
+ 
++/* ---- customer ids: an IAsyncOperation<String> already complete with an empty string ---- */
++
++static const void *id_op_vtbl[9], *id_info_vtbl[11];
++static struct object id_op = { id_op_vtbl }, id_info = { id_info_vtbl };
++
++static HRESULT WINAPI id_op_QueryInterface( struct object *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOperation_HSTRING ))
++        *out = &id_op;
++    else if (IsEqualGUID( iid, &IID_IAsyncInfo_ )) *out = &id_info;
++    else
++    {
++        FIXME( "customer id operation: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    return S_OK;
++}
++static HRESULT WINAPI id_op_GetRuntimeClassName( struct object *iface, HSTRING *name )
++{
++    static const WCHAR str[] = L"Windows.Foundation.IAsyncOperation`1<String>";
++    return WindowsCreateString( str, wcslen( str ), name );
++}
++static HRESULT WINAPI id_op_put_Completed( struct object *iface, IUnknown *handler )
++{
++    HRESULT (WINAPI *invoke)( IUnknown *, struct object *, INT32 );
++
++    if (!handler) return E_POINTER;
++    invoke = (*(void ***)handler)[3];   /* a delegate: IUnknown, then Invoke */
++    invoke( handler, &id_op, 1 /* Completed */ );
++    return S_OK;
++}
++static HRESULT WINAPI id_op_GetResults( struct object *iface, HSTRING *result )
++{
++    TRACE( "-> empty string.\n" );
++    if (!result) return E_POINTER;
++    *result = NULL;
++    return S_OK;
++}
++
++static HRESULT WINAPI context_GetCustomerPurchaseIdAsync( struct object *iface, HSTRING ticket, HSTRING user,
++                                                          struct object **operation )
++{
++    /* the ticket is the user's Xbox Live token: its length only */
++    TRACE( "ticket of %u characters, user %p, operation %p.\n", WindowsGetStringLen( ticket ), user, operation );
++    if (!operation) return E_POINTER;
++    *operation = &id_op;
++    return S_OK;
++}
++
++static void init_id_vtables(void)
++{
++    const void **v;
++
++    v = id_op_vtbl;
++    v[0] = id_op_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = id_op_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = id_op_put_Completed; v[7] = license_op_get_Completed; v[8] = id_op_GetResults;
++
++    v = id_info_vtbl;
++    v[0] = id_op_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = id_op_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = license_info_get_Id; v[7] = license_info_get_Status; v[8] = license_info_get_ErrorCode;
++    v[9] = license_info_Cancel; v[10] = license_info_Close;
++}
++
+ /* ---- product queries: an empty IMapView<String, StoreProduct> ---- */
+ 
+ static const void *query_result_vtbl[8], *products_vtbl[10], *query_op_vtbl[9], *query_info_vtbl[11];
+@@ -554,6 +625,8 @@ static void init_vtables(void)
+     for (i = 0; i < ARRAY_SIZE(slots); i++) context_vtbl[6 + i] = slots[i];
+     context_vtbl[7] = context_add_OfflineLicensesChanged;
+     context_vtbl[8] = context_remove_OfflineLicensesChanged;
++    context_vtbl[9] = context_GetCustomerPurchaseIdAsync;
++    context_vtbl[10] = context_GetCustomerPurchaseIdAsync;   /* GetCustomerCollectionsIdAsync: same parameters */
+     context_vtbl[11] = context_GetAppLicenseAsync;
+     context_vtbl[13] = context_GetStoreProductsAsync;
+     context_vtbl[14] = context_GetAssociatedStoreProductsAsync;
+@@ -561,6 +634,7 @@ static void init_vtables(void)
+     context_vtbl[23] = store_get_updates;
+     init_license_vtables();
+     init_query_vtables();
++    init_id_vtables();
+ 
+     statics_vtbl[0] = statics_QueryInterface;
+     statics_vtbl[1] = object_AddRef;

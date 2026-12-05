@@ -422,6 +422,26 @@ class BuildReleaseHygieneTests(unittest.TestCase):
         self.assertLess(build, required)
         self.assertIn('required_failures+=("Flatpak")', script[build:required])
 
+    def test_prerelease_channel_is_versioned_and_never_latest(self):
+        # A pre-release (3.0.0) is built from a branch the Flathub manifest
+        # does not pin, so its Flatpak comes from the checkout; it keeps its
+        # own v<VERSION> tag but must never become Latest, which is what the
+        # launcher's updater and AppImageUpdate on stable installs follow.
+        script = BUILD_RELEASE.read_text(encoding="utf-8")
+        self.assertIn(
+            'nightly|prerelease) FLATPAK_NOTE=" (working tree, not the pinned tag)" ;;',
+            script)
+        workflow = (ROOT / ".github/workflows/build-app.yml").read_text(
+            encoding="utf-8")
+        branch = workflow.index('elif [ "$channel" = "prerelease" ]; then')
+        end = workflow.index("fi", branch)
+        self.assertIn('tag="v${ver}"', workflow[branch:end])
+        self.assertIn('pre="true"', workflow[branch:end])
+        self.assertIn("make_latest: ${{ env.RELEASE_PRERELEASE == 'false' }}",
+                      workflow)
+        # An unknown channel fails instead of publishing a stable release.
+        self.assertIn("unknown channel", workflow)
+
     def test_nightly_builds_the_flatpak_from_the_checkout(self):
         # The manifest's pinned tag is behind the default branch between
         # releases, so a nightly that built it would ship a Flatpak unrelated
@@ -709,8 +729,8 @@ class EnginePackagingComplianceTests(unittest.TestCase):
             "xgameruntime.dll.threading",
             "windows.storage.dll",
             "Microsoft.Windows.Storage.Pickers.FileOpenPicker",
-            "PickSingleFileAsync",
-            "PickMultipleFilesAsync",
+            ": file_picker_operation.cs",
+            ": multi_file_picker_operation.cs",
             "GDK-Proton10-32.tar.gz",
             "1e80f4e714f877f42101d5775bd38ca0a15a38d304e24af1f15c6deec4ebac2d",
             "4c3e3faf5bcd86779e4a69677902dd8b36a16e1136a5901e616c36d8a02b68f6",
@@ -742,9 +762,10 @@ class EnginePackagingComplianceTests(unittest.TestCase):
         )
         class_marker = script.index(
             '"Microsoft.Windows.Storage.Pickers.FileOpenPicker"', module)
-        method_marker = script.index('"PickSingleFileAsync"', class_marker)
+        method_marker = script.index(
+            '": file_picker_operation.cs"', class_marker)
         multi_method_marker = script.index(
-            '"PickMultipleFilesAsync"', method_marker)
+            '": multi_file_picker_operation.cs"', method_marker)
         registration = script.index(
             'has_file_picker_registration "$storage"', method_marker)
         loop_end = script.index("\ndone", registration)

@@ -1,0 +1,50 @@
+From 1d57358c74eded492e2f9d28430cbffef8b916a9 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Sat, 28 Nov 2026 13:45:56 +0100
+Subject: [PATCH] winevulkan: name the device a program creates on a debug
+ channel of its own
+
+On a laptop with two graphics cards, nothing said which one a game
+rendered on: DXVK runs with its log off under Proton, vkd3d-proton's
+info log does not name the device, and the vulkan channel prints
+thousands of lines. vkCreateDevice now prints one trace line on the
+"vkdevice" channel for each device it creates, with the device's name,
+vendor and device IDs and driver version, so WINEDEBUG=-all,+vkdevice
+answers the question at no cost when the channel is off (issue #333).
+---
+ dlls/winevulkan/loader.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/dlls/winevulkan/loader.c b/dlls/winevulkan/loader.c
+index 684d201339f..29c55735306 100644
+--- a/dlls/winevulkan/loader.c
++++ b/dlls/winevulkan/loader.c
+@@ -22,6 +22,7 @@
+ #include "winreg.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
++WINE_DECLARE_DEBUG_CHANNEL(vkdevice);
+ 
+ /* For now default to 4 as it felt like a reasonable version feature wise to support.
+  * Version 5 adds more extensive version checks. Something to tackle later.
+@@ -663,6 +664,17 @@ VkResult WINAPI vkCreateDevice(VkPhysicalDevice physical_device, const VkDeviceC
+         free(device);
+         *ret = NULL;
+     }
++    else if (TRACE_ON(vkdevice))
++    {
++        VkPhysicalDeviceProperties properties;
++
++        /* One line for each device a program renders with: on a computer
++         * with two graphics cards, it says which one the program got. */
++        vkGetPhysicalDeviceProperties(physical_device, &properties);
++        TRACE_(vkdevice)("%s, vendor %#x, device %#x, driver %#x.\n",
++                         debugstr_a(properties.deviceName), properties.vendorID,
++                         properties.deviceID, properties.driverVersion);
++    }
+     return params.result;
+ }
+ 
+-- 
+2.47.3
+

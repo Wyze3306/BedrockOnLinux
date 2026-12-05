@@ -281,6 +281,39 @@ class ManifestValidationTests(EngineFixture, unittest.TestCase):
         with self.assertRaisesRegex(BolError, "missing or escapes the engine"):
             vkd3d.validate_engine_manifest(root, self.BUILD_REV)
 
+    def test_unchanged_files_are_hashed_once_per_process(self):
+        root = self.make_engine()
+        with mock.patch.object(vkd3d, "sha256_file",
+                               wraps=vkd3d.sha256_file) as hashed:
+            first = vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+            hashes = hashed.call_count
+            self.assertGreater(hashes, 0)
+            again = vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+            self.assertIs(again, first)
+            self.assertEqual(hashed.call_count, hashes)
+
+    def test_a_file_changed_since_is_validated_again(self):
+        root = self.make_engine()
+        vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+        wine = root / "files/bin/wine"
+        data = bytearray(wine.read_bytes())
+        data[0] ^= 0xFF
+        wine.write_bytes(bytes(data))
+        with self.assertRaisesRegex(
+                BolError, "SHA-256 mismatch for critical file files/bin/wine"):
+            vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+        # A refusal is never remembered.
+        with self.assertRaisesRegex(BolError, "SHA-256 mismatch"):
+            vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+
+    def test_a_mode_lost_since_is_validated_again(self):
+        root = self.make_engine()
+        vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+        wine = root / "files/bin/wine"
+        wine.chmod(wine.stat().st_mode & ~0o111)
+        with self.assertRaisesRegex(BolError, "not executable"):
+            vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+
     def test_critical_file_hash_mismatch_is_rejected(self):
         root = self.make_engine()
         manifest = self.read_manifest()
@@ -427,6 +460,63 @@ class ManifestValidationTests(EngineFixture, unittest.TestCase):
                 BolError, "Pinned engine (?:critical-file )?SHA-256 mismatch"):
             vkd3d.validate_engine_manifest(
                 root, vkd3d.REQUIRED_VARIANT_HASHES_BUILD_REV)
+
+    def _another_build(self):
+        """The fixture as another revision would be: other components and
+        sources than the ones this launcher reviewed."""
+        root = self.make_engine()
+        manifest = self.read_manifest()
+        manifest["components"]["vkd3d_nv_dgc"] = "9.9.9"
+        manifest["provenance"]["winegdk"]["commit"] = "newer"
+        manifest["provenance"]["build"]["glibc_max"] = "2.99"
+        manifest["provenance"]["vkd3d_universal"]["base_commit"] = "newer"
+        self.write_manifest(manifest)
+        return root
+
+    def test_a_chosen_revision_is_held_to_its_own_manifest(self):
+        """A revision chosen in Settings is built from its own sources: what
+        this launcher's revision was reviewed as does not apply to it."""
+        root = self._another_build()
+        with self.assertRaisesRegex(BolError, "component mismatch"):
+            vkd3d.validate_engine_manifest(root, self.BUILD_REV)
+        result = vkd3d.validate_engine_manifest(
+            root, self.BUILD_REV, reviewed=False)
+        self.assertEqual(result.build_rev, self.BUILD_REV)
+        self.assertEqual(result.components["vkd3d_nv_dgc"], "9.9.9")
+
+    def test_a_chosen_revision_ignores_enforce_pins(self):
+        root = self._another_build()
+        vkd3d.validate_engine_manifest(
+            root, self.BUILD_REV, enforce_pins=True, reviewed=False)
+
+    def test_a_chosen_revision_still_fails_on_a_changed_file(self):
+        root = self._another_build()
+        (root / self.WINEGDK_PROVENANCE).write_bytes(b"changed since")
+        with self.assertRaisesRegex(BolError, "SHA-256 mismatch"):
+            vkd3d.validate_engine_manifest(
+                root, self.BUILD_REV, reviewed=False)
+
+    def test_a_chosen_revision_must_have_what_the_launcher_runs(self):
+        root = self._another_build()
+        manifest = self.read_manifest()
+        required = vkd3d.REQUIRED_CRITICAL_FILE_PATHS[0]
+        del manifest["critical_files"][required]
+        self.write_manifest(manifest)
+        with self.assertRaisesRegex(BolError, "does not list required file"):
+            vkd3d.validate_engine_manifest(
+                root, self.BUILD_REV, reviewed=False)
+
+    def test_the_pinned_revision_keeps_its_pins_when_chosen(self):
+        """Choosing the pinned revision by name is no way around its pins."""
+        root = self.make_engine()
+        manifest = self.read_manifest()
+        manifest["build_rev"] = vkd3d.REQUIRED_VARIANT_HASHES_BUILD_REV
+        self.write_manifest(manifest)
+        with self.assertRaisesRegex(
+                BolError, "Pinned engine (?:critical-file )?SHA-256 mismatch"):
+            vkd3d.validate_engine_manifest(
+                root, vkd3d.REQUIRED_VARIANT_HASHES_BUILD_REV,
+                reviewed=False)
 
     def test_managed_validation_rejects_revision_without_compiled_pins(self):
         root = self.make_engine()

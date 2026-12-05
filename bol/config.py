@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP = "bedrock-on-linux"
 PRETTY = "BedrockOnLinux"
-VERSION = "2.3.1"
+VERSION = "3.0.0"
 # Published Flatpak identity; used to print a runnable command for that layout.
 FLATPAK_APP_ID = "io.github.wyze3306.BedrockOnLinux"
 
@@ -65,18 +65,72 @@ UMU_ARCHIVE_SHA256 = \
     "3f8fdc033f547afdb3408ea48ad07194769405148dcfa2b2f945b7fb368a33bb"
 UMU_RUN_SHA256 = \
     "577181dbff2eccdaa78b411c0fd1aa7fde574028449c3e0e99f508536a76870e"
+# The builds of Minecraft for Windows that came as UWP packages, 0.13 to
+# 1.21.51 (#387, bol.uwp), run on wine-uwp: Wine with Windows' UWP app model,
+# from designgears/wine-uwp (LGPL-2.1-or-later). Everything it needs that the
+# profiles can share lives in WINE_UWP: the runtime, the Windows files it
+# borrows, the Direct3D runtime. The prefix is the profile's own, as the
+# game's worlds and its Xbox sign-in are kept there.
+WINE_UWP = DATA / "wine-uwp"
+WINE_UWP_PREFIX = DATA / "wine-uwp-prefix"
+# The wine-uwp commit the runtime is built from (scripts/build-wine-uwp.sh,
+# .github/workflows/build-wine-uwp.yml), with third_party/wine-uwp/patches on
+# top: what the UWP builds before 1.21.51 need and wine-uwp does not have
+# (third_party/wine-uwp/README.md). WINE_UWP_TAG is that tag, plus -p<n> for
+# the n patches once the patched build is the one pinned below; the archive is
+# then an asset of the launcher's file store, named after its own SHA-256.
+WINE_UWP_UPSTREAM_TAG = "v2026.11.17"
+WINE_UWP_SOURCE_COMMIT = "a55a17f354506a36e3f6d0d516def865e894c495"
+WINE_UWP_TAG = "v2026.11.17"
+WINE_UWP_URL = ("https://github.com/designgears/wine-uwp/releases/download/"
+                "v2026.11.17/wine-uwp-x86_64.tar.xz")
+WINE_UWP_SHA256 = \
+    "f5db6bebff3c89f63a965b1374368c3ee9253a84aedea8840f777c409d964567"
+# Microsoft's Windows 11 Enterprise evaluation ISO, which wine-uwp's own setup
+# downloads: only the 2,700 files its manifest names are read out of it, by
+# HTTP ranges (bol.wim). The size is the image wine-uwp was tested with.
+WINDOWS_EVAL_ISO_URL = "https://go.microsoft.com/fwlink/?linkid=2334167"
+WINDOWS_EVAL_ISO_SIZE = 7092807680
+# Which Windows Update update holds each UWP build: MCMrARM's index, the one
+# every UWP launcher has used since 2018. [version, update id, 0 = release].
+MC_UWP_VERSIONDB_URL = ("https://raw.githubusercontent.com/MCMrARM/"
+                        "mc-w10-versiondb/master/versions.json.min")
+# DXVK and vkd3d-proton beside the exe, as wine-uwp's Minecraft profile asks:
+# on Wine's own Direct3D the game's flip-model swap chain lags the mouse.
+UWP_D3D_RUNTIME = (
+    ("dxvk", "3.1.1",
+     "https://github.com/doitsujin/dxvk/releases/download/v3.1.1/"
+     "dxvk-3.1.1.tar.gz",
+     "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608",
+     ("dxgi.dll", "d3d11.dll")),
+    ("vkd3d-proton", "3.0.1",
+     "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/"
+     "v3.0.1/vkd3d-proton-3.0.1.tar.zst",
+     "3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c",
+     ("d3d12.dll", "d3d12core.dll")),
+)
+# The Store Engagement framework the UWP builds depend on, which neither
+# Windows nor the Store serves any more: Microsoft's Store Services SDK
+# installer carries it, and the launcher reads it out of the MSI itself.
+STORE_SERVICES_SDK_URL = (
+    "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/"
+    "AdMediator/vsextensions/MicrosoftStoreServicesSDK/10.0.5/vspackage")
+STORE_SERVICES_SDK_SHA256 = \
+    "bfa19cd32ccd8954cf4305d5e5c5db92b6fa72f254edd89b14b038c2d237e11a"
+STORE_ENGAGEMENT_APPX_SHA256 = \
+    "90bb5222993ced8e8b848e60a9cc7df815f18b330a7ace21b3096b86a303a07d"
 MINGW_CURL = "https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-curl-8.17.0-1-any.pkg.tar.zst"
 # Its libcurl-4.dll becomes the game's XCurl.dll on the GE-Proton path.
 MINGW_CURL_SHA256 = "928d63a65f2b47c313b2b8b5f34fe5bb5be2f388a00c1d32088d1b05cdb9c564"
 CACERT_URL = "https://curl.se/ca/cacert.pem"
 
-# WineGDK reads the refresh token from this registry key and requires its
-# hardcoded MSA application ID.
-MSA_CLIENT_ID = "0000000048183522"
+# Minecraft for Windows MSA application ID (matches MicrosoftGame.Config <MSAAppId>).
+MSA_CLIENT_ID = "0000000040159362"
 MSA_SCOPE = "service::user.auth.xboxlive.com::MBI_SSL"
 MSA_CONNECT = "https://login.live.com/oauth20_connect.srf"
 MSA_TOKEN = "https://login.live.com/oauth20_token.srf"
 WINEGDK_REG = r"Software\Wine\WineGDK"
+XBL_XODUS_HOME = DATA / "xbl-xodus-home"
 
 # Exact WineGDK source used for the reviewed native-online engine.
 WINEGDK_SOURCE_COMMIT = "75637b674e1f191e65753663c4c0c32bea05ba6e"
@@ -99,9 +153,22 @@ WINEGDK_OUT = PROTON_DIR / "GDK-Proton-xuser"
 # Managed engines are accepted only when their archive and source identity
 # match the reviewed pins below.
 WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
+# Every file the launcher downloads by itself -- the game engines, xodus-cli
+# and its WebKitGTK runtime, the OpenSSL XCurl set -- is an asset of this one
+# release of WINEGDK_PREBUILT_REPO (scripts/release-files.sh), so that its
+# Releases page lists the launcher's versions and nothing else. A file
+# published before the store existed has a release of its own (engine-<rev>,
+# xodus-<rev>, xcurl-<rev>): launchers up to 3.0.0 and other projects
+# download from those, and this one falls back to them.
+FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "e5b3763a60374f1a5b1506f459ad80f39fe302d2397f26e2d9b9d220af4e412b"
-WINEGDK_BUILD_REV = "wow64-archs-native22"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e"
+# How the WineGDK prefix is built from that source, when not the way it first
+# was: it is part of what the bytes are, so it is part of the name of the
+# release that holds them (scripts/winegdk-release-tag.sh). "stripped"
+# installs Wine's modules without their debugging sections.
+WINEGDK_PREFIX_RECIPE = "stripped"
+WINEGDK_BUILD_REV = "wow64-archs-native30"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -141,23 +208,81 @@ WINEGDK_BUILD_REV = "wow64-archs-native22"
 # the field unwritten, Minecraft read stack leftovers as its own memory use,
 # and when that looked huge it gave players added to the world a default
 # skin instead of theirs (#292).
-WINEGDK_ARCHIVE_SHA256 = "46927aa8d180c7151a6240c5e2196136cd515041292dd848218ea809284cb3ed"
+#
+# native23 shortens vkd3d-proton's frame-limiter busy-wait under Wine
+# (#202), falls back to fsync on kernels without ntsync (0014), takes two
+# per-frame Wine calls off Minecraft's main thread (0015, 0016) and serves
+# the XGameEvent class achievements are graded from (0017, #152).
+#
+# native24 is native23 without what it never ran: Wine's modules are
+# installed stripped of their debugging sections, and Wine Mono and the
+# import libraries are left out. The code is the same; the engine is not
+# 2.5 GB on disk any more, nor its archive 863 MB.
+#
+# native25 adds the ECMA-402 Intl object to jscript (0018): Minecraft
+# Education signs in through the IE WebBrowser control, and the Microsoft
+# account page it opens stayed an empty card without it (#351).
+#
+# native26 makes jscript call a method on the first use of an mshtml object
+# instead of returning it (0019): the Office sign-in page Education opens
+# first drew no form, because Knockout's first createElement got a function.
+#
+# native27 lets ieframe's WebBrowser control give OneAuth its window through
+# SID_SShellBrowser (0020): Education's sign-in stopped on "Something went
+# wrong [9zj22]" right after the e-mail address.
+#
+# native28 lets XUser sign in from the launcher's pre-auth alone (0021): the
+# Xbox Live session is Xodus's now (#386), so there is no OAuth refresh
+# token for the engine to trade, and the title token the pre-auth carries is
+# what lets the game publish its own presence.
+#
+# native29 reads the XSTS age group claim word for word (0022), lets a Store
+# title read its own executable back decrypted, as Windows shows it, so
+# Minecraft Dungeons' self-check passes (0023, #383), keeps a window's frame
+# and place across fullscreen switches on GNOME (0024, #324), and names the
+# Vulkan device the game renders on in the launch log (0025, #333).
+#
+# native30 implements the Windows App SDK save picker Minecraft 1.26.65 asks
+# for on every export (0026, #410, #401).
+WINEGDK_ARCHIVE_SHA256 = "eb0c53d4722858f811c653cc5eff7f3c3aa23405566381fab6a7411a1fd701fa"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "7c590b712430d67760c97258b8310d34e29a7293b2e05852bde866d1655eb994"
+WINEGDK_PREFIX_SHA256 = "bd584830112dbd105b9c0094052adcee677d1c16bd04e3ce843158fdf9c10e46"
+
+# Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
+# the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
+# GE-Proton11 aarch64 base, so Wine, vkd3d-proton, DXVK and the GPU driver
+# run natively and FEX-Emu, inside the prefix, translates only the x64 game.
+# Its revisions are counted on their own (arm64ec-native<n>) and name one set
+# of bytes each, like the x86 ones. An empty rev means there is no published
+# ARM engine and the launcher offers none; build-winegdk.yml and
+# build-engine.yml read these pins when called with arch: aarch64.
+WINEGDK_ARM64_BUILD_REV = "arm64ec-native1"
+# The WineGDK source the ARM engine was built from. It moves to
+# WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
+# then an x86 engine revision (native29: 0022 to 0025, native30: 0026) must
+# not make the published arm64ec-native1 refused.
+WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "1ca76fabc4d841432d58fb7c4faaab7a0eb972b7b7a450e633b21e991135904c"
+WINEGDK_ARM64_ARCHIVE_SHA256 = "cafdfed7fab5ca0dff7d7e00cfc5e7bbb9aec25656a50dc92acdc4fcd499a118"
+WINEGDK_ARM64_PREFIX_SHA256 = "1d9cf00b2dfd6e6e471edcdde79ced7e6a6f3213cd01c77123c70d54c2e5eab2"
+WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO
 
 # Where the launcher points people who ask where it came from -- the two
 # links Discord shows under a play session, and the ones printed elsewhere.
 SITE_URL = "https://wyze3306.github.io/BedrockOnLinux/"
+REPO_URL = f"https://github.com/{SELF_REPO}"
 DISCORD_INVITE = "https://discord.gg/5YJq54Yhbu"
 
 # Discord Rich Presence. Discord names the *application* in "Playing ...", so
-# the application registered on discord.com/developers must be called exactly
-# like this launcher; the id below is the one it hands out. Empty means the
-# feature is off everywhere, which is what a fork with no application of its
-# own wants -- it must never advertise ours. BOL_DISCORD_APP_ID overrides it.
-DISCORD_APP_ID = ""
+# the application registered on discord.com/developers must be called like
+# this launcher ("Bedrock on Linux"); the id below is the one it hands out.
+# Empty means the feature is off everywhere, which is what a fork with no
+# application of its own wants -- it must never advertise ours. While it was
+# empty, the "Playing Minecraft" people saw was Discord recognising
+# Minecraft.Windows.exe on its own, not this launcher. BOL_DISCORD_APP_ID
+# overrides it.
+DISCORD_APP_ID = "1576221860558020649"
 # Rich Presence artwork. Each of these is either an asset key uploaded to the
 # application (Rich Presence > Art Assets) or a full https:// URL, which
 # Discord fetches and proxies itself -- and the URL form is why the image
@@ -180,10 +305,14 @@ XODUS_SOURCE_COMMIT = "64d39eb87a56c7d0d7e7fde0b233654ac5477b0f"
 # way, so adding a patch there and forgetting this makes the build produce an
 # archive the workflow's assert cannot find -- which is the intended failure,
 # not a silent replacement of a published one.
-XODUS_REV = "64d39eb87a56-p11"
-# Integrity pin from the reviewed candidate build of the p11 archive.
-# https://github.com/Wyze3306/BedrockOnLinux/actions/runs/42488338212
-XODUS_ARCHIVE_SHA256 = "adb23afbcf6315b4278ec01e06ee9d512a3ea705d0ed182c26d9a1a5952d853a"
+XODUS_REV = "64d39eb87a56-p15"
+# Integrity pin from the reviewed candidate build of the p15 archive.
+# https://github.com/Wyze3306/BedrockOnLinux/actions/runs/44551780138
+XODUS_ARCHIVE_SHA256 = "438a4b7189043b1a82a062ebd059fffedcc30741352ad8ddcb43ed1a03f5c42b"
+# The same rev built for aarch64 (experimental ARM64EC engine, #250), released
+# under xodus-<rev>-aarch64 as xodus-cli-<rev>-aarch64.tar.gz. Empty = never
+# published: the launcher then offers no native xodus-cli on ARM.
+XODUS_ARM64_ARCHIVE_SHA256 = "9720e533f3e464be4c58a92695a91f173f2515091f030cf2fdbfd07d7c02d4fe"
 XODUS_DIR = DATA / "xodus"
 XODUS_BIN = XODUS_DIR / "xodus-cli"
 # xodus-cli links wry/tao unconditionally, so libwebkit2gtk-4.1 has to be
@@ -216,6 +345,10 @@ XODUS_WEBVIEW_SHA256 = "9685289ff178beaa74a6e8f1eea78e55c202176eadf25445d2e1670c
 # builds drop the WEBKIT_EXEC_PATH override (it is developer-mode only), so the
 # bundled library carries this literal and the launcher rewrites it in place.
 XODUS_WEBVIEW_EXEC_DIR = "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1"
+# The aarch64 runtime (xodus-webview-<rev>-aarch64.tar.xz, released beside the
+# aarch64 xodus-cli) and the helper directory its library carries.
+XODUS_WEBVIEW_ARM64_SHA256 = "ed7fa489eca994680c2743d84ca35023a6a8831fc78ae5e6368cf8ebda9e8187"
+XODUS_WEBVIEW_ARM64_EXEC_DIR = "/usr/lib/aarch64-linux-gnu/webkit2gtk-4.1"
 # Xodus keeps its tokens in a file keyring (built with --features
 # key-chain-file) instead of a D-Bus secret service, which does not exist in a
 # Game Mode session or inside a Flatpak sandbox. It puts that file in $HOME,
@@ -242,13 +375,76 @@ GDK_LINKS_URL = ("https://raw.githubusercontent.com/"
 # and worthless without the licence, so this costs no confidentiality; the
 # content id below is checked against every indexed URL so a bad or tampered
 # index cannot point the downloader at a different product.
+#
+# Not every entry is Bedrock. "title" names the game an edition installs, and
+# everything the launcher does to Minecraft itself -- its HBUI anchors, its
+# options.txt, LeviLamina, the Editor, the server list, the world backups --
+# is for "bedrock" alone. "catalogue" says where builds come from: "index" is
+# the GdkLinks index above, which only knows Bedrock; "store" is whatever build
+# the Store serves today, installed by product id into one folder that each
+# update is a delta of. "exe" is None when the package's MicrosoftGame.config
+# is what names the executable, which is the only place that knows for sure.
+# An entry without these keys is a Bedrock one (bol.games.edition_title).
 MC_PRODUCTS = (
     {"id": "release", "product": "9NBLGGH2JHXJ", "channel": "release",
      "content_id": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
-     "name": "Minecraft for Windows", "beta": False},
+     "name": "Minecraft for Windows", "beta": False,
+     "title": "bedrock", "catalogue": "index", "short": "Stable",
+     "exe": "Minecraft.Windows.exe"},
     {"id": "preview", "product": "9P5X4QVLC2XR", "channel": "preview",
      "content_id": "98bd2335-9b01-4e4c-bd05-ccc01614078b",
-     "name": "Minecraft Preview for Windows", "beta": True},
+     "name": "Minecraft Preview for Windows", "beta": True,
+     "title": "bedrock", "catalogue": "index", "short": "Preview",
+     "exe": "Minecraft.Windows.exe"},
+    # Unreal Engine 4, Direct3D 11 through DXVK. A 5.9 GB package; the Store
+    # served 1.17.0.0 in November 2026.
+    {"id": "dungeons", "product": "9P8MK4NC0LJB", "channel": None,
+     "content_id": "911f6225-c9c8-4641-a6db-29d4ccafc666",
+     "package_family": "Microsoft.Lovika_8wekyb3d8bbwe",
+     "name": "Minecraft Dungeons", "beta": False,
+     "title": "dungeons", "catalogue": "store", "short": "Dungeons",
+     "exe": None},
+    # Bedrock's engine underneath, but its own game: none of Bedrock's
+    # fixups apply. A 12.5 GB package; the Store served 1.18.19068.0 in
+    # November 2026.
+    {"id": "legends", "product": "9N98Z825TNFW", "channel": None,
+     "content_id": "f8afac2c-44cd-4302-afc3-b6dc979e6656",
+     "package_family": "Microsoft.BadgerWin10_8wekyb3d8bbwe",
+     "name": "Minecraft Legends", "beta": False,
+     "title": "legends", "catalogue": "store", "short": "Legends",
+     "exe": None},
+    # Not an Xbox title: a free Store app that Windows Update serves as a
+    # plain AppxBundle, signed in to with a school or work account inside the
+    # game (issue #351, bol.wustore). Its own "title": none of Bedrock's
+    # fixups apply, and hiding Bedrock's sign-in button would take away the
+    # only way into it. "xbox_live": False keeps the Xbox Live account and
+    # its pre-auth away from it. "gameinput": False: it neither uses
+    # GameInput nor ships its redist, and its mouse works without it.
+    {"id": "education", "product": "9NBLGGH4R2R6", "channel": "education",
+     "source": "windows-update",
+     "family": "Microsoft.MinecraftEducationEdition_8wekyb3d8bbwe",
+     "wu_category": "df31e196-d4c7-4a25-8e23-2788c261f328",
+     "content_id": "ad6a119f-978a-62c1-5f10-c017dde2343a",
+     "name": "Minecraft Education", "beta": False, "xbox_live": False,
+     "gameinput": False, "title": "education", "catalogue": "windows-update",
+     "short": "Education", "exe": "Minecraft.Windows.exe"},
+    # Minecraft for Windows as it shipped up to 1.21.51: UWP packages, which
+    # Windows Update still serves, run on wine-uwp (#387, bol.uwp). The same
+    # product as "release", so it is the same copy: wine-uwp grants every app
+    # a full licence, and the launcher asks the Store whether the account
+    # owns Minecraft for Windows before it installs or starts one. Its own
+    # "title", as none of the GDK build's fixups apply; "xbox_live": False,
+    # as the game signs in to Xbox Live itself, through wine-uwp. No
+    # "family": that is how a folder from outside the launcher is told
+    # apart, and a GDK build has the same package name.
+    {"id": "uwp", "product": "9NBLGGH2JHXJ", "channel": "release",
+     "source": "wine-uwp",
+     "uwp_family": "Microsoft.MinecraftUWP_8wekyb3d8bbwe",
+     "wu_category": "d25480ca-36aa-46e6-b76b-39608d49558c",
+     "content_id": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
+     "name": "Minecraft for Windows (UWP)", "beta": False,
+     "xbox_live": False, "title": "uwp", "catalogue": "versiondb",
+     "short": "UWP", "exe": "Minecraft.Windows.exe"},
 )
 
 

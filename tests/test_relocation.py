@@ -20,6 +20,14 @@ from bol import relocation
 from bol.relocation import migrate_data, paths_overlap, RelocationError
 
 
+@pytest.fixture(autouse=True)
+def _no_bol_home(monkeypatch):
+    # The suite runs under a throwaway BOL_HOME (tests/conftest.py), which is
+    # exactly what refuses a relocation. These tests are about a launcher
+    # started without one; those about BOL_HOME set it themselves.
+    monkeypatch.delenv("BOL_HOME", raising=False)
+
+
 def test_default_install_location():
     """The default location should be ~/.local/share/bedrock-on-linux."""
     expected = str(Path.home() / ".local/share" / "bedrock-on-linux")

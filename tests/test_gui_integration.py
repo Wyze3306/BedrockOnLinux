@@ -21,6 +21,7 @@ from bol.gui import (
     _resolve_gui_display, _owned_x11_socket_displays,
     SwitchRow,
 )
+from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
 
 
@@ -32,11 +33,6 @@ def _serving_socket(path):
     listener.bind(str(path))
     listener.listen(1)
     return listener
-
-
-def _visible_rows(picker):
-    return [picker.list.item(i).text() for i in range(picker.list.count())
-            if not picker.list.item(i).isHidden()]
 
 
 def _button_labels(widget):
@@ -112,14 +108,14 @@ class TestTheme:
     def test_theme_light_mode(self):
         """Light theme returns correct colors."""
         theme = Theme(dark=False)
-        assert theme.bg == "#eef1f6"
-        assert theme.fg == "#12141a"
+        assert theme.bg == "#e6e6e6"
+        assert theme.fg == "#161616"
 
     def test_theme_dark_mode(self):
         """Dark theme returns correct colors."""
         theme = Theme(dark=True)
-        assert theme.bg == "#0d0f14"
-        assert theme.fg == "#eef1f6"
+        assert theme.bg == "#181818"
+        assert theme.fg == "#f2f2f2"
 
     def test_theme_beta_accent(self):
         """Beta mode uses gold accent."""
@@ -185,11 +181,12 @@ class TestMainWindowInitialization:
 
     def test_injector_dll_load_mode_combo(self, main_window):
         """The DLL config uses a dropdown selecting file vs URL download."""
-        combo = next((cb for cb in main_window.findChildren(QComboBox)), None)
-        assert combo is not None
+        _ = main_window.settings_page   # the Tools tab builds it lazily
+        combo = main_window.dll_mode_combo
+        assert isinstance(combo, QComboBox)
         assert combo.count() == 2
-        assert combo.itemText(0) == "File"
-        assert combo.itemText(1) == "Download"
+        assert combo.itemText(0) == tr("File")
+        assert combo.itemText(1) == tr("Download")
 
 
 # ======================================================================
@@ -212,8 +209,8 @@ class TestThemeApplication:
         assert main_window.theme.dark is True
 
     def test_apply_beta_theme(self, main_window):
-        """Applying beta theme changes accent color."""
-        main_window.settings["ui_is_beta"] = True
+        """Checking the Preview edition switches the theme to beta accent."""
+        main_window.edition_buttons["preview"].setChecked(True)
         main_window.apply_theme()
         assert main_window.theme.beta is True
 
@@ -247,10 +244,10 @@ class TestProfileMenu:
                           {"name": "Profile 2", "path": "/path/to/profile2"}],
                          None)
             labels = _button_labels(menu)
-            assert "Default" in labels
+            assert tr("Default") in labels
             assert "Profile 1" in labels
             assert "Profile 2" in labels
-            assert "+ New Profile…" in labels
+            assert tr("+ New Profile…") in labels
 
     def test_profile_menu_rebuild_replaces_the_previous_rows(self, qapp):
         """Reopening the menu must not stack a second copy of every row."""
@@ -278,7 +275,7 @@ class TestProfileMenu:
                          "/p/second")
             picked = []
             menu.switch.connect(picked.append)
-            _button_named(menu, "Default").click()
+            _button_named(menu, tr("Default")).click()
             assert picked == [None]
 
 
@@ -304,29 +301,38 @@ class TestVersionPicker:
             picker.set_labels(labels, "1.1.0")
             assert picker.list.count() == 3
 
-    def test_version_picker_filter(self, qapp):
-        """Filtering hides exactly the rows that do not match."""
+    def test_installed_builds_are_marked_and_keep_their_label(self, qapp):
+        """#376: the mark is drawn beside the label, never part of it --
+        the label is what a pick is found again by."""
+        from bol.gui import _InstalledMark
         with mock.patch("bol.gui.QApplication.instance", return_value=qapp):
             picker = VersionPicker(None)
-            picker.set_labels(["1.0.0", "1.1.0", "2.0.0"], "1.0.0")
-            picker.search.setText("1.1")
-            assert _visible_rows(picker) == ["1.1.0"]
+            picker.set_labels(["1.0.0", "1.1.0", "2.0.0"], "1.0.0",
+                              installed={"1.1.0"})
+            marks = {picker.list.item(i).text():
+                     bool(picker.list.item(i).data(_InstalledMark.ROLE))
+                     for i in range(picker.list.count())}
+            assert marks == {"1.0.0": False, "1.1.0": True, "2.0.0": False}
+            picker.resize(260, 320)
+            picker.grab()  # the delegate paints without a main window
 
-    def test_version_picker_filter_is_case_insensitive(self, qapp):
-        with mock.patch("bol.gui.QApplication.instance", return_value=qapp):
-            picker = VersionPicker(None)
-            picker.set_labels(["1.2.3  ·  BETA", "1.2.4"], "1.2.4")
-            picker.search.setText("beta")
-            assert _visible_rows(picker) == ["1.2.3  ·  BETA"]
-
-    def test_clearing_the_filter_brings_every_row_back(self, qapp):
-        with mock.patch("bol.gui.QApplication.instance", return_value=qapp):
-            picker = VersionPicker(None)
-            picker.set_labels(["1.0.0", "1.1.0", "2.0.0"], "1.0.0")
-            picker.search.setText("2.")
-            picker.search.setText("")
-            assert len(_visible_rows(picker)) == 3
-
+    def test_the_window_marks_what_is_on_disk_now(self, qapp):
+        """A build downloaded after the catalogue was loaded is marked."""
+        with headless_window() as win:
+            edition = {"id": "release"}
+            win.ui_state["versions"] = [
+                {"tag": "1.26.60.5", "beta": False, "edition": edition,
+                 "installed": False},
+                {"tag": "1.26.50.1", "beta": False, "edition": edition,
+                 "installed": True},
+            ]
+            win.ui_state["labels"] = ["26.60", "26.50"]
+            with mock.patch("bol.gui.installed_versions",
+                            return_value={"1.26.60.5"}):
+                assert win._installed_labels() == {"26.60"}
+            with mock.patch("bol.gui.installed_versions",
+                            side_effect=OSError("unreadable")):
+                assert win._installed_labels() == {"26.50"}
 
 class TestRememberedVersion:
     """The build the launcher comes back to (issue #214).
@@ -376,7 +382,73 @@ class TestRememberedVersion:
                 mock.patch("bol.gui.save_settings", saved.update):
             main_window._on_versions_loaded(self._versions())
             main_window.set_version("26.44")
+            main_window._flush_pending_settings()
         assert saved["mc_version"] == "1.26.44.3"
+
+
+class TestOtherTitlesInThePicker:
+    """Minecraft Dungeons and Legends beside Stable and Preview."""
+
+    RELEASE = {"id": "release", "name": "Minecraft for Windows", "beta": False}
+
+    def _versions(self):
+        from bol import xodus
+        return [
+            {"tag": "1.26.63.1", "beta": False, "edition": self.RELEASE,
+             "installed": True},
+            {"tag": "current", "beta": False,
+             "edition": xodus.edition("dungeons"), "installed": True,
+             "build": "1.17.0.0"},
+            {"tag": "current", "beta": False,
+             "edition": xodus.edition("legends"), "installed": False,
+             "build": None},
+        ]
+
+    def test_each_edition_has_a_toggle(self, main_window):
+        buttons = main_window.edition_buttons
+        assert list(buttons)[:2] == ["release", "preview"]
+        assert buttons["dungeons"].accessibleName() == "Dungeons"
+        assert buttons["legends"].accessibleName() == "Legends"
+        assert main_window.stable_btn is buttons["release"]
+        assert main_window.preview_btn is buttons["preview"]
+
+    def test_labels_name_the_title_and_its_build(self):
+        from bol.gui import _version_label
+        versions = self._versions()
+        assert _version_label(versions[1]) == "Dungeons  ·  1.17.0.0"
+        assert _version_label(versions[2]) == "Legends  ·  latest"
+        assert _version_label(versions[0]) == "26.63"
+
+    def test_edition_of_an_entry_in_every_shape(self):
+        from bol.gui import _version_edition_id
+        assert _version_edition_id({"edition": {"id": "dungeons"}}) == \
+            "dungeons"
+        assert _version_edition_id({"edition": "release"}) == "release"
+        assert _version_edition_id({"beta": True}) == "preview"
+        assert _version_edition_id(None) == "release"
+
+    def test_choosing_dungeons_shows_and_saves_dungeons(self, main_window):
+        saved = {}
+        with mock.patch("bol.gui.load_settings", lambda: dict(saved)), \
+                mock.patch("bol.gui.save_settings", saved.update):
+            main_window._on_versions_loaded(self._versions())
+            main_window.edition_buttons["dungeons"].click()
+            picked = main_window.selected_version()
+            main_window._flush_pending_settings()
+        assert picked["edition"]["id"] == "dungeons"
+        assert main_window.edition_buttons["dungeons"].isChecked()
+        assert saved["mc_version"] == "current"
+        assert saved["ui_edition"] == "dungeons"
+        assert saved["show_betas"] is False
+
+    def test_the_saved_title_is_offered_again(self, main_window):
+        with mock.patch("bol.gui.load_settings",
+                        lambda: {"mc_version": "current",
+                                 "ui_edition": "legends"}):
+            main_window._on_versions_loaded(self._versions())
+            picked = main_window.selected_version()
+        assert picked["edition"]["id"] == "legends"
+        assert main_window.edition_buttons["legends"].isChecked()
 
 
 # ======================================================================
@@ -506,9 +578,9 @@ class TestUIState:
     def test_set_busy_play_button(self, main_window):
         """Busy state changes play button to kill."""
         main_window._set_busy(True)
-        assert "KILL" in main_window.play_btn.text()
+        assert tr("KILL") in main_window.play_btn.text()
         main_window._set_busy(False)
-        assert "PLAY" in main_window.play_btn.text()
+        assert tr("PLAY") in main_window.play_btn.text()
 
     def test_step_aside_for_game(self, main_window):
         """Step aside hides the window."""
@@ -595,18 +667,7 @@ class TestSettingsTab:
         """Settings carries all four tabs, in order."""
         tabs = main_window.settings_page.findChild(QTabWidget)
         assert [tabs.tabText(i) for i in range(tabs.count())] == [
-            "General", "Versions", "Advanced", "Tools"]
-
-    def test_theme_toggle_in_settings(self, main_window):
-        """The General tab carries the light-theme switch, and flipping it
-        repaints the window rather than only writing the setting."""
-        labels = [row.layout().itemAt(0).widget().text()
-                  for row in main_window._switches]
-        assert "Light theme" in labels
-        theme_row = main_window._switches[labels.index("Light theme")]
-        with mock.patch.object(main_window, "apply_theme") as repaint:
-            theme_row.switch.setChecked(not theme_row.isChecked())
-        assert repaint.called
+            tr("General"), tr("Advanced"), tr("Tools"), tr("Network")]
 
 
 # ======================================================================
@@ -619,24 +680,24 @@ class TestAccountRow:
     def test_account_row_not_signed_in(self, main_window):
         """The pill starts on the signed-out wording, and the menu behind it
         offers Sign in for both accounts."""
-        assert main_window.acct_text.text() == "Sign in"
+        assert main_window.acct_text.text() == tr("Sign in")
         menu = main_window.accounts_menu
-        assert menu.online.status.text() == "Not signed in"
-        assert menu.online.button.text() == "Sign in"
-        assert menu.download.button.text() == "Sign in"
+        assert menu.online.status.text() == tr("Offline")
+        assert menu.online.button.text() == tr("Sign in")
+        assert menu.download.button.text() == tr("Sign in")
 
     def test_refresh_account_row_in(self, main_window):
         """Signed in online: the menu says so and offers the way back out."""
         main_window._refresh_account_row("in")
-        assert "Signed in" in main_window.accounts_menu.online.status.text()
-        assert main_window.accounts_menu.online.button.text() == "Sign out"
+        assert tr("Signed in") in main_window.accounts_menu.online.status.text()
+        assert main_window.accounts_menu.online.button.text() == tr("Sign out")
 
     def test_refresh_account_row_out(self, main_window):
         """And back again."""
         main_window._refresh_account_row("in")
         main_window._refresh_account_row("out")
-        assert main_window.accounts_menu.online.status.text() == "Not signed in"
-        assert main_window.acct_text.text() == "Sign in"
+        assert main_window.accounts_menu.online.status.text() == tr("Offline")
+        assert main_window.acct_text.text() == tr("Sign in")
 
 
 # ======================================================================
@@ -684,7 +745,7 @@ class TestStatusRow:
 
     def test_status_label_created(self, main_window):
         """The idle window says so."""
-        assert main_window.status_label.text() == "Ready to play."
+        assert main_window.status_label.text() == tr("Ready to play.")
 
     def test_progress_bar_hidden_initially(self, main_window):
         """Progress bar is hidden initially."""
@@ -706,7 +767,7 @@ class TestFullWorkflow:
     def test_init_to_play_button_ready(self, main_window):
         """The window comes up idle, on PLAY rather than KILL."""
         assert main_window.play_btn.isEnabled()
-        assert "PLAY" in main_window.play_btn.text()
+        assert tr("PLAY") in main_window.play_btn.text()
         assert main_window.ui_state["busy"] is False
 
     def test_settings_open_and_close(self, main_window):

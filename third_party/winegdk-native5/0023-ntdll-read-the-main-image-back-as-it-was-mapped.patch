@@ -1,0 +1,315 @@
+From: BedrockOnLinux contributors
+Subject: [PATCH] ntdll: read the main image back as it was mapped
+
+A Microsoft Store package keeps a title's executable encrypted at rest, and on
+Windows the package's file system decrypts it on every read.  Patches 0007 and
+0008 map the main image from the plaintext the launcher decrypts once, but the
+file under the executable's own name is still the ciphertext.  A title that
+checks itself therefore finds a file that is not its own, where Windows would
+have shown it the bytes it runs from:
+
+- opening the executable and reading it gives the ciphertext, so a checksum
+  over the file -- the "Anti-File Patching" check of a packer such as Themida
+  -- fails, and Minecraft Dungeons stops with "File corrupted!.  This
+  application has been manipulated" (#383);
+- GetMappedFileName() on the image fails with ERROR_FILE_INVALID and the
+  process image name is empty, because the section came from a nameless
+  handle (wine_server_fd_to_handle);
+- the size by name is the ciphertext's, padded to whole pages.
+
+The loader now opens the plaintext descriptor as a file object named after the
+executable, by its /proc/<pid>/fd entry, so the image and the process are named
+as on Windows; the nameless handle stays as the fallback.  It keeps that
+descriptor, and NtCreateFile gives a plain open of the executable's file for
+reading -- same inode, FILE_OPEN or FILE_OPEN_IF, read rights only, no
+directory or delete-on-close -- the plaintext instead.  A write, a delete, a
+metadata-only open and every other file still reach the disk.
+NtQueryFullAttributesFile reports the plaintext's size for that file.
+
+Nothing changes for a process whose main image was not mapped from
+WINE_DLL_FILE_MAP, nor when /proc cannot be reached: the open then falls back
+to the file on disk, as before.
+---
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 488de37b508..417887ab9b9 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -4582,6 +4582,127 @@ NTSTATUS open_unix_file( HANDLE *handle, const char *unix_name, ACCESS_MASK acce
+ }
+ 
+ 
++/* The main image when the loader mapped it from WINE_DLL_FILE_MAP: a
++ * descriptor of its plaintext, and the file on disk it stands for. */
++static int mapped_image_fd = -1;
++static dev_t mapped_image_dev;
++static ino_t mapped_image_ino;
++
++
++/******************************************************************************
++ *              open_fd_as_file
++ *
++ * Open the file a descriptor of this process refers to as an ordinary file
++ * object, named by attr. wine_server_fd_to_handle() gives a handle with no
++ * name, fixed sharing and synchronous I/O whatever was asked; opening the
++ * descriptor through the server by its /proc entry gives a file object like
++ * any other. Only for a file that exists: the disposition is FILE_OPEN.
++ */
++NTSTATUS open_fd_as_file( HANDLE *handle, int fd, ACCESS_MASK access, OBJECT_ATTRIBUTES *attr,
++                          ULONG sharing, ULONG options )
++{
++    struct stat want, got;
++    int unix_fd, needs_close;
++    char path[64];
++    unsigned int status;
++    BOOL same = FALSE;
++
++    *handle = 0;
++    if (fstat( fd, &want ) == -1) return errno_to_status( errno );
++    snprintf( path, sizeof(path), "/proc/%d/fd/%d", (int)getpid(), fd );
++    if ((status = open_unix_file( handle, path, access, attr, 0, sharing, FILE_OPEN, options, NULL, 0 )))
++        return status;
++    /* make sure the server reached this descriptor and nothing else */
++    if (!server_get_unix_fd( *handle, 0, &unix_fd, &needs_close, NULL, NULL ))
++    {
++        same = !fstat( unix_fd, &got ) && got.st_dev == want.st_dev && got.st_ino == want.st_ino;
++        if (needs_close) close( unix_fd );
++    }
++    if (same) return STATUS_SUCCESS;
++    NtClose( *handle );
++    *handle = 0;
++    return STATUS_OBJECT_NAME_NOT_FOUND;
++}
++
++
++/******************************************************************************
++ *              set_mapped_main_image
++ *
++ * Remember the plaintext of a main image the loader mapped from
++ * WINE_DLL_FILE_MAP, and the file on disk at unix_name it stands for.
++ *
++ * A Microsoft Store package keeps a title's executable encrypted at rest, and
++ * on Windows the package's file system decrypts it on every read: a title that
++ * reads itself back -- a checksum over its own file, as the anti-tamper check
++ * of a packer such as Themida does -- reads the very bytes it was mapped from.
++ * Here the launcher decrypts the executable once and the loader maps that copy,
++ * so the file under the executable's own name is still ciphertext, and a
++ * title checking itself finds a file that is not its own. With the image
++ * remembered, a plain open of that file for reading is given the plaintext
++ * instead; anything else still reaches the file on disk.
++ *
++ * Takes ownership of fd.
++ */
++void set_mapped_main_image( const char *unix_name, int fd )
++{
++    struct stat st;
++
++    if (mapped_image_fd == -1 && !stat( unix_name, &st ) && S_ISREG( st.st_mode ))
++    {
++        mapped_image_dev = st.st_dev;
++        mapped_image_ino = st.st_ino;
++        mapped_image_fd = fd;
++        TRACE( "%s is read back from fd %d\n", debugstr_a(unix_name), fd );
++        return;
++    }
++    close( fd );
++}
++
++
++static BOOL is_mapped_main_image( const struct stat *st )
++{
++    return mapped_image_fd != -1 && S_ISREG( st->st_mode ) &&
++           st->st_dev == mapped_image_dev && st->st_ino == mapped_image_ino;
++}
++
++
++/******************************************************************************
++ *              open_mapped_main_image
++ *
++ * Helper for NtCreateFile: give a caller that opens the mapped main image's
++ * file on disk for reading the plaintext the image was mapped from. Returns
++ * FALSE when the open is not one to redirect, and it then takes its usual
++ * path: a write, a delete, a metadata-only open or another file.
++ */
++static BOOL open_mapped_main_image( HANDLE *handle, const char *unix_name, ACCESS_MASK access,
++                                    OBJECT_ATTRIBUTES *attr, ULONG sharing, ULONG disposition,
++                                    ULONG options, unsigned int *status )
++{
++    static const ACCESS_MASK data_access = FILE_READ_DATA | FILE_EXECUTE |
++                                           GENERIC_READ | GENERIC_EXECUTE;
++    static const ACCESS_MASK read_access = data_access | FILE_READ_EA | FILE_READ_ATTRIBUTES |
++                                           READ_CONTROL | SYNCHRONIZE;
++    struct stat st;
++
++    if (mapped_image_fd == -1) return FALSE;
++    if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF) return FALSE;
++    if (options & (FILE_DIRECTORY_FILE | FILE_DELETE_ON_CLOSE)) return FALSE;
++    if (!(access & data_access) || (access & ~read_access)) return FALSE;
++    if (attr->RootDirectory || unix_name[0] != '/') return FALSE;
++    if (stat( unix_name, &st ) || !is_mapped_main_image( &st )) return FALSE;
++
++    *status = open_fd_as_file( handle, mapped_image_fd, access, attr, sharing, options );
++    if (*status == STATUS_OBJECT_NAME_NOT_FOUND || *status == STATUS_ACCESS_DENIED)
++    {
++        /* /proc out of reach: the file on disk, as before */
++        WARN( "cannot reopen the mapped main image (%x)\n", *status );
++        return FALSE;
++    }
++    TRACE( "%s: the plaintext of the mapped main image, %p\n", debugstr_a(unix_name), *handle );
++    return TRUE;
++}
++
++
+ /******************************************************************************
+  *              NtCreateFile   (NTDLL.@)
+  */
+@@ -4630,6 +4751,14 @@ NTSTATUS WINAPI NtCreateFile( HANDLE *handle, ACCESS_MASK access, OBJECT_ATTRIBU
+         status = STATUS_SUCCESS;
+     }
+ 
++    if (status == STATUS_SUCCESS && !created &&
++        open_mapped_main_image( handle, unix_name, access, &new_attr, sharing,
++                                disposition, options, &status ))
++    {
++        if (status == STATUS_SUCCESS) io->Information = FILE_OPENED;
++        goto done;
++    }
++
+     if (status == STATUS_SUCCESS)
+     {
+         name_hidden = is_hidden_file( unix_name );
+@@ -4830,7 +4959,18 @@ NTSTATUS WINAPI NtQueryFullAttributesFile( const OBJECT_ATTRIBUTES *attr,
+         else if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
+             status = STATUS_INVALID_INFO_CLASS;
+         else
++        {
++            struct stat plain;
++
++            /* the size of the executable, not of its ciphertext, which is
++             * padded to whole pages */
++            if (is_mapped_main_image( &st ) && !fstat( mapped_image_fd, &plain ))
++            {
++                st.st_size = plain.st_size;
++                st.st_blocks = plain.st_blocks;
++            }
+             fill_file_info( &st, attributes, info, FileNetworkOpenInformation );
++        }
+     }
+     else WARN( "%s not found (%x)\n", debugstr_us(attr->ObjectName), status );
+     free( unix_name );
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 0d3c66e0b81..d01b2366771 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1065,9 +1065,10 @@ static inline char *prepend_build_dir_path( char *ptr, const char *ext, const ch
+  *
+  * Map an image straight from a file descriptor listed in WINE_DLL_FILE_MAP,
+  * whose entries are "<fd>:<nt-name>" separated by '|'. Used for images that
+- * never exist on disk in loadable form.
++ * never exist on disk in loadable form. On success *image_fd is a descriptor
++ * of the plaintext the image was mapped from, for the caller to keep or close.
+  */
+-static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *mapping )
++static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *mapping, int *image_fd )
+ {
+     const char *value = getenv( "WINE_DLL_FILE_MAP" );
+     const char *entry, *sep, *end;
+@@ -1089,6 +1090,7 @@ static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *map
+ 
+     for (entry = value; *entry; entry = *end ? end + 1 : end)
+     {
++        OBJECT_ATTRIBUTES attr;
+         HANDLE handle;
+         LARGE_INTEGER size;
+         size_t len;
+@@ -1131,24 +1133,38 @@ static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *map
+             if (!path) return STATUS_NO_MEMORY;
+             memcpy( path, entry, sep - entry );
+             path[sep - entry] = 0;
+-            opened = open( path, O_RDONLY );
++            opened = open( path, O_RDONLY | O_CLOEXEC );
+             /* Drop the name as soon as it is open: from here the image is
+              * reachable only through this descriptor, exactly as an anonymous
+              * mapping would be, and nothing survives the process. */
+             if (opened != -1) unlink( path );
+             free( path );
+             if (opened == -1) return STATUS_NO_SUCH_FILE;
+-            fd = opened;
+         }
+-        status = wine_server_fd_to_handle( fd, GENERIC_READ | SYNCHRONIZE, 0, &handle );
+-        if (opened != -1) close( opened );
+-        if (status) return status;
++        else if ((opened = fcntl( fd, F_DUPFD_CLOEXEC, 0 )) == -1) return errno_to_status( errno );
++
++        /* Open it as a file object named after the executable rather than
++         * as a nameless handle, so that the image is named too: on Windows
++         * GetMappedFileName() on the image and the process image name both
++         * give the executable, and here both come from this file object. */
++        InitializeObjectAttributes( &attr, (UNICODE_STRING *)nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++        status = open_fd_as_file( &handle, opened, GENERIC_READ | SYNCHRONIZE, &attr,
++                                  FILE_SHARE_READ | FILE_SHARE_DELETE,
++                                  FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE );
++        if (status) status = wine_server_fd_to_handle( opened, GENERIC_READ | SYNCHRONIZE, 0, &handle );
++        if (status)
++        {
++            close( opened );
++            return status;
++        }
+ 
+         size.QuadPart = 0;
+         status = NtCreateSection( mapping, STANDARD_RIGHTS_REQUIRED | SECTION_QUERY |
+                                   SECTION_MAP_READ | SECTION_MAP_EXECUTE,
+                                   NULL, &size, PAGE_EXECUTE_READ, SEC_IMAGE, handle );
+         NtClose( handle );
++        if (status) close( opened );
++        else *image_fd = opened;
+         return status;
+     }
+     free( utf8_name );
+@@ -1455,11 +1471,12 @@ static NTSTATUS open_main_image( UNICODE_STRING *nt_name, void **module, SECTION
+     NTSTATUS status;
+     HANDLE mapping;
+     UNICODE_STRING true_nt_name;
++    int image_fd = -1;
+ 
+     if (loadorder == LO_DISABLED) NtTerminateProcess( GetCurrentProcess(), STATUS_DLL_NOT_FOUND );
+ 
+     InitializeObjectAttributes( &attr, nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+-    status = open_mapped_dll_file( nt_name, &mapping );
++    status = open_mapped_dll_file( nt_name, &mapping, &image_fd );
+     if (!status)
+     {
+         status = virtual_map_module( mapping, module, &size, info, 0, 0, machine );
+@@ -1469,6 +1486,19 @@ static NTSTATUS open_main_image( UNICODE_STRING *nt_name, void **module, SECTION
+             status = STATUS_SUCCESS;
+         }
+         NtClose( mapping );
++        /* The file on disk under this name is still the ciphertext: let the
++         * process read back what it was mapped from (see file.c). */
++        if (!status)
++        {
++            if (!get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ))
++            {
++                set_mapped_main_image( unix_name, image_fd );
++                image_fd = -1;
++            }
++            free( unix_name );
++            free( true_nt_name.Buffer );
++        }
++        if (image_fd != -1) close( image_fd );
+         return status;
+     }
+     if (status != STATUS_DLL_NOT_FOUND) return status;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index cc59faf3101..90b89615ac2 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -367,6 +367,9 @@ extern NTSTATUS get_nt_path( const WCHAR *name, UNICODE_STRING *nt_name );
+ extern NTSTATUS open_unix_file( HANDLE *handle, const char *unix_name, ACCESS_MASK access,
+                                 OBJECT_ATTRIBUTES *attr, ULONG attributes, ULONG sharing, ULONG disposition,
+                                 ULONG options, void *ea_buffer, ULONG ea_length );
++extern NTSTATUS open_fd_as_file( HANDLE *handle, int fd, ACCESS_MASK access, OBJECT_ATTRIBUTES *attr,
++                                 ULONG sharing, ULONG options );
++extern void set_mapped_main_image( const char *unix_name, int fd );
+ extern NTSTATUS get_device_info( int fd, struct _FILE_FS_DEVICE_INFORMATION *info );
+ extern void init_files(void);
+ extern void init_cpu_info(void);

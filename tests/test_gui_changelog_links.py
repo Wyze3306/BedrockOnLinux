@@ -59,10 +59,28 @@ class WebLinkTests(unittest.TestCase):
         self.assertNotIn("file:", out)
         self.assertIn('href="https://x.example/&quot;onclick=&quot;"', out)
 
+    def test_only_launcher_versions_are_listed(self):
+        with headless_window() as window:
+            out = window._render_launcher_changelog_html([
+                {"tag_name": "engine-wow64-archs-native28"},
+                {"tag_name": "nightly"},
+                {"tag_name": "files"},
+                {"tag_name": "vkd3d-3.0.1-nv-dgc-32d230b6254d"},
+                {"tag_name": "v3.0.0"},
+            ])
+            only_files = window._render_launcher_changelog_html(
+                [{"tag_name": "files"}])
+
+        self.assertIn("v3.0.0", out)
+        for tag in ("engine-", "nightly", "files", "vkd3d-"):
+            self.assertNotIn(tag, out)
+        self.assertIn("No releases found.", only_files)
+
 
 class ChangelogClickTests(unittest.TestCase):
     def test_the_views_do_not_open_links_themselves(self):
         with headless_window() as window:
+            _ = window.changelog_page   # the views build lazily
             for view in (window.game_changelog_view,
                          window.launcher_changelog_view):
                 with self.subTest(view=view):
@@ -75,7 +93,7 @@ class ChangelogClickTests(unittest.TestCase):
         with headless_window() as window, \
                 mock.patch.object(gui.QDesktopServices, "openUrl",
                                   return_value=True) as open_url:
-            view = window.game_changelog_view
+            view = window.changelog_page and window.game_changelog_view
             view.anchorClicked.emit(QUrl("file:///etc/passwd"))
             view.anchorClicked.emit(QUrl("steam://run/1"))
             self.assertEqual(open_url.call_count, 0)

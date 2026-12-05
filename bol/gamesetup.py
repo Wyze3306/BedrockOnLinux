@@ -4,24 +4,39 @@
 import re
 from pathlib import Path
 
-from . import hostarch
+from . import hostarch, selinux, uwp
+from . import prefix as prefix_mod
 from .auth import msa_signed_in
-from .config import LOGS
+from .config import DATA, LOGS
 from .deps import ensure_login_deps
-from .fixups import fix_curl_ssl, hide_signin_button, install_gdk_xbox_dlls
+from .fixups import (
+    fix_curl_ssl,
+    hide_signin_button,
+    install_ca_bundle,
+    install_gdk_xbox_dlls,
+)
 from .gameinput import install_gameinput
 from .config import GAMES
 from .games import (
     _auto_selection,
     _game_root,
+    edition_exe,
+    edition_for_dir,
+    import_uwp_build,
     install_game,
+    is_bedrock,
     list_versions,
+    selected_edition,
     prune_legacy_game_archives,
     use_game_dir,
+    uses_gameinput,
+    uses_xbox_live,
+    version_dir,
 )
 from .log import BolError, desktop_notify, info, ok, warn
 from .prefix import (
     active_prefix,
+    boot_failure_message,
     boot_prefix,
     ensure_umu,
     prefix_operation_lock,
@@ -39,6 +54,50 @@ def do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
             prefix_operation_lock("install or update BedrockOnLinux"):
         return _do_setup(game_dir, mc_edition, mc_version, proton_tag,
                          force, progress)
+
+
+def import_uwp_package(path, progress=None, replace=False):
+    """Install a UWP package file the player has (#387), with the shared
+    files held as setup holds them. The selected build is left as it is."""
+    arch_problem = hostarch.problem()
+    if arch_problem:
+        raise BolError(arch_problem)
+    with shared_assets_lock(
+            "import a Minecraft package", exclusive=True), \
+            prefix_operation_lock("import a Minecraft package"):
+        mkdirs()
+        return import_uwp_build(path, progress, replace=replace)
+
+
+def setup_or_join(edition, version, progress=None, busy=None):
+    """Prepare the build PLAY asked for, with other games possibly running.
+
+    With no other game, this is :func:`do_setup`. While other profiles play,
+    the shared game and engine files cannot be written, and do not need to
+    be when the build asked for is already complete on disk: it is selected
+    for this profile and the launch joins the running games, as a profile
+    started from the Profiles page or a shortcut does. A build that still
+    has to be downloaded waits until the other games are closed, and says
+    so.
+    """
+    from .prefix import shared_assets_busy
+    if not (busy or shared_assets_busy)():
+        return do_setup(mc_edition=edition, mc_version=version,
+                        progress=progress)
+    edition_id = (edition or {}).get("id")
+    folder = version_dir(edition_id, version) if edition_id and version \
+        else None
+    if folder is not None and _game_root(
+            folder, edition_exe(edition)) is not None:
+        info("Other games are running: starting the installed "
+             f"{version} beside them.")
+        return use_game_dir(folder)
+    name = (edition or {}).get("name") or "Minecraft"
+    raise BolError(
+        f"{name} {version or ''} is not installed yet, and installing it "
+        "needs the shared game files that the games already running are "
+        "using. Pick a version that is already installed to play it beside "
+        "them, or close the other games first.".replace("  ", " "))
 
 
 # Off unless asked for: a server that has not updated yet refuses a newer
@@ -86,6 +145,12 @@ def update_game_before_play(always=False, setup=None, versions=None):
     return newest
 
 
+def _build_root(folder):
+    """The complete build in ``folder``, for whichever title it holds."""
+    folder = Path(folder).expanduser()
+    return _game_root(folder, edition_exe(edition_for_dir(folder)))
+
+
 def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
               force=False, progress=None):
     # Everything setup downloads is x86-64; say so before the first of them
@@ -100,28 +165,51 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
     if mc_edition:
         use_game_dir(install_game(mc_edition, mc_version, progress,
                                   force=force))
-    elif game_dir and _game_root(Path(game_dir).expanduser()):
+    elif game_dir and _build_root(game_dir):
         use_game_dir(game_dir)
     cur = load_settings().get("game_dir")
-    if not cur or not _game_root(Path(cur)):
+    if not cur or not _build_root(cur):
         edition, version = _auto_selection(s)
         use_game_dir(install_game(edition, version, progress, force=force))
     gd = Path(load_settings()["game_dir"])
+    if uwp.is_uwp(edition_for_dir(gd)):
+        # A UWP build runs on wine-uwp, in a prefix of its own: the GDK
+        # engine, its prefix and every fixup below are another game's (#387).
+        uwp.prepare(progress)
+        ok("Setup complete — click PLAY. Minecraft signs in to Xbox Live "
+           "itself: its Sign In button opens Microsoft's sign-in in your "
+           "browser.")
+        return
+    # The DLLs the game folder gets are Bedrock's own fixes -- its XCurl and
+    # libHttpClient, its sign-in button. Another title keeps what it shipped
+    # with: those replacements were never tried on it, and Minecraft
+    # Education has neither XCurl nor Xbox Live to fix (#351).
+    bedrock = is_bedrock(edition_for_dir(gd))
+    xbox_live = uses_xbox_live(gd)
     if load_settings().get("proton_source") == "winegdk":
         ensure_winegdk(force, progress)
-        install_gdk_xbox_dlls(gd)
+        if bedrock:
+            install_gdk_xbox_dlls(gd)
     else:
         ensure_proton(proton_tag, force, progress)
     ensure_umu(force)
-    fix_curl_ssl(gd)
+    if bedrock:
+        fix_curl_ssl(gd)
+    elif xbox_live:
+        install_ca_bundle(gd)
     if not boot_prefix():
-        raise BolError(
-            "Could not initialise the Wine prefix, so setup stopped before "
-            "installing GameInput. Check "
-            f"{LOGS / 'native-login.log'} and re-run 'Install / Update'."
-        )
-    install_gameinput(active_prefix(), gd)
-    hide_signin_button(gd)
+        exc = BolError(boot_failure_message(
+            "setup stopped before installing GameInput"))
+        exc.player_fixable = prefix_mod.LAST_BOOT_FIXABLE
+        raise exc
+    if uses_gameinput(gd):
+        install_gameinput(active_prefix(), gd)
+    if not xbox_live:
+        ok("Setup complete — click PLAY, then sign in to Minecraft Education "
+           "with your school or work account.")
+        return
+    if bedrock:
+        hide_signin_button(gd)
     # Not "sign in in-game": that button reaches a sign-in the engine does
     # not implement, and telling people to use it is how #227/#228 were
     # filed. The account is linked here, and PLAY carries it into the
@@ -162,8 +250,8 @@ _LICENCE_UNREACHABLE = (
     r"Microsoft session was refused again after signing it in afresh: )"
     r"[^\n]*"
     r"(?:dns error|failed to lookup address|ConnectError|Connect,|"
-    r"timed out|Connection refused|Network is unreachable|"
-    r"error sending request)")
+    r"timed out|Connection refused|Connection reset|Network is unreachable|"
+    r"tls handshake|UnexpectedEof|error sending request)")
 
 
 # The licence request is signed with two Microsoft sessions the Store sign-in
@@ -338,8 +426,21 @@ _DIAG_RULES = [
 ]
 
 
-def diagnose():
-    """Scan game logs and surface a likely cause."""
+# The launcher's own lines at the top of minecraft.log (bol.launch): what it
+# knew before the game started, for whoever reads a log a player attached.
+# They are not the game's output, so diagnose() does not read them: a
+# sentence explaining a refused sign-in must not come back as a cause of its
+# own.
+GAME_LOG_TAG = "[BedrockOnLinux]"
+_GAME_LOG_TAG_LINES = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + r" .*$")
+
+
+def diagnose(quiet=False):
+    """Scan game logs and surface a likely cause.
+
+    ``quiet`` returns the causes without printing them, for a problem report
+    (bol.report) that carries them rather than shows them.
+    """
     blobs = []
     for p in (LOGS / "proton.log", LOGS / "minecraft.log",
               LOGS / "winegdk-build.log"):
@@ -359,7 +460,8 @@ def diagnose():
                         stream.seek(-edge, 2)
                         raw += b"\n[... log middle omitted ...]\n"
                         raw += stream.read(edge)
-                blobs.append(raw.decode("utf-8", "ignore"))
+                blobs.append(_GAME_LOG_TAG_LINES.sub(
+                    "", raw.decode("utf-8", "ignore")))
             except Exception:
                 pass
     text = "\n".join(blobs)
@@ -433,6 +535,31 @@ def diagnose():
                     "DXVK and vkd3d-proton are dropped. Minecraft renders "
                     "exclusively through D3D12, so expect visual artifacts "
                     "and no ray tracing.")
+    # Proton's first process dies on SELinux's execmod rule without a line
+    # in any log (#380), so this is checked on the system, not the log: always
+    # when the boolean is known to be off, and on an openSUSE Flatpak, which
+    # cannot read it, when nothing else explains the failure.
+    #
+    # Once Wine has run, the log can say it outright: Wine relocates a DLL
+    # with text relocations in place and then cannot make it executable
+    # again ("noexec filesystem?"). That is how GameInput's redistributable
+    # failed on a Tumbleweed Flatpak and the game kept asking to install a
+    # component it already had (#388).
+    refused_exec = re.search(
+        r"failed to set \w+ protection on .* section \S+, noexec filesystem",
+        text)
+    selinux_problem = selinux.problem(failed=bool(refused_exec))
+    if selinux_problem and (
+            not hits or refused_exec
+            or selinux.execmod_state() == selinux.DENIED):
+        hits.insert(0, selinux_problem)
+    elif refused_exec:
+        hits.insert(0, "Wine could not make a Windows library executable "
+                       "(\"noexec filesystem?\" in the log): the launcher's "
+                       f"data folder ({DATA}) is on a file system mounted "
+                       "noexec. Move it to one that allows programs to run, "
+                       "with Settings ▸ Advanced ▸ Storage, or remount it without "
+                       "noexec.")
     # Check the field itself, not the log: an override that breaks the launch
     # can leave nothing in the log to match on, which is how issue #134 ended
     # in three full reinstalls.
@@ -444,11 +571,21 @@ def diagnose():
                     "PROTON_USE_WINED3D forces the legacy renderer, which "
                     "Minecraft's menu can crash on. Use the Renderer setting "
                     "instead." % ", ".join(overrides))
-    if not msa_signed_in():
-        hits.append("No Microsoft account linked — the game runs, but in "
-                    "offline mode: single-player worlds and LAN play only. "
-                    "Click 'Sign in' before PLAY for Realms, servers, the "
-                    "Marketplace and Xbox friends.")
+    played = selected_edition(load_settings())
+    # Minecraft Education signs in with a school or work account of its own:
+    # no Xbox account to miss (#351).
+    if not msa_signed_in() and (played or {}).get("xbox_live", True):
+        if is_bedrock(played):
+            hits.append("No Microsoft account linked — the game runs, but in "
+                        "offline mode: single-player worlds and LAN play "
+                        "only. Click 'Sign in' before PLAY for Realms, "
+                        "servers, the Marketplace and Xbox friends.")
+        else:
+            hits.append(f"No Microsoft account linked — {played['name']} "
+                        "cannot sign in to Xbox Live. Click 'Sign in' "
+                        "before PLAY.")
+    if quiet:
+        return hits
     if hits:
         warn("Likely cause:")
         for h in dict.fromkeys(hits):

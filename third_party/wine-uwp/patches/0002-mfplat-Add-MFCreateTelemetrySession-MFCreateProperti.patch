@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sat, 5 Dec 2026 19:20:22 +0100
+Subject: [PATCH 2/3] mfplat: Add MFCreateTelemetrySession,
+ MFCreatePropertiesFromMediaType and MFCreateMediaTypeFromProperties stubs.
+
+Windows.Media.Audio.dll (AudioGraph) delay-loads them from mfplat. Minecraft
+for Windows' narrator builds an AudioGraph at start-up, which calls
+MFCreateTelemetrySession at once: a missing export was a delay-load
+failure that ended the game (every UWP release up to 1.20). AudioGraph
+checks the session it gets back for NULL, so answering E_NOTIMPL with no
+session is enough. The other two are only reached when encoding.
+---
+ dlls/mfplat/main.c      | 33 +++++++++++++++++++++++++++++++++
+ dlls/mfplat/mfplat.spec |  3 +++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/dlls/mfplat/main.c b/dlls/mfplat/main.c
+index 3172fab..d9c3820 100644
+--- a/dlls/mfplat/main.c
++++ b/dlls/mfplat/main.c
+@@ -9988,3 +9988,36 @@ HRESULT WINAPI MFDeserializeAttributesFromStream(IMFAttributes *attr, DWORD opti
+     FIXME("%p %lx %p: stub!\n", attr, options, stream);
+     return E_NOTIMPL;
+ }
++
++/***********************************************************************
++ *      MFCreateTelemetrySession (mfplat.@)
++ *
++ * Undocumented. Windows.Media.Audio.dll (AudioGraph, which Minecraft for Windows' narrator uses) calls it as it
++ * creates a graph, ignores the result and checks the session it returns for NULL, so having none is fine.
++ */
++HRESULT WINAPI MFCreateTelemetrySession(void *arg1, void *arg2, IUnknown **session)
++{
++    FIXME("%p, %p, %p: stub!\n", arg1, arg2, session);
++    if (session) *session = NULL;
++    return E_NOTIMPL;
++}
++
++/***********************************************************************
++ *      MFCreatePropertiesFromMediaType (mfplat.@)
++ */
++HRESULT WINAPI MFCreatePropertiesFromMediaType(IMFMediaType *media_type, REFIID riid, void **obj)
++{
++    FIXME("%p, %s, %p: stub!\n", media_type, debugstr_guid(riid), obj);
++    if (obj) *obj = NULL;
++    return E_NOTIMPL;
++}
++
++/***********************************************************************
++ *      MFCreateMediaTypeFromProperties (mfplat.@)
++ */
++HRESULT WINAPI MFCreateMediaTypeFromProperties(IUnknown *properties, IMFMediaType **media_type)
++{
++    FIXME("%p, %p: stub!\n", properties, media_type);
++    if (media_type) *media_type = NULL;
++    return E_NOTIMPL;
++}
+diff --git a/dlls/mfplat/mfplat.spec b/dlls/mfplat/mfplat.spec
+index 8198028..184931e 100644
+--- a/dlls/mfplat/mfplat.spec
++++ b/dlls/mfplat/mfplat.spec
+@@ -60,11 +60,13 @@
+ @ stub MFCreateMediaBufferWrapper
+ @ stdcall MFCreateMediaEvent(long ptr long ptr ptr)
+ @ stdcall MFCreateMediaType(ptr)
++@ stdcall MFCreateMediaTypeFromProperties(ptr ptr)
+ @ stdcall MFCreateMediaTypeFromRepresentation(int128 ptr ptr)
+ @ stdcall MFCreateMemoryBuffer(long ptr)
+ @ stub MFCreateMemoryStream
+ @ stdcall MFCreatePathFromURL(wstr ptr)
+ @ stdcall MFCreatePresentationDescriptor(long ptr ptr)
++@ stdcall MFCreatePropertiesFromMediaType(ptr ptr ptr)
+ @ stdcall MFCreateSample(ptr)
+ @ stub MFCreateSocket
+ @ stub MFCreateSocketListener
+@@ -72,6 +74,7 @@
+ @ stdcall MFCreateStreamDescriptor(long long ptr ptr)
+ @ stdcall MFCreateSystemTimeSource(ptr)
+ @ stub MFCreateSystemUnderlyingClock
++@ stdcall MFCreateTelemetrySession(ptr ptr ptr)
+ @ stdcall MFCreateTempFile(long long long ptr)
+ @ stdcall MFCreateTrackedSample(ptr)
+ @ stdcall MFCreateTransformActivate(ptr)

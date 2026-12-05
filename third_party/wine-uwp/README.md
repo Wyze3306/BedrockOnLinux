@@ -1,0 +1,73 @@
+# wine-uwp: the runtime of the UWP builds
+
+Upstream: https://github.com/designgears/wine-uwp (LGPL-2.1-or-later)
+Pinned commit: `a55a17f354506a36e3f6d0d516def865e894c495` (tag `v2026.11.17`)
+
+`bol.uwp` runs the UWP releases of Minecraft for Windows (0.13 to 1.21.51)
+on wine-uwp: Wine 11.20 with Windows' UWP app model. Upstream's own release
+starts 1.21.51 but none of the builds before it. The patches here are what
+those builds need, found by starting them (1.2.10, 1.10.7, 1.16.2):
+
+| Patch | What stopped the game |
+|---|---|
+| `0001` kernel32: forward `ResolveDelayLoadsFromDll` | 1.16 and later call it from kernel32 at start-up (MSVC's `__HrLoadAllImportsForDll` on `fmod_X64.dll`). kernelbase has it, kernel32 did not export it: the game ended before its window opened. |
+| `0002` mfplat: `MFCreateTelemetrySession` and two more stubs | The narrator builds an AudioGraph at start-up, and Windows' `Windows.Media.Audio.dll` delay-loads `MFCreateTelemetrySession` from mfplat. The missing export ended every build up to 1.20 (exception `0x505`). AudioGraph checks the session for NULL, so E_NOTIMPL with none is enough. |
+| `0003` windows.services.store: `GetCustomerPurchaseIdAsync`, `GetCustomerCollectionsIdAsync` | Asked once the account is signed in (StoreContext slots 9 and 10). An E_NOTIMPL was an unobserved task exception (`0x80000003` after `_ExceptionHolder::ReportUnhandledError`) a few seconds after the title screen. They now complete with an empty string. |
+
+The patches apply to Wine's tree after wine-uwp's `wine/` files are copied
+over it (`wine/FILES`), so paths are Wine's (`dlls/kernel32/...`).
+
+## Building
+
+`scripts/build-wine-uwp.sh WORKDIR` does what wine-uwp's
+`.github/workflows/release.yml` does at the pinned commit: the Wine release
+that workflow names (checked against its SHA-256), the `wine/FILES` overlay,
+these patches, `autoreconf -f`, a WoW64 build (`--enable-archs=i386,x86_64`),
+then `packaging/build-dist.sh`. `.github/workflows/build-wine-uwp.yml` runs it
+on ubuntu-24.04, where the glibc 2.38 floor `bol.uwp` checks for comes from.
+
+The archive is named `wine-uwp-<rev>-<sha12>-x86_64.tar.xz`: `<rev>` is the
+upstream tag plus `-p<n>` for the n patches, `<sha12>` the start of its own
+SHA-256, since a Wine build is not byte-reproducible. The patched source goes
+beside it as `wine-uwp-src-<rev>-<sha12>.tar.xz`.
+
+## Pinning a build
+
+1. `gh workflow run build-wine-uwp.yml --ref <branch> -f publish=true`
+   publishes both archives in the file store (`files` release).
+2. Pin what the run prints in `bol/config.py`: `WINE_UWP_TAG`, the URL of
+   `WINE_UWP_ASSET` in the store, `WINE_UWP_SHA256`.
+
+A new runtime keeps the prefix: `before_launch` runs wine-uwp's
+`install-overrides.sh`, and the runtime folder is named after `WINE_UWP_TAG`,
+so the previous one is removed once the new one is unpacked.
+
+## Direct3D 11 builds
+
+wine-uwp's Minecraft profile sets `dxgi=n;d3d11=n` for every build, but its
+installer links DXVK beside the executable only when the executable names
+`d3d12.dll`, which only 1.21.51 does. `bol.uwp.link_d3d_runtime` links
+DXVK's `dxgi.dll` and `d3d11.dll` beside a build that names `d3d11.dll`
+before each start, for builds installed before and after.
+
+## Shaders compiled at start
+
+The builds before RenderDragon (1.16.100 and older) compile the HLSL in
+`data/shaders/hlsl` when they start, through D3DCompiler_47. Wine's compiles
+them to nothing the game draws with: 1.16.2's title screen stayed black while
+DXVK's frame counter showed 144 frames a second. Microsoft's D3DCompiler_47
+draws it. wine-uwp's harvest list does not name it, so
+`bol.uwp.ensure_d3dcompiler` reads `Windows/System32/D3DCompiler_47.dll` out
+of the same evaluation image (about 15 MB, into `ext/windows-extra`), and
+`link_d3d_runtime` links it beside such a build and writes
+`WINEDLLOVERRIDES+=d3dcompiler_47=n` into the build's `local.env`.
+wineuwp-launch reads `local.env` last; with `--defaults` it reads the
+runtime's profile instead of the build's `profile.env`, so a line added to
+the latter does nothing.
+
+## Not solved yet
+
+- 1.10.7 runs and presents frames, but its CoreWindow is never shown: DXVK's
+  surface sits under a 1x1 window and no top-level window appears.
+- 1.2.10 reads `[this+0x28]+0x40` with the pointer still NULL in the game's
+  own loop on the view thread (0x1408E1A3E), before DXVK's first present.

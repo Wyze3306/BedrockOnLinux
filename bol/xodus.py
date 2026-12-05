@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import webview
+from . import hostarch, webview
 from .archive import safe_extract_tar
 from .config import (
     APP,
@@ -42,16 +42,23 @@ from .config import (
     LEGACY_XODUS_KEYRING,
     LOGS,
     MC_PRODUCTS,
-    WINEGDK_PREBUILT_REPO,
     XODUS_ARCHIVE_SHA256,
+    XODUS_ARM64_ARCHIVE_SHA256,
     XODUS_BIN,
     XODUS_DIR,
     XODUS_HOME,
     XODUS_KEYRING,
     XODUS_REV,
 )
-from .log import BolError, info, ok, warn
-from .util import _fetch_with_fallback, asset_url, download, gh_releases
+from .log import BolError, Cancelled, fixable, info, ok, warn
+from .util import (
+    AssetMissing,
+    _fetch_with_fallback,
+    download,
+    download_first,
+    files_url,
+    release_asset_url,
+)
 
 
 class XodusError(BolError):
@@ -64,6 +71,8 @@ class NotSignedIn(XodusError):
 
 class NotOwned(XodusError):
     """The linked account does not own the requested edition."""
+
+    player_fixable = True
 
 
 class LoginCancelled(XodusError):
@@ -99,10 +108,16 @@ _NO_CREDENTIALS = re.compile(
 _SESSION_REFUSED = re.compile(
     r"Exchange token supports only singular token[^\n]*Fault|"
     r"Microsoft session was refused again after signing it in afresh", re.I)
-# A second attempt that got no answer at all is the network's, not a refusal.
+# A failure that got no answer at all is the network's, not a refusal or an
+# expired token. Keep TLS/EOF/timeout/reset errors here so transient proxy or
+# network drops never trigger a false NotSignedIn / re-login prompt. Not
+# "reqwest::Error" alone: reqwest names an HTTP refusal that way too
+# ("reqwest::Error { kind: Status(401) ..."), and that one is an answer.
 _NO_NETWORK = re.compile(
     r"Error making a request|error sending request|dns error|"
-    r"failed to lookup address|Connection refused|Network is unreachable",
+    r"failed to lookup address|Connection refused|Connection reset|"
+    r"Network is unreachable|tls handshake|UnexpectedEof|"
+    r"timed out|ConnectError|Connect,",
     re.I)
 _SESSION_REFUSED_MESSAGE = (
     "Microsoft no longer accepts this computer's Microsoft Store session, "
@@ -218,6 +233,11 @@ _LOADER_ERROR = re.compile(
 _WARNED = {}
 
 
+# The one "version" of a title the Store alone serves: the build it serves
+# today. Its folder is games/<edition>/current/, updated in place.
+STORE_BUILD = "current"
+
+
 def edition(edition_id):
     """The MC_PRODUCTS entry for an edition id, or None."""
     return next((e for e in MC_PRODUCTS if e["id"] == edition_id), None)
@@ -272,6 +292,12 @@ def version_catalogue(edition_id, ignore_cache=False):
     entry = edition(edition_id)
     if entry is None:
         return []
+    if entry.get("catalogue") == "store":
+        # No index knows these titles, and none is needed: the Store serves
+        # one build, GetBasePackage names it, and `xodus-cli streaming
+        # <product-id>` downloads it -- or the delta to it, over the build
+        # already in the folder. So there is one entry, the product itself.
+        return [{"version": STORE_BUILD, "urls": [entry["product"]]}]
     try:
         payload = _fetch_with_fallback(
             "gdk-links.json", GDK_LINKS_URL,
@@ -305,18 +331,75 @@ def cli_available():
     return XODUS_BIN.is_file() and os.access(XODUS_BIN, os.X_OK)
 
 
+# The aarch64 build of the same revision (#250): released under its own tag,
+# xodus-<rev>-aarch64, as xodus-cli-<rev>-aarch64.tar.gz.
+ARM64_SUFFIX = "-aarch64"
+
+
+def _release_urls(rev, asset):
+    """Where `asset` of xodus build `rev` is served: the launcher's file
+    store, else the release of its own builds had before the store."""
+    return (files_url(asset), release_asset_url(f"xodus-{rev}", asset))
+
+
+def _arm64_build():
+    """(marker, sha256, urls, asset) of the native aarch64 xodus-cli, or None
+    where it is not used (bol.hostarch.native_helpers).
+
+    The data feed names x86-64 builds only, so an ARM computer keeps to the
+    pinned one; the marker carries the suffix, so an x86-64 xodus-cli an
+    earlier launcher installed here is replaced by the native one.
+    """
+    if not hostarch.native_helpers():
+        return None
+    asset = f"xodus-cli-{XODUS_REV}{ARM64_SUFFIX}.tar.gz"
+    return (XODUS_REV + ARM64_SUFFIX, XODUS_ARM64_ARCHIVE_SHA256,
+            _release_urls(XODUS_REV + ARM64_SUFFIX, asset), asset)
+
+
+def effective_rev():
+    """The downloader revision in force: the data feed's, else the pinned."""
+    if _arm64_build():
+        return XODUS_REV
+    from . import feed
+    return feed.resolve("xodus", XODUS_REV, XODUS_ARCHIVE_SHA256)[0]
+
+
 def ensure_cli():
     """Fetch + unpack the pinned xodus-cli into XODUS_DIR on first use.
 
     Mirrors fixups.ensure_openssl_xcurl_set(), except that a failure here is
     fatal: without xodus-cli there is no way to install the game at all.
+
+    The signed data feed (bol.feed) may name a newer build than the one this
+    launcher was released with. It is tried first and never trusted further
+    than its SHA-256; when it cannot be installed the embedded pin is, so a
+    feed can add a fix but cannot take the downloader away.
     """
+    arm64 = _arm64_build()
+    if arm64:
+        marker, sha256, urls, asset = arm64
+        return _ensure_cli(marker, sha256, urls, asset=asset)
+    from . import feed
+    rev, sha256, url = feed.resolve("xodus", XODUS_REV, XODUS_ARCHIVE_SHA256)
+    if rev != XODUS_REV:
+        try:
+            return _ensure_cli(rev, sha256, (url,) if url else None,
+                               attempts=2)
+        except BolError as exc:
+            warn(f"The updated Minecraft downloader ({rev}) could not be "
+                 f"installed ({exc}); using the one this launcher shipped "
+                 "with.")
+    return _ensure_cli(XODUS_REV, XODUS_ARCHIVE_SHA256, None)
+
+
+def _ensure_cli(rev, pinned_sha256, urls, attempts=5, asset=None):
     marker = XODUS_DIR / ".rev"
     if cli_available() and marker.exists() and \
-            marker.read_text().strip() == XODUS_REV:
+            marker.read_text().strip() == rev:
         return XODUS_BIN
 
-    asset = f"xodus-cli-{XODUS_REV}.tar.gz"
+    asset = asset or f"xodus-cli-{rev}.tar.gz"
     # Unreleased candidates carry the reviewed asset beside the launcher, like
     # the engine archive, so local testing needs nothing published.
     anchors = []
@@ -332,28 +415,19 @@ def ensure_cli():
     local_archive = tar is not None
 
     if not local_archive:
-        try:
-            # Every release, as for the OpenSSL XCurl set (bol.fixups).
-            rels = gh_releases(WINEGDK_PREBUILT_REPO, fetch_all=True)
-        except Exception as exc:
-            raise XodusError(
-                f"Could not look up the Xodus downloader ({exc}). Check the "
-                "network connection and try again."
-            ) from exc
-        url = None
-        for rel in rels or []:
-            url, _name, _ = asset_url(rel, lambda n: n == asset)
-            if url:
-                break
-        if not url:
-            raise XodusError(
-                f"The Xodus downloader '{asset}' has not been published yet.")
         tar = CACHE / asset
         if not tar.is_file():
             info("Downloading the Minecraft downloader (one-time) …")
-            download(url, tar, "Xodus downloader")
+            try:
+                download_first(urls or _release_urls(rev, asset), tar,
+                               "Xodus downloader", attempts=attempts,
+                               fetch=download, missing_ok=True)
+            except AssetMissing as exc:
+                raise XodusError(
+                    f"The Xodus downloader '{asset}' has not been published "
+                    "yet.") from exc
 
-    expected = XODUS_ARCHIVE_SHA256.strip().lower()
+    expected = pinned_sha256.strip().lower()
     if not expected:
         raise XodusError(
             "XODUS_ARCHIVE_SHA256 is unset, so the Xodus downloader cannot be "
@@ -391,11 +465,11 @@ def ensure_cli():
                     tmp.replace(target)
                 finally:
                     tmp.unlink(missing_ok=True)
-        marker.write_text(XODUS_REV + "\n", encoding="utf-8")
+        marker.write_text(rev + "\n", encoding="utf-8")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
-    ok(f"Minecraft downloader ready (xodus {XODUS_REV})")
+    ok(f"Minecraft downloader ready (xodus {rev})")
     return XODUS_BIN
 
 
@@ -717,6 +791,7 @@ def login(on_line=None):
     if code == 0 and signed_in():
         _record_login_output(tail, "linked")
         ok("Microsoft account linked for the Minecraft download.")
+        _link_xbox_live_from_store()
         return True
     _record_login_output(tail, f"not linked (exit {code})")
     if _LOGIN_ABANDONED.search(output):
@@ -725,10 +800,41 @@ def login(on_line=None):
             "linked. Open it again and finish signing in with the account "
             "that owns Minecraft.")
     raise XodusError(
-        _loader_failure(output) or
-        "Microsoft sign-in for the Minecraft download did not complete"
-        + (f": {tail[-1]}" if tail else ".")
+        _format_login_failure(
+            "Microsoft sign-in for the Minecraft download did not complete",
+            output, tail, log_path=LOGIN_LOG)
     )
+
+
+def _link_xbox_live_from_store():
+    """Link Xbox Live to the account just signed in for the download.
+
+    The first sign-in links both, so a new player signs in once (#386);
+    an Xbox Live account already linked is left alone. Best effort: the
+    download is what this sign-in was for, and it is done.
+    """
+    from . import auth
+    try:
+        if auth.msa_signed_in():
+            return False
+        if not auth._copy_xodus_keyring(XODUS_HOME, auth.XBL_XODUS_HOME):
+            return False
+        epoch = auth._account_cache_epoch(auth.DATA / "winegdk-preauth")
+        tickets, error = auth._xodus_xbl_tickets()
+        if error or not tickets:
+            warn(f"Xbox Live was not linked to this account ({error}); "
+                 "use 'Sign in' to link it.")
+            return False
+        return auth.msa_save_for_account_epoch({
+            "refresh_token": auth.XODUS_XBL_TOKEN,
+            "access_token": tickets["user_token"],
+            "device_rps": tickets["device_rps"],
+            "obtained": int(time.time()),
+        }, epoch)
+    except Exception as exc:  # noqa: BLE001 - the download sign-in is done
+        warn(f"Xbox Live was not linked to this account ({exc}); use "
+             "'Sign in' to link it.")
+        return False
 
 
 def logout(device=False):
@@ -789,16 +895,16 @@ def _xdg_dirs(base=None):
     }
 
 
-def webview_state_dirs():
+def webview_state_dirs(base=None):
     """Where the sign-in window keeps its cache and its page storage.
 
     WebKitGTK names them after the program, which is why they are xodus-cli's
     and not the launcher's.
     """
-    return [parent / "xodus-cli" for parent in _xdg_dirs().values()]
+    return [parent / "xodus-cli" for parent in _xdg_dirs(base).values()]
 
 
-def reset_webview_state():
+def reset_webview_state(base=None):
     """Throw away what the sign-in page left behind last time.
 
     None of it is the account -- the tokens are in the keyring, and this is
@@ -809,7 +915,7 @@ def reset_webview_state():
     from nothing costs one page load and takes that failure off the table.
     """
     cleared = False
-    for path in webview_state_dirs():
+    for path in webview_state_dirs(base):
         try:
             shutil.rmtree(path)
         except FileNotFoundError:
@@ -822,12 +928,16 @@ def reset_webview_state():
     return cleared
 
 
-def _env(binary=None):
+def _env(binary=None, base=None):
     """The environment xodus-cli runs in.
 
     xodus-cli cannot start at all without WebKitGTK -- the login webview is
     linked into every subcommand -- so hosts that ship none get the bundled
     runtime added here rather than at the sign-in alone.
+
+    ``base`` is the Xodus home to run it in, home() unless given: the Xbox
+    Live sign-in keeps a keyring of its own (bol.auth), and needs everything
+    else here just the same.
     """
     env = os.environ.copy()
     # xodus-cli always turns on reqwest's connection_verbose, so at trace
@@ -841,8 +951,12 @@ def _env(binary=None):
         env["XODUS_LOG"] = level
     # Xodus writes its file keyring under $HOME, so $HOME is what decides
     # whether the sign-in outlives the window it was made in: see home().
-    base = home()
-    _protect_keyring()
+    if base is None:
+        base = home()
+        _protect_keyring()
+    else:
+        base = Path(base)
+        _protect_keyring(base / ".xodus-keyring.ron")
     env["HOME"] = str(base)
     for name, path in _xdg_dirs(base).items():
         env[name] = str(path)
@@ -863,7 +977,7 @@ def _xodus_log_level(value):
     return re.sub(r"\btrace\b", "debug", value, flags=re.IGNORECASE)
 
 
-def _protect_keyring():
+def _protect_keyring(keyring=None):
     """Make the keyring 0600 if it is readable by anyone else.
 
     Xodus writes it with a plain fs::write, so a keyring made by a launcher
@@ -872,17 +986,18 @@ def _protect_keyring():
     of a file it overwrites, so tightening it once holds for later rewrites.
     The file is not created when missing: Xodus fails to parse an empty one.
     """
+    keyring = XODUS_KEYRING if keyring is None else Path(keyring)
     try:
-        mode = XODUS_KEYRING.stat().st_mode
+        mode = keyring.stat().st_mode
     except OSError:
         return
     if mode & 0o077:
         try:
-            os.chmod(XODUS_KEYRING, 0o600)
+            os.chmod(keyring, 0o600)
         except OSError as exc:
             if not _WARNED.get("keyring-mode"):
                 _WARNED["keyring-mode"] = True
-                warn(f"Could not make {XODUS_KEYRING} private ({exc}).")
+                warn(f"Could not make {keyring} private ({exc}).")
 
 
 # ---------------------------------------------------------------- install
@@ -902,21 +1017,83 @@ def _bytes(value, unit):
         return 0
 
 
-def game_root(dest):
+BEDROCK_EXE = "Minecraft.Windows.exe"
+_MANIFESTS = ("appxmanifest.xml", "AppxManifest.xml")
+_GAME_CONFIGS = ("MicrosoftGame.config", "microsoftgame.config")
+# <Executable Name="Minecraft.Windows.exe" Id="Game" .../> in MicrosoftGame
+# .config, the file every GDK package carries and the one the Gaming Services
+# read to start a title. Attribute order is not fixed.
+_EXECUTABLE = re.compile(r"<Executable\b[^>]*?\bName\s*=\s*\"([^\"]+)\"",
+                         re.I | re.S)
+_APPX_EXECUTABLE = re.compile(
+    r"<Application\b[^>]*?\bExecutable\s*=\s*\"([^\"]+)\"", re.I | re.S)
+
+
+def declared_executable(folder):
+    """The executable a package says it starts, relative to ``folder``.
+
+    MicrosoftGame.config first, which is what a GDK title is started from,
+    then the Appx manifest's <Application Executable=...>. Returned with
+    forward slashes, or None when neither file names one. A Bedrock build
+    always says Minecraft.Windows.exe; the point of reading it is the titles
+    whose executable nothing else here can know in advance.
+    """
+    folder = Path(folder)
+    for names, pattern in ((_GAME_CONFIGS, _EXECUTABLE),
+                           (_MANIFESTS, _APPX_EXECUTABLE)):
+        for name in names:
+            try:
+                text = (folder / name).read_text(encoding="utf-8",
+                                                 errors="ignore")
+            except OSError:
+                continue
+            match = pattern.search(text)
+            if match:
+                relative = match.group(1).strip().replace("\\", "/")
+                relative = relative.lstrip("/")
+                if relative and ".." not in relative.split("/"):
+                    return relative
+    return None
+
+
+def game_root(dest, exe=BEDROCK_EXE):
     """Folder of a complete build under ``dest``, else None.
 
     This is the shape ``xodus-cli streaming`` leaves behind, so it lives here
     rather than in the caller: a bare exe with no manifest beside it is a
     truncated install, not a build.
+
+    ``exe`` is the executable that marks a build -- Minecraft.Windows.exe for
+    Bedrock. None means the one the package declares (declared_executable),
+    for a title whose executable is only known from its own files: then the
+    folder holding the manifest is the build, provided what it declares is
+    really there.
     """
     dest = Path(dest)
     if not dest.exists():
         return None
-    for exe in dest.rglob("Minecraft.Windows.exe"):
-        if any((exe.parent / m).exists()
-               for m in ("appxmanifest.xml", "AppxManifest.xml")):
-            return exe.parent
+    if exe is None:
+        for manifest in sorted(
+                (path for name in _MANIFESTS for path in dest.rglob(name)),
+                key=lambda path: len(path.parts)):
+            folder = manifest.parent
+            declared = declared_executable(folder)
+            if declared and (folder / declared).is_file():
+                return folder
+        return None
+    for found in dest.rglob(exe):
+        if any((found.parent / m).exists() for m in _MANIFESTS):
+            return found.parent
     return None
+
+
+def game_executable(game_dir, exe=BEDROCK_EXE):
+    """The executable to start in a build folder (``exe`` as for game_root)."""
+    game_dir = Path(game_dir)
+    if exe is None:
+        declared = declared_executable(game_dir)
+        return game_dir / declared if declared else None
+    return game_dir / exe
 
 
 def has_package_cache(directory):
@@ -932,7 +1109,7 @@ def has_package_cache(directory):
         return False
 
 
-def lost_package_cache(game_dir):
+def lost_package_cache(game_dir, exe=BEDROCK_EXE):
     """Whether ``game_dir`` holds a build it can no longer decrypt.
 
     A Store build keeps its executable as ciphertext and the package beside it
@@ -947,13 +1124,13 @@ def lost_package_cache(game_dir):
     and needs no package at all, so it is never reported here.
     """
     game_dir = Path(game_dir)
-    exe = game_dir / "Minecraft.Windows.exe"
-    if not exe.is_file() or not exe_is_encrypted(exe):
+    exe = game_executable(game_dir, exe)
+    if exe is None or not exe.is_file() or not exe_is_encrypted(exe):
         return False
     return not has_package_cache(game_dir)
 
 
-def _drop_cache(dest):
+def _drop_cache(dest, exe=BEDROCK_EXE):
     """Delete the package cache xodus-cli left behind in ``dest``.
 
     xodus-cli caches the encrypted package beside the game -- as
@@ -970,7 +1147,7 @@ def _drop_cache(dest):
     """
     dest = Path(dest)
     stale = list(dest.glob(_PACKAGE_CACHE_TMP))
-    if game_root(dest) is None:
+    if game_root(dest, exe) is None:
         stale += list(dest.glob(PACKAGE_CACHE))
     for path in stale:
         try:
@@ -1175,17 +1352,106 @@ def _unresolved_advice(hosts):
             "another DNS server, lets the download through.")
 
 
-def _raise_unretryable(text, dest=None, needed=0):
+def not_owned_message(title=None):
+    """What to do when Microsoft says the account owns no copy (#381, #382).
+
+    "Buy or redeem it" alone sent people who do own Minecraft to "Report a
+    problem": almost always the copy is on another Microsoft account, or is
+    one for a console, a phone or Java that does not include Windows.
+    """
+    game = title if title else "this edition of Minecraft"
+    return (
+        "The Microsoft account you signed in with under Download Minecraft "
+        f"does not own {game} for Windows, so Microsoft will not let it be "
+        "downloaded. Nothing is wrong with the launcher or your computer.\n\n"
+        "\u2022 Bought it with another Microsoft account? Open the account "
+        "menu, sign out of Download Minecraft, and sign in with that one.\n"
+        "\u2022 A copy for Xbox, PlayStation, Switch, Android or iPhone does "
+        "not include the Windows one.\n"
+        "\u2022 Minecraft: Java Edition counts only when the account shows "
+        "\"Minecraft: Java & Bedrock Edition for PC\" at "
+        "https://www.minecraft.net/msaprofile.\n\n"
+        "Otherwise buy or redeem it on that account, then click PLAY again.")
+
+
+def require_licence(content_id, title=None, timeout=120):
+    """Raise unless the signed-in Store account owns ``content_id``.
+
+    For a build that carries no licence of its own: the UWP packages of
+    Minecraft for Windows are served by Windows Update to anyone, and
+    wine-uwp answers "full licence" to whatever asks it (#387), so the only
+    proof of a copy is the one the Store gives the account. That is the
+    question ``xodus-cli license`` asks Microsoft's licensing service, as the
+    Store does before it installs the game: it answers with the content keys
+    of a copy the account owns, and with "not entitled to this content"
+    otherwise. The keys are of no use here -- nothing is decrypted -- so they
+    are written to a private folder that is deleted the moment the answer is
+    read.
+    """
+    binary = ensure_cli()
+    if not signed_in():
+        raise NotSignedIn(
+            "These builds of Minecraft are played with your own copy: sign in "
+            "to Download Minecraft with the Microsoft account that owns "
+            "Minecraft for Windows, so the launcher can check it.")
+    env = _env(binary)
+    _announce_device_registration(env)
+    with tempfile.TemporaryDirectory(prefix="bol-licence-") as folder:
+        keys = Path(folder) / "keys"
+        try:
+            proc = subprocess.run(
+                [str(binary), "license", str(content_id), str(keys)],
+                env=env, capture_output=True, text=True, errors="replace",
+                timeout=timeout, cwd=folder)
+        except subprocess.TimeoutExpired as exc:
+            raise XodusError(
+                "Microsoft's licensing service did not answer, so the "
+                "launcher could not check that this account owns "
+                f"{title or 'Minecraft'}. Try again in a moment.") from exc
+        granted = proc.returncode == 0 and _holds_keys(keys)
+    text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    if granted and not _NOT_OWNED.search(text):
+        return True
+    _raise_unretryable(text, title=title)
+    if _NO_NETWORK.search(text):
+        raise XodusError(
+            "Microsoft's licensing service could not be reached, so the "
+            "launcher could not check that this account owns "
+            f"{title or 'Minecraft'}. Check the network connection and try "
+            "again.")
+    detail = _failure_line(text.splitlines()) or "no answer"
+    raise XodusError(
+        "Microsoft's licensing service did not confirm that this account "
+        f"owns {title or 'Minecraft'} ({detail[:300]}).")
+
+
+def _holds_keys(keys):
+    """Whether ``xodus-cli license`` wrote a content key at ``keys``: a
+    folder of ``<key id>.cik`` files, one per key the licence carries. The
+    size of the folder itself says nothing -- it is never 0."""
+    try:
+        if keys.is_dir():
+            return any(item.suffix == ".cik" and item.stat().st_size > 0
+                       for item in keys.iterdir())
+        return keys.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _raise_unretryable(text, dest=None, needed=0, title=None):
     """Raise for the download failures another mirror cannot fix."""
     if _DEVICE_LIMIT.search(text):
-        raise XodusError(_DEVICE_LIMIT_MESSAGE)
+        raise fixable(XodusError(_DEVICE_LIMIT_MESSAGE))
     if _NOT_OWNED.search(text):
-        raise NotOwned(
-            "The linked Microsoft account does not own this edition of "
-            "Minecraft. Buy or redeem it on the same account, then try again.")
+        raise NotOwned(not_owned_message(title))
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
-        raise XodusError(_SESSION_REFUSED_MESSAGE)
+        raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
     if _NO_CREDENTIALS.search(text):
+        if _NO_NETWORK.search(text):
+            raise XodusError(
+                "Could not reach Microsoft's servers to verify the download "
+                "session. Your saved sign-in is still intact — check your "
+                "network or proxy settings and try again.")
         raise NotSignedIn(
             "The Microsoft session for the download expired. Sign in again.")
     # Every mirror carries the same package, and the licence for it comes from
@@ -1197,19 +1463,19 @@ def _raise_unretryable(text, dest=None, needed=0):
         free = _free_space(dest)
         # xodus-cli measured the room itself, so this one is settled.
         if _NO_ROOM.search(text):
-            raise XodusError(_no_room_message(dest, needed, free))
+            raise fixable(XodusError(_no_room_message(dest, needed, free)))
         # A short cache is what a full disk looks like from inside the parse,
         # and only the arithmetic can tell that from a write that failed for
         # some other reason -- so it is fatal only when the room really is
         # missing, and otherwise stays worth asking another mirror about.
         if _CACHE_SHORT.search(text) and _short_of_room(needed, free):
-            raise XodusError(_no_room_message(dest, needed, free))
+            raise fixable(XodusError(_no_room_message(dest, needed, free)))
     loader = _loader_failure(text)
     if loader:
         raise XodusError(loader)
 
 
-def install(product, dest: Path, progress=None):
+def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     """Download + decrypt an edition into ``dest``.
 
     ``product`` is a Store product id, a CDN package URL, or the list of mirror
@@ -1249,6 +1515,7 @@ def install(product, dest: Path, progress=None):
                else [str(source) for source in product])
     if not sources:
         raise XodusError("This Minecraft build has no download location.")
+    created = not dest.exists()
     dest.mkdir(parents=True, exist_ok=True)
 
     # A package cache with no build beside it is what an attempt that never
@@ -1256,7 +1523,7 @@ def install(product, dest: Path, progress=None):
     # be resumed -- it truncates its work cache at every start -- so all it
     # can still do is make the delta look empty, which is a download that
     # "succeeds" and installs nothing at all.
-    _drop_cache(dest)
+    _drop_cache(dest, exe)
 
     # Only for a download of the whole package: an update to a build already
     # here fetches a delta of unknown size, and refusing that on the whole
@@ -1264,21 +1531,34 @@ def install(product, dest: Path, progress=None):
     # that lost its package is not an update -- there is no cache left to
     # delta against, so the entire 2+ GiB comes down again (issue #216).
     needed = 0
-    if game_root(dest) is None or lost_package_cache(dest):
+    if game_root(dest, exe) is None or lost_package_cache(dest, exe):
         needed = _room_needed(_package_size(sources))
         free = _free_space(dest)
         if _short_of_room(needed, free):
-            raise XodusError(_no_room_message(dest, needed, free))
+            raise fixable(XodusError(_no_room_message(dest, needed, free)))
 
     # Every mirror once, plus a few goes at whichever one loses the cache
     # race, which is the same package either way.
     plan = list(sources)
     races_left = _CACHE_RACE_RETRIES
     log = _open_download_log(dest)
+    with _DOWNLOAD_LOCK:
+        _DOWNLOAD.update(active=True, proc=None, cancelled=False)
     try:
         return _stream_until_installed(
-            binary, dest, plan, races_left, needed, progress, log)
+            binary, dest, plan, races_left, needed, progress, log,
+            exe=exe, title=title)
+    except Cancelled:
+        # What a stopped download leaves cannot be resumed (see _drop_cache),
+        # and a build that was not here before it started is not here now:
+        # leave no folder the version list could take for one.
+        _drop_cache(dest, exe)
+        if created and game_root(dest, exe) is None:
+            shutil.rmtree(dest, ignore_errors=True)
+        raise
     finally:
+        with _DOWNLOAD_LOCK:
+            _DOWNLOAD.update(active=False, proc=None, cancelled=False)
         if log:
             try:
                 log.close()
@@ -1287,10 +1567,11 @@ def install(product, dest: Path, progress=None):
 
 
 def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
-                            log):
+                            log, exe=BEDROCK_EXE, title=None):
     """Run the mirrors in ``plan`` until one of them installs the build."""
     failure = ""
     attempt = 0
+    label = title or "Minecraft"
     record = _record_to(log)
     unresolved = []
     dns_failed = False
@@ -1301,18 +1582,21 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         _note(log, f"\n== attempt {attempt}: {source}")
         code, tail = _run_streaming(cmd, progress, record)
         _note(log, f"-- exit {code}")
-        root = game_root(dest)
+        if _download_cancelled():
+            _note(log, "-- stopped from the launcher")
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        root = game_root(dest, exe)
         if code == 0 and root is not None and has_package_cache(dest):
             _note(log, "-- installed")
             return dest
-        _drop_cache(dest)
+        _drop_cache(dest, exe)
         text = "\n".join(tail)
         line = _failure_line(tail)
         # Whatever it exited with. Most of the paths that end a download early
         # -- no licence, no room, an expired session -- print their reason and
         # then exit 0 anyway, so classifying only the non-zero exits reported
         # an account that does not own Minecraft as "installed no game".
-        _raise_unretryable(text, dest, needed)
+        _raise_unretryable(text, dest, needed, title)
         dns_failed = bool(_DNS_FAILURE.search(text))
         if dns_failed:
             host = _DNS_HOST.search(text)
@@ -1330,7 +1614,7 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         # resumed from makes the delta look empty. Treat that as the failure it
         # is, or the caller starts a game directory that was never written.
         if code == 0 and root is None:
-            failure = ("The Minecraft download installed no game"
+            failure = (f"The {label} download installed no game"
                        + (f": {line}" if line else
                           f" and printed no reason for it — what it did print "
                           f"is in {DOWNLOAD_LOG}."))
@@ -1341,11 +1625,11 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             # here that used to read as a finished install, and the game only
             # failed hours later, at launch, on the package that was never
             # written. It is not installed until it can be decrypted.
-            failure = ("The Minecraft download did not complete"
+            failure = (f"The {label} download did not complete"
                        + (f": {line}" if line else
                           ", so the game cannot be decrypted."))
         else:
-            failure = "The Minecraft download failed" + (
+            failure = f"The {label} download failed" + (
                 f": {line}" if line else ".")
         if raced and races_left:
             races_left -= 1
@@ -1373,6 +1657,41 @@ def _failure_line(tail):
             return message or line
     return next((line for line in reversed(lines)
                  if not line.startswith("note:")), "")
+
+
+_NETWORK_FAILURE_HINTS = (
+    "tls handshake",
+    "unexpectedeof",
+    "connection refused",
+    "connection reset",
+    "timed out",
+    "dns error",
+    "failed to lookup",
+    "network is unreachable",
+    "temporary failure in name resolution",
+)
+
+
+def _format_login_failure(prefix, output, tail, log_path=None):
+    """Turn raw xodus login output into a clear, actionable error message."""
+    loader = _loader_failure(output or "")
+    if loader:
+        return f"{loader}\n\nDetails: {log_path}" if log_path else loader
+    from .i18n import tr
+    cause = _failure_line(tail)
+    low = (cause or output or "").lower()
+    parts = []
+    if any(token in low for token in _NETWORK_FAILURE_HINTS):
+        parts.append(
+            tr("Could not establish a secure network connection to Microsoft. "
+               "Check your internet connection or proxy settings and try again."))
+    else:
+        parts.append(tr(prefix))
+    if cause:
+        parts.append(cause)
+    if log_path is not None:
+        parts.append(tr("Log file: {path}").format(path=log_path))
+    return "\n\n".join(parts)
 
 
 def _drawable_term(env):
@@ -1403,6 +1722,34 @@ def _drawable_term(env):
 # mirror gets its turn.
 _STALL_NOTICE = 90
 _STALL_LIMIT = 600
+
+# The download running now, so the window's KILL can stop it (#202). KILL used
+# to stop only Wine, and a download is not Wine: a build picked by mistake went
+# on downloading in front of the player. "active" spans the whole run of
+# mirrors, not just one xodus-cli, so a stop between two attempts holds too.
+DOWNLOAD_CANCELLED_MESSAGE = "The download was stopped."
+_DOWNLOAD = {"active": False, "proc": None, "cancelled": False}
+_DOWNLOAD_LOCK = threading.Lock()
+
+
+def cancel_download():
+    """Stop the download in progress; whether there was one to stop."""
+    with _DOWNLOAD_LOCK:
+        if not _DOWNLOAD["active"]:
+            return False
+        _DOWNLOAD["cancelled"] = True
+        proc = _DOWNLOAD["proc"]
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    return True
+
+
+def _download_cancelled():
+    with _DOWNLOAD_LOCK:
+        return _DOWNLOAD["cancelled"]
 _WRITE_ERROR = re.compile(r"Error write file (?P<error>.+?) waiting \d+s")
 
 
@@ -1473,6 +1820,11 @@ def _run_streaming(cmd, progress=None, record=None):
         raise XodusError(f"Could not start the Minecraft downloader: {exc}") \
             from exc
     os.close(slave)
+    with _DOWNLOAD_LOCK:
+        _DOWNLOAD["proc"] = proc
+        stop = _DOWNLOAD["cancelled"]
+    if stop:
+        proc.kill()
     buffer = ""
     # A process that has exited is not a stream that has ended: what it wrote
     # on its way out is still in the pty, and a panic message is written
@@ -1517,9 +1869,16 @@ def _run_streaming(cmd, progress=None, record=None):
                      "own and carries on when the connection comes back; "
                      f"after {_duration(_STALL_LIMIT)} without anything, it "
                      "starts again from another Microsoft mirror.")
+    except BaseException:
+        # A stop raised from the progress callback, or anything else leaving
+        # early: wait() below would otherwise sit out the rest of the download.
+        proc.kill()
+        raise
     finally:
         os.close(master)
         proc.wait()
+        with _DOWNLOAD_LOCK:
+            _DOWNLOAD["proc"] = None
     if buffer:
         _consume(_ANSI.sub("", buffer), tail, progress, recorded)
     if stalled:
@@ -1662,7 +2021,13 @@ ARGV = json.loads({argv!r})
 GAME_ARGS = json.loads({game_args!r})
 LAUNCHER_PATH = {launcher_path!r}
 EXE_NAME = {exe_name!r}
+# Whether the staged copy gets Minecraft's 16 MB stack reserve (#27). Only
+# Minecraft's own executable does: another title's is its own, and one that
+# checks itself reads an edited header as a tampered file -- Minecraft Dungeons
+# stopped on Themida's "File corrupted!" dialog (#383).
+RAISE_STACK_RESERVE = {raise_stack_reserve!r}
 STAGE_DIR = {stage_dir!r}
+PYCACHE_PREFIX = {pycache_prefix!r}
 # What the game's environment looked like before it was adjusted for
 # `xodus-cli run`: the bundled WebKitGTK runtime, where the host has none, and
 # the Xodus home the licence is read from. Neither belongs to the game. Wine
@@ -1717,19 +2082,37 @@ except OSError as exc:
             pass
     sys.exit("could not stage the decrypted game in %s: %s" % (STAGE_DIR, exc))
 
+# Every image now has its staged copy, and that copy is what Wine maps. The
+# descriptors came without FD_CLOEXEC, so the exec below would hand them to
+# umu-run, which lives as long as the game does: the decrypted executable,
+# 300 to 400 MB of it, held in memory a second time for the whole session,
+# and unswappable where the game's scope forbids swap (bol.swapguard).
+for fd_number, _mapped in ENTRIES:
+    try:
+        os.close(fd_number)
+    except OSError:
+        pass
+
 # Raise the PE stack reserve exactly as the plaintext path does (issue #27).
 # The loader reads the field when it maps the image, so it has to happen
 # before the exec below. Never fatal: a game that starts with a 1 MB stack
 # still beats one that does not start at all.
-try:
-    sys.path.insert(0, LAUNCHER_PATH)
-    from bol.fixups import _raise_stack_reserve
+if RAISE_STACK_RESERVE:
+    try:
+        sys.path.insert(0, LAUNCHER_PATH)
+        # Where the launcher keeps its bytecode when it is installed
+        # read-only (see the bedrock-on-linux script), so this import is not
+        # a compilation.
+        if PYCACHE_PREFIX:
+            sys.pycache_prefix = PYCACHE_PREFIX
+        from bol.fixups import _raise_stack_reserve
 
-    if nt_name in staged:
-        with open(staged[nt_name], "r+b") as image:
-            _raise_stack_reserve(image.fileno())
-except Exception as exc:                                  # noqa: BLE001
-    print("bol: could not raise the stack reserve: %s" % exc, file=sys.stderr)
+        if nt_name in staged:
+            with open(staged[nt_name], "r+b") as image:
+                _raise_stack_reserve(image.fileno())
+    except Exception as exc:                              # noqa: BLE001
+        print("bol: could not raise the stack reserve: %s" % exc,
+              file=sys.stderr)
 
 if staged:
     os.environ["WINE_DLL_FILE_MAP"] = "|".join(
@@ -1761,7 +2144,8 @@ def _wrapper_interpreter(executable=None):
 
 
 def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
-                          launcher_path=None, env=None, game_args=()):
+                          launcher_path=None, env=None, game_args=(),
+                          raise_stack_reserve=True):
     """Turn a launch command into one that can start an encrypted executable.
 
     The returned command runs ``xodus-cli run`` outermost. It holds the license
@@ -1770,6 +2154,11 @@ def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
     rather than a file. ``argv``'s last element is the executable path, which
     the wrapper replaces with the NT name Xodus assigns; ``game_args`` go to
     the game after it.
+
+    ``raise_stack_reserve`` gives the decrypted image Minecraft's 16 MB stack
+    reserve (#27), and is for Minecraft's executable alone: the image is then
+    no longer the one the package holds, and a title that checks its own
+    integrity refuses to start over that edited header (#383).
 
     ``env`` is the environment the game will be started with. Since xodus-cli
     is the outermost process, a host without WebKitGTK needs the bundled
@@ -1837,7 +2226,9 @@ def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
                         game_args=json.dumps([str(a) for a in game_args]),
                         launcher_path=launcher_path,
                         exe_name=Path(argv[-1]).name,
+                        raise_stack_reserve=bool(raise_stack_reserve),
                         stage_dir=str(stage_dir),
+                        pycache_prefix=sys.pycache_prefix,
                         webview_env=json.dumps(restore or {})),
         encoding="utf-8")
     wrapper.chmod(0o755)

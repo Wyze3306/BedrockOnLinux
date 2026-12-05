@@ -12,11 +12,14 @@ from pathlib import Path
 
 from .auth import (
     account_epoch_is_current,
+    msa_app_id,
     msa_refresh,
     msa_signed_in,
+    msa_signed_out_by_update,
     msa_save_for_account_epoch,
     msa_session_snapshot,
     wine_apply_winegdk_prereqs,
+    wine_reg_remove_refresh_token,
     wine_reg_set_refresh_token,
     xbl_preauth,
     xbl_preauth_diagnostic,
@@ -24,27 +27,41 @@ from .auth import (
 )
 from . import (
     discord,
+    engine_arch,
     fullscreen_fix,
+    gameevents,
+    instances,
+    mangohud,
+    mods,
+    msal_flights,
     packcache,
+    prefix as prefix_mod,
     presence as xbl_presence,
     saves,
+    slr_locales,
     supervision,
+    uwp,
     virtual_desktop,
     xodus,
 )
 from .branding import apply_branding
-from .config import CONTENT, DATA, HOME, LOGS, WINEGDK_BUILD_REV
+from .config import CONTENT, DATA, HOME, LOGS, VERSION, WINEGDK_BUILD_REV
 from .deps import ensure_login_deps
 from .dgc import dgc_warning_message, intel_dgpus_on_legacy_driver
-from .gpus import apply_gpu_choice, hybrid_gpu_problem
+from .gpus import (apply_gpu_choice, drop_missing_driver_files,
+                   hybrid_gpu_problem, missing_driver_files_problem)
 from .fixups import (
     _install_cryptbase_in_prefix,
     bump_stack_reserve,
     hide_signin_button,
 )
 from .gameinput import builtin_gameinput_override, install_gameinput
-from .gamesetup import (LICENCE_REFUSED, LICENCE_SERVICE_REFUSED,
-                        LICENCE_UNREACHABLE, STORE_SESSION_REFUSED, diagnose)
+from .games import (build_version, edition_title, game_executable, is_bedrock,
+                    mc_version_str, selected_edition, uses_gameinput,
+                    uses_xbox_live)
+from .gamesetup import (GAME_LOG_TAG, LICENCE_REFUSED,
+                        LICENCE_SERVICE_REFUSED, LICENCE_UNREACHABLE,
+                        STORE_SESSION_REFUSED, diagnose)
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
     arm_gpu_launch,
@@ -69,18 +86,20 @@ from .perfcheck import (
 )
 from .prefix import (
     active_prefix,
+    boot_failure_message,
     boot_prefix,
     game_frame_limit,
     launch_lock,
+    managed_engine,
     patch_options,
     prefix_processes,
     proton_umu_cmd,
     restore_game_frame_limits,
     restore_truncated_game_options,
     seed_default_servers,
-    set_aside_game_frame_limit,
     snapshot_game_options,
 )
+from .profiles import current_profile_info
 from .proton import custom_proton, patch_proton, proton_path
 from .swapguard import guard_game_command
 from .util import (
@@ -97,6 +116,7 @@ from .util import (
 )
 from .vkd3d import prepare_universal_vkd3d
 from .waylanddrv import engine_wayland_driver_problem
+from .wine_registry import reg_delete, reg_sz, update_prefix_registry
 from .winegdk import ensure_winegdk
 from .x11 import tag_steam_game_windows
 
@@ -105,8 +125,115 @@ from .x11 import tag_steam_game_windows
 # one place: it is the answer to "why can I not play without signing in?".
 _OFFLINE_MODE_NOTICE = (
     "offline mode — single-player worlds and LAN play work, while Realms, "
-    "servers, the Marketplace and Xbox friends stay unavailable until "
-    "Xbox Live sign-in succeeds."
+    "servers, the Marketplace, the skin packs the account owns and Xbox "
+    "friends stay unavailable until Xbox Live sign-in succeeds."
+)
+
+# How Minecraft shows a launch whose Xbox Live session was not prepared. Its
+# error table (Minecraft.Windows.exe 1.26.65.1) names 0x80004005, E_FAIL,
+# "Drowned", and E_FAIL is what the engine's XUserAddAsync answers when the
+# launcher gave it no session to sign in with, or when Microsoft refused one
+# of the requests the engine made itself (#307, #375). A code the table does
+# not list reads "Llama (0x...)". So "Drowned" never says why; the launcher's
+# pre-auth knows, and this is how its answer is tied to what the player saw.
+GAME_SIGNIN_ERROR = '"Failed to login" with Error Code: Drowned'
+
+XBOX_SIGNIN_FAILED_NOTICE = (
+    "Minecraft could not sign in to Xbox Live this time, which it shows as "
+    + GAME_SIGNIN_ERROR + ". {detail}"
+)
+
+# Appended when that session also opened the signed-out profile: the cause is
+# known, so saves.SIGNED_OUT_NOTICE's advice about the game version is not.
+XBOX_SIGNIN_WORLDS_KEPT = (
+    " Your worlds, settings and servers are still in your account's folder: "
+    "the game shows them again as soon as it signs in."
+)
+
+_XBOX_SIGNIN_GENERIC = (
+    "Check the Microsoft account/network connection and try again."
+)
+
+# The window shows each post-game notice under a title; the signed-out one has
+# always been "Your worlds are safe", which an Xbox Live refusal is not about.
+SIGNED_OUT_NOTICE_TITLE = "Your worlds are safe"
+XBOX_SIGNIN_NOTICE_TITLE = "Xbox Live sign-in failed"
+_XBOX_SIGNIN_NOTICE_LEAD = XBOX_SIGNIN_FAILED_NOTICE.split("{", 1)[0]
+
+
+def session_notice_title(message):
+    """The title over a notice _launch_once handed back after the game."""
+    if message.startswith(_XBOX_SIGNIN_NOTICE_LEAD):
+        return XBOX_SIGNIN_NOTICE_TITLE
+    return SIGNED_OUT_NOTICE_TITLE
+
+
+class XboxSigninFailure:
+    """Why a linked account's Xbox Live session was not prepared.
+
+    Read from the pre-auth's sanitized diagnostic, so nothing in it can be a
+    credential: a stage name, an HTTP status, an Xbox error code and the
+    advice that goes with them.
+    """
+
+    def __init__(self, diagnostic=None, detail=None):
+        diagnostic = diagnostic or {}
+        self.stage = diagnostic.get("stage")
+        self.http_status = diagnostic.get("http_status")
+        self.category = diagnostic.get("category")
+        self.detail = detail or _XBOX_SIGNIN_GENERIC
+
+    @classmethod
+    def current(cls):
+        """The failure the last xbl_preauth() recorded."""
+        return cls(xbl_preauth_diagnostic(), xbl_preauth_error_message())
+
+    def where(self):
+        """`` (stage: sisu-profile, HTTP 401)``, or nothing."""
+        facts = []
+        if self.stage:
+            facts.append(f"stage: {self.stage}")
+        if self.http_status:
+            facts.append(f"HTTP {self.http_status}")
+        return f" ({', '.join(facts)})" if facts else ""
+
+    def notice(self, signed_out=False):
+        """What the window says once the game has closed."""
+        return (XBOX_SIGNIN_FAILED_NOTICE.format(detail=self.detail)
+                + (XBOX_SIGNIN_WORLDS_KEPT if signed_out else ""))
+
+    def worth_a_notice(self, signed_out=False):
+        """Whether the player is told after the game, not only in the log.
+
+        Not being able to reach Xbox Live is what playing offline looks like,
+        and a dialog after every offline session would say what the player
+        already knows -- unless the session also hid their worlds.
+        """
+        return signed_out or self.category != "network"
+
+
+def _game_log_preamble(xbox_signin=None):
+    """The launcher's lines at the top of minecraft.log.
+
+    A player attaches minecraft.log, which holds only the game's own output:
+    #375 came with a log that said nothing about the sign-in its screenshot
+    was about. These lines say which launcher started the game and what
+    became of the Xbox Live session it prepared, so "Drowned" in a report
+    comes with its cause.
+    """
+    lines = [f"BedrockOnLinux {VERSION}"]
+    if xbox_signin:
+        lines.append("Xbox Live: " + xbox_signin)
+    return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
+
+
+# Minecraft Education's sign-in is the game's own (#351): a Microsoft 365
+# school or work account, in a window the game opens, never the Xbox Live
+# account the launcher links.
+EDUCATION_SIGNIN_NOTICE = (
+    "Minecraft Education signs in with your school or work account in a "
+    "window of its own once it starts; the Xbox account linked here is not "
+    "used for it."
 )
 
 # Asks Minecraft to open Bedrock Editor instead of the game (#286): the
@@ -127,9 +254,22 @@ def _prepare_graphics_engine():
     """Activate the universal DGC pair without opening Vulkan in the launcher."""
     if custom_proton():
         return None
+    engine = proton_path()
+    # The engine the prefix is wired to, x86-64 or ARM64EC: each has its own
+    # revision and its own vkd3d slots (bol.engine_arch).
+    eng = managed_engine(engine)
     try:
-        variant, changed = prepare_universal_vkd3d(
-            proton_path(), WINEGDK_BUILD_REV)
+        if eng is not None and eng.arch == engine_arch.ARM64EC:
+            variant, changed = prepare_universal_vkd3d(
+                engine, eng.build_rev, arch=eng.manifest_arch)
+        elif eng is not None and not eng.reviewed:
+            # A revision chosen in Settings: its own manifest, not the pins
+            # of this launcher's revision (bol.engine_arch).
+            variant, changed = prepare_universal_vkd3d(
+                engine, eng.build_rev, enforce_pins=False, reviewed=False)
+        else:
+            variant, changed = prepare_universal_vkd3d(
+                engine, WINEGDK_BUILD_REV)
     except BolError as exc:
         die(str(exc))
     info(f"Graphics command path: {variant}"
@@ -272,8 +412,25 @@ def _vsync_holds_limit(limit, options, refresh_probe=None):
     return refresh
 
 
+# How far under the display's refresh rate the launcher paces a game that
+# vsync would otherwise pace (see _configure_frame_rate_limit). The cap has to
+# stay under the rate the display really runs at, and the one RandR reports
+# can be a little off: 59.95 Hz for gamescope's 60.00 Hz output, 60 for a
+# 59.94 Hz panel. Each refresh the game misses shows its last frame twice:
+# once every 8 s at 60 Hz, every 3.5 s at 144 Hz.
+_PACE_UNDER_REFRESH = 0.002
+
+
+def _rate_under_refresh(refresh):
+    """The frame rate, to the hundredth, that keeps just under ``refresh``."""
+    # Rounded to a millionth first: 75 * 0.998 * 100 is 7484.999... in
+    # binary floating point, and 74.85 is the rate meant.
+    return math.floor(round(refresh * (1.0 - _PACE_UNDER_REFRESH) * 100.0, 6)
+                      ) / 100.0
+
+
 def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
-                                refresh_probe=None):
+                                refresh_probe=None, xwayland=False):
     """Pace Minecraft's frames with a limiter that sleeps instead of spinning.
 
     Minecraft's own *Max Framerate* waits for each frame's deadline by polling
@@ -283,20 +440,41 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     the kernel: 99% of a core in the menu (#173), and 99% again in a loaded
     world at 60 FPS with vsync on, about 70 points of it kernel time, since
     with the cap below the display's refresh rate the present call never has
-    to wait. vkd3d-proton's limiter sleeps
-    until the deadline instead, so when the player has set a limit the
-    launcher holds that same rate through it, and the game's own limiter is
-    set aside for the session (see _set_aside_game_frame_limit). Nothing the
-    player chose changes: the frame rate is theirs, only the wait is cheaper.
+    to wait. It only spins while it is what holds the game back: with vsync
+    holding the game below that limit, the main thread stays near 20%. So
+    when the player has set a limit, the launcher paces the game just under
+    it with vkd3d-proton's limiter, which sleeps until the deadline instead:
+    each frame then takes a little longer than the game's own limiter asks,
+    so that limiter should find its deadline already passed. That follows
+    from the two deadlines; the main thread's CPU at this pace was not
+    measured in game yet. The setting itself is left as the player chose it, and the
+    game's menu shows it. Up to 3.0.0 the launcher switched it off in
+    options.txt for each session instead and put it back afterwards; the
+    menu then read Unlimited, and a player who chose Unlimited there could
+    never keep it, since that choice looked like the launcher's own write
+    and the old value came back after the game (#202).
 
-    That limiter is not free either: it ends every wait spinning, for a
-    millisecond plus a sixth of the time left, so its thread holds a fifth of
-    a core at 60 FPS — measured at 22% in the menu, against 6% for the game's
-    own main thread (#202). When vsync is on and the player's limit is no
-    lower than the fastest display's refresh rate, vsync already holds the
-    game to that limit, so only the game's own limiter is set aside and no
-    other takes its place: the same 60.0 FPS on a 60 Hz display, and that
-    thread back under 2%.
+    That limiter is not free either: it ends every wait spinning, a
+    twentieth of a core at 60 FPS since engine native23, a fifth before
+    (#202). When vsync holds the game clearly below the player's limit,
+    that limit never binds, and no limiter is added.
+
+    Not under Xwayland, though: on a Wayland desktop, or in gamescope. There
+    the swap chain's present-wait completes as soon as Xwayland passes the
+    frame on, not when it is shown, so neither the game's own frame latency
+    of one (it calls SetMaximumFrameLatency(1)) nor vkd3d-proton's latency
+    frames can see the frames queued behind it. With vsync alone each frame
+    reached the screen about four refreshes after the game presented it:
+    139 ms from a mouse movement to the moved picture at 60 Hz, measured in
+    gamescope against its composited output (#202). Paced just under the
+    refresh rate the queue stays empty, and the same movement shows in 75 ms,
+    still 74 ms a minute and a half later. So under Xwayland, with vsync on
+    and no limit of the player's below the refresh rate, the launcher holds
+    the game at the display's rate less _PACE_UNDER_REFRESH, and pays the
+    limiter's spin for it (also under the player's own limit when that is
+    the display's rate); the *Limit frame rate to the display* switch in
+    Settings turns that off. On a plain X11 server, where that queue was not
+    measured, vsync keeps the game alone as before (docs/INPUT-LATENCY.md).
 
     With no limit at all — vsync off and *Max Framerate* on Unlimited —
     nothing paces the render loop, and the main menu, the cheapest frame in
@@ -309,22 +487,26 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
 
     ``BOL_FRAME_RATE`` outranks both, since it is the only one that can name
     a rate: 0 never caps and leaves the game to pace itself, a number always
-    caps at it, whatever the game and the switch say. Callers pass
+    caps at it, whatever the switch says. The player's own Max Framerate
+    still applies when it is lower, paced just under as above. Callers pass
     ``environ`` with the Advanced custom-environment field overlaid, since
     that field is where it is documented and it is applied too late in the
     launch to be visible here. A ``VKD3D_FRAME_RATE`` set by hand, in either
     place, is an answer already and is left alone.
 
-    The limit is always whole frames per second, rounded up. That is not
-    cosmetic: a value carrying a decimal point is parsed as no limit at all
-    and silently does nothing, so a 143.85 Hz display has to be asked for as
-    144 — and rounding up rather than down is what keeps the cap from landing
-    just under the rate the display is actually driving.
+    The cap at the display's rate and BOL_FRAME_RATE are whole frames per
+    second, rounded up. That is not cosmetic: Proton turns VKD3D_FRAME_RATE into DXVK's dxgi.maxFrameRate,
+    which takes whole numbers only and reads one carrying a decimal point as
+    no limit at all, so a 143.85 Hz display has to be asked for as 144 — and
+    rounding up rather than down is what keeps the cap from landing just
+    under the rate the display is actually driving. The paces under the
+    refresh rate and under the player's own limit have to land just under
+    them, so they keep their decimals, and _deliver_frame_rate_limit hands
+    them to vkd3d-proton by another way.
 
     None of this applies to the Legacy compatibility renderer: Proton leaves
-    vkd3d-proton out of the prefix for it, so nothing would read the limit,
-    and setting the game's own limiter aside would leave the session with no
-    limit at all (#314). The game paces itself there, as it always did.
+    vkd3d-proton out of the prefix for it, so nothing would read the limit
+    (#314). The game paces itself there, as it always did.
     """
     source = os.environ if environ is None else environ
     requested = _requested_frame_rate(source)
@@ -341,36 +523,44 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
         # An inherited limit is already an explicit answer to this question.
         return None
 
-    if requested is not None:
-        limit = math.ceil(requested)
-        info("BOL_FRAME_RATE limits Minecraft to %d FPS." % limit)
-        env["VKD3D_FRAME_RATE"] = str(limit)
-        return limit
-
     options_path = find_options_file(prefix)
     own = game_frame_limit(options_path)
-    if own:
-        refresh = _vsync_holds_limit(own, read_game_options(options_path),
-                                     refresh_probe)
-        if refresh:
-            info("Minecraft's Max Framerate is %d FPS and vsync already holds "
-                 "it to this display's %.2f Hz, so the launcher only turns "
-                 "the game's own limiter off for the session (under Wine it "
-                 "holds a whole CPU core) and puts it back when the game "
-                 "closes. In game it reads Unlimited meanwhile."
-                 % (own, refresh))
-            return own
-        info("Minecraft's Max Framerate is %d FPS. The game waits for each "
-             "frame by polling for window messages, which under Wine holds "
-             "a whole CPU core, so the launcher holds the same %d FPS "
-             "instead and puts the setting back when the game closes — in "
-             "game it reads Unlimited meanwhile." % (own, own))
-        env["VKD3D_FRAME_RATE"] = str(own)
-        return own
+    if requested is not None:
+        limit = math.ceil(requested)
+        if not own or own > limit:
+            info("BOL_FRAME_RATE limits Minecraft to %d FPS." % limit)
+            env["VKD3D_FRAME_RATE"] = str(limit)
+            return limit
+        info("BOL_FRAME_RATE asks for %d FPS, but Minecraft's own Max "
+             "Framerate of %d FPS is lower and still applies." % (limit, own))
+        return _pace_under_own_limit(env, own)
 
+    options = read_game_options(options_path)
+    pace = xwayland and (settings or {}).get("limit_frame_rate", True)
+    if own:
+        refresh = _vsync_holds_limit(own, options, refresh_probe)
+        if refresh and pace:
+            return _pace_under_refresh(env, min(refresh, own), own)
+        if refresh and refresh < _rate_under_refresh(own):
+            info("Minecraft's Max Framerate is %d FPS and vsync holds it to "
+                 "this display's %.2f Hz, below that, so the game's own "
+                 "limiter never has to wait." % (own, refresh))
+            return None
+        return _pace_under_own_limit(env, own)
+
+    if pace and vsync_is_on(options):
+        probe = _screen_refresh_hz if refresh_probe is None else refresh_probe
+        try:
+            refresh = probe()
+        except Exception:
+            refresh = None
+        # Vsync still paces the game when the display cannot be measured.
+        if not refresh or refresh <= 0:
+            return None
+        return _pace_under_refresh(env, refresh)
     if not (settings or {}).get("limit_frame_rate", True):
         return None
-    if not frame_rate_is_unlimited(read_game_options(options_path)):
+    if not frame_rate_is_unlimited(options):
         return None
     probe = _screen_refresh_hz if refresh_probe is None else refresh_probe
     try:
@@ -399,19 +589,86 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     return limit
 
 
-def _set_aside_game_frame_limit(prefix=None):
-    """Switch Minecraft's own limiter off once the launcher paces the frames.
+def _draws_through_xwayland(backend, wayland_display, own_gamescope,
+                            environ=None):
+    """Whether the game's X11 window reaches the screen through Xwayland.
 
-    Two limiters at the same rate are not one too many but one too slow: the
-    game spins on its own deadline before it ever presents, so vkd3d-proton's
-    sleep would never be reached. Called only once nothing can still be
-    writing options.txt and before its copy is taken, so the copy is of the
-    file the game will really start from. Failing is harmless: the game then
-    paces itself, exactly as it always has.
+    It does as an X11 client of a Wayland desktop, of the gamescope the
+    launcher starts, or of the gamescope session it runs in, such as Steam's
+    Game Mode, which gives X11 clients no WAYLAND_DISPLAY. winewayland draws
+    to the compositor directly.
     """
-    return set_aside_game_frame_limit(
-        find_options_file(active_prefix() if prefix is None else prefix),
-        prefix_idle=True)
+    if backend == "wayland":
+        return False
+    return bool(wayland_display) or bool(own_gamescope) or \
+        in_gamescope_session(os.environ if environ is None else environ)
+
+
+def _pace_under_refresh(env, refresh, own=None):
+    """Pace a vsync'd game just under ``refresh`` (see the caller)."""
+    rate = _rate_under_refresh(refresh)
+    aside = ""
+    if own:
+        aside = (" That is also just under its own Max Framerate of %d FPS, "
+                 "which stays as you chose it." % own)
+    info("Vsync holds Minecraft to this display's %.2f Hz, but under "
+         "Xwayland each frame then waits several refreshes before it is "
+         "shown. The launcher paces the game at %.2f FPS instead, just under "
+         "the display, so each frame is shown at the next refresh: about "
+         "60 ms less between moving the mouse and seeing it at 60 Hz.%s Turn "
+         "off 'Limit frame rate to the display' in Settings ▸ Advanced to "
+         "leave it to vsync." % (refresh, rate, aside))
+    env["VKD3D_FRAME_RATE"] = "%.2f" % rate
+    return rate
+
+
+def _pace_under_own_limit(env, own):
+    """Pace the game just under its own Max Framerate (see the caller)."""
+    rate = _rate_under_refresh(own)
+    info("Minecraft's Max Framerate is %d FPS. The game waits for each frame "
+         "by polling for window messages, which under Wine holds a whole CPU "
+         "core, so the launcher paces it at %.2f FPS, just under, with a "
+         "limiter that sleeps instead. The setting stays as you chose it."
+         % (own, rate))
+    env["VKD3D_FRAME_RATE"] = "%.2f" % rate
+    return rate
+
+
+def _deliver_frame_rate_limit(env, prefix=None):
+    """Hand vkd3d-proton a frame-rate limit with decimals intact.
+
+    Proton takes VKD3D_FRAME_RATE out of the environment it starts Wine with
+    and passes it on as DXVK's dxgi.maxFrameRate, a whole number, so a value
+    such as 59.88 becomes no limit at all. Wine also adds the prefix's
+    HKCU\\Environment to the environment of the processes it starts, which
+    Proton never sees; vkd3d-proton reads its VKD3D_FRAME_RATE there with
+    decimals, and that value outranks the one DXGI passes it.
+
+    So a VKD3D_FRAME_RATE that is not a whole number moves out of ``env``
+    into the prefix, whoever set it. Every other launch removes the value,
+    so a pace chosen for one session never outlives it into the next. The
+    prefix must be stopped. Returns the rate written, or None.
+    """
+    rate = str(env.get("VKD3D_FRAME_RATE", "")).strip()
+    exact = bool(rate) and not rate.isdigit()
+    change = (reg_sz("Environment", "VKD3D_FRAME_RATE", rate) if exact
+              else reg_delete("Environment", "VKD3D_FRAME_RATE"))
+    try:
+        update_prefix_registry(
+            active_prefix() if prefix is None else prefix, user=[change])
+    except Exception as exc:
+        if not exact:
+            return None
+        # Through Proton it would mean no limit at all; vsync still paces.
+        env.pop("VKD3D_FRAME_RATE", None)
+        warn("The frame-rate limit of %s FPS could not be written into the "
+             "Wine prefix (%s), so this session runs without it."
+             % (rate, type(exc).__name__))
+        return None
+    if not exact:
+        return None
+    env.pop("VKD3D_FRAME_RATE", None)
+    return rate
 
 
 def _keep_game_out_of_swap(cmd, env):
@@ -430,11 +687,21 @@ def _keep_game_out_of_swap(cmd, env):
 
 
 def _steam_input_available(environ=None):
-    """Whether Steam handed an actual virtual controller to this launch."""
+    """Whether Steam drives the controllers of this launch.
+
+    Steam names the controllers it has taken over in
+    ``SDL_GAMECONTROLLER_IGNORE_DEVICES``, so that programs keep its virtual
+    pad alone (#288), and points ``SteamVirtualGamepadInfo`` at its virtual
+    pads. Either one is enough: ``PROTON_PREFER_SDL``, which the caller sets
+    otherwise, turns on the engine's ``sdlinput`` compatibility setting, and
+    that deletes the ignore list. The game then reads the physical controller
+    beside Steam's pad, without anything Steam Input remaps (#389).
+    """
     source = os.environ if environ is None else environ
     # Steam app IDs do not prove that Steam Input is enabled for the shortcut.
     for name in ("SteamVirtualGamepadInfo_Proton",
-                 "SteamVirtualGamepadInfo"):
+                 "SteamVirtualGamepadInfo",
+                 "SDL_GAMECONTROLLER_IGNORE_DEVICES"):
         if str(source.get(name, "")).strip():
             return True
     return False
@@ -559,16 +826,18 @@ def _warn_if_dgc_unavailable(environ=None):
 def _warn_if_inproc_sync_unavailable(settings, environ=None):
     """Pre-launch heads-up when Wine has no fast synchronization path.
 
-    Wine 11 dropped esync/fsync, so without the kernel ntsync backend every
-    Win32 wait is a wineserver round-trip and Minecraft's worker threads end
-    up serialised behind it — the "the game runs on one thread" performance
-    reports. File/stat inspection only, no Wine process and no ioctl.
-    Advisory, not a block; BOL_SKIP_NTSYNC_CHECK=1 silences it.
+    Upstream Wine 11 dropped esync/fsync. Without the kernel ntsync backend,
+    or the engine's fsync fallback (patch 0014) where the kernel has
+    futex_waitv, every Win32 wait is a wineserver round-trip and Minecraft's
+    worker threads end up serialised behind it — the "the game runs on one
+    thread" performance reports. File/stat inspection and an empty
+    futex_waitv call only, no Wine process and no ioctl. Advisory, not a
+    block; BOL_SKIP_NTSYNC_CHECK=1 silences it.
 
-    PROTON_NO_NTSYNC is read from the Advanced custom-environment field rather
-    than the host environment: an inherited copy is dropped as a
-    launcher-owned variable, so only the field can actually disable the
-    fast path.
+    PROTON_NO_NTSYNC and PROTON_NO_FSYNC are read from the Advanced
+    custom-environment field rather than the host environment: an inherited
+    copy is dropped as a launcher-owned variable, so only the field can
+    actually disable a fast path.
     """
     source = os.environ if environ is None else environ
     if source.get("BOL_SKIP_NTSYNC_CHECK") == "1":
@@ -615,6 +884,12 @@ def _resolve_input_backend(backend, host_wayland, engine_root):
         return backend
     warn(problem + " Using X11/XWayland for this launch.")
     return "x11"
+
+
+# One line per Vulkan device the game creates, naming its graphics card:
+# "which card did it really use" (#333) is answered from the log, by
+# bol.gpus.rendered_on. An engine without the channel ignores it.
+_RENDERED_ON_CHANNEL = "+vkdevice"
 
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
@@ -666,11 +941,11 @@ def _configure_runtime_compat(env, settings, backend, host_wayland,
         # output; keep their warnings and errors without enabling trace.
         env["WINEDEBUG"] = (
             "+gdkc,trace-gdkc,+xgameruntime,"
-            "trace-xgameruntime,fixme-all"
+            "trace-xgameruntime,fixme-all," + _RENDERED_ON_CHANNEL
         )
     else:
         # Avoid Proton's heavyweight debug log during normal play.
-        env["WINEDEBUG"] = "-all"
+        env["WINEDEBUG"] = "-all," + _RENDERED_ON_CHANNEL
 
     # vkd3d-proton is silent by default, so "the game does not detect my ray
     # tracing hardware" (#153) arrives with no way to tell whether the game
@@ -688,8 +963,9 @@ def _configure_gpu(env, settings, environ=None):
     With no choice, a laptop about to start the game on its integrated GPU
     beside a discrete one is told where the choice is: nothing else would
     tell the player why the game runs at a fraction of what the machine can
-    do. ``environ`` carries the custom-environment field, whose variables are
-    an answer already.
+    do. That only happens on the Legacy renderer: the default D3D12 path
+    already takes the discrete card (bol.gpus). ``environ`` carries the
+    custom-environment field, whose variables are an answer already.
     """
     try:
         gpu = apply_gpu_choice(env, settings)
@@ -702,12 +978,26 @@ def _configure_gpu(env, settings, environ=None):
              "(Settings ▸ Advanced ▸ Graphics card).")
         return gpu
     try:
-        advice = hybrid_gpu_problem(settings, environ)
+        advice = hybrid_gpu_problem(
+            settings, environ,
+            renderer="wined3d" if _renders_through_wined3d(settings)
+            else "d3d12")
     except Exception:
         advice = None
     if advice:
         warn(advice)
     return None
+
+
+def _drop_missing_driver_files(env):
+    """Leave out Vulkan driver files the game could not load (#333)."""
+    try:
+        dropped = drop_missing_driver_files(env)
+    except Exception:
+        return
+    if dropped:
+        from .xdg_migration import is_flatpak
+        warn(missing_driver_files_problem(dropped, flatpak=is_flatpak()))
 
 
 def _configure_graphics_cache(env, managed_engine):
@@ -747,10 +1037,10 @@ def _clear_previous_proton_logs():
 
 
 def _prefix_stably_idle_after_wrapper(timeout=10.0, interval=0.1,
-                                      confirmations=3):
+                                      confirmations=3, prefix=None):
     """Confirm UMU did not detach a live Wine child when its wrapper returned."""
 
-    prefix = active_prefix()
+    prefix = prefix or active_prefix()
     deadline = time.monotonic() + max(0.0, timeout)
     empty_scans = 0
     while True:
@@ -770,13 +1060,23 @@ def _prefix_stably_idle_after_wrapper(timeout=10.0, interval=0.1,
         time.sleep(min(max(0.0, interval), remaining))
 
 
-def _prepare_launch_engine():
-    """Make the selected engine safe before any Wine process is executed."""
+def _prepare_launch_engine(engine_in_use=False):
+    """Make the selected engine safe before any Wine process is executed.
+
+    ``engine_in_use``: another profile's game is running on it right now.
+    That engine is prepared, or the game would not be up, and rewriting it
+    under a running game is the one thing that must not happen: it is used
+    as it is. The check that this profile's own prefix is idle stays.
+    """
     running = prefix_processes(active_prefix())
     if running:
         die("The BedrockOnLinux Wine prefix is already active "
             f"({len(running)} process(es)). Close Minecraft or use the "
             "explicit 'Force stop Minecraft' action before launching again.")
+    if engine_in_use:
+        info("Another profile is playing: the engine it runs on is used as "
+             "it is.")
+        return None
     managed_engine = not custom_proton()
     if managed_engine:
         ensure_winegdk()
@@ -785,13 +1085,15 @@ def _prepare_launch_engine():
     return _prepare_graphics_engine()
 
 
-def _start_msa_refresh(tok):
+def _start_msa_refresh(tok, client_id=None):
     """Begin trading ``tok`` for a fresh token; a future, or None."""
     if not tok:
         return None
     pool = concurrent.futures.ThreadPoolExecutor(
         max_workers=1, thread_name_prefix="msa-refresh")
     try:
+        if client_id:
+            return pool.submit(msa_refresh, tok, client_id=client_id)
         return pool.submit(msa_refresh, tok)
     finally:
         pool.shutdown(wait=False)
@@ -810,24 +1112,335 @@ def _finish_msa_refresh(refresh, tok, account_epoch):
         refresh_unreachable = True
         warn(f"Token refresh skipped ({e}) — using cached token.")
     if fresh:
-        if not msa_save_for_account_epoch(
-                {"refresh_token": fresh["refresh_token"],
-                 "obtained": int(time.time())}, account_epoch):
+        saved = {"refresh_token": fresh["refresh_token"],
+                 "obtained": int(time.time())}
+        if fresh.get("device_rps"):
+            saved["device_rps"] = fresh["device_rps"]
+        if not msa_save_for_account_epoch(saved, account_epoch):
             die("The Microsoft account changed during launch; no stale "
                 "token was stored. Click PLAY again after signing in.")
         tok = fresh["refresh_token"]
     return fresh, tok, refresh_unreachable
 
 
-def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
+def _selected_game(settings):
+    """(edition entry, game folder, executable path) for the selected build.
+
+    The entry is None for a Bedrock build outside the managed folder; the
+    executable is None when nothing that would start is there.
+    """
+    gd = settings.get("game_dir")
+    edition = selected_edition(settings)
+    exe = game_executable(gd, edition) if gd else None
+    if exe is not None and not exe.is_file():
+        exe = None
+    return edition, gd, exe
+
+
+def _prepare_bedrock_session(settings):
+    """Minecraft's own files, put right before it starts; its saves edition.
+
+    Every step here reads or writes something of Bedrock's -- options.txt,
+    the worlds, the server list, the resource pack cache -- so none of it
+    runs for another title.
+    """
+    # Repair a settings file a previous crash cut off before the game reads
+    # it, put back a Max Framerate an earlier version of the launcher set
+    # aside, then keep a copy of what the game is about to start rewriting
+    # (#175). Safe to declare idle: _prepare_launch_engine()
+    # refused to get this far with a live prefix and the game has not been
+    # started yet, so nothing that writes options.txt can be running,
+    # whatever wineboot left behind.
+    restore_truncated_game_options(prefix_idle=True)
+    # Before anything the game reads is changed for this session: Preview
+    # gets a copy of the stable game's data if it has none of its own, and a
+    # build other than the last one to open this data gets a backup of it
+    # first. A launch never fails over a backup; it says so instead.
+    try:
+        edition, _version = saves.before_launch(settings)
+    except Exception as exc:
+        edition = None
+        warn(f"Your worlds and settings could not be backed up before this "
+             f"launch ({type(exc).__name__}: {exc}).")
+    # Server resource packs left behind by newer versions of themselves: the
+    # prefix's Temp is never cleaned under Wine. The game is not running yet.
+    try:
+        removed, freed = packcache.prune(active_prefix())
+        if removed:
+            info(f"Removed {removed} outdated server resource pack "
+                 f"version{'s' if removed != 1 else ''} "
+                 f"({freed / 2 ** 20:.0f} MB) from the game's cache.")
+    except Exception as exc:
+        warn(f"The game's resource pack cache could not be tidied "
+             f"({type(exc).__name__}: {exc}).")
+    # Up to 3.0.0 the launcher switched the game's own Max Framerate off for
+    # each session and put it back afterwards. One that never came back --
+    # the launcher was killed, the machine went down -- goes back now, so
+    # the game starts with the player's limit and shows it (#314, #202).
+    restore_game_frame_limits(prefix_idle=True)
+    snapshot_game_options()
+    # The Servers tab is read from disk at startup, so the servers this
+    # launcher ships with have to be in the list before the game opens it.
+    seed_default_servers(prefix_idle=True)
+    # The account travelled into the prefix before this was called, so the
+    # game signs itself in; the in-game button reaches a sign-in the
+    # engine does not implement and only ever fails (#227/#228).
+    info("Starting Minecraft … your account is already linked; "
+         "join your server from the Servers tab." if msa_signed_in() else
+         "Starting Minecraft …")
+    return edition
+
+
+def _session_backend(env, use_gamescope):
+    """How this session's game reaches the screen (bol.instances)."""
+    if use_gamescope:
+        return instances.BACKEND_GAMESCOPE
+    if env.get("PROTON_ENABLE_WAYLAND") == "1":
+        return instances.BACKEND_WAYLAND
+    return instances.BACKEND_X11
+
+
+class _InstanceSession:
+    """This session's entry in the list of running games, while it lasts."""
+
+    def __init__(self, record=None, keeper=None):
+        self.record = record
+        self.keeper = keeper
+
+    def close(self):
+        if self.keeper is not None:
+            self.keeper.stop()
+        if self.record is not None:
+            instances.unregister(self.record.id)
+
+
+def _open_instance(proc, env, exe, game_dir, edition_entry, title, hidden,
+                   use_gamescope, prefix=None, version=None):
+    """Record the game that has just started, and keep it hidden if asked.
+
+    Never fails a launch: the list is for the launcher's windows and the
+    command line, and the game runs without it.
+    """
+    try:
+        profile = current_profile_info()
+        backend = _session_backend(env, use_gamescope)
+        record = instances.register(
+            profile=profile.get("name") or "Default",
+            slug=profile.get("slug") or "default",
+            home=DATA, prefix=prefix or active_prefix(), game_pid=proc.pid,
+            title=title, edition=(edition_entry or {}).get("id") or "",
+            version=version or build_version(game_dir) or "",
+            game_dir=game_dir,
+            hidden=hidden, backend=backend,
+            display=env.get("DISPLAY") or "",
+            wm_class=Path(exe).name.lower())
+    except Exception as error:
+        warn("This session could not be added to the list of running "
+             "instances (%s); the game itself is not affected."
+             % type(error).__name__)
+        return _InstanceSession()
+    if hidden and not record.can_hide:
+        warn("This instance was asked to start hidden, but its window cannot "
+             "be hidden: " + (
+                 "it runs inside its own gamescope."
+                 if backend == instances.BACKEND_GAMESCOPE else
+                 "it draws through Wine's Wayland driver. Use the X11 input "
+                 "backend (the default) for hidden instances."
+                 if backend == instances.BACKEND_WAYLAND else
+                 "there is no X display."))
+    elif hidden:
+        info("This instance runs hidden: its window stays off the screen "
+             f"until it is shown from the Profiles page or with "
+             f"'instances show {record.id}'.")
+    keeper = instances.WindowKeeper(record.id)
+    keeper.start()
+    return _InstanceSession(record, keeper)
+
+
+def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
+                hidden=False, editor=False):
+    """A UWP build (#387): wine-uwp's own launcher, in the profile's
+    wine-uwp prefix.
+
+    Nothing of the GDK session applies -- its engine and prefix, the Xbox
+    pre-auth, the patches to the game's files. What does is kept: the Store's
+    word on the copy, the GPU safety record, the handling of a stop request,
+    the list of running instances.
+    """
+    title = edition_entry["name"]
+    if editor:
+        die("Bedrock Editor is part of the GDK builds of Minecraft for "
+            "Windows, not of the UWP ones.")
+    # wine-uwp grants every app a full licence: this is the one check that
+    # the copy is the player's own, and it is asked at every start. What the
+    # Store answers is a licence that lapses within the minute it is given
+    # (#308), so there is nothing to keep from one start to the next; it is
+    # asked while the prefix is readied, and the game starts only on a yes.
+    pool = concurrent.futures.ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="uwp-licence")
+    try:
+        owned = pool.submit(uwp.require_ownership, edition_entry)
+    finally:
+        pool.shutdown(wait=False)
+    if uwp.check_ready():
+        # Nothing is downloaded for a copy the account does not own.
+        owned.result()
+        uwp.prepare()
+    retire_idle_current_boot_marker()
+    require_safe_graphics_session()
     s = load_settings()
-    gd = s.get("game_dir")
-    if not gd or not Path(gd, "Minecraft.Windows.exe").exists():
+    diag = (s.get("diagnostics", False) or os.environ.get("BOL_DIAG") == "1")
+    argv, env, cwd = uwp.launch_command(
+        gd, debug="err+all,fixme+all,+storecontext,+loaddll" if diag else None)
+    apply_custom_env(env, s.get("custom_env") or "")
+    _warn_custom_env_overrides(s.get("custom_env") or "")
+    mangohud.hide_unreadable_power(env, s)
+    # After the custom environment, where a driver list is usually typed: one
+    # naming files that are not here gives the game no Vulkan driver (#333).
+    _drop_missing_driver_files(env)
+    info(f"Starting {title} {mc_version_str(Path(gd)) or ''} on wine-uwp …"
+         .replace("  ", " "))
+    uwp.link_d3d_runtime(gd)
+    uwp.before_launch(env)
+    owned.result()
+    if hasattr(lock_fds, "share"):
+        lock_fds.share()
+    prefix = uwp.prefix_dir()
+    glog = open(LOGS / "minecraft.log", "w")
+    rc = None
+    gpu_marker_token = None
+    game_returned = False
+    instance = _InstanceSession()
+    presence = discord.Session()
+    try:
+        supervision.begin_session()
+        gpu_marker_token = arm_gpu_launch()
+        try:
+            if supervision.stop_requested_for() is not None:
+                raise BolError("The launcher was asked to stop before "
+                               "Minecraft started.")
+            popen_options = {"env": env, "cwd": cwd, "stdout": glog,
+                             "stderr": subprocess.STDOUT}
+            if lock_fds:
+                popen_options["pass_fds"] = tuple(lock_fds)
+            proc = subprocess.Popen(argv, **popen_options)
+        except Exception:
+            try:
+                if not disarm_gpu_launch(gpu_marker_token):
+                    warn("The game process could not be started and its GPU "
+                         "safety marker could not be cleared. Close the "
+                         "launcher, then inspect the marker with Doctor.")
+            except Exception as marker_error:
+                warn("The game process could not be started and clearing its "
+                     "GPU safety marker failed (%s)." %
+                     type(marker_error).__name__)
+            raise
+        instance = _open_instance(proc, env, exe, gd, edition_entry, title,
+                                  hidden, False, prefix=prefix,
+                                  version=mc_version_str(Path(gd)))
+        if on_started is not None:
+            try:
+                on_started()
+            except Exception as hook_error:
+                warn("The launcher could not step aside for the game window "
+                     "(%s)." % type(hook_error).__name__)
+        started = time.time()
+        presence = discord.start_session(
+            s, started_at=started, edition=edition_entry,
+            version=mc_version_str(Path(gd)), exe_name=Path(exe).name,
+            game_proc=proc)
+        announced = stop_announced = False
+        while True:
+            try:
+                rc = proc.wait(timeout=1)
+                game_returned = True
+                break
+            except subprocess.TimeoutExpired:
+                waited = supervision.stop_requested_for()
+                if waited is not None:
+                    if not stop_announced:
+                        stop_announced = True
+                        warn("The launcher was asked to stop while Minecraft "
+                             "runs. Waiting up to "
+                             f"{supervision.STOP_GRACE_S} s for the game to "
+                             "close, so its GPU safety record can be "
+                             "cleared.")
+                    if waited >= supervision.STOP_GRACE_S:
+                        warn("Minecraft did not close within "
+                             f"{supervision.STOP_GRACE_S} s of the stop "
+                             "request. Its GPU safety record stays, as for "
+                             "any session that did not return.")
+                        break
+                    continue
+                if not announced and time.time() - started > 8:
+                    announced = True
+                    ok(f"{title} is running — close the game window to come "
+                       "back here.")
+    finally:
+        instance.close()
+        presence.stop(timeout=0 if supervision.stop_requested_for()
+                      is not None else 3.0)
+        if game_returned and gpu_marker_token:
+            try:
+                mark_gpu_wrapper_returned(gpu_marker_token)
+            except Exception as marker_error:
+                warn("Minecraft returned, but recording its GPU-marker phase "
+                     "failed (%s)." % type(marker_error).__name__)
+            # The prefix is this game's alone: what is left in it once the
+            # game has gone (explorer, the CoreMessaging service) would only
+            # trip the next start, as wine-uwp's run.sh notes.
+            idle = _prefix_stably_idle_after_wrapper(prefix=prefix)
+            if not idle:
+                uwp.stop_prefix(prefix)
+                idle = _prefix_stably_idle_after_wrapper(prefix=prefix)
+            if not idle:
+                warn("Minecraft returned while Wine processes still use its "
+                     "prefix. The GPU safety marker was kept; force-stop "
+                     "them and check the driver before acknowledging it.")
+            elif not disarm_gpu_launch(gpu_marker_token):
+                warn("Minecraft returned, but its GPU safety marker could not "
+                     f"be cleared. Run '{acknowledge_gpu_crash_command()}' "
+                     "after checking the driver.")
+        glog.close()
+    ok(f"Game closed (exit {rc}).")
+    return rc
+
+
+def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
+                 hidden=False):
+    s = load_settings()
+    edition_entry, gd, game_exe = _selected_game(s)
+    if not gd or game_exe is None:
         die("No game — choose a Minecraft version first.")
+    if uwp.is_uwp(edition_entry):
+        return _launch_uwp(lock_fds, edition_entry, gd, game_exe,
+                           on_started=on_started, hidden=hidden,
+                           editor=editor)
+    # Everything the launcher does to Minecraft itself -- its options.txt,
+    # its HBUI, LeviLamina, the Editor, the server list, world backups, the
+    # PlayFab pre-auth, Xbox presence under Minecraft's title -- is Bedrock's.
+    # Another title of the family gets the engine, the prefix, the GPU and
+    # input setup, and nothing else.
+    bedrock = is_bedrock(edition_entry)
+    title = "Minecraft" if bedrock else edition_entry["name"]
+    if editor and not bedrock:
+        die(f"Bedrock Editor is part of Minecraft for Windows, not of "
+            f"{title}.")
     if not proton_path():
         die("GDK-Proton missing — run Install / Update.")
+    # Other profiles may be playing (bol.prefix.SessionLocks). The engine
+    # they run on, and the build's own files when one of them runs this very
+    # build, are then used as they are instead of being written to.
+    joined = not getattr(lock_fds, "sole", True)
+    build_in_use = joined and instances.game_dir_in_use(gd, exclude_home=DATA)
+    if build_in_use:
+        info("Another profile is running this build: its game files are "
+             "used as that session prepared them (mods, title screen).")
     # Engine preparation is GPU-free and may repair state from an older build.
-    _prepare_launch_engine()
+    if joined:
+        _prepare_launch_engine(engine_in_use=True)
+    else:
+        _prepare_launch_engine()
     # GPU-free advisory: an Intel dGPU on i915 cannot expose the DGC the
     # menu needs; warn before the cryptic page fault instead of after it.
     _warn_if_dgc_unavailable()
@@ -841,18 +1454,24 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     retire_idle_current_boot_marker()
     require_safe_graphics_session()
 
+    xbox_live = uses_xbox_live(gd)
+    app_id = msa_app_id(gd) if xbox_live else None
     account, account_epoch = msa_session_snapshot()
-    tok = account.get("refresh_token")
+    # Nothing of the Xbox account goes near a game that does not use it: no
+    # token in its prefix, no Xbox pre-auth, no presence (#351).
+    tok = account.get("refresh_token") if xbox_live else None
     # The token refresh is a round trip to Microsoft that nothing below needs
     # until the Xbox pre-auth: it runs while the prefix is prepared.
-    refresh = _start_msa_refresh(tok)
+    refresh = _start_msa_refresh(tok, client_id=app_id)
     try:
         if not boot_prefix():
-            die("Could not initialise the managed Wine prefix safely.")
+            die(boot_failure_message("Minecraft was not started"),
+                fixable=prefix_mod.LAST_BOOT_FIXABLE)
         wine_apply_winegdk_prereqs()
         _install_cryptbase_in_prefix()
         try:
-            install_gameinput(active_prefix(), Path(gd))
+            if uses_gameinput(gd):
+                install_gameinput(active_prefix(), Path(gd))
         except Exception as e:
             warn(f"GameInput check failed ({e}) — continuing.")
         try:
@@ -869,9 +1488,51 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     # never for the game itself. Neither a missing account nor an unreachable
     # Xbox Live may keep single-player and LAN worlds from starting (#160).
     online = False
-    if not tok:
-        warn("No Microsoft account is linked, so Minecraft starts in "
-             + _OFFLINE_MODE_NOTICE + " Use 'Sign in' to add one.")
+    # What minecraft.log says about it, and why a linked account went without.
+    xbox_signin = None
+    xbox_failure = None
+    if not xbox_live:
+        info(EDUCATION_SIGNIN_NOTICE)
+    elif not tok:
+        xbox_signin = ("no Microsoft account is linked for online play, so "
+                       "the game starts signed out.")
+        # A token from before #386 can still sit in the prefix, and without a
+        # pre-auth the engine's XUser would refresh it on its own: "no
+        # account" has to mean offline mode, so it goes.
+        try:
+            wine_reg_remove_refresh_token()
+        except Exception as e:
+            warn(f"Could not clear an old Microsoft token from the Wine "
+                 f"prefix ({e}); continuing.")
+        if msa_signed_out_by_update():
+            # Signed in yesterday: "no account is linked" would read as the
+            # launcher having lost it (#396).
+            warn("The Microsoft account an earlier version of the launcher "
+                 "linked has to sign in again, because Xbox Live now signs "
+                 "in another way, so Minecraft starts in "
+                 + _OFFLINE_MODE_NOTICE + " Use 'Sign in' to link it again."
+                 if bedrock else
+                 "The Microsoft account an earlier version of the launcher "
+                 f"linked has to sign in again, so {title} cannot sign in to "
+                 "Xbox Live. Use 'Sign in' to link it again.")
+        else:
+            warn("No Microsoft account is linked, so Minecraft starts in "
+                 + _OFFLINE_MODE_NOTICE + " Use 'Sign in' to add one."
+                 if bedrock else
+                 f"No Microsoft account is linked, so {title} cannot sign in "
+                 "to Xbox Live. Use 'Sign in' to add one.")
+    elif not bedrock:
+        if not wine_reg_set_refresh_token(tok):
+            die("Could not write the Microsoft login token into the Wine "
+                "prefix. The offline registry was left unchanged; use Repair "
+                "and try again.")
+        ensure_login_deps()
+        online = xbl_preauth((fresh or {}).get("access_token") or "",
+                             account_epoch,
+                             refresh_unreachable=refresh_unreachable,
+                             device_rps=(fresh or {}).get("device_rps"),
+                             client_id=app_id,
+                             require_bedrock_audiences=False)
     else:
         if not wine_reg_set_refresh_token(tok):
             die("Could not write the Microsoft login token into the Wine "
@@ -880,47 +1541,54 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         ensure_login_deps()
         online = xbl_preauth((fresh or {}).get("access_token") or "",
                              account_epoch,
-                             refresh_unreachable=refresh_unreachable)
-        if not online:
-            detail = xbl_preauth_error_message()
-            diagnostic = xbl_preauth_diagnostic() or {}
-            stage = diagnostic.get("stage")
-            suffix = f" (stage: {stage})" if stage else ""
+                             refresh_unreachable=refresh_unreachable,
+                             device_rps=(fresh or {}).get("device_rps"),
+                             client_id=app_id)
+        if online:
+            xbox_signin = "session prepared for the linked Microsoft account."
+        else:
+            xbox_failure = XboxSigninFailure.current()
+            xbox_signin = (
+                "session NOT prepared" + xbox_failure.where() + ". "
+                + xbox_failure.detail
+                + " The game shows this as " + GAME_SIGNIN_ERROR + ".")
             warn(
                 "Could not prepare a complete Xbox Live multiplayer session"
-                + suffix + ". "
-                + (detail or
-                   "Check the Microsoft account/network connection and try "
-                   "again.")
+                + xbox_failure.where() + ". "
+                + xbox_failure.detail
                 + " Minecraft starts in " + _OFFLINE_MODE_NOTICE
+                + " In the game this shows as " + GAME_SIGNIN_ERROR + "."
             )
-    exe = str(CONTENT / "Minecraft.Windows.exe")
+    exe = str(CONTENT / game_exe.relative_to(gd))
     # A Microsoft Store package keeps the executable encrypted at rest, so
     # there is no PE header on disk to edit and no image for Wine to open. Both
     # are handled after Xodus decrypts it into anonymous memory, below.
     encrypted_exe = xodus.exe_is_encrypted(Path(exe))
-    if not encrypted_exe:
+    # The 16 MB stack reserve (#27) is for Minecraft's own executable, which
+    # Education's plaintext one is too; another title keeps its own, and one
+    # that checks itself refuses to start with an edited header (#383).
+    minecraft_exe = bedrock or edition_title(edition_entry) == "education"
+    if not build_in_use and not encrypted_exe and minecraft_exe:
         bump_stack_reserve(Path(exe))
-    hide_signin_button(Path(gd))
-    # Linux splashes on the title screen, partner servers under Featured
-    # Servers: re-applied each launch, since a game update brings the
-    # vanilla files back.
-    apply_branding(Path(gd))
+    if bedrock and not build_in_use:
+        # Bedrock's own title screen; Education's sign-in button is the only
+        # way into that game, and its menus are not Bedrock's.
+        hide_signin_button(Path(gd))
+        # Linux splashes on the title screen, partner servers under Featured
+        # Servers: re-applied each launch, since a game update brings the
+        # vanilla files back.
+        apply_branding(Path(gd), s)
     cmd, env = proton_umu_cmd(exe)
     # Required by the menu's indirect root-CBV updates (#27/#29/#30).
     _require_vkd3d_config(env, "force_raw_va_cbv")
     _configure_ray_tracing(env, s)
-    # The Advanced custom-environment field is applied at the end of this
-    # function, far too late to be read here, so overlay it explicitly: it is
-    # where BOL_FRAME_RATE is documented, and the supported way to set it.
-    frame_limit = _configure_frame_rate_limit(
-        env, s, active_prefix(),
-        environ={**os.environ,
-                 **custom_env_map(s.get("custom_env") or "")})
     diag = (s.get("diagnostics", False) or os.environ.get("BOL_DIAG") == "1")
     xlog = os.environ.get("BOL_XCURL_LOG")
     if xlog == "1" or (xlog is None and diag):
         env["XCURL_LOG"] = "1"
+    # Achievements are graded by Xbox Live from the events the game writes;
+    # the engine records them and the session forwards them (#152).
+    event_title = gameevents.prepare(env, s, gd, online)
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]
@@ -929,10 +1597,21 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     gameinput_override = builtin_gameinput_override(active_prefix())
     if gameinput_override:
         overrides.append(gameinput_override)
+    if not custom_proton():
+        # The managed engine ships no Wine Mono (native24): nothing it runs
+        # is .NET, and a stray load of the CLR would otherwise open Wine's
+        # "install Mono" dialog in front of the game instead of failing.
+        overrides.append("mscoree=")
     cur = os.environ.get("WINEDLLOVERRIDES", "")
     if cur:
         overrides.append(cur)
     env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    # LeviLamina, when this build has it and mods are on: its loader goes in
+    # front of the game, or comes out when they are off (bol.mods).
+    if bedrock and build_in_use:
+        mods.join_launch(Path(gd), env)
+    elif bedrock:
+        mods.prepare_launch(Path(gd), env)
     # WindowsAppRuntime framework MSIX cannot install under Wine.
     env["MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_SHOWUI"] = "0"
     env["MICROSOFT_WINDOWSAPPRUNTIME_BOOTSTRAP_INITIALIZE_FAILFAST"] = "0"
@@ -961,7 +1640,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     # cannot complete instead of settling into offline mode.
     if online and preauth.exists():
         env["WINEGDK_PREAUTH_DEVICE"] = "Z:" + str(preauth).replace("/", "\\")
-    rp = s.get("xsts_rp")
+    rp = s.get("xsts_rp") if bedrock else None
     if rp:
         host = s.get("xsts_rp_host") or "b980a380.minecraft.playfabapi.com"
         san = "".join(c.upper() if c.isalnum() else "_" for c in host)
@@ -987,6 +1666,17 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     _configure_runtime_compat(
         env, s, backend, bool(wl), diagnostics=diag,
     )
+    # The Advanced custom-environment field is applied at the end of this
+    # function, far too late to be read here, so overlay it explicitly: it is
+    # where BOL_FRAME_RATE is documented, and the supported way to set it.
+    # The limiter takes over Minecraft's own Max Framerate, read from its
+    # options.txt; another title has no such file, and its own setting.
+    if bedrock:
+        _configure_frame_rate_limit(
+            env, s, active_prefix(),
+            environ={**os.environ,
+                     **custom_env_map(s.get("custom_env") or "")},
+            xwayland=_draws_through_xwayland(backend, wl, use_gamescope))
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
@@ -1026,9 +1716,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         # Must wrap before gamescope: gamescope has to stay outermost so it
         # owns the compositor the game renders into.
         cmd = xodus.wrap_encrypted_launch(cmd, Path(gd), DATA / "run", env=env,
-                                          game_args=game_args)
+                                          game_args=game_args,
+                                          raise_stack_reserve=minecraft_exe)
     else:
         cmd = cmd + game_args
+    gs_argv = []
     if use_gamescope:
         if gs_opt and not env_flag(gs_opt):
             gs_argv = ["gamescope"] + shlex.split(gs_opt)
@@ -1044,58 +1736,49 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
             "Minecraft was not started; click PLAY again.")
     apply_custom_env(env, s.get("custom_env") or "")
     _warn_custom_env_overrides(s.get("custom_env") or "")
+    # After the custom environment, where MANGOHUD=1 is usually set (#395).
+    mangohud.hide_unreadable_power(env, s, gamescope=gs_argv)
+    # After the custom environment, where a driver list is usually typed: one
+    # naming files that are not here gives the game no Vulkan driver (#333).
+    _drop_missing_driver_files(env)
+    # After the custom environment, which can change LANG or keep
+    # pressure-vessel's own locale generation: a host without en_US.UTF-8 or
+    # without the player's locale gets the copy built at the first launch,
+    # instead of 3 to 6 seconds of locale generation at every one.
+    # The kept copy is built in Steam Linux Runtime 3, which the ARM64EC
+    # engine does not run in: started directly it has no pressure-vessel,
+    # and through umu its runtime is SLR 4 arm64, whose glibc differs.
+    launch_engine = managed_engine(proton_path())
+    if launch_engine is None or launch_engine.arch != engine_arch.ARM64EC:
+        slr_locales.configure(env)
     # Outermost of all, so the scope holds everything above it, gamescope
     # included; and after the custom environment, where its opt-out lives.
-    cmd = _keep_game_out_of_swap(cmd, env)
+    if joined:
+        # The guard only makes sense where the game fits in RAM beside the
+        # desktop (#314), and that was measured for one game, not several.
+        info("Another instance is running: this one is left free to swap.")
+    else:
+        cmd = _keep_game_out_of_swap(cmd, env)
     # Prevent diagnosis from attributing stale Proton logs to this launch.
     _clear_previous_proton_logs()
-    # Repair a settings file a previous crash cut off before the game reads
-    # it, hand its frame limit to the launcher's limiter when that one paces
-    # the session — or put back one an interrupted session set aside when
-    # nothing does — then keep a copy of what the game is about to start
-    # rewriting (#175). Safe to declare idle: _prepare_launch_engine()
-    # refused to get this far with a live prefix and the game has not been
-    # started yet, so nothing that writes options.txt can be running,
-    # whatever wineboot left behind.
-    restore_truncated_game_options(prefix_idle=True)
-    # Before anything the game reads is changed for this session: Preview
-    # gets a copy of the stable game's data if it has none of its own, and a
-    # build other than the last one to open this data gets a backup of it
-    # first. A launch never fails over a backup; it says so instead.
-    try:
-        edition, _version = saves.before_launch(s)
-    except Exception as exc:
-        edition = None
-        warn(f"Your worlds and settings could not be backed up before this "
-             f"launch ({type(exc).__name__}: {exc}).")
-    # Server resource packs left behind by newer versions of themselves: the
-    # prefix's Temp is never cleaned under Wine. The game is not running yet.
-    try:
-        removed, freed = packcache.prune(active_prefix())
-        if removed:
-            info(f"Removed {removed} outdated server resource pack "
-                 f"version{'s' if removed != 1 else ''} "
-                 f"({freed / 2 ** 20:.0f} MB) from the game's cache.")
-    except Exception as exc:
-        warn(f"The game's resource pack cache could not be tidied "
-             f"({type(exc).__name__}: {exc}).")
-    if frame_limit:
-        _set_aside_game_frame_limit()
+    # After the custom environment, so a limit with decimals set there gets
+    # through Proton as well; for every title, so a pace a Bedrock session
+    # left in the prefix never reaches another one.
+    _deliver_frame_rate_limit(env)
+    edition = None
+    if bedrock:
+        edition = _prepare_bedrock_session(s)
     else:
-        # A Max Framerate an interrupted session set aside goes back now:
-        # nothing holds it this session, and the game would otherwise start
-        # with no limit at all (#314).
-        restore_game_frame_limits(prefix_idle=True)
-    snapshot_game_options()
-    # The Servers tab is read from disk at startup, so the servers this
-    # launcher ships with have to be in the list before the game opens it.
-    seed_default_servers(prefix_idle=True)
-    # The account travelled into the prefix a few lines above, so the
-    # game signs itself in; the in-game button reaches a sign-in the
-    # engine does not implement and only ever fails (#227/#228).
-    info("Starting Minecraft … your account is already linked; "
-         "join your server from the Servers tab.")
+        info(f"Starting {title} …")
+    # Everything this session writes to the shared game and engine files is
+    # written: other profiles may start beside it from here on.
+    if hasattr(lock_fds, "share"):
+        lock_fds.share()
     glog = open(LOGS / "minecraft.log", "w")
+    # Flushed now: the game writes to the same file through its own
+    # descriptor, and a buffered preamble would land after its output.
+    glog.write(_game_log_preamble(xbox_signin))
+    glog.flush()
     # Everything above that writes a settings file has written it by now, so
     # what is written after this is the game's.
     session_started = time.time()
@@ -1106,6 +1789,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     game_returned = False
     presence = discord.Session()
     xbl = xbl_presence.Session()
+    game_events = gameevents.Forwarder()
+    instance = _InstanceSession()
     try:
         # From here until the teardown below has dealt with the marker, a
         # SIGTERM or SIGHUP waits for the game instead of killing the
@@ -1141,6 +1826,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
                      "GPU safety marker failed (%s)." %
                      type(marker_error).__name__)
             raise
+        # Before the hook below: a window that steps aside for the game may
+        # look the session up straight away.
+        instance = _open_instance(proc, env, exe, gd, edition_entry, title,
+                                  hidden, use_gamescope)
         if on_started is not None:
             # The caller owns a window that may have to step aside for the
             # game's own; never let that bookkeeping abort a running launch.
@@ -1153,16 +1842,30 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         # it: a direct-launch shortcut and Game Mode both come through
         # `bol play`, which has no GUI worker to hang the watcher off.
         try:
-            _warn_injection_on_wined3d(s)
-            start_auto_inject(s)
+            if bedrock:
+                _warn_injection_on_wined3d(s)
+                start_auto_inject(s)
         except Exception as inject_error:
             warn("Automatic DLL injection could not be started (%s)."
                  % type(inject_error).__name__)
+        # Education's sign-in goes to Windows' account broker, which Wine
+        # lacks, unless MSAL's flight for it is turned off in the game (#351).
+        if edition_title(edition_entry) == "education":
+            try:
+                prefix = active_prefix()
+                msal_flights.start(
+                    exe, lambda: prefix_processes(prefix),
+                    lambda: proc.poll() is None)
+            except Exception as flight_error:
+                warn("The Minecraft Education sign-in watcher could not be "
+                     "started (%s)." % type(flight_error).__name__)
         # Started in fullscreen, the game keeps a frame the size of its
         # maximized window until it is resized once its menu is up (#283).
         try:
-            fullscreen_fix.start(environ={
-                **os.environ, **custom_env_map(s.get("custom_env") or "")})
+            if bedrock:
+                fullscreen_fix.start(environ={
+                    **os.environ,
+                    **custom_env_map(s.get("custom_env") or "")})
         except Exception as nudge_error:
             warn("The fullscreen resize watcher could not be started (%s)."
                  % type(nudge_error).__name__)
@@ -1179,14 +1882,21 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         # Say on Discord what is being played, for as long as it is played:
         # the launcher is found by word of mouth, and this is it saying its
         # own name. Settings turns it off, and it never affects the game.
-        presence = discord.start_session(s, started_at=started)
-        # And say it on Xbox Live, which is the half that other players act
-        # on: nothing in the game publishes presence under Wine, so without
-        # this the account reads "Offline" to its own dressing room and to
-        # every friend, and no one can join or invite it (#238, #243).
-        if online:
+        # Every title of the family gets it: Discord would otherwise print
+        # its own "Playing Minecraft Dungeons" without the launcher's name.
+        presence = discord.start_session(
+            s, started_at=started, edition=edition_entry,
+            version=(mc_version_str(Path(gd)) if bedrock else None)
+            or build_version(gd),
+            exe_name=Path(game_exe).name, game_proc=proc)
+        # Xbox Live presence is the game's own once the pre-auth carries a
+        # title token (#386). An account that signed in without one leaves
+        # nothing in the game saying it plays, and its friends see it
+        # "Offline" and cannot join (#238, #243): the launcher says it.
+        if online and bedrock and not xbl_presence.game_publishes():
             xbl = xbl_presence.start_session(s)
             xbl_presence.warn_if_unavailable(xbl, s)
+        game_events = gameevents.start_session(event_title)
         announced = False
         # There is no window yet to give Steam's identity to, so this watches
         # for one on the same tick that waits on the game process rather than
@@ -1231,9 +1941,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
                     tag_game_window = None
                 if not announced and time.time() - started > 8:
                     announced = True
-                    ok("Minecraft is running — close the game window to come "
+                    ok(f"{title} is running — close the game window to come "
                        "back here.")
     finally:
+        instance.close()
         stopping = supervision.stop_requested_for() is not None
         # First: the teardown below can take a while, and nobody should be
         # left showing as in-game through it. When the launcher was asked to
@@ -1243,9 +1954,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         if stopping:
             presence.stop(timeout=0)
             xbl.stop(timeout=0)
+            gameevents.stop_session(game_events, timeout=0)
         else:
             presence.stop()
             xbl.stop()
+            gameevents.stop_session(game_events)
         prefix_idle = None
         if game_returned and gpu_marker_token:
             try:
@@ -1279,11 +1992,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         if prefix_idle is None:
             prefix_idle = _prefix_stably_idle_after_wrapper()
         # Read before the lines below rewrite a settings file themselves.
-        signed_out = bool(tok and game_returned and saves.ran_signed_out(
-            edition, session_started))
-        restore_truncated_game_options(prefix_idle=prefix_idle)
-        patch_options(prefix_idle=prefix_idle)
-        restore_game_frame_limits(prefix_idle=prefix_idle)
+        signed_out = bool(bedrock and tok and game_returned
+                          and saves.ran_signed_out(edition, session_started))
+        if bedrock:
+            restore_truncated_game_options(prefix_idle=prefix_idle)
+            patch_options(prefix_idle=prefix_idle)
+            restore_game_frame_limits(prefix_idle=prefix_idle)
         logs = sorted(LOGS.glob("steam-*.log"),
                       key=lambda p: p.stat().st_mtime if p.exists() else 0)
         if logs:
@@ -1293,13 +2007,20 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
         if env.get("XCURL_LOG") == "1":
             _collect_xcurl_log(Path(gd))
         ok(f"Game closed (exit {rc}).")
-        if signed_out:
+        session_notice = None
+        if (xbox_failure is not None and game_returned
+                and xbox_failure.worth_a_notice(signed_out)):
+            # The game said only "Drowned"; the launcher knows why (#375).
+            session_notice = xbox_failure.notice(signed_out)
+        elif signed_out:
             # "My worlds stayed on the old version": a build that did not
             # sign in shows the signed-out profile, and nothing else says
             # where everything went.
-            warn(saves.SIGNED_OUT_NOTICE)
+            session_notice = saves.SIGNED_OUT_NOTICE
+        if session_notice:
+            warn(session_notice)
             if notices is not None:
-                notices.append(saves.SIGNED_OUT_NOTICE)
+                notices.append(session_notice)
         hits = diagnose()
     # Diagnose only; never reset or relaunch a GPU process automatically.
     broken = any("prefix broken" in h.lower() for h in hits)
@@ -1308,7 +2029,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     wayland_attempt = env.get("PROTON_ENABLE_WAYLAND") == "1"
     if use_gamescope:
         ml = LOGS / "minecraft.log"
-        ran = ml.exists() and "umu-launcher" in ml.read_text(errors="ignore")[:8000]
+        head = ml.read_text(errors="ignore")[:8000] if ml.exists() else ""
+        # umu's banner, or the proton script's own lines when the ARM64EC
+        # engine ran it directly (bol.prefix._proton_direct_cmd).
+        ran = "umu-launcher" in head or "Proton: " in head
         if broken or not ran:
             warn("gamescope could not present the game. Automatic relaunch is "
                  "disabled for GPU safety; turn off BOL_GAMESCOPE and click "
@@ -1343,7 +2067,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False):
     return rc
 
 
-def launch(on_started=None, notices=None, editor=False):
+def launch(on_started=None, notices=None, editor=False, hidden=False):
     """Run exactly one guarded launch for each user action.
 
     ``on_started`` is called once the game process exists, before the wait on
@@ -1351,12 +2075,17 @@ def launch(on_started=None, notices=None, editor=False):
     that shows one window at a time. ``notices``, when given, is a list that
     collects what the session left the player to know, for a window to show
     rather than leave in the log. ``editor`` opens Bedrock Editor instead of
-    the game.
+    the game. ``hidden`` keeps the game's window off the screen until it is
+    shown (bol.instances).
+
+    Other profiles may be playing at the same time: each has its own prefix
+    and its own lock, and the shared game files are held together.
     """
     try:
-        with launch_lock() as lock_fds:
+        with launch_lock(join=True) as lock_fds:
             return _launch_once(lock_fds, on_started=on_started,
-                                notices=notices, editor=editor)
+                                notices=notices, editor=editor,
+                                hidden=hidden)
     finally:
         # The session's teardown is over and its locks are released: a stop
         # signal it held for the game ends the process now.
@@ -1372,8 +2101,8 @@ def direct_launch_readiness():
     and token files only, no network and no Wine process.
     """
     pending = []
-    game_dir = load_settings().get("game_dir")
-    if not game_dir or not Path(game_dir, "Minecraft.Windows.exe").exists():
+    _edition, game_dir, game_exe = _selected_game(load_settings())
+    if not game_dir or game_exe is None:
         pending.append(
             "No Minecraft version is installed yet. Open the launcher once "
             "and install one; the shortcut only starts a prepared "

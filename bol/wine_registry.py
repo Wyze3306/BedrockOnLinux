@@ -58,19 +58,26 @@ def _escape(text: str) -> str:
                 .replace("\n", "\\n"))
 
 
+def _value_prefix(name: str) -> str:
+    """How a value's line starts: ``"name"=``, or ``@=`` for the key's
+    default value, which is the spelling wineserver writes and reads back."""
+
+    return "@=" if name == "" else f'"{_escape(name)}"='
+
+
 def _value_line(change: RegistryChange) -> str:
-    name = _escape(change.name)
+    prefix = _value_prefix(change.name)
     if change.kind == "string":
         if not isinstance(change.value, str):
             raise ValueError("REG_SZ values must be strings")
         value = _escape(change.value)
-        return f'"{name}"="{value}"\n'
+        return f'{prefix}"{value}"\n'
     if change.kind == "dword":
         if isinstance(change.value, bool) or not isinstance(change.value, int):
             raise ValueError("REG_DWORD values must be integers")
         if not 0 <= change.value <= 0xFFFFFFFF:
             raise ValueError("REG_DWORD value is outside uint32")
-        return f'"{name}"=dword:{change.value:08x}\n'
+        return f'{prefix}dword:{change.value:08x}\n'
     if change.kind == "delete":
         return ""
     raise ValueError(f"unsupported registry value kind: {change.kind}")
@@ -131,7 +138,6 @@ class _Hive:
 
     def apply(self, change: RegistryChange) -> None:
         escaped_key = _escape(change.key)
-        escaped_name = _escape(change.name)
         section = self.by_key.get(escaped_key)
 
         if section is None:
@@ -155,7 +161,7 @@ class _Hive:
             self.by_key[escaped_key] = section
             return
 
-        prefix = f'"{escaped_name}"='
+        prefix = _value_prefix(change.name)
         end = len(section)
         found = next((index for index in range(1, end)
                       if section[index].startswith(prefix)), None)
@@ -186,6 +192,42 @@ def _render(original: bytes, changes: Iterable[RegistryChange]) -> bytes:
     for change in changes:
         hive.apply(change)
     return "".join(hive.lines()).encode("utf-8", errors="surrogateescape")
+
+
+_UNESCAPES = {"\\": "\\", '"': '"', "r": "\r", "n": "\n"}
+
+
+def _unescape(text: str) -> str:
+    out, chars = [], iter(text)
+    for char in chars:
+        if char == "\\":
+            nxt = next(chars, "")
+            out.append(_UNESCAPES.get(nxt, "\\" + nxt))
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def read_user_string(prefix: Path, key: str, name: str) -> Optional[str]:
+    """A REG_SZ value of the prefix's user hive, read offline; None when the
+    file, key or value is missing or the value is not a string."""
+
+    try:
+        text = (Path(prefix) / "user.reg").read_bytes().decode(
+            "utf-8", errors="surrogateescape")
+    except OSError:
+        return None
+    section = _Hive(text.splitlines(keepends=True)).by_key.get(_escape(key))
+    if section is None:
+        return None
+    start = _value_prefix(name)
+    for line in section[1:]:
+        if line.startswith(start):
+            raw = line[len(start):].rstrip("\r\n")
+            if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
+                return _unescape(raw[1:-1])
+            return None
+    return None
 
 
 def _current_control_set(original: bytes) -> int:
@@ -296,12 +338,6 @@ def update_prefix_registry(
         return False
 
     with _locked(prefix):
-        # Our file lock serializes BedrockOnLinux writers, while this separate
-        # assertion prevents a live wineserver from later overwriting the
-        # offline changes with its in-memory hive.
-        from .prefix import require_prefix_idle
-        require_prefix_idle(prefix, "update the offline Wine registry")
-
         originals = {}
         rendered = {}
         for path, changes in requested:
@@ -321,6 +357,14 @@ def update_prefix_registry(
                 pass
         if not changed:
             return False
+        # Our file lock serializes BedrockOnLinux writers, while this separate
+        # assertion prevents a live wineserver from later overwriting the
+        # offline changes with its in-memory hive. It reads the environment
+        # of every process on the machine, and a launch asks for half a dozen
+        # updates that mostly find their values already there, so it is made
+        # only once there is something to write.
+        from .prefix import require_prefix_idle
+        require_prefix_idle(prefix, "update the offline Wine registry")
 
         staged = {path: _stage(path, rendered[path], 0o600)
                   for path in changed}

@@ -17,7 +17,7 @@ from .config import CACHE, LOGS
 from .log import BolError, desktop_notify
 from .prefix import _mc_running, active_prefix, prefix_processes
 from .proton import proton_path
-from .winehelper import engine_env
+from .winehelper import engine_env, engine_wine
 
 
 def _cmdline_has_winedbg(cmdline):
@@ -111,7 +111,7 @@ def run_injector(dll_path):
     pp = proton_path()
     if not pp:
         raise BolError("GDK-Proton engine missing — run Install / Update first.")
-    wine = pp / "files/bin/wine"
+    wine = engine_wine(pp)
     if not wine.exists():
         raise BolError(f"Engine wine binary not found ({wine}).")
     inj = _extract_injector()
@@ -279,6 +279,16 @@ def _menu_reached(since, prefix=None):
     return False
 
 
+def _await_delay(delay):
+    """Hold for ``delay`` seconds of a running game; False if it exited."""
+    started = time.monotonic()
+    while time.monotonic() - started < delay:
+        if not _mc_running():
+            return False
+        time.sleep(_AUTO_INJECT_POLL)
+    return _mc_running()
+
+
 def _await_injection_moment(delay, since=None):
     """Hold until the game is ready to be injected into; False if it exited.
 
@@ -327,8 +337,15 @@ def perform_auto_inject(settings):
     since = time.time()
     if not _await_game_process():
         return
-    if not _await_injection_moment(float(settings.get("injector_delay", 5)),
-                                   since):
+    delay = float(settings.get("injector_delay", 5))
+    if settings.get("injector_early", False):
+        # Some DLLs patch what the game sets up while it loads, and do
+        # nothing once the menu is up (ForceCloseOreUI, #390): those go in
+        # once the delay has run out, loading screen or not.
+        ready = _await_delay(delay)
+    else:
+        ready = _await_injection_moment(delay, since)
+    if not ready:
         return
     try:
         name = run_injector(dll_path)
@@ -336,6 +353,37 @@ def perform_auto_inject(settings):
         _auto_inject_failed(f"Could not inject:\n{error}", detail=str(error))
         return
     desktop_notify(f"Injected {name} into Minecraft. ✓", "DLL Injector")
+
+
+# Where client DLLs keep their own settings: %APPDATA%\Minecraft Bedrock\mods,
+# which here is in the game's Wine prefix, not in the folder the Mods page
+# opens. ForceCloseOreUI writes mods\ForceCloseOreUI\config.json there the
+# first time its hook runs, for Minecraft and Minecraft Preview alike: every
+# OreUI screen it knows, false for "keep the old screen" (#399).
+DLL_SETTINGS_REL = Path("drive_c/users/steamuser/AppData/Roaming/"
+                        "Minecraft Bedrock/mods")
+
+
+def dll_settings_dir(dll=None, prefix=None, create=False):
+    """The folder client DLLs keep their settings in, or None.
+
+    With ``dll``, the folder of that DLL's own name in it once the DLL has
+    made one (``mods/ForceCloseOreUI`` for ForceCloseOreUI.dll), and the
+    ``mods`` folder until then. ``create`` makes the ``mods`` folder, never
+    the prefix: None means the game has not been started yet, so there is
+    no %APPDATA% to put it in.
+    """
+    prefix = Path(prefix) if prefix is not None else Path(active_prefix())
+    if not (prefix / "drive_c" / "users").is_dir():
+        return None
+    folder = prefix / DLL_SETTINGS_REL
+    if dll:
+        own = folder / Path(str(dll).replace("\\", "/")).stem
+        if own.is_dir():
+            return own
+    if create:
+        folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def start_auto_inject(settings):

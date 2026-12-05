@@ -5,20 +5,22 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtWidgets import QLabel, QMessageBox
+from PySide6.QtWidgets import QLabel, QPushButton
 
-from bol import gui
+from bol import gui, launch
 from tests.guiharness import headless_window, qt_app
 
 
 def _answer(text):
-    """Stand in for QMessageBox.exec: click the button reading ``text``."""
+    """Stand in for OreMessageBox.exec: click the button reading ``text``."""
     def exec_(box):
-        for button in box.buttons():
-            if button.text() == text:
+        wanted = {text, gui.tr(text)}
+        for button in box.findChildren(QPushButton):
+            if button.text() in wanted:
                 button.click()
                 return 0
-        raise AssertionError(f"no {text!r} button in {box.text()!r}")
+        raise AssertionError(
+            f"no {text!r} button in {box._text_lbl.text()!r}")
     return exec_
 
 
@@ -38,7 +40,7 @@ class PreviewQuestionTests(unittest.TestCase):
                                   return_value=pending), \
                 mock.patch.object(gui.saves,
                                   "keep_preview_separate") as separate, \
-                mock.patch.object(QMessageBox, "exec", _answer(answer)):
+                mock.patch.object(gui.OreMessageBox, "exec", _answer(answer)):
             settled = window._preview_data_settled(ver or self.PREVIEW)
         return settled, separate.called
 
@@ -56,7 +58,7 @@ class PreviewQuestionTests(unittest.TestCase):
         with headless_window() as window, \
                 mock.patch.object(gui.saves, "preview_copy_pending",
                                   return_value=False), \
-                mock.patch.object(QMessageBox, "exec") as shown:
+                mock.patch.object(gui.OreMessageBox, "exec") as shown:
             self.assertTrue(window._preview_data_settled(self.PREVIEW))
         shown.assert_not_called()
 
@@ -64,7 +66,7 @@ class PreviewQuestionTests(unittest.TestCase):
         with headless_window() as window, \
                 mock.patch.object(gui.saves, "preview_copy_pending",
                                   return_value=True) as pending, \
-                mock.patch.object(QMessageBox, "exec") as shown:
+                mock.patch.object(gui.OreMessageBox, "exec") as shown:
             self.assertTrue(window._preview_data_settled(
                 {"edition": {"id": "release"}, "tag": "1.26.52.3"}))
         shown.assert_not_called()
@@ -87,7 +89,7 @@ class SessionNoticeTests(unittest.TestCase):
             notices.append("signed out")
             return 0
 
-        with mock.patch.object(gui, "do_setup"), \
+        with mock.patch.object(gui, "setup_or_join"), \
                 mock.patch.object(gui, "launch", side_effect=play):
             worker.run()
         self.assertEqual(seen, [("notice", "signed out"), ("done", "closed")])
@@ -97,6 +99,23 @@ class SessionNoticeTests(unittest.TestCase):
                 mock.patch.object(window, "info_box") as shown:
             window._show_session_notice("signed out")
         shown.assert_called_once_with("Your worlds are safe", "signed out")
+
+    def test_an_xbox_live_refusal_is_not_titled_as_a_worlds_notice(self):
+        # #375: the notice explains "Drowned"; no world has to be missing.
+        refused = launch.XboxSigninFailure(detail="Sign in again.").notice()
+        with headless_window() as window, \
+                mock.patch.object(window, "info_box") as shown:
+            window._show_session_notice(refused)
+        shown.assert_called_once_with("Xbox Live sign-in failed", refused)
+
+    def test_the_desktop_notification_gets_the_same_title(self):
+        refused = launch.XboxSigninFailure().notice(signed_out=True)
+        with headless_window() as window, \
+                mock.patch.object(gui, "desktop_notify") as notify, \
+                mock.patch.object(window, "info_box"):
+            window.ui_state["window_gone"] = True
+            window._show_session_notice(refused)
+        self.assertEqual(notify.call_args.args[1], "Xbox Live sign-in failed")
 
     def test_with_the_window_gone_it_goes_to_the_desktop(self):
         with headless_window() as window, \
@@ -145,7 +164,7 @@ class BackupsSectionTests(unittest.TestCase):
     def test_no_backup_yet_says_when_one_is_made(self):
         with headless_window() as window:
             window.refresh_backups()
-            self.assertIn("different version", window.backups_summary.text())
+            self.assertIn(gui.tr("0 backups"), window.backups_summary.text())
 
     def test_restoring_asks_first_and_never_while_the_game_runs(self):
         with headless_window() as window, \
@@ -159,7 +178,7 @@ class BackupsSectionTests(unittest.TestCase):
     def test_a_confirmed_restore_runs_off_the_window(self):
         with headless_window() as window, \
                 mock.patch.object(gui, "_mc_running", return_value=False), \
-                mock.patch.object(QMessageBox, "exec", _answer("Restore")), \
+                mock.patch.object(gui.OreMessageBox, "exec", _answer("Restore")), \
                 mock.patch.object(window, "_run_saved_data_job") as job:
             window._restore_backup(self.BACKUPS[0])
         self.assertIs(job.call_args.args[1], gui.saves.restore_backup)

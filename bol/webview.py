@@ -47,24 +47,57 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from . import hostarch
 from .archive import safe_extract_tar
 from .config import (
     CACHE,
     WEBKIT_DRAWS_WITHOUT_EGL,
-    WINEGDK_PREBUILT_REPO,
+    XODUS_REV,
+    XODUS_WEBVIEW_ARM64_EXEC_DIR,
+    XODUS_WEBVIEW_ARM64_SHA256,
     XODUS_WEBVIEW_DIR,
     XODUS_WEBVIEW_EXEC_DIR,
     XODUS_WEBVIEW_REV,
     XODUS_WEBVIEW_SHA256,
 )
-from .log import BolError, info, ok
-from .util import asset_url, download, env_flag, gh_releases
+from .log import BolError, info, ok, warn
+from .util import (
+    AssetMissing,
+    download,
+    download_first,
+    env_flag,
+    files_url,
+    release_asset_url,
+)
 
 # The GUI and the game launch both ask several times per run whether the host
 # can load the binary; the answer cannot change while the launcher lives.
 _HOST_PROBE = {}
 
 ASSET = f"xodus-webview-{XODUS_WEBVIEW_REV}.tar.xz"
+# The aarch64 runtime for the aarch64 xodus-cli (#250), published beside it
+# (before the launcher's file store, under xodus-<XODUS_REV>-aarch64). Its
+# marker carries the suffix, so the x86-64 runtime an earlier launcher
+# unpacked here is replaced.
+ARM64_SUFFIX = "-aarch64"
+ARM64_ASSET = f"xodus-webview-{XODUS_WEBVIEW_REV}{ARM64_SUFFIX}.tar.xz"
+
+
+def _arm64():
+    """Whether the runtime has to be the aarch64 one: wherever xodus-cli is
+    (bol.hostarch.native_helpers), since it loads the library itself."""
+    return hostarch.native_helpers()
+
+
+def _exec_dir():
+    """The helper directory compiled into the runtime's library."""
+    return XODUS_WEBVIEW_ARM64_EXEC_DIR if _arm64() else XODUS_WEBVIEW_EXEC_DIR
+
+
+def _pinned_sha256():
+    return XODUS_WEBVIEW_ARM64_SHA256 if _arm64() else XODUS_WEBVIEW_SHA256
+
+
 # Written by scripts/build-xodus-webview.sh; the loader cache stores absolute
 # module paths, which only exist once the bundle is unpacked here.
 _PLACEHOLDER = "@BOL_WEBVIEW@"
@@ -81,10 +114,15 @@ _PACKAGES = (("apt-get", "libwebkit2gtk-4.1-0"), ("dnf", "webkit2gtk4.1"),
 
 # ld.so, when the C library is older than a binary was linked against:
 # "…/libc.so.6: version `GLIBC_2.39' not found (required by …/xodus-cli)".
-# xodus-cli is built on the same Debian snapshot as the bundled runtime, so no
-# WebKitGTK -- the host's or the bundle's -- can get it past that (#264).
+# Up to 64d39eb87a56-p11, xodus-cli was built on the same Debian snapshot as
+# the bundled runtime, so no WebKitGTK -- the host's or the bundle's -- could
+# get it past that (#264). From -p14 it is linked against glibc 2.31 and the
+# object named is the bundle's, whose glibc floor a host WebKitGTK sidesteps.
 _GLIBC_TOO_OLD = re.compile(
     r"(?<!weak )version [`']GLIBC_(\d+(?:\.\d+)+)' not found")
+_GLIBC_REQUIRED_BY = re.compile(
+    r"(?<!weak )version [`']GLIBC_\d+(?:\.\d+)+' not found "
+    r"\(required by ([^)\n]+)\)")
 
 # WebKitGTK composites into a DMABUF buffer and hands that to the display
 # server. Where the handoff is refused the connection is torn down instead of
@@ -126,20 +164,47 @@ _A11Y_OPT_IN = "BOL_WEBVIEW_A11Y"
 # GIO_EXTRA_MODULES for it (#249). Loading the library proves nothing about
 # that, so the probe asks the GIO that WebKitGTK itself loads, in the
 # environment xodus-cli gets.
+#
+# The same process then asks that GIO for its default proxy resolver, which
+# is the first thing WebKitGTK's network process does with it. glib-networking
+# ships a GNOME resolver that reads the org.gnome.system.proxy settings, and
+# GIO builds it before asking whether it applies: where that schema
+# (gsettings-desktop-schemas) is not on XDG_DATA_DIRS, building it is a fatal
+# "Settings schema 'org.gnome.system.proxy' is not installed". The network
+# process dies with it, twice, and the sign-in window says "WebKit encountered
+# an internal error" (#249: the nonguix package, whose wrapper sets
+# XDG_DATA_DIRS to its own inputs, on a real Guix). The TLS answer is printed
+# before that question is asked, so a probe killed by it still has one.
 _TLS_PROBE = (
-    "import ctypes, sys\n"
+    "import ctypes, os, sys\n"
     "ctypes.CDLL('libwebkit2gtk-4.1.so.0', mode=ctypes.RTLD_GLOBAL)\n"
     "gio = ctypes.CDLL('libgio-2.0.so.0')\n"
     "gio.g_tls_backend_get_default.restype = ctypes.c_void_p\n"
     "gio.g_tls_backend_supports_tls.argtypes = [ctypes.c_void_p]\n"
     "backend = gio.g_tls_backend_get_default()\n"
-    "sys.exit(0 if backend and gio.g_tls_backend_supports_tls(backend)"
-    " else 3)\n"
+    "if not (backend and gio.g_tls_backend_supports_tls(backend)):\n"
+    "    sys.exit(3)\n"
+    "os.write(1, b'tls\\n')\n"
+    "gio.g_proxy_resolver_get_default.restype = ctypes.c_void_p\n"
+    "gio.g_proxy_resolver_get_default()\n"
+    "sys.exit(0)\n"
 )
 _TLS_MISSING = 3
+_TLS_SAID = "tls"
 _TLS_PROBE_KEYS = ("LD_LIBRARY_PATH", "GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
-                   "GIO_USE_TLS")
+                   "GIO_USE_TLS", "GIO_USE_PROXY_RESOLVER", "XDG_DATA_DIRS",
+                   "GSETTINGS_SCHEMA_DIR")
 _TLS_CACHE = {}
+
+# Where the default resolver is fatal, GIO is told to use another one for
+# xodus-cli: libproxy (glib-networking's, which honours https_proxy and the
+# rest, and PAC files), the plain environment-variable resolver of builds
+# without libproxy, and GLib's own "dummy", which connects directly, as a
+# last resort. Each is tried in the probe before it is chosen, because GIO
+# falls back to its usual order -- and to the same abort -- when the one it
+# was told to use is not installed.
+_PROXY_VAR = "GIO_USE_PROXY_RESOLVER"
+_PROXY_FALLBACKS = ("libproxy", "environment", "dummy")
 
 # WebKitGTK up to 2.52 draws every page through EGL, with or without a GPU:
 # the web process opens a surfaceless EGL display when the EGL library offers
@@ -157,8 +222,21 @@ _TLS_CACHE = {}
 # sign-in over to the bundled runtime instead of opening a window that cannot
 # draw. Should a WebKitGTK still give up, the line it prints when it does is
 # recognised as it arrives (EGL_ABORT).
+#
+# The libEGL in question is the one WebKitGTK gets, through libepoxy, which
+# opens it on first use. Guix and Nix patch an absolute path into libepoxy, so
+# that libEGL is nowhere a lookup by name would find it, and asking for
+# "libEGL.so.1" from here reported a WebKitGTK that draws fine as one that
+# cannot (#249). Loading WebKitGTK first and letting libepoxy open its own
+# makes the lookup by name return that same library; where libepoxy is not
+# there to ask, the name is all there is.
 _EGL_PROBE = (
     "import ctypes, sys\n"
+    "try:\n"
+    "    ctypes.CDLL('libwebkit2gtk-4.1.so.0', mode=ctypes.RTLD_GLOBAL)\n"
+    "    ctypes.CDLL('libepoxy.so.0').epoxy_has_egl()\n"
+    "except (OSError, AttributeError):\n"
+    "    pass\n"
     "try:\n"
     "    egl = ctypes.CDLL('libEGL.so.1')\n"
     "except OSError as exc:\n"
@@ -269,17 +347,61 @@ def host_tls_available(env=None):
     timeout) is "cannot tell", and answers True so that nothing which used
     to work is taken away on a guess.
     """
+    return _gio_answer(env)[0]
+
+
+def host_proxy_aborts(env=None):
+    """Whether GIO's default proxy resolver stops the process that asks for
+    it, in the GIO the host's WebKitGTK loads -- which makes WebKitGTK's
+    network process die as it starts. False when the probe could not tell,
+    and when there is no TLS to get that far with."""
+    return not _gio_answer(env)[1]
+
+
+def _gio_answer(env=None):
+    """(TLS available, proxy resolver survives) for ``env``, probed once."""
     source = os.environ if env is None else env
     key = tuple(source.get(name) for name in _TLS_PROBE_KEYS)
     if key not in _TLS_CACHE:
         try:
             proc = subprocess.run([sys.executable, "-c", _TLS_PROBE],
-                                  env=dict(source), stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, timeout=30)
-            _TLS_CACHE[key] = proc.returncode != _TLS_MISSING
+                                  env=dict(source), stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True,
+                                  errors="replace", timeout=30)
         except (OSError, subprocess.SubprocessError):
-            _TLS_CACHE[key] = True
+            proc = None
+        if proc is None or proc.returncode == 0:
+            _TLS_CACHE[key] = (True, True)
+        elif proc.returncode == _TLS_MISSING:
+            _TLS_CACHE[key] = (False, True)
+        else:
+            # Killed after saying TLS works: by the proxy resolver. Killed
+            # before: it cannot tell, and nothing is taken away on a guess.
+            said = (proc.stdout or "").split()
+            _TLS_CACHE[key] = (True, _TLS_SAID not in said)
     return _TLS_CACHE[key]
+
+
+def portable_proxy_resolver(env):
+    """Point GIO at a proxy resolver that does not kill WebKitGTK's network
+    process, when its default one would. Returns what it replaced, in
+    restore_env()'s shape; a resolver the session already chose is kept."""
+    if (env.get(_PROXY_VAR) or "").strip() or not host_proxy_aborts(env):
+        return {}
+    for name in _PROXY_FALLBACKS:
+        trial = dict(env)
+        trial[_PROXY_VAR] = name
+        if host_proxy_aborts(trial):
+            continue
+        previous = {_PROXY_VAR: env.get(_PROXY_VAR)}
+        env[_PROXY_VAR] = name
+        info("This system's GIO stops WebKitGTK's network process as it "
+             "picks a proxy resolver (glib-networking's GNOME one, without "
+             "the org.gnome.system.proxy settings of "
+             "gsettings-desktop-schemas). The Microsoft sign-in uses the "
+             f"{name} proxy resolver instead.")
+        return previous
+    return {}
 
 
 def egl_failure(env=None):
@@ -362,11 +484,173 @@ def egl_message(detail):
         "again. The Flatpak build carries its own graphics libraries.")
 
 
-def _host_failure(binary):
-    key = str(binary)
+def _host_failure(binary, env=None):
+    source = os.environ if env is None else env
+    key = (str(binary),) + tuple(source.get(name) for name in _CA_VARS)
     if key not in _HOST_PROBE:
-        _HOST_PROBE[key] = load_failure(binary)
+        _HOST_PROBE[key] = load_failure(binary, None if env is None
+                                        else dict(env))
     return _HOST_PROBE[key]
+
+
+# ------------------------------------------------------------ host libraries
+# Where the host's WebKitGTK found its own dependencies. On Guix and Nix a
+# wrapper puts only WebKitGTK's directory on LD_LIBRARY_PATH: the library
+# finds GTK, libsoup and the rest through its RUNPATH, but xodus-cli links
+# those directly and has no RUNPATH of its own, so it does not start (#249).
+# The directories are read from /proc/self/maps after loading the library,
+# minus any holding a C library: the loader brings its own.
+_DIRS_PROBE = (
+    "import ctypes, os, sys\n"
+    "def maps():\n"
+    "    out = []\n"
+    "    with open('/proc/self/maps') as stream:\n"
+    "        for line in stream:\n"
+    "            parts = line.split(None, 5)\n"
+    "            if len(parts) == 6 and parts[5].startswith('/'):\n"
+    "                out.append(parts[5].strip())\n"
+    "    return out\n"
+    "before = set(maps())\n"
+    "try:\n"
+    "    ctypes.CDLL('libwebkit2gtk-4.1.so.0')\n"
+    "except OSError:\n"
+    "    sys.exit(3)\n"
+    "dirs = []\n"
+    "for path in maps():\n"
+    "    if path in before or '.so' not in os.path.basename(path):\n"
+    "        continue\n"
+    "    folder = os.path.dirname(path)\n"
+    "    if folder not in dirs:\n"
+    "        dirs.append(folder)\n"
+    "print('\\n'.join(dirs))\n"
+)
+_C_LIBRARIES = ("libc.so.6", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1")
+
+
+def host_webkit_dirs(env=None):
+    """The directories the host's WebKitGTK loads its libraries from, or []
+    when it does not load here."""
+    try:
+        proc = subprocess.run([sys.executable, "-c", _DIRS_PROBE],
+                              env=dict(os.environ if env is None else env),
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True,
+                              errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    dirs = []
+    for folder in proc.stdout.splitlines():
+        folder = folder.strip()
+        if not folder or any(os.path.exists(os.path.join(folder, name))
+                             for name in _C_LIBRARIES):
+            continue
+        dirs.append(folder)
+    return dirs
+
+
+def _missing_library(failure):
+    return bool(failure) and "error while loading shared libraries" in \
+        failure and "cannot open shared object file" in failure
+
+
+def _with_host_webkit_dirs(binary, env, failure):
+    """Let ``binary`` find what the host's WebKitGTK links to, when that is
+    all that stops it. Returns (failure, restore map)."""
+    if not _missing_library(failure):
+        return failure, {}
+    current = [d for d in (env.get("LD_LIBRARY_PATH") or "").split(os.pathsep)
+               if d]
+    extra = [d for d in host_webkit_dirs(env) if d not in current]
+    if not extra:
+        return failure, {}
+    trial = dict(env)
+    trial["LD_LIBRARY_PATH"] = os.pathsep.join(current + extra)
+    if load_failure(binary, trial) is not None:
+        return failure, {}
+    previous = {"LD_LIBRARY_PATH": env.get("LD_LIBRARY_PATH")}
+    env["LD_LIBRARY_PATH"] = trial["LD_LIBRARY_PATH"]
+    info("Using this system's WebKitGTK, with the libraries it was built "
+         "against: " + ", ".join(extra[:3]) + (" …" if len(extra) > 3
+                                                else ""))
+    return None, previous
+
+
+# ------------------------------------------------------------ certificates
+# xodus-cli builds its HTTPS client before it even reads its arguments, and
+# rustls takes SSL_CERT_FILE / SSL_CERT_DIR as the whole truth when they are
+# set: one that names nothing usable leaves it with no certificate at all,
+# and every run -- `--version` included -- panics with "No CA certificates
+# were loaded from the system". Fedora 44 removed /etc/pki/tls/cert.pem and
+# /etc/pki/tls/certs/ca-bundle.crt, which is where such settings tend to
+# point (#394).
+_CA_VARS = ("SSL_CERT_FILE", "SSL_CERT_DIR")
+_PEM = b"-----BEGIN CERTIFICATE-----"
+
+
+def _holds_certificates(path):
+    try:
+        with open(path, "rb") as stream:
+            return _PEM in stream.read(8 << 20)
+    except OSError:
+        return False
+
+
+def _dir_holds_certificates(value):
+    for folder in str(value).split(os.pathsep):
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    name = entry.name.lower()
+                    if name.endswith((".pem", ".crt", ".0", ".1")) and \
+                            _holds_certificates(entry.path):
+                        return True
+        except OSError:
+            continue
+    return False
+
+
+def usable_ca_env(env):
+    """Drop SSL_CERT_FILE / SSL_CERT_DIR from ``env`` when they hold no
+    certificate, so that the system's own store is used. Returns what was
+    dropped, in restore_env()'s shape."""
+    previous = {}
+    checks = (("SSL_CERT_FILE", _holds_certificates),
+              ("SSL_CERT_DIR", _dir_holds_certificates))
+    for name, usable in checks:
+        value = (env.get(name) or "").strip()
+        if name in env and (not value or not usable(value)):
+            previous[name] = env.pop(name)
+            info(f"{name} is set to {value or '(nothing)'}, which holds no "
+                 "certificate; the Minecraft downloader uses the system's "
+                 "certificates instead.")
+    return previous
+
+
+def panic_reason(text):
+    """What a Rust panic in ``text`` says, or None when it is no panic."""
+    lines = [line.strip() for line in (text or "").splitlines()
+             if line.strip()]
+    for index, line in enumerate(lines):
+        if " panicked at " in line:
+            said = lines[index + 1] if index + 1 < len(lines) else line
+            inner = re.search(r'General\("([^"]+)"\)', said)
+            return inner.group(1) if inner else said
+    return None
+
+
+def panic_message(reason):
+    """What to tell someone whose xodus-cli stopped as it started."""
+    message = ("The Minecraft downloader (xodus-cli) stopped as it started: "
+               + reason.rstrip(".") + ".")
+    if "CA certificates" in reason:
+        message += (
+            " It found no certificate authorities to check Microsoft's "
+            "servers with. Install your distribution's ca-certificates "
+            "package; if SSL_CERT_FILE or SSL_CERT_DIR is set in your "
+            "session, make sure it names a bundle that exists.")
+    return message
 
 
 def _host_glibc():
@@ -378,11 +662,20 @@ def _host_glibc():
     return version.strip() if name == "glibc" and version.strip() else None
 
 
-def glibc_too_old_message(text):
+def _only_in(owners, root):
+    """Whether every object the loader named lives under ``root``."""
+    root = Path(root)
+    return bool(owners) and all(
+        Path(owner.strip()).is_relative_to(root) for owner in owners)
+
+
+def glibc_too_old_message(text, bundle=XODUS_WEBVIEW_DIR):
     """What to tell a system whose glibc is older than xodus-cli needs.
 
     None unless the loader said so. The newest version it asked for is the
-    floor; installing WebKitGTK, or the bundled runtime, cannot lower it.
+    floor. When only objects of the bundled runtime under ``bundle`` asked for
+    it, the host's own WebKitGTK is the way around it; when xodus-cli did,
+    installing WebKitGTK, or the bundled runtime, cannot lower it.
     """
     wanted = _GLIBC_TOO_OLD.findall(text or "")
     if not wanted:
@@ -390,6 +683,16 @@ def glibc_too_old_message(text):
     floor = max(wanted, key=lambda version: tuple(
         int(part) for part in version.split(".")))
     host = _host_glibc()
+    if bundle is not None and _only_in(
+            _GLIBC_REQUIRED_BY.findall(text or ""), bundle):
+        return (
+            "Minecraft is downloaded and started through xodus-cli, which "
+            "needs the WebKitGTK library, and this system has none it can "
+            f"use. The bundled replacement needs glibc {floor} or newer"
+            + (f", and this system has glibc {host}" if host else "")
+            + f". Install WebKitGTK with your package manager "
+            f"({host_package_name()}), or use the Flatpak build, which "
+            "carries its own runtime.")
     return (
         "Minecraft is downloaded and started through xodus-cli, which needs "
         f"glibc {floor} or newer"
@@ -409,12 +712,64 @@ def installed():
         current = marker.read_text(encoding="utf-8").strip()
     except OSError:
         return False
-    return (current == XODUS_WEBVIEW_REV
+    # The pinned runtime still counts when the data feed names a newer one:
+    # ensure_runtime() moves to it when it can, and a feed that cannot be
+    # served must not take a working sign-in away.
+    if _arm64():
+        accepted = (XODUS_WEBVIEW_REV + ARM64_SUFFIX,)
+    else:
+        accepted = (XODUS_WEBVIEW_REV, _pin()[0])
+    return (current in accepted
             and (XODUS_WEBVIEW_DIR / _WEBKIT_LIB).is_file())
 
 
-def _local_asset():
+# Feed revisions that failed to install in this process: not tried again
+# on every sign-in and every launch.
+_FEED_PIN_FAILED = set()
+
+
+def _release_urls(asset, tag):
+    """Where ``asset`` is published: the launcher's file store first, then
+    the release ``tag`` it was published under before the store existed."""
+    return files_url(asset), release_asset_url(tag, asset)
+
+
+def _pin(embedded=False):
+    """(rev, sha256, urls, asset) of the runtime to install.
+
+    ``urls`` are tried in order until one has the archive. The signed data
+    feed (bol.feed) may replace the pinned revision, with an address of its
+    own; the archive is still only accepted by its SHA-256. The feed names
+    x86-64 runtimes only, so an aarch64 one is always the pinned one.
+    """
+    if _arm64():
+        return (XODUS_WEBVIEW_REV + ARM64_SUFFIX, XODUS_WEBVIEW_ARM64_SHA256,
+                _release_urls(ARM64_ASSET, f"xodus-{XODUS_REV}{ARM64_SUFFIX}"),
+                ARM64_ASSET)
+    rev, sha256, url = XODUS_WEBVIEW_REV, XODUS_WEBVIEW_SHA256, None
+    if not embedded:
+        from . import feed
+        rev, sha256, url = feed.resolve(
+            "webview", XODUS_WEBVIEW_REV, XODUS_WEBVIEW_SHA256)
+        if rev in _FEED_PIN_FAILED:
+            rev, sha256, url = XODUS_WEBVIEW_REV, XODUS_WEBVIEW_SHA256, None
+    asset = ASSET if rev == XODUS_WEBVIEW_REV \
+        else f"xodus-webview-{rev}.tar.xz"
+    urls = (url,) if url else _release_urls(asset, f"xodus-{XODUS_REV}")
+    return rev, sha256, urls, asset
+
+
+def _installed_rev():
+    try:
+        return (XODUS_WEBVIEW_DIR / ".rev").read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def _local_asset(asset=None):
     """The reviewed archive shipped beside an unreleased candidate, if any."""
+    asset = asset or ASSET
     anchors = []
     appimage = os.environ.get("APPIMAGE", "").strip()
     if appimage:
@@ -423,40 +778,33 @@ def _local_asset():
         anchors.append(Path(sys.argv[0]).expanduser().resolve().parent)
     except (OSError, RuntimeError):
         pass
-    return next((anchor / ASSET for anchor in anchors
-                 if (anchor / ASSET).is_file()), None)
+    return next((anchor / asset for anchor in anchors
+                 if (anchor / asset).is_file()), None)
 
 
-def _fetch():
+def _fetch(pin=None):
     """The verified archive, downloaded if it is not already beside us."""
-    expected = XODUS_WEBVIEW_SHA256.strip().lower()
+    _rev, pinned_sha256, urls, ASSET = pin or _pin(embedded=True)
+    expected = pinned_sha256.strip().lower()
     if not expected:
         raise BolError(
             f"The bundled WebKitGTK runtime '{ASSET}' has not been published "
             "yet, so it cannot be verified or installed.")
-    archive = _local_asset()
+    archive = _local_asset(ASSET)
     local = archive is not None
     if not local:
-        try:
-            # Every release, as for the OpenSSL XCurl set (bol.fixups).
-            releases = gh_releases(WINEGDK_PREBUILT_REPO, fetch_all=True)
-        except Exception as exc:
-            raise BolError(
-                f"Could not look up the WebKitGTK runtime ({exc}). Check the "
-                "network connection and try again.") from exc
-        url = None
-        for release in releases or []:
-            url, _name, _ = asset_url(release, lambda name: name == ASSET)
-            if url:
-                break
-        if not url:
-            raise BolError(
-                f"The WebKitGTK runtime '{ASSET}' has not been published yet.")
         archive = CACHE / ASSET
         if not archive.is_file():
             info("Downloading WebKitGTK for the Microsoft sign-in "
                  "(one-time, ~80 MB) …")
-            download(url, archive, "WebKitGTK runtime")
+            try:
+                download_first(urls, archive, "WebKitGTK runtime",
+                               fetch=download, missing_ok=True,
+                               attempts=2 if len(urls) == 1 else 5)
+            except AssetMissing as exc:
+                raise BolError(
+                    f"The WebKitGTK runtime '{ASSET}' has not been published "
+                    "yet.") from exc
 
     actual = hashlib.sha256(archive.read_bytes()).hexdigest()
     if actual != expected:
@@ -490,9 +838,24 @@ def ensure_runtime():
     Raises BolError with something the user can act on; callers add the
     host-package alternative, which is the better answer wherever it works.
     """
-    if installed():
+    pin = _pin()
+    if installed() and _installed_rev() == pin[0]:
         return XODUS_WEBVIEW_DIR
-    archive = _fetch()
+    if pin[0] not in (XODUS_WEBVIEW_REV, XODUS_WEBVIEW_REV + ARM64_SUFFIX):
+        try:
+            return _install_runtime(pin)
+        except BolError as exc:
+            _FEED_PIN_FAILED.add(pin[0])
+            warn(f"The updated sign-in runtime ({pin[0]}) could not be "
+                 f"installed ({exc}); using the one this launcher pins.")
+            if installed():
+                return XODUS_WEBVIEW_DIR
+            pin = _pin(embedded=True)
+    return _install_runtime(pin)
+
+
+def _install_runtime(pin):
+    archive = _fetch(pin)
     XODUS_WEBVIEW_DIR.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".webview-dl-",
                                     dir=XODUS_WEBVIEW_DIR.parent))
@@ -510,7 +873,7 @@ def ensure_runtime():
                 "The WebKitGTK runtime archive carries no "
                 "libwebkit2gtk-4.1.so.0.")
         _rewrite_loader_cache(staging, XODUS_WEBVIEW_DIR)
-        (staging / ".rev").write_text(XODUS_WEBVIEW_REV + "\n",
+        (staging / ".rev").write_text(pin[0] + "\n",
                                       encoding="utf-8")
         shutil.rmtree(previous, ignore_errors=True)
         if XODUS_WEBVIEW_DIR.exists():
@@ -571,7 +934,7 @@ def _point_helpers_at(root, target):
     in-place edit of one C string that moves nothing else in the file. The
     archive it came from was already checked against its SHA-256 pin.
     """
-    original = XODUS_WEBVIEW_EXEC_DIR.encode() + b"\x00"
+    original = _exec_dir().encode() + b"\x00"
     replacement = str(target).encode()
     if len(replacement) >= len(original):
         raise BolError(
@@ -606,7 +969,7 @@ def _helper_literal(image, length):
     next, which falls back to /tmp, or names another place. Each launch has to
     be able to move it again.
     """
-    offset = image.find(XODUS_WEBVIEW_EXEC_DIR.encode() + b"\x00")
+    offset = image.find(_exec_dir().encode() + b"\x00")
     if offset >= 0:
         return offset
     found = [match.start() for match in _REWRITTEN.finditer(image)
@@ -711,6 +1074,13 @@ def quiet_accessibility(env):
     return previous
 
 
+def _keep_first(previous, replaced):
+    """Merge restore maps, keeping the value a variable had first."""
+    for name, value in replaced.items():
+        previous.setdefault(name, value)
+    return previous
+
+
 def restore_env(env, previous):
     """Undo runtime_env() on ``env`` (a mapping, usually os.environ)."""
     for name, value in (previous or {}).items():
@@ -737,6 +1107,8 @@ def apply(binary, env, force=False):
     window is just as fragile against the host's WebKitGTK as against the
     bundled one. The library itself is only added where the host has none,
     which is the exception; everywhere it is packaged, that half is a no-op.
+    Where the host's is kept, GIO is steered off a proxy resolver that would
+    kill its network process (portable_proxy_resolver).
 
     The return value is always a restore map, in restore_env()'s shape. A
     failure leaves ``env`` exactly as it was found, and raises BolError with
@@ -744,12 +1116,22 @@ def apply(binary, env, force=False):
     """
     previous = portable_renderer(env)
     previous.update(quiet_accessibility(env))
+    previous.update(usable_ca_env(env))
+    host_loads = False
     if not force:
-        failure = _host_failure(binary)
+        failure = _host_failure(binary, env)
+        reason = panic_reason(failure)
+        if reason:
+            # It started, then stopped on its own: no WebKitGTK changes that.
+            restore_env(env, previous)
+            raise BolError(panic_message(reason))
+        failure, extended = _with_host_webkit_dirs(binary, env, failure)
+        _keep_first(previous, extended)
+        host_loads = failure is None
         if failure is None:
             blank = host_egl_failure(env)
             if host_tls_available(env) and blank is None:
-                return previous
+                return _keep_first(previous, portable_proxy_resolver(env))
             if blank is not None:
                 # The bundle's WebKitGTK draws without one (#273).
                 info(f"This system's WebKitGTK cannot draw the Microsoft "
@@ -771,16 +1153,47 @@ def apply(binary, env, force=False):
     try:
         root = prepare()
     except BolError as exc:
+        if host_loads:
+            # Same reasoning as a bundle that does not load, below: one that
+            # cannot be fetched is no reason to refuse the host's library.
+            info(f"The bundled WebKitGTK runtime is unavailable ({exc}); "
+                 "keeping the system's WebKitGTK.")
+            return _keep_first(previous, portable_proxy_resolver(env))
         restore_env(env, previous)
         raise BolError(missing_message(str(exc))) from exc
     _, replaced = runtime_env(env, root)
-    previous.update(replaced)
     failure = load_failure(binary, env)
-    if failure is not None:
+    reason = panic_reason(failure)
+    if reason:
+        _keep_first(previous, replaced)
         restore_env(env, previous)
-        raise BolError(glibc_too_old_message(failure) or missing_message(
+        raise BolError(panic_message(reason))
+    if failure is not None:
+        too_old = glibc_too_old_message(failure, root)
+        if host_loads:
+            # The bundle was only meant to stand in for a host WebKitGTK that
+            # cannot sign in, and it cannot even load here: the host's still
+            # runs the download and the game, and at worst the sign-in shows
+            # the problem named above. That holds whatever stopped the
+            # bundle -- an old glibc, or a distribution such as Guix or NixOS
+            # with no FHS loader paths for it (#249) -- so a probe's verdict
+            # on the host's library never costs a host that loads it the
+            # whole of xodus-cli.
+            restore_env(env, replaced)
+            if too_old:
+                info("The bundled WebKitGTK runtime needs a newer glibc than "
+                     "this system has; keeping the system's WebKitGTK.")
+            else:
+                info("The bundled WebKitGTK runtime did not load on this "
+                     "system (" + failure.splitlines()[0] + "); keeping the "
+                     "system's WebKitGTK.")
+            return _keep_first(previous, portable_proxy_resolver(env))
+        _keep_first(previous, replaced)
+        restore_env(env, previous)
+        raise BolError(too_old or missing_message(
             "The bundled WebKitGTK runtime did not load on this system: "
             + failure.splitlines()[0]))
+    _keep_first(previous, replaced)
     return previous
 
 
@@ -798,9 +1211,14 @@ def status():
         if blank is not None:
             return (f"host WebKitGTK cannot draw: {blank}; the bundled "
                     "runtime is used instead"), None
+        if not (os.environ.get(_PROXY_VAR) or "").strip() \
+                and host_proxy_aborts():
+            return ("OK (store sign-in; GIO's default proxy resolver "
+                    "aborts, missing org.gnome.system.proxy, so another one "
+                    "is used)"), None
         return "OK (store sign-in)", None
     if installed():
         return "OK (bundled runtime)", None
-    if XODUS_WEBVIEW_SHA256.strip():
+    if _pinned_sha256().strip():
         return "bundled runtime, downloaded on first use", None
     return "MISSING (store sign-in)", host_package_name()

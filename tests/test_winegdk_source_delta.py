@@ -63,6 +63,54 @@ PRIVATE_USAGE_PATCH = (
     DELTA / "0013-kernelbase-report-PrivateUsage-from-"
             "GetProcessMemoryInfo.patch"
 )
+FSYNC_PATCH = (
+    DELTA / "0014-ntdll-server-fall-back-to-fsync-without-ntsync.patch"
+)
+VM_COUNTERS_PATCH = (
+    DELTA / "0015-ntdll-reread-proc-self-status-through-a-kept-"
+            "descriptor.patch"
+)
+TIME_ZONE_PATCH = (
+    DELTA / "0016-ntdll-check-the-time-zone-at-most-once-a-second.patch"
+)
+GAME_EVENT_PATCH = (
+    DELTA / "0017-xgameruntime-record-the-title-s-XGameEventWrite-calls.patch"
+)
+INTL_PATCH = (
+    DELTA / "0018-jscript-add-the-Intl-object-Internet-Explorer-11-has.patch"
+)
+CALL_FLAGS_PATCH = (
+    DELTA
+    / "0019-jscript-call-not-get-when-METHOD-PROPERTYGET-carries-arguments.patch"
+)
+SHELL_BROWSER_PATCH = (
+    DELTA / "0020-ieframe-serve-SID_SShellBrowser-from-the-WebBrowser-control.patch"
+)
+PREAUTH_BYPASS_PATCH = (
+    DELTA / "0021-xgameruntime-use-preauth-without-oauth-refresh.patch"
+)
+AGE_GROUP_PATCH = (
+    DELTA / "0022-xgameruntime-read-the-age-group-claim-it-matches.patch"
+)
+MAPPED_IMAGE_READ_PATCH = (
+    DELTA / "0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch"
+)
+FULLSCREEN_FRAME_PATCH = (
+    DELTA / "0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch"
+)
+DEVICE_NAME_PATCH = (
+    DELTA / "0025-winevulkan-name-the-device-a-program-creates.patch"
+)
+APP_SAVE_PICKER_PATCH = (
+    DELTA / "0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
+)
+# The follow-ups after 0013. They were first applied around the manifest so
+# that native22 kept verifying; native23 pins every file they change.
+LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
+                GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
+                SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
+                MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
+                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -70,8 +118,26 @@ CHANGED_FILES = {
     "dlls/combase/dcom.idl",
     "dlls/combase/marshal.c",
     "dlls/combase/stubmanager.c",
+    "dlls/ieframe/shellbrowser.c",
+    "dlls/ieframe/webbrowser.c",
+    "dlls/jscript/Makefile.in",
+    "dlls/jscript/dispex.c",
+    "dlls/jscript/global.c",
+    "dlls/jscript/intl.c",
+    "dlls/jscript/jscript.h",
+    "dlls/jscript/string.c",
     "dlls/kernelbase/debug.c",
+    "dlls/ntdll/Makefile.in",
+    "dlls/ntdll/unix/file.c",
+    "dlls/ntdll/unix/fsync.c",
+    "dlls/ntdll/unix/fsync.h",
     "dlls/ntdll/unix/loader.c",
+    "dlls/ntdll/unix/process.c",
+    "dlls/ntdll/unix/server.c",
+    "dlls/ntdll/unix/sync.c",
+    "dlls/ntdll/unix/system.c",
+    "dlls/ntdll/unix/unix_private.h",
+    "dlls/ntdll/unix/virtual.c",
     "dlls/ole32/dcom.idl",
     "dlls/windows.storage.applicationdata/Makefile.in",
     "dlls/windows.storage.applicationdata/main.c",
@@ -85,7 +151,11 @@ CHANGED_FILES = {
     "dlls/windows.storage/savepicker.c",
     "dlls/windows.storage/tests/storage.c",
     "dlls/windows.storage/vector.c",
+    "dlls/windows.storage/winappsavepicker.c",
+    "dlls/winevulkan/loader.c",
     "dlls/winewayland.drv/wayland.c",
+    "dlls/winex11.drv/window.c",
+    "dlls/winex11.drv/x11drv.h",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.h",
     "dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c",
@@ -95,6 +165,7 @@ CHANGED_FILES = {
     "dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c",
     "dlls/xgameruntime/GDKComponent/System/Threading/XAsync.h",
     "dlls/xgameruntime/GDKComponent/System/XStore.c",
+    "dlls/xgameruntime/GDKComponent/System/XGameEvent.c",
     "dlls/xgameruntime/GDKComponent/InitInternalGDKC.c",
     "dlls/xgameruntime/GDKComponent/System/XGame.c",
     "dlls/xgameruntime/GDKComponent/System/XSystem.c",
@@ -111,7 +182,18 @@ CHANGED_FILES = {
     "include/windows.storage.pickers.idl",
     "include/xgame.idl",
     "include/xgameerr.h",
+    "include/wine/server_protocol.h",
     "libs/uuid/uuid.c",
+    "server/Makefile.in",
+    "server/fsync.c",
+    "server/fsync.h",
+    "server/inproc_sync.c",
+    "server/main.c",
+    "server/process.c",
+    "server/protocol.def",
+    "server/request_handlers.h",
+    "server/request_trace.h",
+    "server/thread.c",
 }
 PINNED_SOURCE_FILES = CHANGED_FILES | {"dlls/winex11.drv/init.c"}
 
@@ -185,6 +267,14 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
             self._constant("VENDORED_PRIVATE_USAGE_PATCH_SHA256"),
         )
         self.assertEqual(
+            hashlib.sha256(FSYNC_PATCH.read_bytes()).hexdigest(),
+            self._constant("VENDORED_FSYNC_PATCH_SHA256"),
+        )
+        self.assertEqual(
+            hashlib.sha256(GAME_EVENT_PATCH.read_bytes()).hexdigest(),
+            self._constant("VENDORED_GAME_EVENT_PATCH_SHA256"),
+        )
+        self.assertEqual(
             hashlib.sha256(SOURCE_SUMS.read_bytes()).hexdigest(),
             self._constant("SOURCE_SHA256SUMS_SHA256"),
         )
@@ -209,7 +299,8 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                      + SAVE_PICKER_PATCH.read_text()
                      + WAYLAND_SEAT_PATCH.read_text()
                      + GAMING_SERVICES_PATCH.read_text()
-                     + PRIVATE_USAGE_PATCH.read_text())
+                     + PRIVATE_USAGE_PATCH.read_text()
+                     + "".join(path.read_text() for path in LATE_PATCHES))
         self.assertTrue(text.startswith(f"From {WINEGDK_SOURCE_COMMIT} "))
         changed = {
             left for left, right in re.findall(
@@ -563,21 +654,21 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         build = BUILD_WORKFLOW.read_text()
         engine = ENGINE_WORKFLOW.read_text()
         release = RELEASE_WORKFLOW.read_text()
+        # One script names the release, from the commit, the manifest and
+        # the build recipe; no workflow spells the name out itself.
+        tag_script = (ROOT / "scripts/winegdk-release-tag.sh").read_text()
+        self.assertIn("pin WINEGDK_SOURCE_MANIFEST_SHA256", tag_script)
         self.assertIn(
-            'out="winegdk-prefix-${short}-${manifest_short}.tar.gz"',
-            build,
-        )
+            'echo "winegdk-${commit:0:12}-${manifest:0:12}'
+            '${recipe:+-$recipe}"', tag_script)
+        self.assertIn('tag="$(scripts/winegdk-release-tag.sh)"', build)
+        self.assertIn('out="winegdk-prefix-${tag#winegdk-}.tar.gz"', build)
+        self.assertIn('scripts/release-files.sh publish "$TARBALL"', build)
+        # The store first, then the release the prefix had of its own.
+        self.assertIn('scripts/release-files.sh fetch "$prefix_archive"', engine)
+        self.assertIn('"$tag"', engine)
         self.assertIn(
-            "tag_name: winegdk-${{ env.SHORT }}-${{ env.MANIFEST_SHORT }}",
-            build,
-        )
-        self.assertIn(
-            'gh release download "winegdk-${short}-${manifest_short}"',
-            engine,
-        )
-        self.assertIn(
-            '"winegdk-${wshort}-${wmshort}" '
-            '"winegdk-prefix-${wshort}-${wmshort}.tar.gz"',
+            'needs_build "$wtag" "winegdk-prefix-${wtag#winegdk-}.tar.gz"',
             release,
         )
         self.assertIn(
@@ -696,6 +787,24 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                     script.read_text().splitlines(), start=1):
                 if line.rstrip().endswith("\\\\"):
                     self.fail(f"{script.name}:{number} ends in '\\\\'")
+
+    def test_every_pinned_file_line_belongs_to_a_command(self):
+        """A file argument whose command was lost runs as a command.
+
+        Merging three patches at one insertion point dropped the
+        `verify_sha256 \\` line above each of them: `bash -n` accepts the
+        result, and the package job died trying to execute the first patch
+        ("Permission denied", exit 126).
+        """
+        argument = re.compile(r'\s+"\$\{?\w+\}?/[^"]+" \\$')
+        for script in (SCRIPT, CONTAINER_SCRIPT, PACKAGER):
+            lines = script.read_text().splitlines()
+            for number, line in enumerate(lines[1:], start=2):
+                if argument.fullmatch(line):
+                    with self.subTest(script=script.name, line=number):
+                        self.assertTrue(
+                            lines[number - 2].rstrip().endswith("\\"),
+                            f"{script.name}:{number} continues no command")
 
     def test_every_packager_pin_matches_the_file_it_names(self):
         """Each verify_sha256 pin must be the digest of its own file.
@@ -870,6 +979,64 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                       additions)
         self.assertIn("} PROCESS_MEMORY_COUNTERS_EX;", additions)
 
+    def test_fsync_backs_ntsync_up_without_replacing_it(self):
+        # Wine 11 lost esync/fsync: without /dev/ntsync (mainline < 6.14)
+        # every wait was a wineserver round-trip. 0014 is Valve's futex_waitv
+        # backend for the inproc sync framework, used only when ntsync fails.
+        text = FSYNC_PATCH.read_text()
+        additions = "\n".join(
+            line[1:] for line in text.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+        self.assertIn("b62913d8cab fsync: Introduce futex-based inproc sync "
+                      "backend.", text)
+        # The server still tries ntsync first and only then falls back.
+        server_open = additions.index(
+            'fd = open( "/dev/ntsync", O_CLOEXEC | O_RDONLY );')
+        fallback = additions.index(
+            "else if (do_fsync()) fd = FSYNC_USED_BY_SERVER;")
+        self.assertLess(server_open, fallback)
+        self.assertIn("do_fsync_cached = 0;", additions)
+        self.assertIn('getenv( "WINEFSYNC" )', additions)
+        self.assertIn("__NR_futex_waitv", additions)
+        # Proton's per-game switches are environment-only and off by default.
+        for name in ("WINE_FSYNC_SIMULATE_SCHED_QUANTUM",
+                     "WINE_FSYNC_YIELD_TO_WAITERS",
+                     "WINE_FSYNC_HELP_SIMULATED_PULSE"):
+            self.assertIn(f'fsync_env_flag( "{name}" )', additions)
+        self.assertNotIn("SteamGameId", additions)
+        # Valve's bundled header is not used; the system one stays.
+        self.assertNotIn("ntsync_tmp.h", additions)
+        # The protocol change ships with its regenerated outputs, which a
+        # plain configure && make does not rebuild.
+        self.assertIn("#define SERVER_PROTOCOL_VERSION 931", additions)
+        self.assertIn("DECL_HANDLER(fsync_free_shm_idx);", additions)
+        changed = set(re.findall(r"^diff --git a/(\S+) b/\1$", text,
+                                 re.MULTILINE))
+        self.assertIn("server/protocol.def", changed)
+        self.assertIn("include/wine/server_protocol.h", changed)
+        self.assertIn("server/request_handlers.h", changed)
+        self.assertIn("server/request_trace.h", changed)
+        # configure is not regenerated by the builders, so nothing may
+        # depend on a new configure check.
+        self.assertNotIn("configure.ac", changed)
+        self.assertNotIn("HAVE_LINUX_FUTEX_H", additions)
+        # glibc kept shm_open in librt until 2.34 and the engine is built
+        # against Debian 11's 2.31; configure only adds -lrt when
+        # clock_gettime needs it, so both links name it themselves.
+        self.assertIn("$(HWLOC_LIBS) -lrt", additions)
+        self.assertIn("$(INOTIFY_LIBS) $(PROCSTAT_LIBS) -lrt", additions)
+        # native23 pins every file 0014 changes in SOURCE-SHA256SUMS.
+        self.assertLessEqual(changed, PINNED_SOURCE_FILES,
+                             changed - PINNED_SOURCE_FILES)
+
+    def test_both_builders_require_the_fsync_fallback_in_the_server(self):
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                text = script.read_text()
+                self.assertIn('grep -qa "WINEFSYNC"', text)
+                self.assertIn('grep -qa "/dev/ntsync"', text)
+
     def test_the_save_picker_is_what_every_export_activates(self):
         # #167: RoActivateInstance of this class failed with
         # REGDB_E_CLASSNOTREG, and every export stayed on its loading screen.
@@ -893,6 +1060,368 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn(
             "interface Windows.Foundation.Collections.IVector<HSTRING>;",
             additions)
+
+    def test_the_windows_app_sdk_save_picker_is_what_exports_activate(self):
+        # #410: Minecraft 1.26.65 asks for the Windows App SDK class instead
+        # of the UWP one 0010 implements, and its export button did nothing.
+        additions = self._additions(APP_SAVE_PICKER_PATCH)
+        self.assertIn("runtimeclass FileSavePicker;", additions)
+        self.assertIn(
+            "RuntimeClass_Microsoft_Windows_Storage_Pickers_FileSavePicker",
+            additions)
+        # The IDs of Microsoft.Windows.Storage.Pickers.winmd (WinAppSDK 1.8);
+        # the factory's is the one the game's executable carries.
+        self.assertIn("uuid(79f1f4df-741b-59b2-aa06-fe9ac817b7dd)", additions)
+        self.assertIn("uuid(2e256696-30b6-5a05-a8f5-c752db6dd268)", additions)
+        # The vtable order of IFileSavePicker in that winmd.
+        idl = additions[additions.index("interface IFileSavePicker : IInspectable"):]
+        idl = idl[:idl.index("}")]
+        self.assertEqual(
+            re.findall(r"HRESULT (\w+)\(", idl),
+            ["SuggestedStartLocation", "SuggestedStartLocation",
+             "CommitButtonText", "CommitButtonText", "FileTypeChoices",
+             "DefaultFileExtension", "DefaultFileExtension",
+             "SuggestedFileName", "SuggestedFileName", "SuggestedFolder",
+             "SuggestedFolder", "PickSaveFileAsync"])
+        self.assertIn("app_file_save_picker.cs", additions)
+        self.assertIn("save_file_dialog_show( hwnd, known_folder_from_location( location ), folder",
+                      additions)
+        self.assertEqual(
+            self._changed_files(APP_SAVE_PICKER_PATCH),
+            {"dlls/windows.storage/Makefile.in",
+             "dlls/windows.storage/classes.idl",
+             "dlls/windows.storage/main.c",
+             "dlls/windows.storage/pickers.c",
+             "dlls/windows.storage/private.h",
+             "dlls/windows.storage/savepicker.c",
+             "dlls/windows.storage/winappsavepicker.c",
+             "include/microsoft.windows.storage.pickers.idl"})
+        digest = hashlib.sha256(APP_SAVE_PICKER_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        packager = PACKAGER.read_text()
+        self.assertIn('has_text "$storage" ": app_file_save_picker.cs"', packager)
+        self.assertIn('has_file_picker_registration "$storage" FileSavePicker',
+                      packager)
+        self.assertIn(r'"\Microsoft.Windows.Storage.Pickers.FileSavePicker"',
+                      (ROOT / "bol" / "auth.py").read_text())
+
+    @staticmethod
+    def _additions(path):
+        return "\n".join(
+            line[1:] for line in path.read_text().splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+
+    def test_age_group_claim_is_matched_word_for_word(self):
+        # wcsncmp is 0 on a match: read as a boolean it made every adult
+        # signed in without the launcher's pre-auth a child, every child a
+        # teen and every teen of unknown age.
+        text = AGE_GROUP_PATCH.read_text()
+        additions = self._additions(AGE_GROUP_PATCH)
+        removals = "\n".join(
+            line[1:] for line in text.splitlines()
+            if line.startswith("-") and not line.startswith("---"))
+        for word in ("Adult", "Teen", "Child"):
+            with self.subTest(claim=word):
+                self.assertIn(
+                    f"agg_len == {len(word)} && "
+                    f'!wcsncmp( agg_str, L"{word}", {len(word)} )',
+                    additions)
+                self.assertIn(f'wcsncmp( agg_str, L"{word}"', removals)
+        self.assertNotRegex(additions, r"[^!]wcsncmp\( agg_str")
+        self.assertIn("WindowsDeleteString( agg );", additions)
+        self.assertEqual(self._changed_files(AGE_GROUP_PATCH),
+                         {"dlls/xgameruntime/GDKComponent/System/User/"
+                          "Token.c"})
+
+    def test_own_memory_counters_cost_one_read(self):
+        # Minecraft asks for its memory counters every frame: an open, stdio
+        # reads, hundreds of sscanf() and a close were 2.8% of its main thread.
+        additions = self._additions(VM_COUNTERS_PATCH)
+        self.assertIn("static LONG proc_self_status_fd = -1;", additions)
+        self.assertIn(
+            'open( "/proc/self/status", O_RDONLY | O_CLOEXEC )', additions)
+        self.assertIn("pread( fd, buffer, sizeof(buffer) - 1, 0 )", additions)
+        # Two threads racing to open it keep one descriptor, never leak one.
+        self.assertIn(
+            "InterlockedCompareExchange( &proc_self_status_fd, fd, -1 )",
+            additions)
+        self.assertNotIn("sscanf", additions)
+        for field in ("VmPeak:", "VmSize:", "VmHWM:", "VmRSS:", "RssAnon:",
+                      "VmSwap:"):
+            with self.subTest(field=field):
+                self.assertIn(f'"{field}"', additions)
+        # Another process's counters are still read afresh and closed.
+        self.assertIn('"/proc/%u/status", unix_pid', additions)
+        self.assertIn("close( fd );", additions)
+
+    def test_time_zone_is_checked_at_most_once_a_second(self):
+        # Four GetTimeZoneInformation calls per frame each made glibc stat
+        # /etc/localtime twice before finding the cached answer still valid.
+        text = TIME_ZONE_PATCH.read_text()
+        additions = self._additions(TIME_ZONE_PATCH)
+        self.assertIn("static time_t last_check = -1;", additions)
+        self.assertIn("now = time(NULL);", additions)
+        self.assertIn("if (now == last_check)", additions)
+        # The early return comes before any libc time zone call.
+        self.assertLess(text.index("if (now == last_check)"),
+                        text.index("tm = gmtime(&year_start);"))
+        # Both paths that leave a valid cache record the check.
+        self.assertEqual(additions.count("last_check = now;"), 2)
+
+    @staticmethod
+    def _changed_files(path):
+        return set(re.findall(r"^diff --git a/(\S+) b/\1$", path.read_text(),
+                              re.MULTILINE))
+
+    def test_a_store_title_reads_its_own_executable_as_it_was_mapped(self):
+        # #383: the Store keeps the executable encrypted on disk and Windows
+        # decrypts it on every read. Here only the mapped image was plaintext,
+        # so a title checksumming its own file -- Themida's anti-file
+        # patching -- read ciphertext and stopped on "File corrupted!".
+        self.assertEqual(self._changed_files(MAPPED_IMAGE_READ_PATCH), {
+            "dlls/ntdll/unix/file.c", "dlls/ntdll/unix/loader.c",
+            "dlls/ntdll/unix/unix_private.h"})
+        additions = self._additions(MAPPED_IMAGE_READ_PATCH)
+        # The image is a named file object, so GetMappedFileName() and the
+        # process image name give the executable; the nameless handle is
+        # only the fallback.
+        self.assertIn('"/proc/%d/fd/%d"', additions)
+        self.assertIn(
+            "status = open_fd_as_file( &handle, opened, GENERIC_READ | "
+            "SYNCHRONIZE, &attr,", additions)
+        self.assertIn(
+            "if (status) status = wine_server_fd_to_handle( opened, ",
+            additions)
+        # The opened descriptor is the one it was asked for, nothing else.
+        self.assertIn("got.st_dev == want.st_dev && got.st_ino == "
+                      "want.st_ino", additions)
+        # Only a plain read of that same inode is redirected; a write, a
+        # delete, a directory or another file still reach the disk.
+        for guard in (
+            "if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF) "
+            "return FALSE;",
+            "if (options & (FILE_DIRECTORY_FILE | FILE_DELETE_ON_CLOSE)) "
+            "return FALSE;",
+            "if (!(access & data_access) || (access & ~read_access)) "
+            "return FALSE;",
+            "st->st_dev == mapped_image_dev && st->st_ino == "
+            "mapped_image_ino",
+        ):
+            with self.subTest(guard=guard):
+                self.assertIn(guard, additions)
+        self.assertNotIn("FILE_WRITE_DATA", additions)
+        # Unreachable /proc falls back to the file on disk, as before.
+        self.assertIn("/proc out of reach: the file on disk, as before",
+                      additions)
+        # The size by name is the executable's, not the padded ciphertext's.
+        self.assertIn("st.st_size = plain.st_size;", additions)
+        # The descriptor is kept only once the image is mapped.
+        self.assertIn("set_mapped_main_image( unix_name, image_fd );",
+                      additions)
+
+    def test_jscript_has_the_intl_object_ie11_had(self):
+        # #351: the Microsoft account page Minecraft Education opens reads
+        # Intl while it renders; with none the sign-in stayed an empty card.
+        additions = self._additions(INTL_PATCH)
+        for name in ("NumberFormat", "DateTimeFormat", "Collator",
+                     "getCanonicalLocales", "supportedLocalesOf"):
+            self.assertIn(f'L"{name}"', additions)
+        self.assertIn("return init_intl(ctx);", additions)
+        self.assertIn("intl_compare_strings(ctx, NULL, vthis", additions)
+        self.assertIn("intl.c", additions)
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    hashlib.sha256(INTL_PATCH.read_bytes()).hexdigest(),
+                    re.search(r'^readonly VENDORED_INTL_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        packager = PACKAGER.read_text()
+        self.assertIn(hashlib.sha256(INTL_PATCH.read_bytes()).hexdigest(),
+                      packager)
+        self.assertIn("grep -Fx getCanonicalLocales", packager)
+
+    def test_jscript_calls_when_method_or_get_carries_arguments(self):
+        # #351: the first document.createElement("div") of a page came back
+        # as the createElement function, Knockout threw, and the Office
+        # sign-in Education opens drew no form.
+        additions = self._additions(CALL_FLAGS_PATCH)
+        self.assertIn("pdp->cArgs > pdp->cNamedArgs", additions)
+        self.assertEqual(self._changed_files(CALL_FLAGS_PATCH),
+                         {"dlls/jscript/dispex.c"})
+        digest = hashlib.sha256(CALL_FLAGS_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_CALL_FLAGS_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn(digest, PACKAGER.read_text())
+
+    def test_fullscreen_switches_keep_the_frame_and_place(self):
+        # #324: under GNOME's Mutter, F11 left Minecraft maximized under the
+        # top bar, minimized for a moment, lower by its title bar each time it
+        # left fullscreen, or without the keyboard focus.
+        self.assertEqual(self._changed_files(FULLSCREEN_FRAME_PATCH),
+                         {"dlls/winex11.drv/window.c",
+                          "dlls/winex11.drv/x11drv.h"})
+        additions = self._additions(FULLSCREEN_FRAME_PATCH)
+        # A mapped fullscreen window keeps the decorations it had: Mutter
+        # unframes or remanages a window whose decorations change.
+        self.assertIn("if (data->is_fullscreen && data->pending_state.wm_state "
+                      "!= WithdrawnState &&", additions)
+        self.assertIn("mwm_hints.decorations = "
+                      "data->desired_state.mwm_hints.decorations;", additions)
+        # The windowed rect reported before the window covers the monitor is
+        # not the window's.
+        self.assertIn("if ((data->current_state.net_wm_state & "
+                      "(1 << NET_WM_STATE_FULLSCREEN)) &&", additions)
+        # Leaving fullscreen, the window manager restores the rect the window
+        # had; it is not asked for again, and the rects in between are not
+        # taken as the window's until it has a size of its own.
+        self.assertIn("else data->fullscreen_restore_rect = "
+                      "data->current_state.rect;", additions)
+        self.assertIn("EqualRect( new_rect, &data->fullscreen_restore_rect )",
+                      additions)
+        self.assertIn("if (data->leaving_fullscreen) return 0;", additions)
+        self.assertIn("(answer || value->right - value->left != "
+                      "data->fullscreen_rect.right - "
+                      "data->fullscreen_rect.left ||", additions)
+        digest = hashlib.sha256(FULLSCREEN_FRAME_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn(digest, PACKAGER.read_text())
+
+    def test_webbrowser_gives_oneauth_its_window(self):
+        # #351: OneAuth asks the WebBrowser control for SID_SShellBrowser and
+        # its window right after the e-mail address; both failed and sign-in
+        # ended on "Something went wrong [9zj22]".
+        additions = self._additions(SHELL_BROWSER_PATCH)
+        self.assertIn("IsEqualGUID(&SID_SShellBrowser, guidService)", additions)
+        self.assertIn("*phwnd = This->doc_host->frame_hwnd", additions)
+        self.assertEqual(self._changed_files(SHELL_BROWSER_PATCH),
+                         {"dlls/ieframe/shellbrowser.c",
+                          "dlls/ieframe/webbrowser.c"})
+        digest = hashlib.sha256(SHELL_BROWSER_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_SHELL_BROWSER_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn(digest, PACKAGER.read_text())
+
+    def test_winevulkan_names_the_device_it_creates(self):
+        # #333: on a laptop with two cards nothing said which one the game
+        # rendered on. The launcher turns the channel on and doctor reads the
+        # line back, so the patch, the launcher and the parser must agree.
+        additions = self._additions(DEVICE_NAME_PATCH)
+        self.assertIn("WINE_DECLARE_DEBUG_CHANNEL(vkdevice);", additions)
+        self.assertIn("else if (TRACE_ON(vkdevice))", additions)
+        self.assertIn('"%s, vendor %#x, device %#x, driver %#x.\\n"',
+                      additions)
+        self.assertEqual(self._changed_files(DEVICE_NAME_PATCH),
+                         {"dlls/winevulkan/loader.c"})
+        digest = hashlib.sha256(DEVICE_NAME_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_DEVICE_NAME_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn('"vendor %#x, device %#x, driver %#x."',
+                      PACKAGER.read_text())
+        self.assertIn('_RENDERED_ON_CHANNEL = "+vkdevice"',
+                      (ROOT / "bol" / "launch.py").read_text())
+
+        from bol.gpus import _RENDERED_ON
+        # What the engine printed on 2026-11-28, on both kinds of card.
+        for line, name, vendor, device in (
+            (b'00d4:trace:vkdevice:vkCreateDevice "NVIDIA GeForce RTX 4060", '
+             b'vendor 0x10de, device 0x2882, driver 0x89a8c040.',
+             b"NVIDIA GeForce RTX 4060", b"0x10de", b"0x2882"),
+            (b'00d4:trace:vkdevice:vkCreateDevice "llvmpipe (LLVM 19.1.7, '
+             b'256 bits)", vendor 0x10005, device 0, driver 0x1.',
+             b"llvmpipe (LLVM 19.1.7, 256 bits)", b"0x10005", b"0"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(_RENDERED_ON.search(line).groups(),
+                                 (name, vendor, device))
+
+    def test_game_events_reach_the_launcher(self):
+        # #152: QueryApiImpl refused this class with E_NOTIMPL, XSAPI dropped
+        # every event the game wrote, and no achievement ever unlocked.
+        additions = self._additions(GAME_EVENT_PATCH)
+        self.assertIn(
+            "DEFINE_GUID(CLSID_XGameEventImpl, 0xbbfbdcc7, 0xbfe7, 0x409b, "
+            "0xa5, 0xca, 0xed, 0xf0, 0x54, 0x96, 0x0b, 0x4d);",
+            additions)
+        self.assertIn("IsEqualGUID( runtimeClassId, &CLSID_XGameEventImpl )",
+                      additions)
+        self.assertIn("*out = x_game_event_get();", additions)
+        self.assertIn("GDKComponent/System/XGameEvent.c", additions)
+        # The file bol/gameevents.py reads and forwards.
+        self.assertIn('L"BOL_GAME_EVENT_LOG"', additions)
+        self.assertIn('"BOL_GAME_EVENT_LOG"',
+                      (ROOT / "bol" / "gameevents.py").read_text())
+
+    def test_late_patches_are_pinned_and_applied_before_the_source_check(self):
+        """SOURCE-SHA256SUMS describes the tree every engine is built from.
+
+        0014 to 0017 were applied around the manifest while native22 was
+        current; native23 pins every file they change and moves
+        WINEGDK_SOURCE_MANIFEST_SHA256 with it, so no patch may land on top of
+        the verified tree any more.
+        """
+        late = sorted(
+            path for path in DELTA.glob("*.patch")
+            if path.name[:4] >= "0014"
+        )
+        self.assertEqual(late, sorted(LATE_PATCHES))
+        for path in late:
+            changed = self._changed_files(path)
+            with self.subTest(patch=path.name):
+                self.assertLessEqual(changed, PINNED_SOURCE_FILES,
+                                     changed - PINNED_SOURCE_FILES)
+        self.assertEqual(
+            self._changed_files(GAME_EVENT_PATCH) & PINNED_SOURCE_FILES,
+            {"dlls/xgameruntime/main.c", "dlls/xgameruntime/private.h",
+             "dlls/xgameruntime/Makefile.in",
+             "dlls/xgameruntime/GDKComponent/System/XGameEvent.c"},
+        )
+        check = 'sha256sum --strict -c "$SOURCE_SHA256SUMS"'
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            text = script.read_text()
+            verified = text.index(check)
+            for path in late:
+                with self.subTest(script=script.name, patch=path.name):
+                    name = re.search(
+                        r'^readonly (VENDORED_\w+_PATCH)="[^"]*/'
+                        + re.escape(path.name) + '"$',
+                        text, re.MULTILINE).group(1)
+                    self.assertLess(text.index(f'apply --check "${name}"'),
+                                    text.index(f'apply "${name}"'))
+                    self.assertLess(text.index(f'apply "${name}"'), verified)
+                    self.assertEqual(text.count(f'apply "${name}"'), 1)
+
+    def test_packager_requires_game_events_in_both_architectures(self):
+        text = PACKAGER.read_text()
+        arch_loop = text.index('for arch in "${ARCHES[@]}"; do',
+                               text.index("# The native engine must expose"))
+        marker = text.index(
+            'has_text "$xgdk" "short write of an event record"', arch_loop)
+        self.assertLess(marker, text.index("\ndone", arch_loop))
+        self.assertIn('WARN( "short write of an event record',
+                      self._additions(GAME_EVENT_PATCH))
 
     def test_every_vendored_patch_is_applied_and_attested(self):
         """A patch in third_party ships only if the builders apply it.

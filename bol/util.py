@@ -1,6 +1,7 @@
 """bol.util — small shared helpers: run, settings, HTTP, downloads, GitHub, screen/proc."""
 # SPDX-License-Identifier: MIT
 
+import copy
 import http.client
 import fcntl
 import hashlib
@@ -22,6 +23,7 @@ from .config import (
     APP,
     CACHE,
     DATA,
+    FILES_TAG,
     FLATPAK_APP_ID,
     GAMES,
     LOGS,
@@ -29,8 +31,9 @@ from .config import (
     PROTON_DIR,
     SETTINGS,
     UMU_DIR,
+    WINEGDK_PREBUILT_REPO,
 )
-from .log import IS_TTY, die, warn
+from .log import IS_TTY, BolError, die, warn
 
 _XDG_MIGRATION_CHECKED = False
 
@@ -65,17 +68,56 @@ def mkdirs():
         pass
 
 
+class LoadedSettings(dict):
+    """The settings as load_settings read them, remembering what the file
+    held at that moment.
+
+    Twenty-odd places save the settings, each by writing back the whole dict
+    it loaded. One that kept its copy for a while (the engine check, a
+    download, the window) put back every value another writer had changed
+    meanwhile, and so did a launch racing another one on the same BOL_HOME.
+    save_settings writes back only what changed since this was read.
+    """
+
+    def copy(self):
+        twin = LoadedSettings(self)
+        twin._loaded = getattr(self, "_loaded", None)
+        return twin
+
+
+def _read_settings_file():
+    """The settings file's dict: {} when there is none, None when it cannot
+    be read as one."""
+    if not SETTINGS.exists():
+        return {}
+    try:
+        data = json.loads(SETTINGS.read_text())
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def load_settings():
     _ensure_xdg_storage()
-    s = {}
-    if SETTINGS.exists():
-        try:
-            s = json.loads(SETTINGS.read_text())
-        except Exception:
-            s = {}
+    s = _read_settings_file() or {}
+    loaded = copy.deepcopy(s)
     if not s.get("proton_dir") and not s.get("proton_url"):
         s.setdefault("proton_source", "winegdk")
+    s = LoadedSettings(s)
+    s._loaded = loaded
     return s
+
+
+def _changes_onto(current, s, loaded):
+    """``current`` plus what ``s`` changed since it read ``loaded``."""
+    merged = dict(current)
+    for key, value in s.items():
+        if key not in loaded or loaded[key] != value:
+            merged[key] = value
+    for key in loaded:
+        if key not in s:
+            merged.pop(key, None)
+    return merged
 
 
 def save_settings(s):
@@ -91,17 +133,28 @@ def save_settings(s):
     try:
         os.chmod(lock_path, 0o600)
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        payload = s
+        loaded = getattr(s, "_loaded", None)
+        if loaded is not None:
+            current = _read_settings_file()
+            # A file that cannot be read is replaced whole, as before.
+            if current is not None:
+                payload = _changes_onto(current, s, loaded)
         fd, name = tempfile.mkstemp(prefix=".settings-", suffix=".tmp",
                                     dir=DATA)
         staged = Path(name)
         with os.fdopen(fd, "w") as stream:
-            json.dump(s, stream, indent=2)
+            json.dump(payload, stream, indent=2)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(staged, 0o600)
         os.replace(staged, SETTINGS)
         staged = None
+        if loaded is not None:
+            # The next save of the same dict writes only what changes after
+            # this one.
+            s._loaded = copy.deepcopy(dict(s))
     finally:
         if staged is not None:
             staged.unlink(missing_ok=True)
@@ -127,11 +180,13 @@ LAUNCHER_OWNED_ENV = (
     "PROTON_USE_WINED3D",
     "PROTON_LOG",
     "PROTON_LOG_DIR",
-    # Wine 11 has no esync/fsync, so ntsync is the only fast synchronization
-    # path left. A stale global export of this must not silently serialise
-    # every Minecraft worker thread behind the wineserver; the Advanced
-    # custom-environment field remains the supported way to turn it off.
+    # ntsync is Wine 11's fast synchronization path and fsync (engine patch
+    # 0014) the only fallback when the kernel lacks it. A stale global export
+    # of either must not silently serialise every Minecraft worker thread
+    # behind the wineserver; the Advanced custom-environment field remains
+    # the supported way to turn them off.
     "PROTON_NO_NTSYNC",
+    "PROTON_NO_FSYNC",
 )
 
 # The Settings control which configures a launcher-owned variable properly,
@@ -259,6 +314,54 @@ def launcher_command(*arguments, environ=None, argv=None,
     return command(APP)
 
 
+def _pem_file(path):
+    try:
+        with open(path, "rb") as stream:
+            return b"-----BEGIN CERTIFICATE-----" in stream.read(1 << 16)
+    except OSError:
+        return False
+
+
+def _pem_dir(path):
+    try:
+        with os.scandir(path) as entries:
+            return any(entry.name.lower().endswith((".pem", ".crt", ".0"))
+                       and _pem_file(entry.path) for entry in entries)
+    except OSError:
+        return False
+
+
+def use_system_certificates(environ=None):
+    """Give OpenSSL the system's CA bundle when its own defaults hold none.
+
+    Python checks every HTTPS request of the launcher against the
+    certificates OpenSSL finds by default. A Python built against Guix's or
+    Nix's OpenSSL looks in that OpenSSL's own store directory, which is
+    empty: those systems export SSL_CERT_FILE / SSL_CERT_DIR instead. A
+    session that does not (Guix on another distribution), or whose settings
+    name a profile the sandbox cannot see (~/.guix-profile under nonguix's
+    sandbox home), failed the very first request with
+    CERTIFICATE_VERIFY_FAILED, before any sign-in (#249). Set in the
+    environment, the bundle is also what xodus-cli and the game inherit.
+    Returns the bundle chosen, or None when nothing had to change.
+    """
+    environ = os.environ if environ is None else environ
+    import ssl
+    paths = ssl.get_default_verify_paths()
+    cafile = environ.get(paths.openssl_cafile_env) or paths.openssl_cafile
+    capath = environ.get(paths.openssl_capath_env) or paths.openssl_capath
+    if _pem_file(cafile) or any(_pem_dir(folder) for folder
+                                in (capath or "").split(os.pathsep)
+                                if folder):
+        return None
+    from .fixups import _system_ca_bundle
+    bundle = _system_ca_bundle()
+    if bundle is None:
+        return None
+    environ[paths.openssl_cafile_env] = str(bundle)
+    return bundle
+
+
 def http_json(url, timeout=10):
     # Never forward ambient credentials to these public endpoints.
     headers = {"User-Agent": APP, "Accept": "application/vnd.github+json"}
@@ -291,7 +394,50 @@ _RETRYABLE = (urllib.error.URLError, TimeoutError, socket.timeout,
               http.client.HTTPException)
 
 
-def download(url, dest: Path, label=None, progress=None, attempts=5):
+class AssetMissing(BolError):
+    """The server has no file at this address (HTTP 404)."""
+
+
+def release_asset_url(tag, asset):
+    """Where release `tag` of the launcher's repository serves `asset`."""
+    return (f"https://github.com/{WINEGDK_PREBUILT_REPO}/releases/download/"
+            f"{tag}/{asset}")
+
+
+def files_url(asset):
+    """Where the launcher's file store (config.FILES_TAG) serves `asset`."""
+    return release_asset_url(FILES_TAG, asset)
+
+
+def download_first(urls, dest, label=None, *, fetch=None, missing_ok=False,
+                   **kwargs):
+    """Download to `dest` the first of `urls` the server has.
+
+    Only a missing file (HTTP 404) moves on to the next address; any other
+    failure is that download's own and is raised as it is. The last address
+    fails the way download() does, `missing_ok` included. `fetch` is the
+    download function to call: the caller's own `download`, which its tests
+    replace.
+    """
+    fetch = fetch or download
+    *firsts, last = urls
+    for url in firsts:
+        try:
+            return fetch(url, dest, label, missing_ok=True, **kwargs)
+        except AssetMissing:
+            continue
+    if missing_ok:
+        kwargs["missing_ok"] = True
+    return fetch(last, dest, label, **kwargs)
+
+
+def download(url, dest: Path, label=None, progress=None, attempts=5,
+             missing_ok=False):
+    """Download `url` to `dest`, resuming and retrying a dropped connection.
+
+    With `missing_ok`, a file the server does not have raises AssetMissing,
+    quietly, for the caller to try another address (download_first).
+    """
     label = label or dest.name
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
@@ -336,6 +482,8 @@ def download(url, dest: Path, label=None, progress=None, attempts=5):
             if e.code == 416 and tmp.exists():
                 tmp.unlink(missing_ok=True)
                 last_err = e
+            elif e.code == 404 and missing_ok:
+                raise AssetMissing(f"Not published: {url}") from e
             elif e.code < 500:
                 die(f"Download failed: {url}\n{e}")
             else:

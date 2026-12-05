@@ -1,0 +1,106 @@
+"""Settings ▸ Advanced ▸ Game engine: Automatic, or a published revision."""
+# SPDX-License-Identifier: MIT
+
+import unittest
+from unittest import mock
+
+from tests.guiharness import headless_window, qt_app
+
+from bol import config, gui, winegdk
+
+PINNED = config.WINEGDK_BUILD_REV
+ENGINES = [
+    {"rev": "wow64-archs-native99", "date": "2026-12-02", "pinned": False,
+     "newer": True},
+    {"rev": PINNED, "date": "2026-11-19", "pinned": True, "newer": False},
+    {"rev": "wow64-archs-native5", "date": "2026-07-22", "pinned": False,
+     "newer": False},
+]
+
+
+class EngineChoiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def _items(self, combo):
+        return [(combo.itemText(i), combo.itemData(i))
+                for i in range(combo.count())]
+
+    def test_automatic_by_default_with_no_warning(self):
+        with headless_window() as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
+            combo = window.engine_rev_combo
+            self.assertEqual(combo.currentIndex(), 0)
+            self.assertEqual(combo.currentData(), "")
+            self.assertIn("(recommended)", combo.currentText())
+            self.assertTrue(window.engine_rev_note.isHidden())
+
+    def test_published_engines_are_listed_but_the_pinned_is_automatic(self):
+        with headless_window() as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
+            window._fill_engine_choices(ENGINES)
+            items = self._items(window.engine_rev_combo)
+        self.assertEqual([data for _text, data in items],
+                         ["", "wow64-archs-native99", "wow64-archs-native5"])
+        self.assertIn("newer", items[1][0])
+        self.assertIn("older", items[2][0])
+        self.assertTrue(items[1][0].startswith("native99"))
+
+    def test_choosing_saves_and_warns_and_automatic_undoes_it(self):
+        with headless_window() as window, \
+                mock.patch.object(gui, "save_settings") as save:
+            _ = window.settings_page   # the settings tabs build lazily
+            window._fill_engine_choices(ENGINES)
+            combo = window.engine_rev_combo
+            combo.setCurrentIndex(combo.findData("wow64-archs-native99"))
+            self.assertEqual(save.call_args.args[0]["engine_rev"],
+                             "wow64-archs-native99")
+            self.assertFalse(window.engine_rev_note.isHidden())
+            self.assertIn("native99", window.engine_rev_note.text())
+            combo.setCurrentIndex(0)
+            self.assertNotIn("engine_rev", save.call_args.args[0])
+            self.assertTrue(window.engine_rev_note.isHidden())
+
+    def test_a_chosen_engine_shows_before_github_is_asked(self):
+        with headless_window(engine_rev="wow64-archs-native99") as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
+            combo = window.engine_rev_combo
+            self.assertEqual(combo.currentData(), "wow64-archs-native99")
+            self.assertFalse(window.engine_rev_note.isHidden())
+
+    def test_a_chosen_engine_github_no_longer_has_stays_listed(self):
+        with headless_window(engine_rev="wow64-archs-native77") as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
+            window._fill_engine_choices(ENGINES)
+            combo = window.engine_rev_combo
+            self.assertEqual(combo.currentData(), "wow64-archs-native77")
+            self.assertIn("not published any more", combo.currentText())
+
+    def test_find_engines_asks_github_once_clicked(self):
+        asked = []
+
+        def published_engines(ignore_cache=False):
+            asked.append(ignore_cache)
+            return ENGINES
+
+        with headless_window() as window, \
+                mock.patch.object(winegdk, "published_engines",
+                                  published_engines):
+            _ = window.settings_page   # the settings tabs build lazily
+            window._find_engines()
+            worker = window._workers["engine-list"]
+            worker.wait(5000)
+            for _ in range(20):
+                self.app.processEvents()
+            self.assertEqual(asked, [True])
+            self.assertEqual(window.engine_rev_combo.count(), 3)
+            self.assertTrue(window.engine_find_btn.isEnabled())
+
+
+if __name__ == "__main__":
+    unittest.main()

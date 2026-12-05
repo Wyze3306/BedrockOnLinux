@@ -2,14 +2,237 @@
 
 ## Unreleased
 
+## 3.0.0 — 2026-12-01 (pre-release)
+
+A pre-release of the next major version. Add-ons, maps and texture packs
+install in one click from MCPEDL and CurseForge, LeviLamina mods have their
+own page, and the launcher has a new layout. One Microsoft sign-in covers
+the download and Xbox Live, with a Rich Presence friends can join from, and
+the UWP releases of Minecraft for Windows and an experimental ARM engine
+join the games it runs. Minecraft runs on Debian 12, Ubuntu 22.04 and
+Fedora 39 and on Apple silicon under Asahi Linux, starts sooner after PLAY,
+and unlocks achievements. The engine (native30) spends less CPU between
+frames and keeps its speed on kernels without ntsync, and the camera follows
+the mouse sooner on Wayland desktops. Several profiles can play at once, a
+game can run hidden for tools that drive it, and "Report a problem" files a
+GitHub issue with the logs, with nothing personal in it. Stable 2.3.x
+installs are not offered this version: download it from this release to
+try it.
+
 ### Added
 
+- **Discord shows "Playing BedrockOnLinux", with a button to GitHub.**
+  The Rich Presence never sent anything: no Discord application was
+  configured, so the "Playing Minecraft" friends saw was Discord recognising
+  `Minecraft.Windows.exe` on its own. The project now has its own
+  application, and the presence names the edition (Bedrock, Preview, UWP,
+  Education, Dungeons, Legends) and the version as Mojang numbers it, links
+  the version line and a "Get it on GitHub" button to the repository beside
+  "Join the Discord", and belongs to the game's own process. A Discord client
+  that refuses a newer field gets the plain activity instead of nothing,
+  Discord started after the game is picked up within five seconds, and
+  Settings has a switch for it again.
+
+- **One Microsoft sign-in, Xbox Rich Presence and joinable worlds (#386).**
+  The Xbox Live account now signs in the way Minecraft for Windows does,
+  through the same Microsoft window as the download, and the first sign-in
+  links both. Each game's own MSA application ID comes from its
+  `MicrosoftGame.Config`, so the pre-auth carries a SISU title token, and
+  with it the game publishes its own presence: friends see "In the menus"
+  or "Playing in Survival" and can join the world. Where an account signs
+  in without a title token, the launcher keeps telling Xbox Live you are
+  playing, as before. An account linked by an earlier version is signed
+  out once and has to sign in again. Engine native28 (XUser signs in from
+  the pre-auth alone) and xodus-cli p15 (`xbl-ticket`). Contributed by
+  @ihsanharh.
+- **Inject during the loading screen (#390).** A new switch under Settings ▸
+  Tools ▸ Injector Settings injects the DLL as soon as the injection delay
+  has run out, without waiting for the game's window and main menu. Some
+  DLLs, such as ForceCloseOreUI, change what the game builds while it loads
+  and do nothing once the menu is up. Off by default: clients such as
+  Flarial expect the menu.
+- **Where an injected DLL keeps its settings (#399).** Client DLLs such as
+  ForceCloseOreUI keep their settings in `%APPDATA%\Minecraft Bedrock\mods`,
+  which is in the game's Wine prefix
+  (`drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/mods`), not in
+  the folder the Mods page opens. **Open the DLL's settings folder** under
+  Settings ▸ Tools ▸ Injector Settings, and **DLL settings** on the Mods
+  page, open it, made if needed, or the DLL's own folder in it once there is
+  one. ForceCloseOreUI writes `ForceCloseOreUI\config.json` there when it
+  runs, with every OreUI screen it knows set to `false` (the old screen);
+  `true` brings a screen's new look back at the next start.
+- **The UWP releases of Minecraft for Windows, on wine-uwp (#387).** A new
+  edition, "Minecraft for Windows (UWP)", lists every release Windows Update
+  still serves from before the move to the GDK, 0.13 to 1.21.51, and
+  installs and starts them on designgears'
+  [wine-uwp](https://github.com/designgears/wine-uwp). The launcher brings
+  wine-uwp itself, the Windows 11 system files it runs on (about 420 MB
+  read straight out of Microsoft's evaluation ISO, never the whole 7 GB
+  image), DXVK, vkd3d-proton and the Store Engagement framework, each
+  checked against a pin, and builds a Wine prefix of the profile's own.
+  wine-uwp tells every app it holds a full licence, so the launcher asks
+  the Store instead: the signed-in Microsoft account must own Minecraft for
+  Windows, before a build is installed and again at each start, asked while
+  the prefix is checked (the Store's licence lapses within a minute, so
+  there is nothing to keep from one start to the next). Needs
+  glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39); the Flatpak
+  brings its own. 1.21.51 plays; the older builds tried (1.16.221, 1.18.12,
+  1.19.83, 1.20.81) close while they load or soon after their title screen,
+  on Windows pieces wine-uwp does not have yet: the narrator's audio
+  (Media Foundation's MFCreateTelemetrySession, and AudioEncodingProperties
+  in 1.20) and two Store calls (GetCustomerPurchaseIdAsync and
+  GetCustomerCollectionsIdAsync). A build that draws with Direct3D 11 only
+  (every one before 1.21) gets DXVK linked beside it before each start:
+  wine-uwp's profile asks for DXVK for every build but its installer links
+  it only beside a Direct3D 12 one, so the others stopped at once
+  ("dxgi.dll not found", exit 53). The builds before RenderDragon (1.16.100
+  and older) compile their shaders when they start, which Wine's
+  D3DCompiler_47 turns into a black screen: the launcher reads Microsoft's
+  out of the same Windows image (about 15 MB, once) and uses it for them.
+  A package of a UWP build you kept yourself (.appx, .msix or a bundle of
+  them, patched or not) installs with Import, or by dropping it on the
+  window, beside the builds downloaded here: it must be Minecraft for
+  Windows for x64 (wine-uwp runs no 32-bit build), and the same Store check
+  applies.
+
+- **ARM engine, experimental (#250).** On an ARM computer with 4 KiB pages
+  (Apple silicon counts, inside muvm), Settings ▸ Advanced ▸ ARM engine can switch
+  to an ARM64EC build of the game engine: Wine, vkd3d-proton, DXVK and the GPU
+  driver run natively, and FEX-Emu, loaded into the Wine process, translates
+  only the x86-64 game. The launcher downloads, verifies and activates it
+  beside the x86-64 engine, which stays the default and the fallback whenever
+  the ARM one cannot be installed or run. It runs the engine's proton script
+  directly, because umu-launcher cannot set up Steam Linux Runtime 4 arm64
+  yet (umu#716), so it needs glibc 2.41 or newer; `BOL_ARM64_RUNNER=umu`
+  tries the container instead. It registers FEX-Emu in the shared prefix, so
+  worlds and the sign-in carry over between engines. `BOL_ENGINE_ARCH`
+  overrides the choice for one run, and `doctor` reports the engine on its
+  own line. The switch stays hidden until a build of the ARM engine is
+  published.
+- **Native sign-in and downloader on ARM (#250).** On an aarch64 computer the
+  launcher now downloads the aarch64 builds of xodus-cli and of its WebKitGTK
+  runtime, released under `xodus-<rev>-aarch64`, and replaces the x86-64 ones
+  an earlier version installed. With the ARM engine as well, nothing the
+  launcher starts needs an x86-64 emulator registered with the kernel any
+  more.
+- **A Servers tab of our own, drawn by the game.** Minecraft's newer Servers
+  page, the one of banners and grids of server cards some accounts get, now
+  shows for everyone, filled by the launcher instead of by Microsoft: a
+  search bar (name, address, category or any word of a description) with a
+  language and a game mode choice, BedrockOnLinux's partner (Linesia) in the
+  game's big banner, your servers, the servers the game features (The Hive,
+  CubeCraft and the others, with their banner and player count), the most
+  played ones (in your language first), one row per category, then every
+  server of the community list
+  [Wyze3306/bedrock-servers-list](https://github.com/Wyze3306/bedrock-servers-list),
+  with the cover, screenshot or logo it stores for each and a "Show more"
+  button under every grid. A card opens the game's own server page: its
+  banner, logo, description in paragraphs, message of the day and Play,
+  which adds the server to your list and joins it through the game's usual
+  warning screen. Everything on the page is the game's own (cards, pages,
+  scrolling, mouse and controller), so it clicks, scrolls and fits the
+  window like the rest of the game, in a window or fullscreen, on the
+  release and on Preview 1.26.70. The player counts come from a status ping
+  at each launch, so the most played servers come first. The page speaks
+  the game's language (English, French, German, Spanish, Italian,
+  Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Korean,
+  Chinese, Indonesian, Vietnamese, Czech and Swedish; English for the
+  others). Settings ▸ General ▸ In the game turns it off to get the game's
+  own tab back. A game folder patched by an earlier 3.0.0 build is patched
+  afresh from the game's own copy at the next launch.
+- **Shortcuts to a game, a version and a profile (#392).** A new Shortcuts
+  page makes as many app menu and desktop shortcuts as you like, one per
+  thing you play: Minecraft Bedrock (Latest), Preview 1.26.70.24, Education,
+  the Windows 10 edition, Dungeons, Legends, in any profile. Each has its
+  own name and icon (the game's picture with the version on it, the
+  launcher's, or a picture of your own), and its own options: Bedrock
+  Editor, hidden window, install the newest build first, extra environment
+  variables. A shortcut opens the launcher, which starts its game by itself
+  and shows the progress, or starts the game alone; either way it plays the
+  build it names and never downloads one unasked, and the game-only kind
+  puts back the build that was selected. The page offers a shortcut for
+  each build already installed, in one click. The files follow the launcher
+  when it moves (an AppImage put somewhere else, a new .pyz), go when the
+  shortcut is removed, and follow a profile that is renamed. The Flatpak
+  adds them through the desktop's own dialog (the DynamicLauncher portal),
+  to the app menu only. From the command line: `bedrock-on-linux shortcuts
+  list|create|edit|remove|run|command|refresh`; `shortcuts command` prints
+  the line to give Steam.
+
+- **Several games at once, one per profile.** Profiles no longer take turns:
+  each can run its own Minecraft while the others play. The Profiles page
+  lists every running game, whichever window, shortcut or terminal started
+  it, with Hide, Show and Close, and `bedrock-on-linux instances` does the
+  same from a terminal. See [docs/INSTANCES.md](docs/INSTANCES.md).
+- **Hidden games.** "Play hidden" on a profile, or `play --hidden`, starts
+  Minecraft with its window kept off the screen, for a tool that drives the
+  game rather than a player. It can be shown at any time.
+- **Fixes without a new release.** The launcher can fetch a small signed
+  data file with what used to need a release: anchors for a Minecraft build
+  that rearranged its menus, a rebuilt downloader or sign-in runtime, and
+  notices when Microsoft's services are down. It is accepted only when its
+  signature matches a key built into the launcher, a downgraded file is
+  refused, every download it names is checked against a signed SHA-256, and
+  without it the launcher runs on what it shipped with. PLAY never waits on
+  it.
+- **You are told what the launcher connects to, and you choose.** Before the
+  first connection a notice lists every host, what is sent there and why,
+  and asks how updates are checked: automatically, only when you ask, or
+  never. Settings has a Network tab with the same list, `bedrock-on-linux
+  network` prints it, and the README has it too. No telemetry or identifier
+  is sent, to anyone.
+- **A release channel setting**: stable, or pre-releases as well.
+- **The version list shows what is already installed**
+  ([#376](https://github.com/Wyze3306/BedrockOnLinux/issues/376)). A build
+  on disk carries an *Installed* mark in the picker next to PLAY, read from
+  the game folders each time the list opens, so you can tell which versions
+  start at once and which would be downloaded.
+- **Report a problem.** A button at the foot of the menu, in Settings ▸
+  Tools and on the error shown when a launch fails, and `bedrock-on-linux
+  report` in a terminal. You write a title and a comment; the launcher adds
+  its version and install type, the pinned and installed components, your
+  Minecraft build, distribution, kernel, session, GPU and drivers, the
+  settings that change behaviour and the end of the logs. Every part goes
+  through one privacy pass that removes your user name and home folder,
+  host name, gamertag, XUID, e-mail, IP and MAC addresses, serial numbers,
+  tokens, and the names of your worlds, servers and profiles; a line that
+  might still name you is dropped. The window shows exactly what will be
+  sent, with a box to leave each part out, and names where it goes. Nothing
+  is sent before you press Send. Send files the issue in one click through
+  the project's report relay, `reports.linesia.net`, which keeps no copy and
+  does not log your address; GitHub's own issue form in your browser stays
+  available, and is the fallback when the relay cannot be reached. See
+  [docs/report-relay.md](docs/report-relay.md).
+- `bedrock-on-linux --version`.
+- **Add-ons, maps, texture packs and skins from MCPEDL and CurseForge.** A
+  new Add-ons & Maps page searches both (they are one catalogue now: every
+  CurseForge Bedrock project is mirrored on MCPEDL under the same name),
+  sorts by this week's or this month's popularity, downloads, updates or
+  date, and installs a project's file in one click, straight into the
+  folders the game reads. A pasted MCPEDL or CurseForge link opens that
+  project. Files come over HTTPS from MCPEDL's and CurseForge's servers
+  only; projects whose author hosts files elsewhere get a button to open
+  that link in the browser instead. The Library tab lists every pack and
+  world the game will find, whoever put it there, and removes them into a
+  trash kept for 30 days rather than deleting them.
+- **A new layout.** Every page is now one click away in a menu on the left
+  (Play, Add-ons & Maps, Mods, Profiles, Settings, What's New), with the
+  page shown lit up and named above it; the profile and the accounts sit at
+  its foot. It folds down to its icons, and folds by itself in a narrow
+  window. Pages sit flat on the window with one level of cards, and every
+  button looks like one. The game or edition is one pill next to PLAY,
+  with a badge per edition, opening a menu of them all. The home page has shortcuts to content, mods, importing a file
+  and the game folder, and shows this week's popular add-ons, maps and
+  texture packs (Settings > General turns that off).
+- **LeviLamina mods.** A Mods page browses the levimc.org catalogue and
+  installs, updates, imports and turns off mods per Minecraft build.
 - **`bedrock-on-linux inject` loads more DLLs into a running game.** Settings
   injects one DLL automatically; `inject DLL…` adds others (a second tool, a
   test harness such as [BedrockMCP](https://github.com/alvin0319/BedrockMCP))
   without touching that setting. With `--wait` it follows a `play` started in
   the background and injects once the main menu is up, the moment a player
   injects by hand. See [docs/BEDROCKMCP.md](docs/BEDROCKMCP.md).
+
 - **Apple silicon under Asahi Linux.** Asahi's kernel uses 16 KiB memory
   pages, and Wine and FEX-Emu need 4 KiB ones. With muvm installed, the
   launcher now starts itself inside a muvm microVM, where muvm registers
@@ -23,8 +246,222 @@
   setup now says to install it. `BOL_NO_MUVM=1` keeps the launcher on the
   host (#250).
 
+- **Settings ▸ Advanced ▸ Game engine chooses the engine.** It stays on
+  Automatic, the engine this version was made with (native29), which moves
+  with each launcher update. Find engines lists every other engine published
+  here, newest first: a newer one can be tried before a launcher makes it the
+  default, and an older one played again when a newer one broke something.
+  A chosen engine is downloaded at the next PLAY and checked against the
+  SHA-256 published beside it and against its own manifest, which must still
+  list everything the launcher runs; the prefix is then refreshed for it. If
+  it cannot be had, the usual engine plays and the launcher says why.
+  `bedrock-on-linux engine list`, `engine use <revision>` and `engine use
+  auto` do the same from a terminal, and `BOL_ENGINE_REV` picks one for a
+  single run. On ARM computers the ARM engine switch is now its own card,
+  Settings ▸ Advanced ▸ ARM engine.
+
+### Changed
+
+- **The Releases page lists the launcher's versions again.** Every file the
+  launcher downloads by itself (the game engines, xodus-cli and its
+  WebKitGTK runtime, the online sign-in set, and the WineGDK prefixes and
+  vkd3d-proton payloads the engines are built from) is now published to one
+  release, "Launcher files (not a launcher version)", which GitHub lists
+  last, instead of a pre-release of its own each. The launcher downloads
+  from it first and from the old releases after, so earlier versions and
+  other projects that download from those keep working. The launcher's
+  release notes list its own versions only, and the daily test build is
+  named "Daily test build, not for playing". How it works:
+  `docs/release-files.md`.
+
+- **The game engine is less than half its size** (engine native24, not
+  published yet). Wine's modules are installed without their debugging
+  sections, which were two thirds of them, and Wine Mono, which nothing the
+  launcher runs uses, is left out with the import libraries. The code is
+  native23's.
+- **Minecraft gets back the memory of a second copy of itself.** A Store
+  build is decrypted into memory at every start and handed to Wine as a
+  staged copy; the first copy stayed open in the launch wrapper for the whole
+  session: 324 MB with 1.26.60, 423 MB with Preview 1.26.70, which could not
+  even be swapped out where the game is kept out of swap. It is closed once
+  the staged copy exists.
+- **The launcher no longer reads every process on the machine every two
+  seconds while the game runs.** It did so to find what the game's WebView2
+  leaves behind once Minecraft closes, and that reading includes the game's
+  own process. While the game is up, only the game is looked at.
+- **PLAY checks the game engine once instead of three times.** Setup, the
+  launch after it and the graphics payload each hashed the Wine runtime and
+  the vkd3d DLLs again; a check already made in the same run stands for as
+  long as none of those files has changed on disk.
+- **The six Xbox Live tokens of a sign-in are requested together.** On a
+  start with no session left from earlier, they were asked for one after the
+  other. `BOL_PREAUTH_SERIAL=1` goes back to one request at a time.
+- **A .deb, .rpm or Flatpak install keeps its compiled Python.** Those
+  installs are read-only and ship no bytecode, so each start compiled the
+  whole launcher again; it is now kept in the user's cache directory
+  (0.32 s down to 0.16 s to load the window's code on the development
+  machine).
+- **The previous boot's kernel log is read once per boot** by the graphics
+  safety check, not at every PLAY, once it has been found clean. The current
+  boot's is still read every time.
+- The offline registry updates of a launch only look for running Wine
+  processes when they have something to write.
+- **The Profiles page was rebuilt.** One card per profile with its Xbox
+  account, build and folder, Play and Play hidden in view, and Folder,
+  Rename and Delete in a menu.
+- **Launcher updates are checked, tried and reversible.** Every install kind
+  now goes through the same steps: the download must match its SHA-256 (a
+  release that states none is refused), the new launcher is started once
+  before it replaces anything, and an AppImage or .pyz keeps the previous
+  file and returns to it if the new one does not start. An AppImage uses a
+  delta download when `appimageupdatetool` is installed. A Nix install is
+  pointed at its flake instead of at a download.
+
 ### Fixed
 
+- **Exporting works again on Minecraft 1.26.65 (#410, #401).** Since
+  1.26.65, structure blocks, *Export World* and the album ask for the save
+  dialog of the Windows App SDK,
+  `Microsoft.Windows.Storage.Pickers.FileSavePicker`, instead of the one the
+  engine has implemented since #167: a structure block's Export button did
+  nothing, and *Export World* showed "Something went wrong. Please try again
+  later." Engine patch `0026` (native30) implements it, with the interface
+  IDs and method order of Microsoft's own description of the class, and
+  shows the same dialog: where the game suggests, with the file name and
+  type it asks for. The launcher registers the class in the prefix before
+  every launch. Checked with a program that calls the dialog the way the
+  game does, in 32 and 64 bits, not yet in the game itself.
+- **Minecraft Dungeons: "File corrupted!" at start (#383).** Dungeons checks
+  its own executable, and two things made it look tampered with. The
+  launcher gave it Minecraft's larger stack (#27), which edits the
+  executable's header; that is now for Minecraft alone. And a game the Store
+  keeps encrypted on disk read its own file back still encrypted, where
+  Windows decrypts it on every read; engine patch `0023` (native29) gives
+  the game the decrypted bytes it runs from, and its own name and size.
+  Checked with a test program protected the same way, not yet with Dungeons
+  itself.
+- **F11 and the fullscreen setting now switch cleanly on GNOME (#324).**
+  Under GNOME on Wayland, going fullscreen and back went wrong about every
+  other time: the game stayed maximized under the top bar, flashed
+  minimized, came back a title bar lower and smaller each time, or lost the
+  keyboard, so the next F11 did nothing until the window was clicked. The
+  engine's X11 driver now keeps the window's frame while it is fullscreen
+  and lets the desktop put the window back where it was (engine patch
+  `0024`, native29).
+- **An account's age group is read right when the engine signs in by
+  itself.** Without the launcher's pre-auth, the engine compared the Xbox
+  Live age group as though a match were a difference, so an adult was
+  reported as a child, a child as a teen and a teen as unknown (engine patch
+  `0022`, native29).
+
+- **A launcher whose game engine is gone says to update it (#400).** When
+  neither the file store nor the engine's own release has the engine a
+  launcher pins (HTTP 404), retrying never helps, yet the error said to
+  check the network. It now says that this version's engine is not
+  published any more and links the newest version, which keeps worlds,
+  accounts and settings.
+
+- **The launcher is BedrockOnLinux in taskbars, not python3 (#405).** The
+  window now gives Wayland compositors the `.desktop` file's name, so GNOME
+  groups it under the launcher's icon, its X11 class matches the desktop
+  entries' `StartupWMClass`, and system monitors list the process as
+  BedrockOnLinux. Contributed by @xiaoyueyoqwq.
+
+- **Turning off "Keep the mouse inside the window" always removes its
+  virtual desktop.** The launcher remembered that it had set Wine's virtual
+  desktop in settings.json, and any stale write of the settings could reset
+  that, so the game kept running in a fixed-size desktop window for good.
+  The launcher now marks the desktop it sets in the prefix's registry, next
+  to it, and removes only a marked one; a virtual desktop set up by hand in
+  winecfg is left alone. Saving the settings also writes back only the
+  values that changed, so a copy kept during a download or by the window no
+  longer undoes what another part of the launcher saved meanwhile (#324).
+- **Minecraft Education keeps signing in after its next update.** The
+  switch that keeps a school account out of Windows' account broker was
+  only found in the one build the launcher had been measured on
+  (1.26.33.0); any other build would stop again on "Something went wrong
+  [4nsvw]" after the e-mail address. For a build it does not know, the
+  launcher now reads where that switch lives out of the game's executable,
+  next to two messages Microsoft's sign-in library logs from the same code,
+  and still checks the running game before it changes anything. The answer
+  is kept per build in `cache/msal-flights.json` (#351).
+- **Minecraft Education no longer warns that the mouse will not work.** A
+  first install said GameInputRedist.msi was missing and that the in-game
+  mouse and controller would not work. Education does not use GameInput
+  and ships none, so there is nothing to install for it; its mouse works
+  without it (#351).
+- **Skin packs missing from the Dressing Room now point at the sign-in
+  (#396).** The free packs players look for, such as 1st Birthday and
+  Timeless Toys, are no longer part of the game: they come from the
+  Marketplace, belong to the Xbox account, and show under Classic Skins ▸
+  Owned only while the game is signed in to Xbox Live (they download into
+  `premium_cache/skin_packs`, not into the `skin_packs` folder). The
+  offline warnings now say the account's skin packs are among what offline
+  mode leaves out. An account linked by an earlier version, which this one
+  signs out once (#386), is now told so in those words, that nothing it
+  owns is lost, and how to sign in again, once even when the offline
+  warning was turned off.
+- **"Error Code: Drowned" now comes with its cause (#375).** Minecraft shows
+  "Failed to login … Error Code: Drowned" for any Xbox Live sign-in that
+  did not happen: Drowned is its name for the generic failure code, and the
+  engine answers with it when the launcher could not prepare an Xbox Live
+  session, whatever the reason. The reason was only in the launcher's own
+  output, which no log kept, so a report showed the screenshot and nothing
+  else. The launcher now writes its version and the outcome of the Xbox
+  Live sign-in at the top of `minecraft.log`, with the stage, the HTTP
+  status, the Xbox error code and what to do about it, and once the game
+  has closed the window says why it could not sign in, under an "Xbox
+  Live sign-in failed" title, instead of suggesting an older version of
+  Minecraft. Not reaching Xbox Live at all
+  stays a log line unless the session also hid your worlds. Since #386 the
+  engine no longer renews a Microsoft token of its own, which is how a
+  launcher that had prepared everything could still end at Drowned.
+- **MangoHud no longer shows an absurd GPU power on cards without a power
+  reading (#395).** The NVIDIA driver of some cards has no power reading
+  (`nvidia-smi` shows N/A), and MangoHud 0.8.4 and older then display
+  leftover memory as watts: 2278630 W with the Flatpak's MangoHud
+  extension, 0.0 W with other builds that happen to leave a zero there.
+  When MangoHud is on for the game (`MANGOHUD=1`, or gamescope's
+  `--mangoapp`) and the driver says it has no reading for the game's card,
+  the launcher now turns MangoHud's GPU power field off for that game,
+  adding `gpu_power=0` after the player's own MangoHud options; the rest of
+  their MangoHud setup is unchanged. A `MANGOHUD_CONFIG` that sets
+  `gpu_power` itself is left as it is. MangoHud's own fix (upstream
+  698bea3, in 0.8.5-rc1) shows 0 W instead.
+- **Max Framerate shows what you chose, and Unlimited sticks (#202).** Since
+  2.2.8 the launcher switched Minecraft's own Max Framerate off in
+  `options.txt` for each session, since under Wine its wait spins a whole
+  CPU core (#173), and put the value back once the game had closed. In game
+  the setting meanwhile read *Unlimited*, and choosing Unlimited there could
+  never stick: it looked exactly like the launcher's own change, so the old
+  limit came back after the game. A player who had once set 60 stayed at
+  60 FPS whatever the menu said. The launcher now leaves the setting alone
+  and paces the game just under it with vkd3d-proton's limiter, which
+  sleeps (60 → 59.88 FPS), so that the game's own limiter, the one that
+  spins, should have nothing left to wait for. A value an interrupted
+  session of an earlier version left aside goes back at the next launch.
+- **Laptops with two graphics cards: doctor says which card the game used
+  (#333).** On Automatic the game already renders on the discrete card: DXVK
+  and vkd3d-proton rank it before the integrated one. Both cards look busy
+  while it plays because the integrated card shows on the laptop screen what
+  the other one draws. The launcher's warning and the Graphics card tooltip
+  said the opposite; the warning now only comes with the Legacy renderer,
+  which does start on the card the screen runs on. `doctor` and the problem
+  report gain a "rendered on" line, read from the last launch log, once the
+  engine names the device it creates (patch `0025`, native29). A `VK_DRIVER_FILES`,
+  `VK_ICD_FILENAMES` or `VK_ADD_DRIVER_FILES` in the custom environment that
+  names a file which does not exist, such as `/usr/share/vulkan/icd.d/
+  nvidia_icd.json` inside the Flatpak, left the game with no Vulkan driver
+  and it closed; such entries are now left out with a warning that points
+  to Settings ▸ Advanced ▸ Graphics card.
+- **"Report a problem" is offered only for what the launcher may have got
+  wrong.** When PLAY stops on something the player fixes from the message
+  itself (a Microsoft account that does not own the game, the ten-device
+  limit, a refused Store session, a full disk, the AppArmor or SELinux
+  setting that keeps Wine from starting), the error now says what to do
+  and has no report button. The "does not own" error now names the usual
+  causes: the copy is on another Microsoft account, or was bought for a
+  console, a phone or Java only (#381, #382).
 - **Three hardening gaps around the Store sign-in and the changelog.** A
   link in either changelog tab now opens only if it is http or https: the
   text comes off the network, and a `file:`, `smb:`, `ssh:` or `steam:` link
@@ -35,6 +472,140 @@
   A `XODUS_LOG` set in the shell no longer reaches xodus-cli, which at trace
   level logs decrypted token exchanges into `logs/store-*.log`;
   `BOL_XODUS_LOG` turns its logging on, capped at debug (#379).
+- **openSUSE: "wineboot exited with status 1" now says why (#380).** A stock
+  Tumbleweed runs SELinux with `selinuxuser_execmod` off, which stops Wine
+  before it writes a word, and the Flatpak cannot install the
+  `selinux-policy-targeted-gaming` package that Steam's and Lutris's RPMs
+  pull in to turn it on. The launcher now detects this before it makes the
+  Wine prefix, names it when the prefix or the game fails, lists it in
+  `doctor`, and gives the command that fixes it. Wine's own errors are no
+  longer silenced in the prefix log.
+- **openSUSE: a game that asks to install a component it has is put down
+  to SELinux (#388).** With `selinuxuser_execmod` off, Wine cannot make
+  GameInput's library executable again after relocating it, so Minecraft
+  reports GameInput missing even though it is installed. The Flatpak cannot
+  read the setting, but the log names the refusal ("noexec filesystem?"),
+  and the launcher now reads it there and names SELinux first. Where SELinux
+  is not in use, the same line names a data folder on a noexec mount.
+- **Ubuntu 24.04 and its derivatives: "bwrap: setting up uid map:
+  Permission denied" now says why (#384).** AppArmor's
+  `kernel.apparmor_restrict_unprivileged_userns` keeps bubblewrap from
+  building the Steam Linux Runtime container that Proton runs in, and Steam
+  only installs an exception for its own copy of that runtime. The launcher
+  names the setting and the command that allows it when the Wine prefix
+  cannot be made.
+- **Guix and NixOS: xodus-cli no longer stops on the bundled WebKitGTK
+  (#249).** When the system's WebKitGTK loads but a probe sends the sign-in
+  to the bundled runtime, a bundle that cannot load or be downloaded used to
+  stop every Store command; the system's library is now kept instead.
+- **Guix: the Microsoft sign-in window opens instead of "WebKit encountered
+  an internal error" (#249).** On Guix, glib-networking's GNOME proxy
+  resolver needs the `org.gnome.system.proxy` settings of
+  gsettings-desktop-schemas, and without them it stopped WebKitGTK's
+  network process as soon as the page loaded. The launcher now notices and
+  has WebKitGTK use the libproxy resolver for the sign-in; the game gets
+  its environment back untouched. The launcher's own HTTPS requests also
+  use the system's certificates when the OpenSSL Python was built against
+  finds none of its own (Guix or Nix without `SSL_CERT_FILE`, or a sandbox
+  that hides `~/.guix-profile`), and the doctor no longer reports "cannot
+  draw" for a WebKitGTK whose libEGL is only reachable through libepoxy.
+- **"Report a problem" describes the game when none is selected yet.** The
+  Minecraft section of such a report read "unavailable: AttributeError"
+  instead of the builds on disk.
+- **Steam Game Mode: the launcher fills the screen, and the Flatpak's text
+  fits in it.** Gamescope shows one window at a time and scales it to the
+  screen, and nothing there resizes it: on a Steam Deck the 1120×700 window
+  was stretched to 1280×800 and its text came out soft. It now opens at the
+  screen's own size. The Flatpak also drew the launcher in DejaVu Sans, its
+  runtime's default and a wider face than the system fonts the other builds
+  get, so the launcher's name and the home tiles ran past their frames. Noto
+  Sans, which the Flatpak finds among the system's fonts, now comes before
+  that default.
+- **A controller Steam Input has taken over is no longer handed to the game
+  beside Steam's virtual pad (#389).** Steam names the controllers it drives
+  in `SDL_GAMECONTROLLER_IGNORE_DEVICES`, so that games keep its virtual pad
+  alone. The launcher only counted `SteamVirtualGamepadInfo` as a sign of
+  Steam Input; without it, it set `PROTON_PREFER_SDL`, and the engine's
+  Proton script then deleted Steam's list. The game got the physical
+  controller as well, on which nothing remapped in Steam Input exists and a
+  Steam Deck's back buttons mean nothing to it. Steam's list now counts too.
+
+- **Minecraft Education's sign-in window shows the form.** It stayed an empty
+  card. Education signs in through Wine's Internet Explorer, and two bugs in
+  its JavaScript engine left the pages blank. The first `createElement` call
+  on a page returned the function instead of an element, so the Office
+  sign-in page Education opens first lost its form; engine native26 fixes the
+  call (WineGDK patch 0019). The Microsoft account page also needs an `Intl`
+  object, which native25 added (patch 0018), with `String.localeCompare`
+  (#351).
+
+- **Minecraft Education no longer sends a school account to Windows' account
+  broker.** Right after the e-mail address, sign-in stopped on "Something
+  went wrong [4nsvw]". The sign-in library in Education sends school accounts
+  to the Web Account Manager, which Wine does not have, and offers no setting
+  to turn that off. While Education runs, the launcher now turns the switch
+  off in the game's memory, so the account signs in through the game's own
+  window. It only does so after checking the bytes of a build it knows
+  (1.26.33.0), and it cannot reach the game inside the Flatpak (#351).
+  Engine native27 fixes what came next: the sign-in window asked Wine's
+  Internet Explorer for its own window, got nothing, and stopped on
+  "Something went wrong [9zj22]" (WineGDK patch 0020).
+
+- **"Could not initialise the Wine prefix" says why.** The dialog only
+  pointed at a log file. It now gives what wineboot did (timed out, exited
+  with a status, left no registry) and the last lines of the log, and asks
+  for a report, which carries the whole log.
+
+- **PLAY in the window starts beside games already running.** With two
+  profiles playing, PLAY refused a third game: "shared Minecraft files are
+  in use by another BedrockOnLinux profile". It ran the full setup, which
+  needs those files alone, even for a build already on disk. A build that is
+  installed now starts beside the others, as a profile started from the
+  Profiles page does; one that still has to be downloaded says that the
+  other games must be closed first.
+
+- **The first-run network question is a real dialog.** It opened as a
+  column wedged between the navigation rail and the page, with the text
+  squeezed into it; update and notice banners landed in the same place. The
+  question is now a dialog over the window with one card per choice and the
+  list of hosts inside it, and banners sit under the page title.
+
+- **A certificate download that fails no longer stops the launch**
+  ([#374](https://github.com/Wyze3306/BedrockOnLinux/issues/374)). On
+  networks where `curl.se` is out of reach, setup ended at "Download failed
+  after 5 attempts: https://curl.se/ca/cacert.pem". The launcher now gives
+  the game this system's own certificate bundle, which holds the same roots,
+  and tries the download again on a later launch.
+- Buttons on the Profiles page and in the profile menu were cut off ("ew
+  Window", "ename") wherever the desktop's font was wider than the fixed
+  widths they were given. Nothing there has a fixed width any more.
+- **Importing a .mcaddon installs its packs.** Most add-ons are a zip of
+  .mcpack files rather than of the packs' folders, and the import stopped
+  at "No manifest.json". Packs inside an add-on are unpacked too, a world
+  bundled with one is imported as a world, a world zipped inside a folder
+  of its own is lifted out so the game lists it, packs named through their
+  translations (`pack.name`) get their real name, and colour codes no
+  longer end up in folder names.
+
+- **The game starts close to two seconds sooner after PLAY.** Before Wine
+  starts, xodus-cli finds the game's files in the downloaded package, fetches
+  the licence and decrypts the executable, and two of those steps spent most
+  of their time on 4 KiB reads and writes, each handed to another thread.
+  They now go through a block cache and 4 MiB buffers. From xodus-cli's
+  start to the hand-over to Wine, in real launches of 1.26.52: 4.3 s down
+  to 2.4 s (medians), with CPU time down from 2.5 s to 0.6 s. The decrypted
+  executable is byte for byte the same.
+- **Minecraft downloads and starts on Debian 12, Ubuntu 22.04 and the
+  distributions built on it (Linux Mint 21, Pop!_OS 22.04, Zorin OS 17) and
+  Fedora 39.** xodus-cli, which downloads the game and decrypts it at every
+  launch, was linked against glibc 2.39 and stopped there on "version
+  `GLIBC_2.39' not found", so only the Flatpak worked. It is now linked
+  against glibc 2.31, the same floor as the game engine. It still needs
+  WebKitGTK 4.1, from the system's package manager on these releases
+  (`libwebkit2gtk-4.1-0` on Debian and Ubuntu): the bundled replacement is
+  built on Debian 13 and needs its glibc, and the launcher now says to
+  install the package instead of saying nothing helps, and keeps a system
+  WebKitGTK it would otherwise have swapped for the bundle (#264).
 - **Less CPU spent waiting between frames with vsync on.** With a Max
   Framerate set in Minecraft, the launcher swaps the game's own limiter,
   which holds a whole CPU core under Wine, for vkd3d-proton's. That one
@@ -44,7 +615,51 @@
   the game at that rate, so the launcher now only turns the game's limiter
   off and adds none of its own. Measured on a 60 Hz display: the same
   60 FPS, and the game's CPU use in the menu down from 40% to 22% of a core
-  (#202).
+  (#202). On a Wayland desktop and in gamescope the launcher now paces
+  vsync itself, for the reason under *The camera follows the mouse sooner*.
+- **Fullscreen fills the screen with *Keep the mouse inside the window*
+  on.** That setting runs the game in a Wine virtual desktop, where the
+  game's title bar is one Wine draws. Switching to fullscreen took the bar
+  away, but the picture stayed where it was: a white band along the top, and
+  the bottom of the picture, the hotbar with it, below the screen. The game
+  draws into an X window of its own, which Wine creates below the title bar
+  and afterwards only resizes; the engine's fix for #78 keeps it from moving
+  it. The helper the launcher runs inside Wine for that setting
+  (`src/desktop-bridge.c`) now reports where the game's client area starts,
+  and the launcher moves the picture there, in both directions. Measured in
+  a virtual 1600×900 screen: after F11 the picture moved from 4,30 to 3,3 in
+  the game's window and the white band is gone (#202).
+- **Engine native23 (pre-release).** vkd3d-proton's frame limiter, which
+  the launcher uses for a cap below the display's refresh rate and for
+  BOL_FRAME_RATE, ended every wait with a 1 ms spin plus a sixth of the
+  frame; under Wine a 0.5 ms tail is enough. Its thread drops from about a
+  fifth of a core to a twentieth at 60 FPS, and from 30% to 16-21% at
+  141 FPS, with steadier frame times (#202). The engine also falls back to
+  fsync on kernels without ntsync, takes two Wine calls the game makes on
+  every frame off its main thread (#202), and serves the XGameEvent class
+  that Xbox Live grades achievements from (#152).
+- **The camera follows the mouse sooner on Wayland desktops and in
+  gamescope.** There Minecraft draws through Xwayland, which reports each
+  frame as presented as soon as it passes it on, so with vsync on frames
+  queued up unseen and each one reached the screen about four refreshes
+  after the game drew it: 139 ms from moving the mouse to seeing the
+  picture move at 60 Hz. The launcher now paces the game just under the
+  display's refresh rate (59.88 FPS at 60 Hz), which keeps that queue
+  empty: 75 ms. It costs vkd3d-proton's limiter, a twentieth of a CPU core
+  at 60 FPS with engine native23, and one repeated frame every 8 seconds.
+  **Settings ▸ Advanced ▸ Limit frame rate to the display** turns it off.
+  A `VKD3D_FRAME_RATE` with decimals, which Proton used to turn into no limit
+  at all, now reaches vkd3d-proton too. Measurements in
+  `docs/INPUT-LATENCY.md` (#202).
+
+- **The ntsync warning knows about the engine's fsync fallback.** The check
+  before PLAY now counts an engine built with WineGDK patch `0014` (engine
+  native23 and later) as fast on a kernel without `/dev/ntsync`, as long as
+  the kernel has `futex_waitv` (Linux 5.16), and names `PROTON_NO_FSYNC` when
+  that is what turns the fallback off. Measured with ntsync hidden from the
+  game: the wineserver used 5% of a core in a world instead of 1.5%, and
+  with `0014` it went back to the ntsync level while the game ran at 250 to
+  255 FPS.
 
 ## 2.3.1 — 2026-11-11
 

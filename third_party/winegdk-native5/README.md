@@ -182,7 +182,184 @@ kernelbase now asks for it, fills `PrivateUsage` when the caller's buffer has
 room for it and reports the `_EX` size in `cb`, as Windows does. `psapi.h`
 gains the structure.
 
+The `0014` patch brings back a fast synchronization path for kernels without
+ntsync. Upstream Wine 11 dropped esync and fsync, so its only in-process
+backend is the ntsync driver, which mainline Linux ships from 6.14: on Debian
+13's stock 6.12, Debian 12's 6.1 and the 6.8 of Ubuntu 22.04 HWE and Linux Mint
+21 and 22, every wait, `SetEvent`, mutex and semaphore operation was a
+wineserver round-trip, and the wineserver serialised Minecraft's worker
+threads behind one another. The patch is Valve's futex-based backend for
+Wine's inproc sync framework from the `proton_11.0` branch of
+ValveSoftware/wine (`b62913d8cab`, with the `054473d56e3` alignment fix),
+developed by Elizabeth Figura with later work by Paul Gofman and others. The
+wineserver still opens `/dev/ntsync` first and only falls back to fsync when
+that fails and `WINEFSYNC` is set, which Proton does unless `PROTON_NO_FSYNC`
+is given, so a kernel with ntsync behaves exactly as before; fsync itself needs
+`futex_waitv`, Linux 5.16 or later. Adapted to this tree: the system
+`<linux/ntsync.h>` stays in place of Valve's bundled copy, the per-game
+workarounds Proton's loader enables are environment switches read by
+`fsync_init()` and off by default, `<linux/futex.h>` is included on Linux
+rather than behind a new configure check, and the server protocol files that
+`tools/make_requests` generates are regenerated (protocol version 931). Both
+builders also refuse a wineserver that lacks the fallback.
+
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups. The Bullseye builder applies the reviewed r12
-and native patches when the target commit is unavailable, always applies `0002`
-through `0013`, then verifies the complete resulting source tree.
+native5 delta and its follow-ups through `0026`. The Bullseye builder applies
+the reviewed r12 and native patches when the target commit is unavailable,
+always applies `0002` through `0026`, then verifies the complete resulting
+source tree; the container builder does the same on the target commit. Each
+patch is also pinned by its own SHA-256 in both builders and in the
+packager. `0014` to `0017` were first applied around the manifest, so that the
+`WINEGDK_SOURCE_MANIFEST_SHA256` the launcher checks against the installed
+engine stayed valid for native22; native23 adds the files they change to the
+manifest and moves that pin with it. Because the prefix release is named
+after the manifest hash, the native23 prefix is published under a new name
+and the native22 one stays as it was.
+
+The `0015` and `0016` patches take two Wine calls Minecraft makes on every
+frame off its main thread, the one that builds each frame and caps the frame
+rate. `GetProcessMemoryInfo` opened `/proc/self/status`, read it through stdio
+and ran up to six `sscanf()` per line before closing it; ntdll now keeps the
+file open for its own process, rereads it with one `pread()` from offset 0 and
+picks the six fields out with `strncmp()` and `strtoull()`, for the same
+values. `get_timezone_info()`, behind `GetTimeZoneInformation`, ran
+`gmtime()`, `mktime()` and `localtime()` on each of the game's four calls per
+frame, and glibc stats the zone file in two of them; it now compares
+`time(NULL)` with the second it last checked, as `SystemTimeOfDayInformation`
+already does, and only then asks libc. Measured on the game's main thread at
+about 600 FPS, the two calls went from 2.8% and 1.9% of its time to almost
+nothing.
+
+The `0017` patch serves the `XGameEvent` runtime class,
+`{bbfbdcc7-bfe7-409b-a5ca-edf054960b4d}`, which `QueryApiImpl` refused with
+`E_NOTIMPL`, so XSAPI dropped every in-game event Minecraft wrote, and with
+them every achievement (issue #152): Xbox Live grades Minecraft's achievements
+from these events and refuses a client-side unlock. Each event is appended as
+one JSON line to the file named by `BOL_GAME_EVENT_LOG`; `bol/gameevents.py`
+sets that variable and uploads the events to the Xbox Live event collector
+with the player's own tickets while the game runs. Without the variable the
+write is accepted and dropped. Measured on 2026-11-12 with Minecraft 1.26.60.5
+in a survival world without cheats, the game writes its events in batches,
+every few minutes and when it is paused; the launcher sent all 56 of the
+session's events, the collector refused none, the account's
+`BlockBrokenTotal` and `DistanceTravelled` stats grew by what they carried,
+and crafting a wooden hoe unlocked "Time to Farm!" and "MOAR Tools". The
+packager refuses an `xgameruntime.dll` built without the class.
+
+The `0018` patch adds the ECMA-402 `Intl` object to jscript, at the level
+Internet Explorer 11 shipped it (`NumberFormat`, `DateTimeFormat`, `Collator`),
+and implements `String.prototype.localeCompare`. Minecraft Education signs in
+through the IE WebBrowser control, which is Wine's mshtml with jscript; the
+Microsoft account page it opens is a React app that reads `Intl` while it
+renders, and with none the sign-in window stayed an empty card (issue #351).
+native25 is the first engine built with it; the packager refuses a jscript.dll
+without `Intl` in either architecture.
+
+`0019` makes jscript call, not read, a property when `IDispatchEx::InvokeEx`
+gets `DISPATCH_METHOD|DISPATCH_PROPERTYGET` with positional arguments. Since
+upstream treats that pair as a getter in ES5+ modes, while jscript's own
+`disp_call()` still sends it for a call with arguments when it cannot see a
+script object yet, the first `document.createElement("div")` of a page came
+back as the `createElement` function: the document's script object is only
+created by that call. Knockout's Internet Explorer detection throws on it,
+and the Office sign-in page Minecraft Education opens first
+(`odc.officeapps.live.com/odc/v2.1/hrd`) then drew its background and no form
+(issue #351). A getter takes no arguments, so the change leaves every
+argument-less case upstream tests as it was. native26 is the first engine
+built with it.
+
+`0020` lets the WebBrowser control answer
+`QueryService(SID_SShellBrowser, ...)` itself, through the shell browser its
+document already gets, and makes `IShellBrowser::GetWindow` return the
+browser's window instead of `E_NOTIMPL`. OneAuth, which signs Minecraft
+Education in, asks for that window right after the e-mail address, to hook
+the browser's thread. Both calls failed, and sign-in ended on "Something went
+wrong [9zj22]" (issue #351). native27 is the first engine built with it.
+
+`0022` makes `RequestXstsToken` read the age group claim of the XSTS token
+the engine gets when it signs the player in by itself, without the
+launcher's pre-auth. It compared the claim with `wcsncmp` as though that
+returned true on a match, so every account landed in the wrong group:
+`XUserGetAgeGroup` reported an adult as a child, a child as a teen and a teen
+as unknown. The pre-auth path already read `xbl_age_group` correctly. This is
+not what turns Minecraft's profanity filter back on at each launch (issue
+#398): measured with the pre-auth's correct `Adult`, the game does that too.
+
+`0023` lets a title read its own executable back as Windows would show it.
+The Store package keeps the executable encrypted at rest and, on Windows, its
+file system decrypts it on every read; here `0007` and `0008` map the main
+image from the plaintext the launcher decrypts once, while the file under the
+executable's name stays ciphertext. A title that checks itself then finds a
+file that is not its own: Minecraft Dungeons stopped on "File corrupted!. This
+application has been manipulated", the Themida packer's anti-file-patching
+message (issue #383). The loader now opens the plaintext descriptor as a file
+object named after the executable, through its `/proc/<pid>/fd` entry, so
+`GetMappedFileName()` and the process image name give the executable as on
+Windows instead of failing; it keeps that descriptor, and `NtCreateFile` gives
+a plain read-only open of the executable's inode the plaintext.
+`NtQueryFullAttributesFile` reports the plaintext's size rather than the
+ciphertext's, which is padded to whole pages. A write, a delete, a
+metadata-only open and every other file still reach the disk, and without a
+mapped main image, or without `/proc`, nothing changes. Checked with a test
+program packed by Themida's demo with anti-file patching on, run through the
+encrypted-launch path: the stock engine shows the same dialog, this one starts
+it.
+
+`0024` keeps a window's frame and place when it goes fullscreen and back.
+Minecraft's F11 and its fullscreen setting drop the window's caption and
+cover the monitor, then take the caption back and restore the window. Under
+GNOME's Mutter about every other switch went wrong (issue #324): the window
+stayed maximized under the top bar, was minimized for a moment, came back
+lower and smaller by its title bar's height, or lost the keyboard focus, so
+that the next F11 went nowhere. winex11 now keeps the decorations of a mapped
+window while it is fullscreen, since window managers draw none then anyway:
+Mutter took the frame away, or unmanaged the window and managed it again, at
+each change. It no longer takes as the window's the windowed rect Mutter
+still reports for a frame after it has set the fullscreen state. Leaving
+fullscreen, it lets the window manager put the window back at the rect it
+had instead of asking for that rect again while Mutter still counts no frame,
+and it waits for a size of the window's own before following the window
+manager: Openbox first moves the window at the monitor's size, which the
+Win32 side clamped and then asked for. Checked with a test program that
+switches as Minecraft does, eight switches in a row, on GNOME 49 (Mutter and
+Xwayland), KWin 6.7 (Xwayland) and Openbox on Xvfb: every switch ends
+fullscreen or back at the windowed rect, with the keyboard focus. The stock
+engine failed on GNOME and on Openbox.
+
+`0025` makes `vkCreateDevice` print one line on a debug channel of its own,
+`vkdevice`, for each device it creates: the device's name, vendor and device
+IDs and driver version. On a laptop with two graphics cards nothing said which
+one the game rendered on (issue #333): Proton turns DXVK's log off,
+vkd3d-proton's info log does not name the device, and the `vulkan` channel
+prints thousands of lines. The launcher runs every game with
+`WINEDEBUG=-all,+vkdevice`, which costs one line per device, and `doctor`
+reads it back from the last launch log. Measured on 2026-11-28 with
+`tools/dxr-probe.c`: the line named the RTX 4060 the D3D12 device was created
+on, and llvmpipe when `VKD3D_FILTER_DEVICE_NAME` chose it. The packager
+refuses a `winevulkan.dll` without the line in either architecture.
+
+native29 is the first engine built with `0022` to `0025`.
+
+`0026` implements `Microsoft.Windows.Storage.Pickers.FileSavePicker`, the
+Windows App SDK 1.8 save picker. Minecraft 1.26.65 moved every export from
+the UWP picker of `0010` to this class: its executable no longer names the
+UWP one, and carries `IFileSavePickerFactory`'s interface ID next to the open
+picker's. Nothing implemented it, so activation failed and the export button
+did nothing (issue #410). The interface IDs and the method order come from
+`Microsoft.Windows.Storage.Pickers.winmd` in Microsoft's
+`Microsoft.WindowsAppSDK.Foundation` 1.8 package, whose open picker IDs match
+`0001`'s. The class is made through its factory from the owner's `WindowId`,
+takes `SuggestedStartLocation`, `CommitButtonText`, `FileTypeChoices`,
+`DefaultFileExtension`, `SuggestedFileName` and `SuggestedFolder`, refusing
+what the Windows App SDK refuses, and `PickSaveFileAsync` completes with a
+`PickFileResult`. Both save pickers now show the same `GetSaveFileNameW`
+dialog, from `savepicker.c`, which opens in `SuggestedFolder` when that is an
+existing directory. As the Windows App SDK does, the picked file exists
+afterwards, empty unless it was already there, and a dismissed dialog
+completes with no result. Checked with a test program that calls the class
+as the game does, in both architectures: the dialog showed the suggested
+name, the choice and the suggested location, the path came back with the
+choice's extension, and a dismissed dialog gave no result; the UWP picker
+still answers older builds. The launcher registers the class in the prefix
+before every launch, as it does the UWP one, and the packager refuses a
+`windows.storage.dll` without it. native30 is the first engine built with it.

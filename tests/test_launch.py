@@ -23,7 +23,7 @@ class ReadyLaunchHarness:
                                extra_settings=None, environ=None,
                                diagnosis=(), swap_guard=False,
                                signed_out=False, notices=None,
-                               editor=False):
+                               editor=False, manifest=None):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -31,6 +31,9 @@ class ReadyLaunchHarness:
         logs.mkdir(exist_ok=True)
         data.mkdir(exist_ok=True)
         (content / "Minecraft.Windows.exe").write_bytes(b"MZ")
+        if manifest is not None:
+            (content / "AppxManifest.xml").write_text(manifest,
+                                                      encoding="utf-8")
         settings = {"game_dir": str(content)}
         settings.update(extra_settings or {})
         # Discord presence opens a socket of its own: every launch test gets
@@ -89,6 +92,8 @@ class ReadyLaunchHarness:
             mock.patch.object(launch, "install_gameinput"),
             mock.patch.object(launch, "wine_reg_set_refresh_token",
                               return_value=True),
+            mock.patch.object(launch, "wine_reg_remove_refresh_token",
+                              return_value=True),
             mock.patch.object(launch, "ensure_login_deps"),
             mock.patch.object(launch, "xbl_preauth", return_value=preauth),
             mock.patch.object(launch, "bump_stack_reserve"),
@@ -106,18 +111,24 @@ class ReadyLaunchHarness:
             # from a launch test: the first is a real settings file, the
             # second would start a real probe scope.
             mock.patch.object(launch, "find_options_file", return_value=None),
-            mock.patch.object(launch, "set_aside_game_frame_limit",
-                              side_effect=record("set_aside_frame_limit")),
             mock.patch.object(launch, "restore_game_frame_limits",
                               side_effect=record("restore_frame_limits", [])),
             mock.patch.object(launch, "guard_game_command", side_effect=guard),
             # Nor the machine's own graphics cards.
             mock.patch.object(launch, "apply_gpu_choice", return_value=None),
             mock.patch.object(launch, "hybrid_gpu_problem", return_value=None),
+            # Nor the machine's own NVIDIA driver, asked whether MangoHud has
+            # a power reading to show (#395).
+            mock.patch.object(launch.mangohud, "power_readable",
+                              side_effect=self._power_readable),
+            mock.patch.object(launch.mangohud.gpus, "list_gpus",
+                              return_value=[]),
             # Nor a watcher reading the machine's own game settings, nor one
             # bridging the machine's own virtual desktop setting.
             mock.patch.object(launch.fullscreen_fix, "start"),
             mock.patch.object(launch.virtual_desktop, "start"),
+            # Nor the memory of whatever Minecraft Education runs here.
+            mock.patch.object(launch.msal_flights, "start"),
             mock.patch.object(launch, "seed_default_servers"),
             # Nor the player's real worlds: a backup is a copy of them.
             mock.patch.object(launch.saves, "before_launch",
@@ -125,6 +136,10 @@ class ReadyLaunchHarness:
             # Nor the real game's resource pack cache.
             mock.patch.object(launch.packcache, "prune",
                               return_value=(0, 0)),
+            # Nor the machine's own Steam Linux Runtime, which would build
+            # its locales for real.
+            mock.patch.object(launch.slr_locales, "configure",
+                              side_effect=self._configure_locales),
             mock.patch.object(launch.saves, "ran_signed_out",
                               return_value=signed_out),
             mock.patch.object(launch, "diagnose",
@@ -132,6 +147,9 @@ class ReadyLaunchHarness:
             mock.patch.object(launch, "_prefix_stably_idle_after_wrapper",
                               return_value=prefix_idle),
             mock.patch.object(launch, "arm_gpu_launch", side_effect=arm),
+            # Nor the machine's own list of running instances.
+            mock.patch.object(launch, "_open_instance",
+                              side_effect=self._open_instance),
             mock.patch.object(
                 launch, "mark_gpu_wrapper_returned",
                 side_effect=mark or (lambda _token: True)),
@@ -152,14 +170,33 @@ class ReadyLaunchHarness:
             # what the auth steps were told, not only on the launch result.
             self.launch_mocks = {
                 name: getattr(launch, name)
-                for name in ("warn", "wine_reg_set_refresh_token",
+                for name in ("warn", "info", "wine_reg_set_refresh_token",
+                             "wine_reg_remove_refresh_token",
                              "ensure_login_deps", "xbl_preauth",
                              "hide_signin_button", "apply_branding",
-                             "_prefix_stably_idle_after_wrapper")
+                             "msa_refresh", "seed_default_servers",
+                             "_prefix_stably_idle_after_wrapper",
+                             "install_gameinput", "proton_umu_cmd",
+                             "bump_stack_reserve")
             }
+            self.launch_mocks["msal_flights.start"] = launch.msal_flights.start
             return launch._launch_once(lock_fds=lock_fds,
                                        on_started=on_started,
                                        notices=notices, editor=editor)
+
+    def _open_instance(self, *args, **kwargs):
+        self.instance_calls = getattr(self, "instance_calls", [])
+        self.instance_calls.append((args, kwargs))
+        return launch._InstanceSession()
+
+    def _power_readable(self, slot):
+        self.nvml_asked = getattr(self, "nvml_asked", []) + [slot]
+        return getattr(self, "nvml_power", None)
+
+    def _configure_locales(self, env):
+        self.locales_env = dict(env)
+        env.update(getattr(self, "locales_update", {}))
+        return None
 
     def _before_launch(self, _settings):
         self.options_calls.append("before_launch")
@@ -430,6 +467,32 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(env["PROTON_PREFER_SDL"], "1")
         self.assertNotIn("PROTON_DISABLE_HIDRAW", env)
 
+    def test_steam_ignore_list_alone_keeps_steam_input(self):
+        # PROTON_PREFER_SDL turns on the engine's sdlinput setting, which
+        # deletes this list: the game would read the Deck's own controller,
+        # without the Steam Input remaps of its back buttons (#389).
+        env = {}
+        launch._configure_runtime_compat(
+            env, {}, "x11", False,
+            host_env={
+                "SteamAppId": "2716672805",
+                "SDL_GAMECONTROLLER_IGNORE_DEVICES": "0x28de/0x1205",
+                "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1",
+            },
+            steam_deck=True,
+        )
+        self.assertNotIn("PROTON_PREFER_SDL", env)
+        self.assertIn("0x054C/0x0DF2", env["PROTON_DISABLE_HIDRAW"])
+
+    def test_empty_steam_ignore_list_keeps_the_sdl_fallback(self):
+        env = {}
+        launch._configure_runtime_compat(
+            env, {}, "x11", False,
+            host_env={"SDL_GAMECONTROLLER_IGNORE_DEVICES": " "},
+            steam_deck=False,
+        )
+        self.assertEqual(env["PROTON_PREFER_SDL"], "1")
+
     def test_winewayland_uses_sdl_even_with_virtual_steam_gamepad(self):
         env = {
             "SteamVirtualGamepadInfo_Proton":
@@ -473,7 +536,8 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         )
         self.assertNotIn("PROTON_LOG", env)
         self.assertNotIn("PROTON_LOG_DIR", env)
-        self.assertEqual(env["WINEDEBUG"], "-all")
+        # Everything off but the one line naming the graphics card (#333).
+        self.assertEqual(env["WINEDEBUG"], "-all,+vkdevice")
 
     def test_diagnostics_keep_errors_without_hot_gdk_traces(self):
         env = {"WINEDEBUG": "trace+all"}
@@ -492,6 +556,7 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertNotIn("trace+gdkc", env["WINEDEBUG"])
         self.assertNotIn("trace+xgameruntime", env["WINEDEBUG"])
         self.assertNotIn("trace+all", env["WINEDEBUG"])
+        self.assertTrue(env["WINEDEBUG"].endswith(",+vkdevice"))
 
     def test_managed_graphics_cache_is_persistent_and_private(self):
         with tempfile.TemporaryDirectory() as td:
@@ -677,6 +742,51 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertNotIn("GNUTLS_SYSTEM_PRIORITY_FILE", observed["env"])
         self.assertNotIn("GNUTLS_SYSTEM_PRIORITY_FAIL_ON_INVALID",
                          observed["env"])
+
+    def _launch_env(self, **kwargs):
+        observed = {}
+
+        class Process:
+            @staticmethod
+            def wait(timeout):
+                return 0
+
+        def popen(*_args, **popen_kwargs):
+            observed.update(popen_kwargs)
+            return Process()
+
+        with tempfile.TemporaryDirectory() as td:
+            self._exercise_ready_launch(Path(td), popen,
+                                        lambda: "owned-token",
+                                        lambda _token: True, **kwargs)
+        return observed["env"]
+
+    def test_mangohud_power_field_is_off_where_the_driver_has_none(self):
+        # #395: MANGOHUD=1 from the custom environment, an NVIDIA driver
+        # with no power reading: MangoHud gets its power field turned off.
+        self.nvml_power = False
+        env = self._launch_env(extra_settings={"custom_env": "MANGOHUD=1"})
+        self.assertEqual(env["MANGOHUD_CONFIG"], "read_cfg,gpu_power=0")
+        self.assertEqual(self.nvml_asked, [None])
+
+    def test_mangohud_inherited_from_the_launcher_counts_too(self):
+        # A Flatpak player sets it with `flatpak override --env=MANGOHUD=1`;
+        # the game's environment starts from the launcher's (proton_umu_cmd).
+        self.nvml_power = False
+        env = self._launch_env(
+            umu_env={"MANGOHUD": "1", "MANGOHUD_CONFIG": "fps,vram"})
+        self.assertEqual(env["MANGOHUD_CONFIG"], "fps,vram,gpu_power=0")
+
+    def test_mangohud_config_untouched_where_power_is_read(self):
+        self.nvml_power = True
+        env = self._launch_env(extra_settings={"custom_env": "MANGOHUD=1"})
+        self.assertNotIn("MANGOHUD_CONFIG", env)
+
+    def test_no_driver_question_without_mangohud(self):
+        self.nvml_power = False
+        env = self._launch_env()
+        self.assertNotIn("MANGOHUD_CONFIG", env)
+        self.assertEqual(getattr(self, "nvml_asked", []), [])
 
     def test_gpu_safety_failure_allows_engine_update_but_blocks_wine(self):
         with tempfile.TemporaryDirectory() as td:
@@ -872,6 +982,66 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.launch_mocks["xbl_preauth"].assert_not_called()
         self.launch_mocks["ensure_login_deps"].assert_not_called()
         self.assertNotIn("WINEGDK_PREAUTH_DEVICE", observed["env"])
+        # A token an older release left in the prefix would have the
+        # engine sign in on its own (#386): offline means it is gone.
+        self.launch_mocks["wine_reg_remove_refresh_token"].assert_called_once()
+
+    def test_education_is_kept_away_from_the_xbox_account(self):
+        """Minecraft Education signs in with a school or work account of its
+        own (#351): the Xbox account, its pre-auth, its presence and the
+        Bedrock title-screen patches have nothing to do with it."""
+        observed = {}
+        manifest = ('<Package><Identity Name="Microsoft.MinecraftEducation'
+                    'Edition" Version="1.26.3300.0" /></Package>')
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(
+                self._exercise_ready_launch(
+                    Path(td), self._successful_popen(observed),
+                    lambda: "owned-token", lambda _token: True,
+                    manifest=manifest,
+                ),
+                0,
+            )
+
+        for name in ("msa_refresh", "wine_reg_set_refresh_token",
+                     "ensure_login_deps", "xbl_preauth",
+                     "hide_signin_button", "apply_branding",
+                     "seed_default_servers", "install_gameinput"):
+            with self.subTest(step=name):
+                self.launch_mocks[name].assert_not_called()
+        self.assertEqual(self.xbl_calls, [])
+        self.assertNotIn("WINEGDK_PREAUTH_DEVICE", observed["env"])
+        # Not "offline mode": nothing is missing, the game signs in itself.
+        self.assertNotIn("offline mode", "\n".join(self._warnings()))
+        said = [str(call.args[0]) for call
+                in self.launch_mocks["info"].call_args_list if call.args]
+        self.assertIn(launch.EDUCATION_SIGNIN_NOTICE, said)
+        # Its sign-in is kept out of Windows' account broker, which Wine
+        # does not have, for as long as the game runs.
+        start = self.launch_mocks["msal_flights.start"]
+        start.assert_called_once()
+        exe, pids, alive = start.call_args.args
+        self.assertTrue(exe.endswith("Minecraft.Windows.exe"))
+        self.assertTrue(callable(pids) and callable(alive))
+
+    def test_bedrock_still_gets_the_xbox_account_and_its_patches(self):
+        observed = {}
+        manifest = ('<Package><Identity Name="Microsoft.MinecraftUWP" '
+                    'Version="1.26.5203.0" /></Package>')
+        with tempfile.TemporaryDirectory() as td:
+            self._exercise_ready_launch(
+                Path(td), self._successful_popen(observed),
+                lambda: "owned-token", lambda _token: True,
+                manifest=manifest,
+            )
+
+        self.launch_mocks["wine_reg_set_refresh_token"].assert_called_once()
+        self.launch_mocks["xbl_preauth"].assert_called_once()
+        self.launch_mocks["hide_signin_button"].assert_called_once()
+        self.launch_mocks["apply_branding"].assert_called_once()
+        self.launch_mocks["seed_default_servers"].assert_called_once()
+        self.launch_mocks["install_gameinput"].assert_called_once()
+        self.launch_mocks["msal_flights.start"].assert_not_called()
 
     def test_unusable_preauth_payload_is_withheld_from_the_engine(self):
         for preauth, expected in ((True, True), (False, False)):
@@ -1191,6 +1361,8 @@ class SteamWindowTaggingDuringLaunchTests(ReadyLaunchHarness,
                 mock.patch.object(
                     launch, "_steam_game_window_tagger", factory), \
                 mock.patch.object(launch.shutil, "which", which), \
+                mock.patch.object(
+                    launch, "in_gamescope_session", return_value=False), \
                 mock.patch.object(launch, "_screen_wh", return_value=None):
             self._exercise_ready_launch(
                 Path(td), popen,
@@ -1275,6 +1447,31 @@ class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(self._play([]), 0)
 
 
+class EncryptedMinecraftStackReserveTests(ReadyLaunchHarness,
+                                         unittest.TestCase):
+    """#27 stays Minecraft's: its encrypted image still gets the reserve."""
+
+    def test_the_decrypted_minecraft_image_gets_the_raised_reserve(self):
+        def popen(*_a, **_kw):
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch.xodus, "exe_is_encrypted",
+                                  return_value=True), \
+                mock.patch.object(launch.xodus, "wrap_encrypted_launch",
+                                  side_effect=lambda cmd, *a, **k:
+                                  ["xodus-cli", "run"] + list(cmd)) as wrap:
+            self._exercise_ready_launch(Path(td), popen,
+                                        arm=lambda: "token",
+                                        disarm=lambda _token: True)
+        # Nothing on disk to edit: the staged copy is where it lands (#383
+        # takes it away from every other title, not from Minecraft).
+        self.launch_mocks["bump_stack_reserve"].assert_not_called()
+        self.assertTrue(wrap.call_args.kwargs["raise_stack_reserve"])
+
+
 class LaunchStartedHookTests(ReadyLaunchHarness, unittest.TestCase):
     """A launcher window steps aside once the game process exists."""
 
@@ -1345,7 +1542,10 @@ class LaunchStartedHookTests(ReadyLaunchHarness, unittest.TestCase):
             lock.return_value.__enter__.return_value = (71, 72)
             self.assertEqual(launch.launch(on_started=hook), 0)
         once.assert_called_once_with((71, 72), on_started=hook,
-                                     notices=None, editor=False)
+                                     notices=None, editor=False,
+                                     hidden=False)
+        # A game starts beside the ones other profiles are running.
+        lock.assert_called_once_with(join=True)
 
 
 class AutoInjectionLaunchTests(ReadyLaunchHarness, unittest.TestCase):
@@ -1476,12 +1676,24 @@ class XboxPresenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                 lambda: "token", lambda _token: True, **kwargs)
 
     def test_a_signed_in_session_is_published_then_taken_down(self):
-        self.assertEqual(self._run(extra_settings={"mc_version": "1.26.40.1"}),
-                         0)
+        # No title token in the pre-auth: nothing in the game publishes.
+        with mock.patch.object(launch.xbl_presence, "game_publishes",
+                               return_value=False):
+            self.assertEqual(
+                self._run(extra_settings={"mc_version": "1.26.40.1"}), 0)
         self.assertEqual(len(self.xbl_calls), 1)
         (settings,), _kwargs = self.xbl_calls[0]
         self.assertEqual(settings["mc_version"], "1.26.40.1")
         self.xbl.stop.assert_called_once_with()
+
+    def test_a_game_that_publishes_its_own_presence_is_left_to_it(self):
+        # A title token makes the game's own Rich Presence go through (#386);
+        # a heartbeat would overwrite it with a bare "Minecraft".
+        with mock.patch.object(launch.xbl_presence, "game_publishes",
+                               return_value=True):
+            self.assertEqual(
+                self._run(extra_settings={"mc_version": "1.26.40.1"}), 0)
+        self.assertEqual(self.xbl_calls, [])
 
     def test_an_offline_session_tells_xbox_live_nothing(self):
         # No pre-auth, no token to publish with (#160).
@@ -1494,9 +1706,10 @@ class XboxPresenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
 class GameSettingsHandoverLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """What a launch does to the game's own settings and process, in order.
 
-    The player's Max Framerate is set aside only once the settings file has
-    been repaired and before its copy is taken, so the copy is of the file
-    the game really starts from; it is put back only after the game is gone.
+    The player's Max Framerate is never set aside any more (#202): a value an
+    earlier version left aside goes back once the settings file has been
+    repaired and before its copy is taken, so the copy is of the file the
+    game really starts from.
     """
 
     def _play(self, environ=None, swap_guard=False, signed_out=False,
@@ -1522,24 +1735,23 @@ class GameSettingsHandoverLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                 account=account,
             )
 
-    def test_a_paced_launch_sets_the_limit_aside_between_repair_and_copy(self):
+    def test_a_paced_launch_leaves_the_limit_in_place(self):
+        # The launcher's limiter sits under the game's own limit now; the
+        # file keeps what the player chose, so the game's menu shows it.
         self.assertEqual(self._play(environ={"BOL_FRAME_RATE": "60"}), 0)
         self.assertEqual(
             self.options_calls,
-            ["restore_truncated", "before_launch", "set_aside_frame_limit",
+            ["restore_truncated", "before_launch", "restore_frame_limits",
              "snapshot", "game",
              "restore_truncated", "patch_options", "restore_frame_limits"])
 
-    def test_the_worlds_are_backed_up_from_the_repaired_untouched_file(self):
+    def test_the_worlds_are_backed_up_from_the_repaired_file(self):
         # After a torn settings file is put back, so the backup is never of
-        # the torn one; before the launcher sets anything aside for the
-        # session, so restoring it never brings back a session's setting.
+        # the torn one.
         self.assertEqual(self._play(environ={"BOL_FRAME_RATE": "60"}), 0)
         calls = self.options_calls
         self.assertLess(calls.index("restore_truncated"),
                         calls.index("before_launch"))
-        self.assertLess(calls.index("before_launch"),
-                        calls.index("set_aside_frame_limit"))
 
     def test_a_session_played_signed_out_is_explained_to_the_window(self):
         notices = []
@@ -1560,17 +1772,15 @@ class GameSettingsHandoverLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                                     account={}), 0)
         self.assertEqual(notices, [])
 
-    def test_an_unpaced_launch_writes_no_limit_but_still_puts_one_back(self):
-        # Nothing to hand over this time; a value an interrupted session
-        # left aside still has to find its way home.
+    def test_an_unpaced_launch_still_puts_a_limit_left_aside_back(self):
+        # A value an earlier version left aside still has to find its way
+        # home.
         self.assertEqual(self._play(environ={"BOL_FRAME_RATE": "0"}), 0)
-        self.assertNotIn("set_aside_frame_limit", self.options_calls)
         self.assertEqual(self.options_calls[-1], "restore_frame_limits")
 
-    def test_an_unpaced_launch_puts_a_limit_left_aside_back_before_the_game(
-            self):
-        # Nothing holds it this session: left at Unlimited, the game would
-        # start with no limit at all (#314).
+    def test_a_limit_left_aside_goes_back_before_the_game(self):
+        # Left at Unlimited, the game would start with no limit at all and
+        # show none (#314, #202).
         self.assertEqual(self._play(environ={"BOL_FRAME_RATE": "0"}), 0)
         calls = self.options_calls
         self.assertLess(calls.index("restore_frame_limits"),
@@ -1764,7 +1974,45 @@ class GraphicsCardLaunchTests(unittest.TestCase):
             self.assertIsNone(launch._configure_gpu(
                 {}, {}, environ={"DRI_PRIME": "1"}))
         self.assertEqual(advice.call_args.args[1], {"DRI_PRIME": "1"})
+        self.assertEqual(advice.call_args.kwargs["renderer"], "d3d12")
         warned.assert_called_once_with("two cards")
+
+    def test_the_legacy_renderer_is_named_to_the_advice(self):
+        # Only OpenGL starts on the card the display runs on (#333).
+        with mock.patch.object(launch, "apply_gpu_choice", return_value=None), \
+                mock.patch.object(launch, "hybrid_gpu_problem",
+                                  return_value=None) as advice:
+            launch._configure_gpu({}, {"renderer": "legacy"})
+        self.assertEqual(advice.call_args.kwargs["renderer"], "wined3d")
+
+    def test_driver_files_that_are_not_here_are_left_out(self):
+        # VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json inside the
+        # Flatpak: pressure-vessel finds no driver, the game closes (#333).
+        with tempfile.TemporaryDirectory() as td:
+            here = Path(td) / "intel_icd.json"
+            here.write_text("{}")
+            env = {"VK_DRIVER_FILES": "/nonexistent/nvidia_icd.json",
+                   "VK_ADD_DRIVER_FILES": f"{here}:/nonexistent/x.json"}
+            with mock.patch.object(launch, "warn") as warned, \
+                    mock.patch("bol.xdg_migration.is_flatpak",
+                               return_value=True):
+                launch._drop_missing_driver_files(env)
+        self.assertNotIn("VK_DRIVER_FILES", env)
+        self.assertEqual(env["VK_ADD_DRIVER_FILES"], str(here))
+        message = warned.call_args.args[0]
+        self.assertIn("/nonexistent/nvidia_icd.json", message)
+        self.assertIn("Flatpak", message)
+        self.assertIn("Settings ▸ Advanced ▸ Graphics card", message)
+
+    def test_driver_files_that_are_here_are_kept_without_a_word(self):
+        with tempfile.TemporaryDirectory() as td:
+            here = Path(td) / "nvidia_icd.json"
+            here.write_text("{}")
+            env = {"VK_DRIVER_FILES": str(here)}
+            with mock.patch.object(launch, "warn") as warned:
+                launch._drop_missing_driver_files(env)
+        self.assertEqual(env, {"VK_DRIVER_FILES": str(here)})
+        warned.assert_not_called()
 
     def test_a_broken_inventory_never_fails_a_launch(self):
         with mock.patch.object(launch, "apply_gpu_choice",
@@ -1894,3 +2142,140 @@ class ParallelMsaRefreshTests(unittest.TestCase):
             with self.assertRaises(Stop):
                 launch._launch_once()
         self.assertEqual(saved, ["new"])
+
+
+class ContainerLocalesLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """The kept locales follow the environment the game really starts with."""
+
+    def test_built_from_the_final_environment(self):
+        def popen(_cmd, **kwargs):
+            self.started_env = kwargs["env"]
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with tempfile.TemporaryDirectory() as td:
+            self._exercise_ready_launch(
+                Path(td), popen, arm=lambda: "owned-token",
+                disarm=lambda _token: True,
+                umu_env={"LANG": "fr_FR.UTF-8"},
+                # The Advanced field is where another game language comes
+                # from, and it is applied last.
+                extra_settings={"custom_env": "LANG=de_DE.UTF-8"})
+        self.assertEqual(self.locales_env["LANG"], "de_DE.UTF-8")
+        self.assertEqual(self.started_env["LANG"], "de_DE.UTF-8")
+
+    def test_the_kept_copy_reaches_the_game(self):
+        self.locales_update = {"LOCPATH": "/kept/locales",
+                               "PRESSURE_VESSEL_GENERATE_LOCALES": "0"}
+        self.test_built_from_the_final_environment()
+        self.assertEqual(self.started_env["LOCPATH"], "/kept/locales")
+        self.assertEqual(
+            self.started_env["PRESSURE_VESSEL_GENERATE_LOCALES"], "0")
+
+
+class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """#375: the game says only "Drowned"; the launcher says why.
+
+    Minecraft names E_FAIL "Drowned", and E_FAIL is all the engine's XUser
+    answers when the launcher prepared no Xbox Live session. The log a player
+    attaches is the game's own output, so it has to carry the pre-auth's
+    verdict, and the window explains the session once the game has closed.
+    """
+
+    REFUSED = {"stage": "sisu-profile", "category": "account",
+               "http_status": 401, "error_code": 0x8015DC09}
+    ADVICE = ("This Microsoft account has no Xbox profile yet. "
+              "(Xbox error 0x8015DC09)")
+
+    def _play(self, preauth=True, diagnostic=None, advice=None,
+              signed_out=False, account=None):
+        notices = []
+
+        def popen(_command, **kwargs):
+            # The game writes through its own descriptor, not the launcher's
+            # buffered file object.
+            os.write(kwargs["stdout"].fileno(), b"INFO: umu-launcher\n")
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch, "xbl_preauth_diagnostic",
+                                  return_value=diagnostic), \
+                mock.patch.object(launch, "xbl_preauth_error_message",
+                                  return_value=advice):
+            rc = self._exercise_ready_launch(
+                Path(td), popen, lambda: "owned-token", lambda _token: True,
+                preauth=preauth, signed_out=signed_out, notices=notices,
+                account=account)
+            log = (Path(td) / "logs" / "minecraft.log").read_text()
+        self.assertEqual(rc, 0)
+        return log, notices
+
+    def test_a_refused_session_is_named_at_the_top_of_the_game_log(self):
+        log, _notices = self._play(preauth=False, diagnostic=self.REFUSED,
+                                   advice=self.ADVICE)
+        lines = log.splitlines()
+        self.assertEqual(lines[0], "[BedrockOnLinux] BedrockOnLinux "
+                         + launch.VERSION)
+        self.assertTrue(lines[1].startswith(
+            "[BedrockOnLinux] Xbox Live: session NOT prepared "
+            "(stage: sisu-profile, HTTP 401). This Microsoft account has no "
+            "Xbox profile yet. (Xbox error 0x8015DC09)"), lines[1])
+        self.assertIn("Error Code: Drowned", lines[1])
+        # Before the game's own output, not after it.
+        self.assertEqual(lines[2], "INFO: umu-launcher")
+        warning = "\n".join(self._warnings())
+        self.assertIn("stage: sisu-profile, HTTP 401", warning)
+        self.assertIn("Error Code: Drowned", warning)
+
+    def test_a_prepared_session_says_so_and_leaves_nothing_to_explain(self):
+        log, notices = self._play()
+        self.assertIn("[BedrockOnLinux] Xbox Live: session prepared for the "
+                      "linked Microsoft account.\n", log)
+        self.assertNotIn("Drowned", log)
+        self.assertEqual(notices, [])
+
+    def test_no_linked_account_is_told_apart_from_a_refused_one(self):
+        log, notices = self._play(account={}, signed_out=True)
+        self.assertIn("[BedrockOnLinux] Xbox Live: no Microsoft account is "
+                      "linked for online play", log)
+        self.assertNotIn("Drowned", log)
+        self.assertEqual(notices, [])
+
+    def test_the_window_gets_the_cause_instead_of_the_version_advice(self):
+        _log, notices = self._play(preauth=False, diagnostic=self.REFUSED,
+                                   advice=self.ADVICE, signed_out=True)
+        self.assertEqual(len(notices), 1)
+        self.assertNotEqual(notices[0], launch.saves.SIGNED_OUT_NOTICE)
+        self.assertIn("Error Code: Drowned", notices[0])
+        self.assertIn("no Xbox profile yet", notices[0])
+        self.assertIn("still in your account's folder", notices[0])
+        self.assertNotIn("version of Minecraft", notices[0])
+
+    def test_a_refusal_is_explained_even_when_no_world_went_missing(self):
+        _log, notices = self._play(preauth=False, diagnostic=self.REFUSED,
+                                   advice=self.ADVICE, signed_out=False)
+        self.assertEqual(
+            notices, [launch.XboxSigninFailure(self.REFUSED,
+                                               self.ADVICE).notice()])
+
+    def test_playing_offline_on_purpose_is_not_a_dialog_every_time(self):
+        unreachable = {"stage": "device-auth", "category": "network"}
+        log, notices = self._play(preauth=False, diagnostic=unreachable,
+                                  advice="Xbox Live could not be reached.")
+        self.assertIn("session NOT prepared (stage: device-auth). Xbox Live "
+                      "could not be reached.", log)
+        self.assertEqual(notices, [])
+        # Unless the session also hid the player's worlds.
+        _log, notices = self._play(preauth=False, diagnostic=unreachable,
+                                   advice="Xbox Live could not be reached.",
+                                   signed_out=True)
+        self.assertEqual(len(notices), 1)
+        self.assertIn("could not be reached", notices[0])
+
+    def test_a_failure_without_a_diagnostic_still_reads_sensibly(self):
+        log, _notices = self._play(preauth=False)
+        self.assertIn("session NOT prepared. Check the Microsoft "
+                      "account/network connection and try again.", log)

@@ -43,6 +43,7 @@ agree on.
 # SPDX-License-Identifier: MIT
 
 import errno
+import math
 import os
 import re
 import select
@@ -84,6 +85,7 @@ BTN_DPAD_RIGHT = 0x223
 
 ABS_X = 0x00
 ABS_Y = 0x01
+ABS_RX = 0x03
 ABS_RY = 0x04
 ABS_HAT0X = 0x10
 ABS_HAT0Y = 0x11
@@ -119,6 +121,7 @@ _AXES = {
     ABS_Y: ("up", "down", "nav"),
     ABS_HAT0X: ("left", "right", "nav"),
     ABS_HAT0Y: ("up", "down", "nav"),
+    ABS_RX: ("prev_tab", "next_tab", "tab"),
     ABS_RY: ("scroll_up", "scroll_down", "scroll"),
 }
 
@@ -326,6 +329,7 @@ class _Device:
         self.name = name
         self.axes = axes            # code -> (minimum, maximum)
         self.held = {}              # axis code / button code -> direction
+        self.levels = {}            # axis code -> latest normalized [-1.0..1.0]
 
     def close(self):
         try:
@@ -358,6 +362,21 @@ def axis_direction(value, minimum, maximum, previous=None):
     return None
 
 
+def analog_scroll_rate(level, deadzone=0.14):
+    """Map normalized right-stick Y deflection (-1..1) to a smooth scroll rate.
+
+    Uses a gentle deadzone and non-linear response curve so tilting the stick
+    slightly creeps slowly pixel-by-pixel while pushing it to the edge zips
+    rapidly through long pages.
+    """
+    mag = abs(float(level))
+    if mag <= deadzone:
+        return 0.0
+    norm = min(1.0, (mag - deadzone) / max(1e-6, 1.0 - deadzone))
+    curved = 0.18 * norm + 0.82 * (norm ** 2.35)
+    return math.copysign(curved, level)
+
+
 class GamepadReader:
     """Watches every controller on the system and reports logical actions.
 
@@ -365,19 +384,24 @@ class GamepadReader:
     and again on each auto-repeat, so a Tk consumer must hand the name over to
     the main loop rather than touching widgets from the callback.
     `on_devices(names)` reports the connected set whenever it changes.
+    `on_analog_scroll(rate)` (optional) reports continuous right-stick scroll
+    speed in ``[-1.0, 1.0]`` instead of discrete scroll repeats.
     A controller Steam Input has taken over is left alone, see
     `ControllerFilter`.
     """
 
     REPEAT_DELAY = 0.40           # before a held direction starts repeating
     REPEAT_INTERVAL = 0.11        # between repeats afterwards
-    SCROLL_INTERVAL = 0.05        # the scroll stick repeats much faster
+    SCROLL_INTERVAL = 0.025       # 40 Hz continuous feed into smooth scroll
+    TAB_INTERVAL = 0.24           # right-stick tab step repeat interval
     RESCAN_INTERVAL = 2.0         # hot-plug polling
 
     def __init__(self, on_action, on_devices=None, input_dir=INPUT_DIR,
-                 environ=None):
+                 environ=None, on_analog_scroll=None):
         self._on_action = on_action
         self._on_devices = on_devices
+        self._on_analog_scroll = on_analog_scroll
+        self._last_analog_scroll = 0.0
         self._input_dir = input_dir
         self._filter = ControllerFilter(environ)
         self._devices = {}                     # path -> _Device
@@ -545,6 +569,32 @@ class GamepadReader:
         except Exception:
             pass
 
+    def _emit_analog_scroll(self, rate):
+        if self._on_analog_scroll is None:
+            return
+        rate = float(rate)
+        if rate == 0.0:
+            if self._last_analog_scroll == 0.0:
+                return
+        elif abs(rate - self._last_analog_scroll) < 0.004:
+            return
+        self._last_analog_scroll = rate
+        try:
+            self._on_analog_scroll(rate)
+        except Exception:
+            pass
+
+    def _update_analog_scroll(self, device):
+        ry = float(device.levels.get(ABS_RY, 0.0))
+        rx = abs(float(device.levels.get(ABS_RX, 0.0)))
+        # Suppress vertical scroll wiggle while intentionally flicking RX to
+        # switch header tabs.
+        if rx >= 0.55 and rx > abs(ry) * 1.25:
+            rate = 0.0
+        else:
+            rate = analog_scroll_rate(ry)
+        self._emit_analog_scroll(rate)
+
     def _press_direction(self, channel, direction):
         """Report a direction and arm its auto-repeat."""
         interval = (self.SCROLL_INTERVAL if channel == "scroll"
@@ -575,10 +625,25 @@ class GamepadReader:
         axis_range = device.axes.get(code)
         if axis_range is None:
             return
+        level = normalize_axis(value, axis_range[0], axis_range[1])
+        device.levels[code] = level
+        if self._on_analog_scroll is not None:
+            if code == ABS_RY:
+                self._update_analog_scroll(device)
+                return
+            if code == ABS_RX and ABS_RY in device.levels:
+                self._update_analog_scroll(device)
         negative, positive, channel = _AXES[code]
         previous = device.held.get(code)
         side = axis_direction(value, axis_range[0], axis_range[1],
                               previous=previous)
+        # Right stick shares RX (tab switch) and RY (scroll): require horizontal
+        # deflection to dominate vertical deflection before starting a tab step
+        # so vertical scrolling never triggers accidental tab hops.
+        if code == ABS_RX and side is not None and previous is None:
+            ry_level = abs(device.levels.get(ABS_RY, 0.0))
+            if abs(level) < max(0.62, ry_level * 1.25):
+                side = None
         direction = {"negative": negative, "positive": positive}.get(side)
         if direction == previous:
             return
@@ -611,8 +676,11 @@ class GamepadReader:
             direction, due = held
             if now < due:
                 continue
-            interval = (self.SCROLL_INTERVAL if channel == "scroll"
-                        else self.REPEAT_INTERVAL)
+            interval = (
+                self.SCROLL_INTERVAL if channel == "scroll"
+                else self.TAB_INTERVAL if channel == "tab"
+                else self.REPEAT_INTERVAL
+            )
             held[1] = now + interval
             self._emit(direction)
 
@@ -652,6 +720,7 @@ class GamepadReader:
                 if device.fd in ready and not self._read(device):
                     self._devices.pop(device.path, None)
                     device.close()
+                    self._emit_analog_scroll(0.0)
                     if self._on_devices is not None:
                         try:
                             self._on_devices(self.device_names)
