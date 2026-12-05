@@ -62,11 +62,11 @@ class DisclosureTests(unittest.TestCase):
         html = netpolicy.disclosure_html()
         self.assertIn("raw.githubusercontent.com", html)
 
-    def test_the_readme_names_the_same_hosts(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    def test_the_network_page_names_the_same_hosts(self):
+        page = (ROOT / "docs" / "network.md").read_text(encoding="utf-8")
         for endpoint in netpolicy.ENDPOINTS:
             for host in endpoint.hosts:
-                self.assertIn(host, readme, f"README.md does not name {host}")
+                self.assertIn(host, page, f"docs/network.md does not name {host}")
 
     def test_the_feed_only_uses_declared_update_hosts(self):
         from urllib.parse import urlsplit

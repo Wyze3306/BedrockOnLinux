@@ -8,7 +8,7 @@ Two things reach an installed launcher after it was released:
 
 This page is for maintainers: what each one is, how to publish a data fix in
 one command, and where the signing key lives. What the player sees and agrees
-to is in the README, *What it connects to*.
+to is in [`network.md`](network.md).
 
 ## What the feed is for
 

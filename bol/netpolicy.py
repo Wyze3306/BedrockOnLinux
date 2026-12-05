@@ -4,7 +4,7 @@ Two things live here, and nothing that opens a socket:
 
 * ENDPOINTS, the one list of every host the launcher contacts, with what is
   sent there and why. The first-run notice, the Network page of Settings, the
-  ``network`` command and the README section are all this list, so they
+  ``network`` command and docs/network.md are all this list, so they
   cannot drift apart. tests/test_netpolicy.py holds the list against the
   hosts the source actually names.
 
