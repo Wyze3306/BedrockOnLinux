@@ -73,8 +73,10 @@ readonly VENDORED_FULLSCREEN_FRAME_PATCH="$PROJECT_ROOT/third_party/winegdk-nati
 readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7"
 readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0025-winevulkan-name-the-device-a-program-creates.patch"
 readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
+readonly VENDORED_APP_SAVE_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
+readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="a36052a0cc9f3e31d2138b81badadb016a0f86dfe3dc0786b77a5facfeaabeed"
+readonly SOURCE_SHA256SUMS_SHA256="2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -683,6 +685,11 @@ fi
 [[ "$(sha256sum "$VENDORED_DEVICE_NAME_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_DEVICE_NAME_PATCH_SHA256" ]] ||
   die "vendored winevulkan device name patch SHA-256 mismatch"
+[[ -f "$VENDORED_APP_SAVE_PICKER_PATCH" ]] ||
+  die "vendored Windows App SDK save picker patch is missing"
+[[ "$(sha256sum "$VENDORED_APP_SAVE_PICKER_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_APP_SAVE_PICKER_PATCH_SHA256" ]] ||
+  die "vendored Windows App SDK save picker patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -748,6 +755,7 @@ vendored_age_group_patch_sha256=$VENDORED_AGE_GROUP_PATCH_SHA256
 vendored_mapped_image_read_patch_sha256=$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256
 vendored_fullscreen_frame_patch_sha256=$VENDORED_FULLSCREEN_FRAME_PATCH_SHA256
 vendored_device_name_patch_sha256=$VENDORED_DEVICE_NAME_PATCH_SHA256
+vendored_app_save_picker_patch_sha256=$VENDORED_APP_SAVE_PICKER_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -900,6 +908,11 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_DEVICE_NAME_PATCH" ||
   die "vendored winevulkan device name patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_DEVICE_NAME_PATCH" ||
   die "could not apply vendored winevulkan device name patch"
+printf '==> Applying the Windows App SDK save picker\n'
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_APP_SAVE_PICKER_PATCH" ||
+  die "vendored Windows App SDK save picker patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_APP_SAVE_PICKER_PATCH" ||
+  die "could not apply vendored Windows App SDK save picker patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

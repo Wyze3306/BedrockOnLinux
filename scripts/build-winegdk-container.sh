@@ -94,6 +94,8 @@ readonly VENDORED_FULLSCREEN_FRAME_PATCH="$PROJECT_ROOT/third_party/winegdk-nati
 readonly VENDORED_FULLSCREEN_FRAME_PATCH_SHA256="ef66075aeb8eddde47fdd4d2a41f307bb6c10b7aae22816d114aa96c778b5fd7"
 readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0025-winevulkan-name-the-device-a-program-creates.patch"
 readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
+readonly VENDORED_APP_SAVE_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
+readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -434,6 +436,15 @@ echo "== Applying the winevulkan device name line"
 git -C "$SRC" apply --check "$VENDORED_DEVICE_NAME_PATCH" \
   || { echo "!! winevulkan device name patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_DEVICE_NAME_PATCH"
+echo "== Applying the Windows App SDK save picker"
+[ -f "$VENDORED_APP_SAVE_PICKER_PATCH" ] \
+  || { echo "!! missing Windows App SDK save picker patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_APP_SAVE_PICKER_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_APP_SAVE_PICKER_PATCH_SHA256" ] \
+  || { echo "!! Windows App SDK save picker patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_APP_SAVE_PICKER_PATCH" \
+  || { echo "!! Windows App SDK save picker patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_APP_SAVE_PICKER_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

@@ -101,13 +101,16 @@ FULLSCREEN_FRAME_PATCH = (
 DEVICE_NAME_PATCH = (
     DELTA / "0025-winevulkan-name-the-device-a-program-creates.patch"
 )
+APP_SAVE_PICKER_PATCH = (
+    DELTA / "0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
-                DEVICE_NAME_PATCH)
+                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -148,6 +151,7 @@ CHANGED_FILES = {
     "dlls/windows.storage/savepicker.c",
     "dlls/windows.storage/tests/storage.c",
     "dlls/windows.storage/vector.c",
+    "dlls/windows.storage/winappsavepicker.c",
     "dlls/winevulkan/loader.c",
     "dlls/winewayland.drv/wayland.c",
     "dlls/winex11.drv/window.c",
@@ -1056,6 +1060,55 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn(
             "interface Windows.Foundation.Collections.IVector<HSTRING>;",
             additions)
+
+    def test_the_windows_app_sdk_save_picker_is_what_exports_activate(self):
+        # #410: Minecraft 1.26.65 asks for the Windows App SDK class instead
+        # of the UWP one 0010 implements, and its export button did nothing.
+        additions = self._additions(APP_SAVE_PICKER_PATCH)
+        self.assertIn("runtimeclass FileSavePicker;", additions)
+        self.assertIn(
+            "RuntimeClass_Microsoft_Windows_Storage_Pickers_FileSavePicker",
+            additions)
+        # The IDs of Microsoft.Windows.Storage.Pickers.winmd (WinAppSDK 1.8);
+        # the factory's is the one the game's executable carries.
+        self.assertIn("uuid(79f1f4df-741b-59b2-aa06-fe9ac817b7dd)", additions)
+        self.assertIn("uuid(2e256696-30b6-5a05-a8f5-c752db6dd268)", additions)
+        # The vtable order of IFileSavePicker in that winmd.
+        idl = additions[additions.index("interface IFileSavePicker : IInspectable"):]
+        idl = idl[:idl.index("}")]
+        self.assertEqual(
+            re.findall(r"HRESULT (\w+)\(", idl),
+            ["SuggestedStartLocation", "SuggestedStartLocation",
+             "CommitButtonText", "CommitButtonText", "FileTypeChoices",
+             "DefaultFileExtension", "DefaultFileExtension",
+             "SuggestedFileName", "SuggestedFileName", "SuggestedFolder",
+             "SuggestedFolder", "PickSaveFileAsync"])
+        self.assertIn("app_file_save_picker.cs", additions)
+        self.assertIn("save_file_dialog_show( hwnd, known_folder_from_location( location ), folder",
+                      additions)
+        self.assertEqual(
+            self._changed_files(APP_SAVE_PICKER_PATCH),
+            {"dlls/windows.storage/Makefile.in",
+             "dlls/windows.storage/classes.idl",
+             "dlls/windows.storage/main.c",
+             "dlls/windows.storage/pickers.c",
+             "dlls/windows.storage/private.h",
+             "dlls/windows.storage/savepicker.c",
+             "dlls/windows.storage/winappsavepicker.c",
+             "include/microsoft.windows.storage.pickers.idl"})
+        digest = hashlib.sha256(APP_SAVE_PICKER_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        packager = PACKAGER.read_text()
+        self.assertIn('has_text "$storage" ": app_file_save_picker.cs"', packager)
+        self.assertIn('has_file_picker_registration "$storage" FileSavePicker',
+                      packager)
+        self.assertIn(r'"\Microsoft.Windows.Storage.Pickers.FileSavePicker"',
+                      (ROOT / "bol" / "auth.py").read_text())
 
     @staticmethod
     def _additions(path):

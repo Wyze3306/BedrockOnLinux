@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0025`. The Bullseye builder applies
+native5 delta and its follow-ups through `0026`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0025`, then verifies the complete resulting
+always applies `0002` through `0026`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -339,3 +339,27 @@ on, and llvmpipe when `VKD3D_FILTER_DEVICE_NAME` chose it. The packager
 refuses a `winevulkan.dll` without the line in either architecture.
 
 native29 is the first engine built with `0022` to `0025`.
+
+`0026` implements `Microsoft.Windows.Storage.Pickers.FileSavePicker`, the
+Windows App SDK 1.8 save picker. Minecraft 1.26.65 moved every export from
+the UWP picker of `0010` to this class: its executable no longer names the
+UWP one, and carries `IFileSavePickerFactory`'s interface ID next to the open
+picker's. Nothing implemented it, so activation failed and the export button
+did nothing (issue #410). The interface IDs and the method order come from
+`Microsoft.Windows.Storage.Pickers.winmd` in Microsoft's
+`Microsoft.WindowsAppSDK.Foundation` 1.8 package, whose open picker IDs match
+`0001`'s. The class is made through its factory from the owner's `WindowId`,
+takes `SuggestedStartLocation`, `CommitButtonText`, `FileTypeChoices`,
+`DefaultFileExtension`, `SuggestedFileName` and `SuggestedFolder`, refusing
+what the Windows App SDK refuses, and `PickSaveFileAsync` completes with a
+`PickFileResult`. Both save pickers now show the same `GetSaveFileNameW`
+dialog, from `savepicker.c`, which opens in `SuggestedFolder` when that is an
+existing directory. As the Windows App SDK does, the picked file exists
+afterwards, empty unless it was already there, and a dismissed dialog
+completes with no result. Checked with a test program that calls the class
+as the game does, in both architectures: the dialog showed the suggested
+name, the choice and the suggested location, the path came back with the
+choice's extension, and a dismissed dialog gave no result; the UWP picker
+still answers older builds. The launcher registers the class in the prefix
+before every launch, as it does the UWP one, and the packager refuses a
+`windows.storage.dll` without it.

@@ -370,6 +370,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch
   0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
   0025-winevulkan-name-the-device-a-program-creates.patch
+  0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
 )
 
 verify_sha256() {
@@ -422,10 +423,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "303534bad90843b21589ab338c6ed06d0e096fb2eed724ece3512ce6a288559f" \
+    "04c1cf8ee2ea05286e4ec585d1f5f71028b8a13743a27d3130b54f5cb1b6fd8d" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "a36052a0cc9f3e31d2138b81badadb016a0f86dfe3dc0786b77a5facfeaabeed" \
+    "2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -527,6 +528,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0025-winevulkan-name-the-device-a-program-creates.patch" \
     "3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028" \
     "WineGDK winevulkan device name"
+  verify_sha256 \
+    "$native_root/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch" \
+    "8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410" \
+    "WineGDK Windows App SDK save picker"
 }
 
 has_marker() {
@@ -542,15 +547,16 @@ has_text() {
 }
 
 has_file_picker_registration() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-FileOpenPicker}" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 data = Path(sys.argv[1]).read_bytes()
 registration = re.compile(
-    rb"ForceRemove Microsoft[.]Windows[.]Storage[.]Pickers[.]FileOpenPicker"
-    rb"\s*[{]\s*val 'DllPath' = s '%MODULE%'\s*[}]"
+    rb"ForceRemove Microsoft[.]Windows[.]Storage[.]Pickers[.]"
+    + re.escape(sys.argv[2].encode())
+    + rb"\s*[{]\s*val 'DllPath' = s '%MODULE%'\s*[}]"
 )
 raise SystemExit(0 if registration.search(data) else 1)
 PY
@@ -845,6 +851,15 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK native FileOpenPicker registration missing for $arch" >&2
     exit 1
   }
+  # Every export of Minecraft 1.26.65 and later asks for this one (#410).
+  has_text "$storage" ": app_file_save_picker.cs" || {
+    echo "!! WineGDK Windows App SDK FileSavePicker (0026) missing for $arch" >&2
+    exit 1
+  }
+  has_file_picker_registration "$storage" FileSavePicker || {
+    echo "!! WineGDK Windows App SDK FileSavePicker registration missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1041,6 +1056,7 @@ for relative_root, names in (
         "native5/0023-ntdll-read-the-main-image-back-as-it-was-mapped.patch",
         "native5/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
         "native5/0025-winevulkan-name-the-device-a-program-creates.patch",
+        "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

@@ -312,6 +312,18 @@ try it.
 
 ### Fixed
 
+- **Exporting works again on Minecraft 1.26.65 (#410, #401).** Since
+  1.26.65, structure blocks, *Export World* and the album ask for the save
+  dialog of the Windows App SDK,
+  `Microsoft.Windows.Storage.Pickers.FileSavePicker`, instead of the one the
+  engine has implemented since #167: a structure block's Export button did
+  nothing, and *Export World* showed "Something went wrong. Please try again
+  later." Engine patch `0026` implements it, with the interface
+  IDs and method order of Microsoft's own description of the class, and
+  shows the same dialog: where the game suggests, with the file name and
+  type it asks for. The launcher registers the class in the prefix before
+  every launch. Checked with a program that calls the dialog the way the
+  game does, in 32 and 64 bits, not yet in the game itself.
 - **Minecraft Dungeons: "File corrupted!" at start (#383).** Dungeons checks
   its own executable, and two things made it look tampered with. The
   launcher gave it Minecraft's larger stack (#27), which edits the
