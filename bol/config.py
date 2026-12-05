@@ -160,7 +160,7 @@ WINEGDK_SOURCE_MANIFEST_SHA256 = "2a6af33624ee309f031a4052751aa47549c75f80906a76
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
 # installs Wine's modules without their debugging sections.
 WINEGDK_PREFIX_RECIPE = "stripped"
-WINEGDK_BUILD_REV = "wow64-archs-native29"
+WINEGDK_BUILD_REV = "wow64-archs-native30"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -233,6 +233,9 @@ WINEGDK_BUILD_REV = "wow64-archs-native29"
 # Minecraft Dungeons' self-check passes (0023, #383), keeps a window's frame
 # and place across fullscreen switches on GNOME (0024, #324), and names the
 # Vulkan device the game renders on in the launch log (0025, #333).
+#
+# native30 implements the Windows App SDK save picker Minecraft 1.26.65 asks
+# for on every export (0026, #410, #401).
 WINEGDK_ARCHIVE_SHA256 = "bbcfee11075f679daf2faa13bc506dd2550739a1718a33e4f6871b6ea34e4419"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "4e0fa65f0d5070dd063d5005c827390234931f28bbdd89fff6d6b6dd9f6829d1"
@@ -248,8 +251,8 @@ WINEGDK_PREFIX_SHA256 = "4e0fa65f0d5070dd063d5005c827390234931f28bbdd89fff6d6b6d
 WINEGDK_ARM64_BUILD_REV = "arm64ec-native1"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
-# then an x86 engine revision (native29: 0022 to 0025) must not make the
-# published arm64ec-native1 refused.
+# then an x86 engine revision (native29: 0022 to 0025, native30: 0026) must
+# not make the published arm64ec-native1 refused.
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "1ca76fabc4d841432d58fb7c4faaab7a0eb972b7b7a450e633b21e991135904c"
 WINEGDK_ARM64_ARCHIVE_SHA256 = "cafdfed7fab5ca0dff7d7e00cfc5e7bbb9aec25656a50dc92acdc4fcd499a118"
 WINEGDK_ARM64_PREFIX_SHA256 = "1d9cf00b2dfd6e6e471edcdde79ced7e6a6f3213cd01c77123c70d54c2e5eab2"

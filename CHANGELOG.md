@@ -11,7 +11,7 @@ the download and Xbox Live, with a Rich Presence friends can join from, and
 the UWP releases of Minecraft for Windows and an experimental ARM engine
 join the games it runs. Minecraft runs on Debian 12, Ubuntu 22.04 and
 Fedora 39 and on Apple silicon under Asahi Linux, starts sooner after PLAY,
-and unlocks achievements. The engine (native29) spends less CPU between
+and unlocks achievements. The engine (native30) spends less CPU between
 frames and keeps its speed on kernels without ntsync, and the camera follows
 the mouse sooner on Wayland desktops. Several profiles can play at once, a
 game can run hidden for tools that drive it, and "Report a problem" files a
@@ -318,7 +318,7 @@ try it.
   `Microsoft.Windows.Storage.Pickers.FileSavePicker`, instead of the one the
   engine has implemented since #167: a structure block's Export button did
   nothing, and *Export World* showed "Something went wrong. Please try again
-  later." Engine patch `0026` implements it, with the interface
+  later." Engine patch `0026` (native30) implements it, with the interface
   IDs and method order of Microsoft's own description of the class, and
   shows the same dialog: where the game suggests, with the file name and
   type it asks for. The launcher registers the class in the prefix before
