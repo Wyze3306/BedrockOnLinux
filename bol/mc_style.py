@@ -20,10 +20,11 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetrics, QImage, QImageReader,
+    QInputDevice,
     QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractScrollArea, QComboBox, QDialog, QFrame,
+    QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox, QDialog, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QTabBar, QTabWidget,
     QToolTip, QVBoxLayout, QWidget,
@@ -2795,16 +2796,19 @@ class _SmoothScrollController(QObject):
       ("move a little -> scroll a little"), transitioning smoothly into
       physical viscous-friction inertia on flick release (while yielding
       automatically if the compositor delivers native ``ScrollMomentum``).
-    - **Mouse wheel (`angleDelta`)**: Kinetic impulse-velocity physics so a
-      single notch glides smoothly over an exact distance and rapid spins
-      build natural physical momentum.
+    - **Mouse wheel (`angleDelta`)**: Each notch moves a target by the
+      desktop's wheel step (``QApplication.wheelScrollLines()`` lines, 3 by
+      default) and the view eases out to it in about 0.2 s, the way browsers
+      scroll. No momentum: the page stops where the wheel stops, and a fast
+      spin covers exactly as many lines as it has notches.
     - **Gamepad right stick (`set_analog_velocity`)**: Continuous analog
       speed control (gentle tilt -> slow pixel creep, full tilt -> fast zip)
       with smooth acceleration and natural friction coast on release.
     """
 
-    _WHEEL_STEP_PX = 96.0          # 1 standard mouse detent (120 angle units)
-    _WHEEL_FRICTION = 7.8          # 1/s viscous drag for mouse wheel impulses
+    _WHEEL_LINE_PX = 20.0          # one "line", as QScrollArea's own step
+    _WHEEL_TAU = 0.05              # s ease-out toward the wheel target (~95% in 0.15 s)
+    _WHEEL_MAX_LEAD = 1.5          # viewports the target may run ahead of the view
     _INERTIA_FRICTION = 3.8        # 1/s natural coasting drag for touchpad flicks
     _STICK_COAST_FRICTION = 7.0    # 1/s responsive coast-to-stop on stick release
     _ANALOG_ACCEL_TAU = 0.050      # s velocity ramp for analog stick tilt
@@ -2818,6 +2822,7 @@ class _SmoothScrollController(QObject):
         self._bar = area.verticalScrollBar()
         self._pos = float(self._bar.value()) if self._bar is not None else 0.0
         self._vel = 0.0
+        self._target = self._pos     # where a wheel / scroll_by glide ends
         self._analog_target_vel = 0.0
         self._mode = "idle"        # "idle" | "wheel" | "inertia" | "stick_coast" | "analog"
         self._last_ts = 0.0
@@ -2958,6 +2963,14 @@ class _SmoothScrollController(QObject):
         pixel_y = event.pixelDelta().y()
         angle_y = event.angleDelta().y()
         now = time.monotonic()
+        # A mouse wheel is a wheel even when it comes with a pixel delta: on
+        # X11 libinput reports one for every notch of an ordinary mouse
+        # (120 px, the same as its angle), and taking it for a touchpad
+        # jumped 120 px a notch and then coasted on as a flick.
+        device = event.device()
+        if (phase == Qt.NoScrollPhase and angle_y != 0 and device is not None
+                and device.type() != QInputDevice.DeviceType.TouchPad):
+            pixel_y = 0
 
         # ── 1. Touchpad / precision trackpad (1:1 stepless + natural inertia) ──
         if phase == Qt.ScrollBegin:
@@ -3012,35 +3025,51 @@ class _SmoothScrollController(QObject):
             event.accept()
             return True
 
-        # ── 2. Mouse wheel (kinetic impulse-velocity physics) ──
+        # ── 2. Mouse wheel (eased glide to an exact target) ──
         if angle_y == 0:
             return False
-        delta_px = -(float(angle_y) / 120.0) * self._WHEEL_STEP_PX
-        at_top = (self._bar.value() <= lo and self._vel <= 0.0 and delta_px < 0.0)
-        at_bot = (self._bar.value() >= hi and self._vel >= 0.0 and delta_px > 0.0)
-        if at_top or at_bot:
+        lines = max(1, QApplication.wheelScrollLines())
+        delta_px = -(float(angle_y) / 120.0) * lines * self._WHEEL_LINE_PX
+        if not self._glide_by(delta_px):
             return False
+        event.accept()
+        return True
 
+    def _glide_by(self, delta_px: float) -> bool:
+        """Move the wheel target by ``delta_px`` and ease the view to it."""
+        if self._bar is None or delta_px == 0.0:
+            return False
+        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
+        if hi <= lo:
+            return False
+        gliding = self._timer.isActive() and self._mode == "wheel"
+        base = self._target if gliding else float(self._bar.value())
+        if (base <= lo and delta_px < 0.0) or (base >= hi and delta_px > 0.0):
+            return False
         self._tp_end_timer.stop()
         self._tp_samples.clear()
-        if not self._timer.isActive() or self._mode != "wheel":
+        if not gliding:
             self._pos = float(self._bar.value())
-            self._vel = 0.0
-            self._last_ts = now
-        elif self._vel * delta_px < 0.0:
-            # Snappy instant reversal when spinning the opposite way
-            self._vel = 0.0
-
-        self._vel = max(
-            -5200.0,
-            min(5200.0, self._vel + delta_px * self._WHEEL_FRICTION),
-        )
+            self._target = self._pos
+            self._last_ts = time.monotonic()
+        elif (self._target - self._pos) * delta_px < 0.0:
+            # Turning the wheel back stops the glide where the view is.
+            self._target = self._pos
+        lead = self._WHEEL_MAX_LEAD * max(200, self._area.viewport().height())
+        target = self._target + delta_px
+        target = max(self._pos - lead, min(self._pos + lead, target))
+        self._target = max(lo, min(hi, target))
+        if not gliding and self._target != self._pos:
+            # Answer the press at once rather than on the next tick.
+            self._pos += 1.0 if self._target > self._pos else -1.0
+            self._apply_pos()
+        self._vel = 0.0
         self._analog_target_vel = 0.0
         self._mode = "wheel"
         if not self._timer.isActive():
             self._sync_refresh_interval()
+            self._last_ts = time.monotonic()
             self._timer.start()
-        event.accept()
         return True
 
     def set_analog_velocity(self, vel_px_per_sec: float) -> bool:
@@ -3077,46 +3106,9 @@ class _SmoothScrollController(QObject):
             self._timer.start()
         return True
 
-    def scroll_by(self, delta_px: float, tau: float = 0.075) -> bool:
+    def scroll_by(self, delta_px: float, tau: float = 0.075) -> bool:  # noqa: ARG002
         """Smoothly scroll by ``delta_px`` pixels (used by digital scroll actions)."""
-        if self._bar is None or delta_px == 0.0:
-            return False
-        lo, hi = float(self._bar.minimum()), float(self._bar.maximum())
-        if hi <= lo:
-            return False
-        if (self._bar.value() <= lo and delta_px < 0.0) or (
-            self._bar.value() >= hi and delta_px > 0.0
-        ):
-            return False
-        was_active = self._timer.isActive()
-        now = time.monotonic()
-        self._tp_end_timer.stop()
-        self._tp_samples.clear()
-        if not was_active or self._mode != "wheel":
-            self._pos = float(self._bar.value())
-            self._vel = 0.0
-            self._last_ts = now
-        elif self._vel * delta_px < 0.0:
-            self._vel = 0.0
-
-        rem = float(delta_px)
-        if not was_active:
-            nudge = 1.0 if rem > 0.0 else -1.0
-            self._pos = max(lo, min(hi, self._pos + nudge))
-            self._apply_pos()
-            rem -= nudge
-
-        self._vel = max(
-            -5200.0,
-            min(5200.0, self._vel + rem * self._WHEEL_FRICTION),
-        )
-        self._analog_target_vel = 0.0
-        self._mode = "wheel"
-        if not self._timer.isActive():
-            self._sync_refresh_interval()
-            self._last_ts = time.monotonic()
-            self._timer.start()
-        return True
+        return self._glide_by(float(delta_px))
 
     def _tick(self):
         if self._bar is None:
@@ -3131,7 +3123,15 @@ class _SmoothScrollController(QObject):
         dt = min(0.05, max(0.0005, now - self._last_ts))
         self._last_ts = now
 
-        if self._mode == "analog":
+        if self._mode == "wheel":
+            self._target = max(lo, min(hi, self._target))
+            alpha = 1.0 - math.exp(-dt / self._WHEEL_TAU)
+            self._pos += (self._target - self._pos) * alpha
+            if abs(self._target - self._pos) < 0.5:
+                self._pos = self._target
+                self._mode = "idle"
+                self._timer.stop()
+        elif self._mode == "analog":
             alpha = 1.0 - math.exp(-dt / self._ANALOG_ACCEL_TAU)
             self._vel += (self._analog_target_vel - self._vel) * alpha
             self._pos += self._vel * dt
@@ -3144,11 +3144,8 @@ class _SmoothScrollController(QObject):
                 if self._vel > 0.0:
                     self._vel = 0.0
         else:
-            k = (
-                self._WHEEL_FRICTION if self._mode == "wheel"
-                else self._STICK_COAST_FRICTION if self._mode == "stick_coast"
-                else self._INERTIA_FRICTION
-            )
+            k = (self._STICK_COAST_FRICTION if self._mode == "stick_coast"
+                 else self._INERTIA_FRICTION)
             decay = math.exp(-k * dt)
             dx = self._vel * (1.0 - decay) / k
             self._vel *= decay
