@@ -65,11 +65,17 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
                 r"\\Windows.Storage.Pickers.FileSavePicker]",
                 system,
             )
+            # Minecraft 1.26.65 asks for the Windows App SDK one (#410).
+            self.assertIn(
+                r"[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId"
+                r"\\Microsoft.Windows.Storage.Pickers.FileSavePicker]",
+                system,
+            )
             self.assertIn(
                 r'"DllPath"="C:\\windows\\system32\\windows.storage.dll"',
                 system,
             )
-            self.assertEqual(system.count('"DllPath"='), 2)
+            self.assertEqual(system.count('"DllPath"='), 3)
             self.assertEqual((prefix / "system.reg").read_bytes(), system_once)
             self.assertEqual((prefix / "user.reg").read_bytes(), user_once)
 

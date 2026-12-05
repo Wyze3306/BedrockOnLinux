@@ -2107,6 +2107,12 @@ def wine_apply_winegdk_prereqs():
             r"Software\Microsoft\WindowsRuntime\ActivatableClassId"
             r"\Windows.Storage.Pickers.FileSavePicker",
             "DllPath", r"C:\windows\system32\windows.storage.dll"),
+        # Minecraft 1.26.65 moved its exports to the Windows App SDK save
+        # picker (#410); the UWP one above stays for older builds.
+        reg_sz(
+            r"Software\Microsoft\WindowsRuntime\ActivatableClassId"
+            r"\Microsoft.Windows.Storage.Pickers.FileSavePicker",
+            "DllPath", r"C:\windows\system32\windows.storage.dll"),
         # A build that asks for a newer Gaming Services than the engine's
         # 6247 is refused at GDKC_InitAPI, and the game quits with exit 0
         # before its window opens: Preview 1.26.70 asks for 7849 (#274).
