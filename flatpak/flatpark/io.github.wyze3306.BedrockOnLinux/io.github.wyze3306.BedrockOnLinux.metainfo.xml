@@ -78,6 +78,9 @@
   </supports>
 
   <releases>
+    <release version="3.0.0" date="2026-12-05">
+      <url type="details">https://github.com/Wyze3306/BedrockOnLinux/releases/tag/v3.0.0</url>
+    </release>
     <release version="2.3.1" date="2026-11-11">
       <url type="details">https://github.com/Wyze3306/BedrockOnLinux/releases/tag/v2.3.1</url>
     </release>
