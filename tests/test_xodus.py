@@ -1016,6 +1016,20 @@ class InstallRoomTests(unittest.TestCase):
                 size=3 * self.GIB, free=40 * self.GIB)
         self.assertNotIn("sign out of the Microsoft Store account", str(exc))
 
+    def test_an_http_refusal_is_a_refusal_not_the_network(self):
+        # reqwest names an HTTP status the same way as a dropped connection;
+        # Microsoft answering 401 is a refusal, and its fix is signing in.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, exc = self._install(
+                Path(tmp) / "1.26.44.3",
+                [lambda d: (1, ["this device's Microsoft session was refused "
+                                "again after signing it in afresh: "
+                                "reqwest::Error { kind: Status(401), url: "
+                                "\"https://login.live.com/RST2.srf\" }"])] * 3,
+                size=3 * self.GIB, free=40 * self.GIB)
+        self.assertNotIn("Could not reach Microsoft", str(exc))
+        self.assertIn("sign out of the Microsoft Store account", str(exc))
+
     def test_a_download_that_installed_nothing_repeats_what_it_printed(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, exc = self._install(

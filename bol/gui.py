@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
 from .auth import (
     NativeAuth, cached_xbl_avatar, fetch_xbl_avatar, msa_gamertag, msa_logout,
     msa_signed_in, msa_signed_out_by_update, msa_xuid,
-    sync_store_keyring_from_xbl,
 )
 from .config import (
     APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, WINEGDK_BUILD_REV,
@@ -3468,8 +3467,6 @@ class MainWindow(QMainWindow):
         self._wire_version_picker()
         self._wire_profile_menu()
         self._wire_accounts_menu()
-        if msa_signed_in():
-            sync_store_keyring_from_xbl()
         self._refresh_account_row("in" if msa_signed_in() else "out")
 
         self._changelog_loaded = False
@@ -5829,11 +5826,10 @@ class MainWindow(QMainWindow):
             self._link_shared_store_account()
             return
         if not xodus.signed_in():
-            # Reuse the already signed-in primary Xbox Live keyring first so
-            # single-account users never have to sign in + MFA a second time.
-            if sync_store_keyring_from_xbl():
-                self._refresh_accounts()
-                return
+            # A real sign-in, never a copy of the Xbox Live keyring: this is
+            # also how a refused Store session is replaced (#367), and the
+            # Xbox Live keyring carries the same device session. The first
+            # Xbox Live sign-in already links the download (bol.auth).
             self.accounts_menu.close()
             self._link_store_account()
             return
@@ -5842,12 +5838,17 @@ class MainWindow(QMainWindow):
         """Link a separate Microsoft Store account that owns Minecraft without
         signing out the primary Xbox Live play account."""
         from . import xodus
-        try:
-            if xodus.signed_in():
-                xodus.logout()
-        except Exception:
-            pass
-        self._link_store_account(then=then)
+        if not xodus.signed_in():
+            self._link_store_account(then=then)
+            return
+        # xodus-cli logout loads WebKit and has no timeout: never on the UI
+        # thread, the same as _unlink_store_account.
+        w = Worker(xodus.logout)
+        w.done.connect(lambda _r: _alive(self)
+                       and self._link_store_account(then=then))
+        w.failed.connect(lambda _e: _alive(self)
+                         and self._link_store_account(then=then))
+        self._start_worker("store-account", w)
 
     def _unlink_store_account(self):
         from . import xodus
@@ -6159,7 +6160,6 @@ class MainWindow(QMainWindow):
         # teardown a cancel does, which withdraws a pending PLAY.
         resume = bool(self.ui_state.pop("play_after_signin", False))
         self._store_not_owned = False
-        sync_store_keyring_from_xbl()
         self._refresh_account_row("in")
         self._sync_account_avatar(fetch=True)
         if getattr(self, "_auth_dialog", None) and _alive(self._auth_dialog):
@@ -6186,8 +6186,6 @@ class MainWindow(QMainWindow):
             return
         self._acct_health = "ok"
         self._acct_health_error = ""
-        if not getattr(self, "_store_not_owned", False):
-            sync_store_keyring_from_xbl()
         resume = bool(self.ui_state.pop("play_after_signin", False))
         self._store_not_owned = False
         self._refresh_account_row("in")
@@ -7178,9 +7176,6 @@ class MainWindow(QMainWindow):
         if xodus.signed_in():
             self._unlink_store_account()
         else:
-            if sync_store_keyring_from_xbl():
-                self._refresh_accounts()
-                return
             self._link_store_account()
 
     # ------------------------------------------------------- installed builds
@@ -9253,6 +9248,9 @@ class MainWindow(QMainWindow):
         self._restart_prompt()
 
     def relaunch_app(self):
+        # execv replaces the process: closeEvent never runs, so the edition
+        # or version picked in the last 250 ms would be lost.
+        self._flush_pending_settings()
         self.na.stop()
         try:
             if os.environ.get("APPIMAGE"):

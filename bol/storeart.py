@@ -32,26 +32,13 @@ _ALLOWED_HOSTS = ("store-images.s-microsoft.com",)
 _HERO_PURPOSES = ("SuperHeroArt", "BrandedKeyArt", "TitledHeroArt")
 
 
-def _has_proxy_env():
-    return any(
-        os.environ.get(k)
-        for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
-                  "all_proxy", "ALL_PROXY")
-    )
-
-
 def _get(url, timeout=15, max_bytes=_MAX_BYTES):
     request = urllib.request.Request(
         url, headers={"User-Agent": f"{APP}/{VERSION}"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read(max_bytes + 1)
-    except Exception:
-        if not _has_proxy_env():
-            raise
-        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with direct.open(request, timeout=timeout) as response:
-            return response.read(max_bytes + 1)
+    # Through whatever proxy the environment names, and never around it: a
+    # proxy is how some players keep their address to themselves.
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(max_bytes + 1)
 
 
 def _product_images(product):

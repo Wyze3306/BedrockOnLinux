@@ -413,25 +413,6 @@ def _copy_xodus_keyring(src_home, dst_home):
         raise
 
 
-def sync_store_keyring_from_xbl():
-    """Reuse the signed-in primary Xbox Live keyring for Microsoft Store when
-    Store is unlinked, avoiding a redundant second browser + MFA sign-in."""
-    if not msa_signed_in():
-        return False
-    try:
-        from . import xodus
-        if xodus.signed_in():
-            return False
-        src = _xbl_keyring()
-        if not src.is_file():
-            return False
-        if b'"user-DA"' not in src.read_bytes():
-            return False
-        return _copy_xodus_keyring(XBL_XODUS_HOME, XODUS_HOME)
-    except Exception:
-        return False
-
-
 def _xodus_xbl_logout():
     """End the Xbox Live session's Xodus sign-in, keeping its device.
 

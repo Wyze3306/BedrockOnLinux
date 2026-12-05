@@ -110,12 +110,14 @@ _SESSION_REFUSED = re.compile(
     r"Microsoft session was refused again after signing it in afresh", re.I)
 # A failure that got no answer at all is the network's, not a refusal or an
 # expired token. Keep TLS/EOF/timeout/reset errors here so transient proxy or
-# network drops never trigger a false NotSignedIn / re-login prompt.
+# network drops never trigger a false NotSignedIn / re-login prompt. Not
+# "reqwest::Error" alone: reqwest names an HTTP refusal that way too
+# ("reqwest::Error { kind: Status(401) ..."), and that one is an answer.
 _NO_NETWORK = re.compile(
     r"Error making a request|error sending request|dns error|"
     r"failed to lookup address|Connection refused|Connection reset|"
     r"Network is unreachable|tls handshake|UnexpectedEof|"
-    r"timed out|ConnectError|Connect,|reqwest::Error",
+    r"timed out|ConnectError|Connect,",
     re.I)
 _SESSION_REFUSED_MESSAGE = (
     "Microsoft no longer accepts this computer's Microsoft Store session, "
@@ -1667,7 +1669,6 @@ _NETWORK_FAILURE_HINTS = (
     "failed to lookup",
     "network is unreachable",
     "temporary failure in name resolution",
-    "reqwest::error",
 )
 
 

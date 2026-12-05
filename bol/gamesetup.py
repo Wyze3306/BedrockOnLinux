@@ -251,7 +251,7 @@ _LICENCE_UNREACHABLE = (
     r"[^\n]*"
     r"(?:dns error|failed to lookup address|ConnectError|Connect,|"
     r"timed out|Connection refused|Connection reset|Network is unreachable|"
-    r"tls handshake|UnexpectedEof|reqwest::Error|error sending request)")
+    r"tls handshake|UnexpectedEof|error sending request)")
 
 
 # The licence request is signed with two Microsoft sessions the Store sign-in
