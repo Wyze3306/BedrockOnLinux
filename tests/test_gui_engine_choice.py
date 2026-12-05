@@ -29,6 +29,8 @@ class EngineChoiceTests(unittest.TestCase):
 
     def test_automatic_by_default_with_no_warning(self):
         with headless_window() as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
             combo = window.engine_rev_combo
             self.assertEqual(combo.currentIndex(), 0)
             self.assertEqual(combo.currentData(), "")
@@ -37,6 +39,8 @@ class EngineChoiceTests(unittest.TestCase):
 
     def test_published_engines_are_listed_but_the_pinned_is_automatic(self):
         with headless_window() as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
             window._fill_engine_choices(ENGINES)
             items = self._items(window.engine_rev_combo)
         self.assertEqual([data for _text, data in items],
@@ -48,6 +52,7 @@ class EngineChoiceTests(unittest.TestCase):
     def test_choosing_saves_and_warns_and_automatic_undoes_it(self):
         with headless_window() as window, \
                 mock.patch.object(gui, "save_settings") as save:
+            _ = window.settings_page   # the settings tabs build lazily
             window._fill_engine_choices(ENGINES)
             combo = window.engine_rev_combo
             combo.setCurrentIndex(combo.findData("wow64-archs-native99"))
@@ -61,12 +66,16 @@ class EngineChoiceTests(unittest.TestCase):
 
     def test_a_chosen_engine_shows_before_github_is_asked(self):
         with headless_window(engine_rev="wow64-archs-native99") as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
             combo = window.engine_rev_combo
             self.assertEqual(combo.currentData(), "wow64-archs-native99")
             self.assertFalse(window.engine_rev_note.isHidden())
 
     def test_a_chosen_engine_github_no_longer_has_stays_listed(self):
         with headless_window(engine_rev="wow64-archs-native77") as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            _ = window.settings_page   # the settings tabs build lazily
             window._fill_engine_choices(ENGINES)
             combo = window.engine_rev_combo
             self.assertEqual(combo.currentData(), "wow64-archs-native77")
@@ -82,6 +91,7 @@ class EngineChoiceTests(unittest.TestCase):
         with headless_window() as window, \
                 mock.patch.object(winegdk, "published_engines",
                                   published_engines):
+            _ = window.settings_page   # the settings tabs build lazily
             window._find_engines()
             worker = window._workers["engine-list"]
             worker.wait(5000)

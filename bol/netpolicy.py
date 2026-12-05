@@ -134,13 +134,14 @@ ENDPOINTS = (
         "Signing in to your Microsoft account for the Store and Xbox Live."),
     Endpoint(
         "signin", ("userpresence.xboxlive.com", "peoplehub.xboxlive.com",
+                   "profile.xboxlive.com", "images-eds-ssl.xboxlive.com",
                    "events.xboxlive.com", "vortex.data.microsoft.com",
                    "*.playfabapi.com",
                    "multiplayer.minecraft.net", "pocket.realms.minecraft.net"),
         "Your Xbox Live tokens and what the game itself would send: "
-        "presence, achievements.",
-        "Online play: presence, friends, achievements, Realms and "
-        "multiplayer, on the game's behalf while it runs."),
+        "presence, profile gamerpic, achievements.",
+        "Online play and launcher account avatar: presence, friends, "
+        "achievements, gamerpic, Realms and multiplayer."),
     Endpoint(
         "content", ("api.mcpedl.com", "mcpedl.com", "www.curseforge.com",
                     "levimc.org", "bedrock.graphics"),
@@ -168,6 +169,11 @@ ENDPOINTS = (
         "content", ("feedback.minecraft.net", "api.github.com"),
         _PLAIN_GET,
         "The Minecraft and launcher changelogs, when you open them."),
+    Endpoint(
+        "content", ("launchercontent.mojang.com",),
+        _PLAIN_GET,
+        "Official Minecraft Launcher hero cover art for Bedrock versions, "
+        "cached permanently on disk once downloaded."),
 )
 
 _REPORT_SENDS = (

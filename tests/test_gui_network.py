@@ -41,7 +41,8 @@ class FirstRunTests(_Base):
         said = " ".join(_texts(bar, QLabel))
         self.assertIn("Nothing has been contacted yet", said)
         self.assertIn("No telemetry", said)
-        self.assertEqual(_texts(bar, QPushButton),
+        # the first entry is the title bar's own close button
+        self.assertEqual([t for t in _texts(bar, QPushButton) if t],
                          ["What is contacted…", "Continue"])
         self.assertEqual(list(bar.cards), ["auto", "ask", "off"])
 
@@ -153,12 +154,16 @@ class UpdateCheckTests(_Base):
             window, refresh, _due, check = self._check(mode, manual=True)
             refresh.assert_called_once()
             check.assert_called_once()
-            self.assertIn("up to date", window.status_label.text())
+            self.assertRegex(
+                window.status_label.text(),
+                gui.tr("{app} v{version} is up to date.")
+                .replace("{app}", ".*").replace("{version}", ".*"))
 
 
 class NetworkTabTests(_Base):
     def test_the_tab_lists_every_host_and_the_choice(self):
         window = self.window(network_updates="ask")
+        _ = window.settings_page   # the tab builds lazily
         tab = window.settings_tabs.widget(window._network_tab)
         listing = " ".join(_texts(tab, QLabel))
         for endpoint in netpolicy.ENDPOINTS:
@@ -169,6 +174,7 @@ class NetworkTabTests(_Base):
 
     def test_an_undecided_player_sees_no_choice_preselected(self):
         window = self.window(network_updates=None)
+        _ = window.settings_page
         self.assertEqual(window.network_mode_combo.currentIndex(), -1)
         window._choose_network_mode("ask")
         self.assertEqual(window.network_mode_combo.currentData(), "ask")

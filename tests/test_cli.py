@@ -606,6 +606,7 @@ class LauncherStartTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0",
                                              "XDG_SESSION_TYPE": "wayland"}), \
                 mock.patch.object(deps, "have", return_value=True), \
+                mock.patch.object(cli, "_apply_gui_display_backend"), \
                 mock.patch.object(deps, "xcb_plugin_missing_library",
                                   return_value="libxcb-cursor.so.0") as probe, \
                 mock.patch("bol.gui.gui") as window:

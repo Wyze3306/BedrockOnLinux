@@ -108,10 +108,16 @@ _NO_CREDENTIALS = re.compile(
 _SESSION_REFUSED = re.compile(
     r"Exchange token supports only singular token[^\n]*Fault|"
     r"Microsoft session was refused again after signing it in afresh", re.I)
-# A second attempt that got no answer at all is the network's, not a refusal.
+# A failure that got no answer at all is the network's, not a refusal or an
+# expired token. Keep TLS/EOF/timeout/reset errors here so transient proxy or
+# network drops never trigger a false NotSignedIn / re-login prompt. Not
+# "reqwest::Error" alone: reqwest names an HTTP refusal that way too
+# ("reqwest::Error { kind: Status(401) ..."), and that one is an answer.
 _NO_NETWORK = re.compile(
     r"Error making a request|error sending request|dns error|"
-    r"failed to lookup address|Connection refused|Network is unreachable",
+    r"failed to lookup address|Connection refused|Connection reset|"
+    r"Network is unreachable|tls handshake|UnexpectedEof|"
+    r"timed out|ConnectError|Connect,",
     re.I)
 _SESSION_REFUSED_MESSAGE = (
     "Microsoft no longer accepts this computer's Microsoft Store session, "
@@ -794,9 +800,9 @@ def login(on_line=None):
             "linked. Open it again and finish signing in with the account "
             "that owns Minecraft.")
     raise XodusError(
-        _loader_failure(output) or
-        "Microsoft sign-in for the Minecraft download did not complete"
-        + (f": {tail[-1]}" if tail else ".")
+        _format_login_failure(
+            "Microsoft sign-in for the Minecraft download did not complete",
+            output, tail, log_path=LOGIN_LOG)
     )
 
 
@@ -1413,8 +1419,7 @@ def require_licence(content_id, title=None, timeout=120):
             "launcher could not check that this account owns "
             f"{title or 'Minecraft'}. Check the network connection and try "
             "again.")
-    detail = next((line.strip() for line in reversed(text.splitlines())
-                   if line.strip()), "no answer")
+    detail = _failure_line(text.splitlines()) or "no answer"
     raise XodusError(
         "Microsoft's licensing service did not confirm that this account "
         f"owns {title or 'Minecraft'} ({detail[:300]}).")
@@ -1442,6 +1447,11 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
         raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
     if _NO_CREDENTIALS.search(text):
+        if _NO_NETWORK.search(text):
+            raise XodusError(
+                "Could not reach Microsoft's servers to verify the download "
+                "session. Your saved sign-in is still intact — check your "
+                "network or proxy settings and try again.")
         raise NotSignedIn(
             "The Microsoft session for the download expired. Sign in again.")
     # Every mirror carries the same package, and the licence for it comes from
@@ -1647,6 +1657,41 @@ def _failure_line(tail):
             return message or line
     return next((line for line in reversed(lines)
                  if not line.startswith("note:")), "")
+
+
+_NETWORK_FAILURE_HINTS = (
+    "tls handshake",
+    "unexpectedeof",
+    "connection refused",
+    "connection reset",
+    "timed out",
+    "dns error",
+    "failed to lookup",
+    "network is unreachable",
+    "temporary failure in name resolution",
+)
+
+
+def _format_login_failure(prefix, output, tail, log_path=None):
+    """Turn raw xodus login output into a clear, actionable error message."""
+    loader = _loader_failure(output or "")
+    if loader:
+        return f"{loader}\n\nDetails: {log_path}" if log_path else loader
+    from .i18n import tr
+    cause = _failure_line(tail)
+    low = (cause or output or "").lower()
+    parts = []
+    if any(token in low for token in _NETWORK_FAILURE_HINTS):
+        parts.append(
+            tr("Could not establish a secure network connection to Microsoft. "
+               "Check your internet connection or proxy settings and try again."))
+    else:
+        parts.append(tr(prefix))
+    if cause:
+        parts.append(cause)
+    if log_path is not None:
+        parts.append(tr("Log file: {path}").format(path=log_path))
+    return "\n\n".join(parts)
 
 
 def _drawable_term(env):

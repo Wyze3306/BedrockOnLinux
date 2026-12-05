@@ -62,6 +62,7 @@ class ToggleTests(unittest.TestCase):
                                   side_effect=saved.update):
             window._on_versions_loaded(_versions())
             window.education_btn.click()
+            window._flush_pending_settings()
 
             self.assertTrue(window.education_btn.isChecked())
             self.assertEqual(saved.get("ui_edition"), "education")

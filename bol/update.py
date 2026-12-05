@@ -96,10 +96,14 @@ def _github_release(channel):
     return _from_github(rel) if rel and rel.get("tag_name") else None
 
 
-def check_for_update(channel=None):
+def check_for_update(channel=None, *, raise_errors=False):
     """Return a dict describing a NEWER release of the launcher itself, or
     None (already current, or any network/parse error — a background update
     check must never get in the way of using the app).
+
+    When ``raise_errors`` is True (manual "Check now"), network or API errors
+    from GitHub are raised so the UI can report why the check failed instead
+    of claiming the launcher is up to date.
 
     The signed data feed answers when it names a newer release, with a
     digest for every asset. Otherwise GitHub is asked, and its answer still
@@ -120,6 +124,8 @@ def check_for_update(channel=None):
     try:
         rel = _github_release(channel)
     except Exception:
+        if raise_errors:
+            raise
         return None
     if not rel or not rel["tag"] \
             or _ver_tuple(rel["tag"]) <= _ver_tuple(VERSION):

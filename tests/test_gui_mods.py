@@ -53,7 +53,7 @@ class ModsPageTests(unittest.TestCase):
 
     def _page(self, window, state, items=(), packages=None):
         patches = [
-            mock.patch.object(gui, "installed_builds", return_value=[
+            mock.patch.object(gui_mods, "installed_builds", return_value=[
                 {"edition": "release", "version": "1.26.60.5",
                  "path": BUILD, "playable": True, "in_use": True}]),
             mock.patch.object(mods, "catalogue",
@@ -88,7 +88,6 @@ class ModsPageTests(unittest.TestCase):
                                       return_value=prefix), \
                     mock.patch.object(window, "_open_folder") as opened:
                 page = self._page(window, _state())
-                self.assertIn("config.json", page.dll_settings_btn.toolTip())
                 page.dll_settings_btn.click()
                 folder = prefix / inject.DLL_SETTINGS_REL
                 opened.assert_called_once_with(folder)

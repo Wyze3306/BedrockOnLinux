@@ -17,7 +17,7 @@ from tests.guiharness import headless_window, qt_app
 
 def _editor_button(window):
     for button in window.findChildren(QPushButton):
-        if button.text() == "Open Bedrock Editor":
+        if button.text() == gui.tr("Open Bedrock Editor"):
             return button
     return None
 
@@ -28,6 +28,7 @@ class EditorButtonTests(unittest.TestCase):
 
     def test_tools_offer_the_editor(self):
         with headless_window() as window:
+            _ = window.settings_page   # the Tools tab builds lazily
             self.assertIsNotNone(_editor_button(window))
 
     def test_the_button_plays_with_the_editor_flag(self):

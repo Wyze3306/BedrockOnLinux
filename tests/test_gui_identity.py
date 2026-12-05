@@ -71,9 +71,9 @@ class DesktopIdentityTests(unittest.TestCase):
 
         set_proc.assert_called_once_with(PRETTY)
         fake_qapp.assert_called_once_with([PRETTY, "--flag"])
-        fake_app.setApplicationName.assert_called_once_with(PRETTY)
+        fake_qapp.setApplicationName.assert_called_once_with(PRETTY)
         fake_app.setApplicationDisplayName.assert_not_called()
-        fake_app.setDesktopFileName.assert_called_once_with(APP)
+        fake_qapp.setDesktopFileName.assert_called_once_with(APP)
 
 
 if __name__ == "__main__":
