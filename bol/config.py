@@ -236,7 +236,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native30"
 #
 # native30 implements the Windows App SDK save picker Minecraft 1.26.65 asks
 # for on every export (0026, #410, #401).
-WINEGDK_ARCHIVE_SHA256 = "bbcfee11075f679daf2faa13bc506dd2550739a1718a33e4f6871b6ea34e4419"
+WINEGDK_ARCHIVE_SHA256 = "eb0c53d4722858f811c653cc5eff7f3c3aa23405566381fab6a7411a1fd701fa"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "bd584830112dbd105b9c0094052adcee677d1c16bd04e3ce843158fdf9c10e46"
 
