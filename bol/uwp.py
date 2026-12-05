@@ -892,6 +892,44 @@ def launch_command(game_dir, debug=None):
     return argv, env, str(game_dir)
 
 
+# DXVK's half of the Direct3D runtime: what a build that draws with Direct3D
+# 11 imports. wine-uwp's Minecraft profile makes dxgi and d3d11 native for
+# every build, but its installer links them beside the executable only when
+# the executable names d3d12.dll, which only 1.21.51 does: the builds before
+# it then stopped at once, dxgi.dll "not found" (exit 53).
+_D3D11_DLLS = ("dxgi.dll", "d3d11.dll")
+
+
+def link_d3d_runtime(game_dir, progress=None):
+    """DXVK's dxgi.dll and d3d11.dll beside a build whose executable names
+    d3d11.dll, unless they are there: before each start, so a build installed
+    before this existed gets them too, and a link the Direct3D runtime's update
+    left dangling is made again."""
+    game_dir = Path(game_dir)
+    try:
+        present = {p.name.lower(): p for p in game_dir.iterdir()}
+    except OSError:
+        return
+    missing = [dll for dll in _D3D11_DLLS
+               if dll not in present or not present[dll].exists()]
+    if not missing:
+        return
+    try:
+        with open(game_dir / EXE, "rb") as handle:
+            if not re.search(rb"(?i)d3d11\.dll", handle.read()):
+                return
+    except OSError:
+        return
+    runtime = d3d_runtime_dir()
+    if not all((runtime / dll).exists() for dll in missing):
+        runtime = ensure_d3d_runtime(progress)
+    for dll in missing:
+        link = present.get(dll, game_dir / dll)
+        if link.is_symlink():
+            link.unlink()
+        link.symlink_to((runtime / dll).resolve())
+
+
 def before_launch(env, progress=None):
     """A clean wineserver and the prefix's overrides checked (run.sh)."""
     stop_prefix(env.get("WINEPREFIX"))
@@ -914,4 +952,5 @@ def check_ready():
 __all__ = ["SOURCE", "UwpError", "is_uwp", "version_catalogue", "install",
            "prepare", "require_ownership", "launch_command", "before_launch",
            "check_ready", "stop_prefix", "prefix_dir", "is_package_file",
+           "link_d3d_runtime",
            "read_package", "import_package", "PACKAGE_SUFFIXES"]

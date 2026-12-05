@@ -81,7 +81,11 @@ try it.
   on Windows pieces wine-uwp does not have yet: the narrator's audio
   (Media Foundation's MFCreateTelemetrySession, and AudioEncodingProperties
   in 1.20) and two Store calls (GetCustomerPurchaseIdAsync and
-  GetCustomerCollectionsIdAsync).
+  GetCustomerCollectionsIdAsync). A build that draws with Direct3D 11 only
+  (every one before 1.21) gets DXVK linked beside it before each start:
+  wine-uwp's profile asks for DXVK for every build but its installer links
+  it only beside a Direct3D 12 one, so the others stopped at once
+  ("dxgi.dll not found", exit 53).
   A package of a UWP build you kept yourself (.appx, .msix or a bundle of
   them, patched or not) installs with Import, or by dropping it on the
   window, beside the builds downloaded here: it must be Minecraft for

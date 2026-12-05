@@ -1300,6 +1300,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
     _drop_missing_driver_files(env)
     info(f"Starting {title} {mc_version_str(Path(gd)) or ''} on wine-uwp …"
          .replace("  ", " "))
+    uwp.link_d3d_runtime(gd)
     uwp.before_launch(env)
     owned.result()
     if hasattr(lock_fds, "share"):

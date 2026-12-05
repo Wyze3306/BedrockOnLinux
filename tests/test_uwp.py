@@ -751,3 +751,90 @@ class LaunchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class D3DRuntimeLinkTests(unittest.TestCase):
+    """wine-uwp's profile makes dxgi and d3d11 native for every build; its
+    installer links DXVK only beside one that names d3d12.dll."""
+
+    def setUp(self):
+        self.paths = _Paths(self)
+        self.runtime = uwp.d3d_runtime_dir()
+        dxvk = self.paths.root / "wine-uwp" / "ext" / "dxvk-1" / "x64"
+        dxvk.mkdir(parents=True)
+        self.runtime.mkdir(parents=True)
+        for dll in ("dxgi.dll", "d3d11.dll"):
+            (dxvk / dll).write_bytes(b"MZ dxvk " + dll.encode())
+            (self.runtime / dll).symlink_to(dxvk / dll)
+        self.dxvk = dxvk
+
+    def _build(self, exe):
+        folder = _write_build(self.paths.games / "uwp" / "1.16.0.2")
+        (folder / uwp.EXE).write_bytes(exe)
+        return folder
+
+    def test_a_direct3d_11_build_gets_dxvk_beside_it(self):
+        folder = self._build(b"MZ ... D3D11.dll ... dxgi.dll")
+        with mock.patch.object(uwp, "ensure_d3d_runtime") as ensure:
+            uwp.link_d3d_runtime(folder)
+        ensure.assert_not_called()
+        for dll in ("dxgi.dll", "d3d11.dll"):
+            self.assertTrue((folder / dll).is_symlink())
+            self.assertEqual((folder / dll).resolve(), self.dxvk / dll)
+
+    def test_a_build_that_draws_otherwise_is_left_alone(self):
+        folder = self._build(b"MZ ... d3d9.dll")
+        uwp.link_d3d_runtime(folder)
+        self.assertFalse((folder / "dxgi.dll").exists())
+
+    def test_what_the_installer_put_there_is_kept(self):
+        folder = self._build(b"MZ d3d11.dll")
+        for dll in ("dxgi.dll", "d3d11.dll"):
+            (folder / dll).write_bytes(b"hard link")
+        uwp.link_d3d_runtime(folder)
+        for dll in ("dxgi.dll", "d3d11.dll"):
+            self.assertFalse((folder / dll).is_symlink())
+            self.assertEqual((folder / dll).read_bytes(), b"hard link")
+
+    def test_a_link_left_dangling_is_made_again(self):
+        folder = self._build(b"MZ d3d11.dll")
+        (folder / "dxgi.dll").symlink_to(self.paths.root / "gone" / "dxgi.dll")
+        uwp.link_d3d_runtime(folder)
+        self.assertEqual((folder / "dxgi.dll").resolve(),
+                         self.dxvk / "dxgi.dll")
+
+    def test_a_missing_runtime_is_fetched_first(self):
+        folder = self._build(b"MZ d3d11.dll")
+        shutil.rmtree(self.runtime)
+
+        def ensure(progress=None):
+            self.runtime.mkdir(parents=True)
+            for dll in ("dxgi.dll", "d3d11.dll"):
+                (self.runtime / dll).symlink_to(self.dxvk / dll)
+            return self.runtime
+
+        with mock.patch.object(uwp, "ensure_d3d_runtime",
+                               side_effect=ensure) as fetch:
+            uwp.link_d3d_runtime(folder)
+        fetch.assert_called_once()
+        self.assertTrue((folder / "d3d11.dll").exists())
+
+
+class RuntimePinTests(unittest.TestCase):
+    """The pinned runtime names the patches it was built with."""
+
+    def test_the_tag_counts_the_patches(self):
+        from bol import config
+        patches = sorted((Path(__file__).resolve().parent.parent / "third_party"
+                          / "wine-uwp" / "patches").glob("*.patch"))
+        self.assertTrue(config.WINE_UWP_SOURCE_COMMIT)
+        if config.WINE_UWP_TAG == config.WINE_UWP_UPSTREAM_TAG:
+            # upstream's own release, until a patched build is pinned
+            self.assertIn("designgears/wine-uwp/releases/download/"
+                          + config.WINE_UWP_TAG + "/", config.WINE_UWP_URL)
+            return
+        self.assertEqual(config.WINE_UWP_TAG,
+                         f"{config.WINE_UWP_UPSTREAM_TAG}-p{len(patches)}")
+        self.assertIn(f"/releases/download/{config.FILES_TAG}/wine-uwp-"
+                      f"{config.WINE_UWP_TAG}-{config.WINE_UWP_SHA256[:12]}-",
+                      config.WINE_UWP_URL)

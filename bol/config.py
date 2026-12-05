@@ -73,6 +73,14 @@ UMU_RUN_SHA256 = \
 # game's worlds and its Xbox sign-in are kept there.
 WINE_UWP = DATA / "wine-uwp"
 WINE_UWP_PREFIX = DATA / "wine-uwp-prefix"
+# The wine-uwp commit the runtime is built from (scripts/build-wine-uwp.sh,
+# .github/workflows/build-wine-uwp.yml), with third_party/wine-uwp/patches on
+# top: what the UWP builds before 1.21.51 need and wine-uwp does not have
+# (third_party/wine-uwp/README.md). WINE_UWP_TAG is that tag, plus -p<n> for
+# the n patches once the patched build is the one pinned below; the archive is
+# then an asset of the launcher's file store, named after its own SHA-256.
+WINE_UWP_UPSTREAM_TAG = "v2026.11.17"
+WINE_UWP_SOURCE_COMMIT = "a55a17f354506a36e3f6d0d516def865e894c495"
 WINE_UWP_TAG = "v2026.11.17"
 WINE_UWP_URL = ("https://github.com/designgears/wine-uwp/releases/download/"
                 "v2026.11.17/wine-uwp-x86_64.tar.xz")

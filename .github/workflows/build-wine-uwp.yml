@@ -1,0 +1,97 @@
+# Build the wine-uwp runtime the UWP releases of Minecraft run on (bol.uwp):
+# the pinned designgears/wine-uwp commit (LGPL-2.1-or-later) with
+# third_party/wine-uwp/patches on top, built as wine-uwp's own release
+# workflow builds it (scripts/build-wine-uwp.sh).
+#
+# It runs on ubuntu-24.04, not in the Trixie container the other builds use:
+# wine-uwp is built there, and the glibc 2.38 floor bol.uwp checks for comes
+# from it.
+#
+# A Wine build is not byte-reproducible, so nothing is asserted against a
+# pin. The archive is named after its own SHA-256 instead
+# (wine-uwp-<rev>-<sha12>-x86_64.tar.xz), so one name in the file store is one
+# set of bytes: publish, then pin the name and SHA-256 the run prints in
+# bol/config.py. publish=false builds and keeps the artifact only.
+
+name: Build wine-uwp
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish + attest the runtime in the launcher's file store"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          # wine-uwp's release workflow list, plus autoconf for autoreconf.
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf bison flex gettext gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gcc-mingw-w64-i686 g++-mingw-w64-i686 \
+            xz-utils \
+            libasound2-dev libpulse-dev libdbus-1-dev libfontconfig-dev libfreetype-dev libgnutls28-dev \
+            libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libxkbcommon-dev libxkbregistry-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxxf86vm-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libavcodec-dev libavformat-dev libavutil-dev \
+            libudev-dev libusb-1.0-0-dev libsdl2-dev libpcap-dev libpcsclite-dev libkrb5-dev libunwind-dev \
+            libv4l-dev libcups2-dev
+
+      - name: Build
+        run: |
+          scripts/build-wine-uwp.sh "$RUNNER_TEMP/wine-uwp-work" | tee "$RUNNER_TEMP/build.log"
+          name="$(sed -n 's/^WINE_UWP_ASSET = "\(.*\)"$/\1/p' "$RUNNER_TEMP/build.log")"
+          [ -n "$name" ] || { echo "::error::the build printed no archive name" >&2; exit 1; }
+          src="wine-uwp-src-${name#wine-uwp-}"
+          src="${src%-x86_64.tar.xz}.tar.xz"
+          {
+            echo "TARBALL=dist/$name"
+            echo "SRC_TARBALL=dist/$src"
+          } >> "$GITHUB_ENV"
+          {
+            echo "### wine-uwp"
+            echo '```'
+            grep '^WINE_UWP_' "$RUNNER_TEMP/build.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wine-uwp
+          path: |
+            ${{ env.TARBALL }}
+            ${{ env.TARBALL }}.sha256
+            ${{ env.SRC_TARBALL }}
+            ${{ env.SRC_TARBALL }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attest build provenance
+        if: ${{ inputs.publish }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: ${{ env.TARBALL }}
+
+      - name: Publish to the launcher's file store
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-files.sh publish "$TARBALL" "$SRC_TARBALL"
