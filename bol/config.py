@@ -238,7 +238,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native30"
 # for on every export (0026, #410, #401).
 WINEGDK_ARCHIVE_SHA256 = "bbcfee11075f679daf2faa13bc506dd2550739a1718a33e4f6871b6ea34e4419"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "4e0fa65f0d5070dd063d5005c827390234931f28bbdd89fff6d6b6dd9f6829d1"
+WINEGDK_PREFIX_SHA256 = "bd584830112dbd105b9c0094052adcee677d1c16bd04e3ce843158fdf9c10e46"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
