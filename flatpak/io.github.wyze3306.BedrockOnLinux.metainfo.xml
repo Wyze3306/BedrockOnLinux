@@ -77,9 +77,9 @@
   </supports>
 
   <releases>
-    <release version="3.0.0" date="2026-11-12" type="development">
+    <release version="3.0.0" date="2026-12-05">
       <description>
-        <p>A pre-release of the next major version.</p>
+        <p>The next major version.</p>
         <ul>
           <li>installs add-ons, maps and texture packs from MCPEDL and
               CurseForge, and LeviLamina mods</li>

@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 3.0.0 — 2026-12-01 (pre-release)
+## 3.0.0 — 2026-12-05
 
-A pre-release of the next major version. Add-ons, maps and texture packs
+The next major version. Add-ons, maps and texture packs
 install in one click from MCPEDL and CurseForge, LeviLamina mods have their
 own page, and the launcher has a new layout. One Microsoft sign-in covers
 the download and Xbox Live, with a Rich Presence friends can join from, and
@@ -15,9 +15,7 @@ and unlocks achievements. The engine (native30) spends less CPU between
 frames and keeps its speed on kernels without ntsync, and the camera follows
 the mouse sooner on Wayland desktops. Several profiles can play at once, a
 game can run hidden for tools that drive it, and "Report a problem" files a
-GitHub issue with the logs, with nothing personal in it. Stable 2.3.x
-installs are not offered this version: download it from this release to
-try it.
+GitHub issue with the logs, with nothing personal in it.
 
 ### Added
 
