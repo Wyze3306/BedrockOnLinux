@@ -85,7 +85,10 @@ try it.
   (every one before 1.21) gets DXVK linked beside it before each start:
   wine-uwp's profile asks for DXVK for every build but its installer links
   it only beside a Direct3D 12 one, so the others stopped at once
-  ("dxgi.dll not found", exit 53).
+  ("dxgi.dll not found", exit 53). The builds before RenderDragon (1.16.100
+  and older) compile their shaders when they start, which Wine's
+  D3DCompiler_47 turns into a black screen: the launcher reads Microsoft's
+  out of the same Windows image (about 15 MB, once) and uses it for them.
   A package of a UWP build you kept yourself (.appx, .msix or a bundle of
   them, patched or not) installs with Import, or by dropping it on the
   window, beside the builds downloaded here: it must be Minecraft for

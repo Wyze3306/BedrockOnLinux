@@ -820,6 +820,72 @@ class D3DRuntimeLinkTests(unittest.TestCase):
         self.assertTrue((folder / "d3d11.dll").exists())
 
 
+class ShaderCompilerTests(unittest.TestCase):
+    """The builds before RenderDragon compile HLSL at start, which Wine's
+    D3DCompiler_47 turns into a black screen."""
+
+    def setUp(self):
+        self.paths = _Paths(self)
+        self.compiler = self.paths.root / "extra" / "D3DCompiler_47.dll"
+        self.compiler.parent.mkdir(parents=True)
+        self.compiler.write_bytes(b"MZ microsoft")
+
+    def _build(self, hlsl=True):
+        folder = _write_build(self.paths.games / "uwp" / "1.16.0.2")
+        if hlsl:
+            (folder / "data" / "shaders" / "hlsl").mkdir(parents=True)
+        return folder
+
+    def test_microsofts_compiler_beside_a_build_that_compiles_hlsl(self):
+        folder = self._build()
+        (folder / "local.env").write_text("WINE_UWP_INJECT=mod.dll!Start\n")
+        with mock.patch.object(uwp, "ensure_d3dcompiler",
+                               return_value=self.compiler) as ensure:
+            uwp.link_d3d_runtime(folder)
+            uwp.link_d3d_runtime(folder)
+        ensure.assert_called_once()
+        self.assertEqual((folder / "D3DCompiler_47.dll").resolve(),
+                         self.compiler)
+        self.assertEqual((folder / "local.env").read_text().splitlines(),
+                         ["WINE_UWP_INJECT=mod.dll!Start",
+                          "WINEDLLOVERRIDES+=d3dcompiler_47=n"])
+
+    def test_a_renderdragon_build_needs_none(self):
+        folder = self._build(hlsl=False)
+        with mock.patch.object(uwp, "ensure_d3dcompiler") as ensure:
+            uwp.link_d3d_runtime(folder)
+        ensure.assert_not_called()
+        self.assertFalse((folder / "local.env").exists())
+
+    def test_no_compiler_is_a_warning_not_a_failed_start(self):
+        folder = self._build()
+        with mock.patch.object(uwp, "ensure_d3dcompiler",
+                               side_effect=uwp.UwpError("offline.")), \
+                mock.patch.object(uwp, "warn") as warned:
+            uwp.link_d3d_runtime(folder)
+        warned.assert_called_once()
+        self.assertFalse((folder / "local.env").exists())
+
+    def test_it_is_read_out_of_the_image_apart_from_wine_uwps_list(self):
+        def harvest(image, lines, outdir, progress=None):
+            target = Path(outdir) / lines[0]
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"MZ")
+            return 1, []
+
+        with mock.patch.object(uwp.wim.HttpFile, "open"), \
+                mock.patch.object(uwp.wim, "open_iso_wim"), \
+                mock.patch.object(uwp.wim, "harvest",
+                                  side_effect=harvest) as read:
+            path = uwp.ensure_d3dcompiler()
+            self.assertEqual(uwp.ensure_d3dcompiler(), path)
+        read.assert_called_once()
+        self.assertEqual(read.call_args.args[1],
+                         ["Windows/System32/D3DCompiler_47.dll"])
+        self.assertNotEqual(Path(read.call_args.args[2]), uwp.windows_dir())
+        self.assertTrue(path.is_file())
+
+
 class RuntimePinTests(unittest.TestCase):
     """The pinned runtime names the patches it was built with."""
 

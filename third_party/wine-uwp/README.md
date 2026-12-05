@@ -49,3 +49,25 @@ installer links DXVK beside the executable only when the executable names
 `d3d12.dll`, which only 1.21.51 does. `bol.uwp.link_d3d_runtime` links
 DXVK's `dxgi.dll` and `d3d11.dll` beside a build that names `d3d11.dll`
 before each start, for builds installed before and after.
+
+## Shaders compiled at start
+
+The builds before RenderDragon (1.16.100 and older) compile the HLSL in
+`data/shaders/hlsl` when they start, through D3DCompiler_47. Wine's compiles
+them to nothing the game draws with: 1.16.2's title screen stayed black while
+DXVK's frame counter showed 144 frames a second. Microsoft's D3DCompiler_47
+draws it. wine-uwp's harvest list does not name it, so
+`bol.uwp.ensure_d3dcompiler` reads `Windows/System32/D3DCompiler_47.dll` out
+of the same evaluation image (about 15 MB, into `ext/windows-extra`), and
+`link_d3d_runtime` links it beside such a build and writes
+`WINEDLLOVERRIDES+=d3dcompiler_47=n` into the build's `local.env`.
+wineuwp-launch reads `local.env` last; with `--defaults` it reads the
+runtime's profile instead of the build's `profile.env`, so a line added to
+the latter does nothing.
+
+## Not solved yet
+
+- 1.10.7 runs and presents frames, but its CoreWindow is never shown: DXVK's
+  surface sits under a 1x1 window and no top-level window appears.
+- 1.2.10 reads `[this+0x28]+0x40` with the pointer still NULL in the game's
+  own loop on the view thread (0x1408E1A3E), before DXVK's first present.

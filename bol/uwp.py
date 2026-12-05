@@ -900,16 +900,94 @@ def launch_command(game_dir, debug=None):
 _D3D11_DLLS = ("dxgi.dll", "d3d11.dll")
 
 
+# The builds before RenderDragon (1.16.100 and older) compile their HLSL
+# shaders (data/shaders/hlsl) when they start, through D3DCompiler_47. Wine's
+# own compiles them to nothing the game can draw with: the title screen stayed
+# black under DXVK's frame counter. Microsoft's compiles them, and it is in the
+# Windows image the other Windows files come from, which wine-uwp's harvest
+# list does not name: the launcher reads it out of the image by itself (about
+# 15 MB), puts it beside such a build and makes it native there through the
+# build's local.env, the file wineuwp-launch reads last.
+_D3DCOMPILER = "D3DCompiler_47.dll"
+_D3DCOMPILER_IN_IMAGE = "Windows/System32/" + _D3DCOMPILER
+_D3DCOMPILER_OVERRIDE = "WINEDLLOVERRIDES+=d3dcompiler_47=n"
+
+
+def _extra_windows_dir():
+    """Windows files the launcher takes out of the image besides wine-uwp's
+    list; apart from it, so neither harvest touches the other's record."""
+    return ext_dir() / "windows-extra"
+
+
+def ensure_d3dcompiler(progress=None):
+    """Microsoft's D3DCompiler_47.dll (x64), read out of the Windows image
+    once and checked against the image's own checksum."""
+    path = _extra_windows_dir() / _D3DCOMPILER_IN_IMAGE
+    if path.is_file():
+        return path
+    info("Reading Direct3D's shader compiler out of Microsoft's Windows 11 "
+         "evaluation image (about 15 MB) …")
+    try:
+        source = wim.HttpFile.open(WINDOWS_EVAL_ISO_URL, user_agent=APP)
+        image = wim.open_iso_wim(source, pool=None)
+        _count, missing = wim.harvest(image, [_D3DCOMPILER_IN_IMAGE],
+                                      _extra_windows_dir(), progress=progress)
+    except wim.WimError:
+        raise
+    except OSError as exc:
+        raise UwpError(f"Microsoft's download server for the Windows image "
+                       f"could not be reached ({exc}).") from exc
+    if missing or not path.is_file():
+        raise UwpError("The Windows image holds no D3DCompiler_47.dll.")
+    return path
+
+
+def _link(link, target):
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(Path(target).resolve())
+
+
+def _use_d3dcompiler(game_dir, present, progress=None):
+    """Microsoft's shader compiler beside a build that compiles HLSL at start,
+    and native there."""
+    if not (game_dir / "data" / "shaders" / "hlsl").is_dir():
+        return
+    local = game_dir / "local.env"
+    try:
+        lines = local.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    have = _D3DCOMPILER.lower() in present \
+        and present[_D3DCOMPILER.lower()].exists()
+    if have and _D3DCOMPILER_OVERRIDE in lines:
+        return
+    try:
+        compiler = ensure_d3dcompiler(progress)
+    except BolError as exc:
+        warn(f"{exc} This build's screen will likely stay black.")
+        return
+    if not have:
+        _link(present.get(_D3DCOMPILER.lower(), game_dir / _D3DCOMPILER),
+              compiler)
+    if _D3DCOMPILER_OVERRIDE not in lines:
+        local.write_text("".join(line + "\n" for line in
+                                 lines + [_D3DCOMPILER_OVERRIDE]),
+                         encoding="utf-8")
+
+
 def link_d3d_runtime(game_dir, progress=None):
-    """DXVK's dxgi.dll and d3d11.dll beside a build whose executable names
-    d3d11.dll, unless they are there: before each start, so a build installed
-    before this existed gets them too, and a link the Direct3D runtime's update
-    left dangling is made again."""
+    """What a build draws with, beside it, unless it is there: DXVK's
+    dxgi.dll and d3d11.dll for one whose executable names d3d11.dll, and
+    Microsoft's shader compiler for one that compiles HLSL. Before each start,
+    so a build installed before this existed gets them too, and a link the
+    Direct3D runtime's update left dangling is made again."""
     game_dir = Path(game_dir)
     try:
         present = {p.name.lower(): p for p in game_dir.iterdir()}
     except OSError:
         return
+    _use_d3dcompiler(game_dir, present, progress)
     missing = [dll for dll in _D3D11_DLLS
                if dll not in present or not present[dll].exists()]
     if not missing:
@@ -924,10 +1002,7 @@ def link_d3d_runtime(game_dir, progress=None):
     if not all((runtime / dll).exists() for dll in missing):
         runtime = ensure_d3d_runtime(progress)
     for dll in missing:
-        link = present.get(dll, game_dir / dll)
-        if link.is_symlink():
-            link.unlink()
-        link.symlink_to((runtime / dll).resolve())
+        _link(present.get(dll, game_dir / dll), runtime / dll)
 
 
 def before_launch(env, progress=None):
@@ -952,5 +1027,5 @@ def check_ready():
 __all__ = ["SOURCE", "UwpError", "is_uwp", "version_catalogue", "install",
            "prepare", "require_ownership", "launch_command", "before_launch",
            "check_ready", "stop_prefix", "prefix_dir", "is_package_file",
-           "link_d3d_runtime",
+           "link_d3d_runtime", "ensure_d3dcompiler",
            "read_package", "import_package", "PACKAGE_SUFFIXES"]
