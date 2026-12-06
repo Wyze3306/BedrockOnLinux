@@ -34,9 +34,11 @@ jobs:
         run: |
           # No CDN, no remote fonts: the page must load from this origin alone.
           # api.github.com is the one allowed remote call (the download button).
+          # The other origins listed are only links and commands to copy:
+          # flatpark.org is the app's FlatPark page and its Flatpak remote.
           if grep -rEn 'https?://[^"'"'"' )]+' site/ \
                --include='*.html' --include='*.css' --include='*.js' \
-             | grep -vE 'github\.com|api\.github\.com|discord\.gg|schema\.org|opensource\.org|sitemaps\.org|w3\.org|wyze3306\.github\.io'; then
+             | grep -vE 'github\.com|api\.github\.com|discord\.gg|schema\.org|opensource\.org|sitemaps\.org|w3\.org|wyze3306\.github\.io|flatpark\.org'; then
             echo "!! unexpected external origin in site/" >&2
             exit 1
           fi
