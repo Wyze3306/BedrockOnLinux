@@ -1,0 +1,1178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 6 Dec 2026 12:56:44 +0100
+Subject: [PATCH 4/4] windows.ui.core.textinput: Raise TextUpdating from WM_CHAR
+ for a focused edit context.
+
+The edit context was inert: none of its events ever fired. XAML's text
+controls take their characters from WM_CHAR and do not mind, but an app
+that draws its own text boxes only gets typed text from TextUpdating,
+which Windows raises from TSF. Minecraft for Windows' UWP builds are such
+an app: no character reached chat, signs or any text box, while every
+key bound to a game action worked.
+
+While a context that XAML did not create has the focus (NotifyFocusEnter
+until NotifyFocusLeave), a WH_GETMESSAGE hook on the view's thread turns
+each printable WM_CHAR sent to the CoreWindow into a TextUpdating that
+replaces the app's selection (asked through SelectionRequested when the
+app listens, else the one it last notified) and removes the WM_CHAR, as
+TSF consumes the key. A surrogate pair is one update; control characters
+stay WM_CHAR and KeyDown, as on Windows.
+---
+ dlls/windows.ui.core.textinput/editcontext.c  | 629 +++++++++++++++++-
+ dlls/windows.ui.core.textinput/private.h      |   2 +
+ dlls/windows.ui.core.textinput/services.c     |  17 +-
+ .../tests/Makefile.in                         |   2 +-
+ .../tests/textinput.c                         | 287 ++++++++
+ 5 files changed, 909 insertions(+), 28 deletions(-)
+
+diff --git a/dlls/windows.ui.core.textinput/editcontext.c b/dlls/windows.ui.core.textinput/editcontext.c
+index ec8e80b..30eb751 100644
+--- a/dlls/windows.ui.core.textinput/editcontext.c
++++ b/dlls/windows.ui.core.textinput/editcontext.c
+@@ -16,12 +16,17 @@
+  */
+ 
+ #include "private.h"
++#include "winuser.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(coreinputview);
+ 
+-/* An inert edit context: there is no text-service framework (IME/soft
+- * keyboard) behind it, so the events never fire.  Keyboard input still
+- * reaches the control through the normal WM_CHAR path. */
++/* There is no text-service framework (IME, soft keyboard) behind this edit context. XAML's text controls,
++ * which reach it through IPrivateEditContext below, take their characters from WM_CHAR themselves and leave
++ * it inert. An app that draws its own text boxes (Minecraft's UWP builds) only gets typed text from the
++ * context's TextUpdating event, which Windows raises from TSF: here, while such a context has the focus
++ * (NotifyFocusEnter until NotifyFocusLeave), a WH_GETMESSAGE hook on the view's thread turns each printable
++ * WM_CHAR into a TextUpdating that replaces the app's selection, and takes the WM_CHAR off the queue as TSF
++ * would. Control characters (Backspace, Enter, Tab, Escape) stay WM_CHAR/KeyDown, as on Windows. */
+ /* Undocumented interface that Windows.UI.Xaml's CTextInputPrivateSettings
+  * queries on the edit context (Windows.UI.Core.TextInput.dll's CEditContext
+  * exposes it as IPrivateEditContext).  Layout recovered from the native
+@@ -47,12 +52,30 @@ struct IPrivateEditContextVtbl
+ };
+ struct IPrivateEditContext { const struct IPrivateEditContextVtbl *lpVtbl; };
+ 
++struct handler_entry
++{
++    INT64 token;
++    IUnknown *handler;
++};
++
++struct handler_list
++{
++    struct handler_entry *items;
++    UINT count, capacity;
++};
++
+ struct core_text_edit_context
+ {
+     ICoreTextEditContext ICoreTextEditContext_iface;
+     ICoreTextEditContext2 ICoreTextEditContext2_iface;
+     IPrivateEditContext IPrivateEditContext_iface;
+     LONG ref;
++    CRITICAL_SECTION cs;
++    DWORD view_thread;
++    BOOL xaml;                  /* XAML asked for IPrivateEditContext: it reads WM_CHAR itself */
++    CoreTextRange selection;    /* the app's selection, as last told or asked */
++    WCHAR high_surrogate;
++    struct handler_list text_updating, selection_requested;
+     DWORD input_settings;
+     boolean handwriting_enabled, handwriting_visible, multi_line;
+     HSTRING name;
+@@ -67,6 +90,66 @@ static inline struct core_text_edit_context *impl_from_ICoreTextEditContext( ICo
+     return CONTAINING_RECORD( iface, struct core_text_edit_context, ICoreTextEditContext_iface );
+ }
+ 
++static void handler_list_clear( struct handler_list *list )
++{
++    UINT i;
++    for (i = 0; i < list->count; i++) IUnknown_Release( list->items[i].handler );
++    free( list->items );
++    memset( list, 0, sizeof(*list) );
++}
++
++static HRESULT handler_list_add( struct handler_list *list, IUnknown *handler, INT64 token )
++{
++    if (list->count == list->capacity)
++    {
++        UINT capacity = max( 4, list->capacity * 2 );
++        struct handler_entry *items = realloc( list->items, capacity * sizeof(*items) );
++        if (!items) return E_OUTOFMEMORY;
++        list->items = items;
++        list->capacity = capacity;
++    }
++    IUnknown_AddRef( handler );
++    list->items[list->count].token = token;
++    list->items[list->count++].handler = handler;
++    return S_OK;
++}
++
++static void handler_list_remove( struct handler_list *list, INT64 token )
++{
++    UINT i;
++    for (i = 0; i < list->count; i++)
++    {
++        if (list->items[i].token != token) continue;
++        IUnknown_Release( list->items[i].handler );
++        memmove( list->items + i, list->items + i + 1, (list->count - i - 1) * sizeof(*list->items) );
++        list->count--;
++        return;
++    }
++}
++
++/* the handlers, each with a reference, to be invoked outside the lock */
++static IUnknown **handler_list_snapshot( struct handler_list *list, UINT *count )
++{
++    IUnknown **copy;
++    UINT i;
++
++    *count = 0;
++    if (!list->count || !(copy = malloc( list->count * sizeof(*copy) ))) return NULL;
++    for (i = 0; i < list->count; i++)
++    {
++        copy[i] = list->items[i].handler;
++        IUnknown_AddRef( copy[i] );
++    }
++    *count = list->count;
++    return copy;
++}
++
++static void handler_snapshot_release( IUnknown **copy, UINT count )
++{
++    while (count--) IUnknown_Release( copy[count] );
++    free( copy );
++}
++
+ static HRESULT WINAPI edit_context_QueryInterface( ICoreTextEditContext *iface, REFIID iid, void **out )
+ {
+     struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
+@@ -91,6 +174,7 @@ static HRESULT WINAPI edit_context_QueryInterface( ICoreTextEditContext *iface,
+ 
+     if (IsEqualGUID( iid, &IID_IPrivateEditContext ))
+     {
++        impl->xaml = TRUE;
+         *out = &impl->IPrivateEditContext_iface;
+         IUnknown_AddRef( (IUnknown *)*out );
+         return S_OK;
+@@ -113,6 +197,10 @@ static ULONG WINAPI edit_context_Release( ICoreTextEditContext *iface )
+     ULONG ref = InterlockedDecrement( &impl->ref );
+     if (!ref)
+     {
++        handler_list_clear( &impl->text_updating );
++        handler_list_clear( &impl->selection_requested );
++        impl->cs.DebugInfo->Spare[0] = 0;
++        DeleteCriticalSection( &impl->cs );
+         WindowsDeleteString( impl->name );
+         free( impl );
+     }
+@@ -202,65 +290,559 @@ static HRESULT WINAPI edit_context_put_InputPaneDisplayPolicy( ICoreTextEditCont
+     return S_OK;
+ }
+ 
+-static HRESULT add_event( ICoreTextEditContext *iface, const char *name, void *handler, EventRegistrationToken *cookie )
++static HRESULT add_event( ICoreTextEditContext *iface, const char *name, size_t list_offset, IUnknown *handler,
++                          EventRegistrationToken *cookie )
+ {
+     struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
+-    TRACE( "iface %p, %s handler %p, cookie %p: event never fires.\n", iface, name, handler, cookie );
+-    if (!handler) return E_POINTER;
++    HRESULT hr = S_OK;
++
++    TRACE( "iface %p, %s handler %p, cookie %p%s.\n", iface, name, handler, cookie,
++           list_offset ? "" : ": event never fires" );
++    if (!handler || !cookie) return E_POINTER;
+     cookie->value = InterlockedIncrement( &impl->next_token );
+-    return S_OK;
++    if (!list_offset) return S_OK;
++    EnterCriticalSection( &impl->cs );
++    hr = handler_list_add( (struct handler_list *)((char *)impl + list_offset), handler, cookie->value );
++    LeaveCriticalSection( &impl->cs );
++    return hr;
+ }
+ 
+-static HRESULT remove_event( ICoreTextEditContext *iface, const char *name, EventRegistrationToken cookie )
++static HRESULT remove_event( ICoreTextEditContext *iface, const char *name, size_t list_offset,
++                             EventRegistrationToken cookie )
+ {
++    struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
++
+     TRACE( "iface %p, %s cookie %I64x.\n", iface, name, cookie.value );
++    if (!list_offset) return S_OK;
++    EnterCriticalSection( &impl->cs );
++    handler_list_remove( (struct handler_list *)((char *)impl + list_offset), cookie.value );
++    LeaveCriticalSection( &impl->cs );
+     return S_OK;
+ }
+ 
+-#define DEFINE_EVENT(name, type)                                                                          \
++#define DEFINE_EVENT(name, type, list_offset)                                                             \
+     static HRESULT WINAPI edit_context_add_##name( ICoreTextEditContext *iface, type *handler,           \
+                                                    EventRegistrationToken *cookie )                      \
+     {                                                                                                     \
+-        return add_event( iface, #name, handler, cookie );                                                \
++        return add_event( iface, #name, list_offset, (IUnknown *)handler, cookie );                       \
+     }                                                                                                     \
+     static HRESULT WINAPI edit_context_remove_##name( ICoreTextEditContext *iface, EventRegistrationToken cookie ) \
+     {                                                                                                     \
+-        return remove_event( iface, #name, cookie );                                                      \
++        return remove_event( iface, #name, list_offset, cookie );                                         \
++    }
++
++#define LIST(field) offsetof( struct core_text_edit_context, field )
++DEFINE_EVENT( TextRequested, ITypedEventHandler_CoreTextEditContext_CoreTextTextRequestedEventArgs, 0 )
++DEFINE_EVENT( SelectionRequested, ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs, LIST(selection_requested) )
++DEFINE_EVENT( LayoutRequested, ITypedEventHandler_CoreTextEditContext_CoreTextLayoutRequestedEventArgs, 0 )
++DEFINE_EVENT( TextUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs, LIST(text_updating) )
++DEFINE_EVENT( SelectionUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextSelectionUpdatingEventArgs, 0 )
++DEFINE_EVENT( FormatUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextFormatUpdatingEventArgs, 0 )
++DEFINE_EVENT( CompositionStarted, ITypedEventHandler_CoreTextEditContext_CoreTextCompositionStartedEventArgs, 0 )
++DEFINE_EVENT( CompositionCompleted, ITypedEventHandler_CoreTextEditContext_CoreTextCompositionCompletedEventArgs, 0 )
++DEFINE_EVENT( FocusRemoved, ITypedEventHandler_CoreTextEditContext_IInspectable, 0 )
++#undef LIST
++
++/* Windows.UI.Text.Core.CoreTextSelectionRequestedEventArgs and its CoreTextSelectionRequest, in one object */
++struct selection_request
++{
++    ICoreTextSelectionRequestedEventArgs ICoreTextSelectionRequestedEventArgs_iface;
++    ICoreTextSelectionRequest ICoreTextSelectionRequest_iface;
++    LONG ref;
++    CoreTextRange selection;
++};
++
++static inline struct selection_request *impl_from_ICoreTextSelectionRequestedEventArgs( ICoreTextSelectionRequestedEventArgs *iface )
++{
++    return CONTAINING_RECORD( iface, struct selection_request, ICoreTextSelectionRequestedEventArgs_iface );
++}
++
++static HRESULT WINAPI selection_args_QueryInterface( ICoreTextSelectionRequestedEventArgs *iface, REFIID iid, void **out )
++{
++    struct selection_request *impl = impl_from_ICoreTextSelectionRequestedEventArgs( iface );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreTextSelectionRequestedEventArgs ))
++        *out = &impl->ICoreTextSelectionRequestedEventArgs_iface;
++    else if (IsEqualGUID( iid, &IID_ICoreTextSelectionRequest ))
++        *out = &impl->ICoreTextSelectionRequest_iface;
++    else
++    {
++        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    IUnknown_AddRef( (IUnknown *)*out );
++    return S_OK;
++}
++
++static ULONG WINAPI selection_args_AddRef( ICoreTextSelectionRequestedEventArgs *iface )
++{
++    return InterlockedIncrement( &impl_from_ICoreTextSelectionRequestedEventArgs( iface )->ref );
++}
++
++static ULONG WINAPI selection_args_Release( ICoreTextSelectionRequestedEventArgs *iface )
++{
++    struct selection_request *impl = impl_from_ICoreTextSelectionRequestedEventArgs( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    if (!ref) free( impl );
++    return ref;
++}
++
++static HRESULT WINAPI selection_args_GetIids( ICoreTextSelectionRequestedEventArgs *iface, ULONG *count, IID **iids )
++{
++    FIXME( "iface %p, count %p, iids %p stub!\n", iface, count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI selection_args_GetRuntimeClassName( ICoreTextSelectionRequestedEventArgs *iface, HSTRING *name )
++{
++    static const WCHAR class_name[] = L"Windows.UI.Text.Core.CoreTextSelectionRequestedEventArgs";
++    return WindowsCreateString( class_name, ARRAY_SIZE(class_name) - 1, name );
++}
++
++static HRESULT WINAPI selection_args_GetTrustLevel( ICoreTextSelectionRequestedEventArgs *iface, TrustLevel *level )
++{
++    *level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT WINAPI selection_args_get_Request( ICoreTextSelectionRequestedEventArgs *iface, ICoreTextSelectionRequest **value )
++{
++    struct selection_request *impl = impl_from_ICoreTextSelectionRequestedEventArgs( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++    *value = &impl->ICoreTextSelectionRequest_iface;
++    ICoreTextSelectionRequest_AddRef( *value );
++    return S_OK;
++}
++
++static const struct ICoreTextSelectionRequestedEventArgsVtbl selection_args_vtbl =
++{
++    selection_args_QueryInterface,
++    selection_args_AddRef,
++    selection_args_Release,
++    selection_args_GetIids,
++    selection_args_GetRuntimeClassName,
++    selection_args_GetTrustLevel,
++    selection_args_get_Request,
++};
++
++DEFINE_IINSPECTABLE( selection_request, ICoreTextSelectionRequest, struct selection_request,
++                     ICoreTextSelectionRequestedEventArgs_iface )
++
++static HRESULT WINAPI selection_request_get_Selection( ICoreTextSelectionRequest *iface, CoreTextRange *value )
++{
++    *value = impl_from_ICoreTextSelectionRequest( iface )->selection;
++    return S_OK;
++}
++
++static HRESULT WINAPI selection_request_put_Selection( ICoreTextSelectionRequest *iface, CoreTextRange value )
++{
++    TRACE( "iface %p, value %d-%d.\n", iface, value.StartCaretPosition, value.EndCaretPosition );
++    impl_from_ICoreTextSelectionRequest( iface )->selection = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI selection_request_get_IsCanceled( ICoreTextSelectionRequest *iface, boolean *value )
++{
++    *value = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI selection_request_GetDeferral( ICoreTextSelectionRequest *iface, IDeferral **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    *value = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct ICoreTextSelectionRequestVtbl selection_request_vtbl =
++{
++    selection_request_QueryInterface,
++    selection_request_AddRef,
++    selection_request_Release,
++    selection_request_GetIids,
++    selection_request_GetRuntimeClassName,
++    selection_request_GetTrustLevel,
++    selection_request_get_Selection,
++    selection_request_put_Selection,
++    selection_request_get_IsCanceled,
++    selection_request_GetDeferral,
++};
++
++/* Windows.UI.Text.Core.CoreTextTextUpdatingEventArgs */
++struct text_updating_args
++{
++    ICoreTextTextUpdatingEventArgs ICoreTextTextUpdatingEventArgs_iface;
++    LONG ref;
++    CoreTextRange range, new_selection;
++    HSTRING text;
++    CoreTextTextUpdatingResult result;
++};
++
++static inline struct text_updating_args *impl_from_ICoreTextTextUpdatingEventArgs( ICoreTextTextUpdatingEventArgs *iface )
++{
++    return CONTAINING_RECORD( iface, struct text_updating_args, ICoreTextTextUpdatingEventArgs_iface );
++}
++
++static HRESULT WINAPI text_args_QueryInterface( ICoreTextTextUpdatingEventArgs *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreTextTextUpdatingEventArgs ))
++    {
++        *out = iface;
++        ICoreTextTextUpdatingEventArgs_AddRef( iface );
++        return S_OK;
+     }
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
+ 
+-DEFINE_EVENT( TextRequested, ITypedEventHandler_CoreTextEditContext_CoreTextTextRequestedEventArgs )
+-DEFINE_EVENT( SelectionRequested, ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs )
+-DEFINE_EVENT( LayoutRequested, ITypedEventHandler_CoreTextEditContext_CoreTextLayoutRequestedEventArgs )
+-DEFINE_EVENT( TextUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs )
+-DEFINE_EVENT( SelectionUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextSelectionUpdatingEventArgs )
+-DEFINE_EVENT( FormatUpdating, ITypedEventHandler_CoreTextEditContext_CoreTextFormatUpdatingEventArgs )
+-DEFINE_EVENT( CompositionStarted, ITypedEventHandler_CoreTextEditContext_CoreTextCompositionStartedEventArgs )
+-DEFINE_EVENT( CompositionCompleted, ITypedEventHandler_CoreTextEditContext_CoreTextCompositionCompletedEventArgs )
+-DEFINE_EVENT( FocusRemoved, ITypedEventHandler_CoreTextEditContext_IInspectable )
++static ULONG WINAPI text_args_AddRef( ICoreTextTextUpdatingEventArgs *iface )
++{
++    return InterlockedIncrement( &impl_from_ICoreTextTextUpdatingEventArgs( iface )->ref );
++}
++
++static ULONG WINAPI text_args_Release( ICoreTextTextUpdatingEventArgs *iface )
++{
++    struct text_updating_args *impl = impl_from_ICoreTextTextUpdatingEventArgs( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    if (!ref)
++    {
++        WindowsDeleteString( impl->text );
++        free( impl );
++    }
++    return ref;
++}
++
++static HRESULT WINAPI text_args_GetIids( ICoreTextTextUpdatingEventArgs *iface, ULONG *count, IID **iids )
++{
++    FIXME( "iface %p, count %p, iids %p stub!\n", iface, count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI text_args_GetRuntimeClassName( ICoreTextTextUpdatingEventArgs *iface, HSTRING *name )
++{
++    static const WCHAR class_name[] = L"Windows.UI.Text.Core.CoreTextTextUpdatingEventArgs";
++    return WindowsCreateString( class_name, ARRAY_SIZE(class_name) - 1, name );
++}
++
++static HRESULT WINAPI text_args_GetTrustLevel( ICoreTextTextUpdatingEventArgs *iface, TrustLevel *level )
++{
++    *level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_get_Range( ICoreTextTextUpdatingEventArgs *iface, CoreTextRange *value )
++{
++    *value = impl_from_ICoreTextTextUpdatingEventArgs( iface )->range;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_get_Text( ICoreTextTextUpdatingEventArgs *iface, HSTRING *value )
++{
++    return WindowsDuplicateString( impl_from_ICoreTextTextUpdatingEventArgs( iface )->text, value );
++}
++
++static HRESULT WINAPI text_args_get_NewSelection( ICoreTextTextUpdatingEventArgs *iface, CoreTextRange *value )
++{
++    *value = impl_from_ICoreTextTextUpdatingEventArgs( iface )->new_selection;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_get_InputLanguage( ICoreTextTextUpdatingEventArgs *iface, ILanguage **value )
++{
++    TRACE( "iface %p, value %p.\n", iface, value );
++    return input_language_create( value );
++}
++
++static HRESULT WINAPI text_args_get_Result( ICoreTextTextUpdatingEventArgs *iface, CoreTextTextUpdatingResult *value )
++{
++    *value = impl_from_ICoreTextTextUpdatingEventArgs( iface )->result;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_put_Result( ICoreTextTextUpdatingEventArgs *iface, CoreTextTextUpdatingResult value )
++{
++    TRACE( "iface %p, value %d.\n", iface, value );
++    impl_from_ICoreTextTextUpdatingEventArgs( iface )->result = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_get_IsCanceled( ICoreTextTextUpdatingEventArgs *iface, boolean *value )
++{
++    *value = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI text_args_GetDeferral( ICoreTextTextUpdatingEventArgs *iface, IDeferral **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    *value = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct ICoreTextTextUpdatingEventArgsVtbl text_args_vtbl =
++{
++    text_args_QueryInterface,
++    text_args_AddRef,
++    text_args_Release,
++    text_args_GetIids,
++    text_args_GetRuntimeClassName,
++    text_args_GetTrustLevel,
++    text_args_get_Range,
++    text_args_get_Text,
++    text_args_get_NewSelection,
++    text_args_get_InputLanguage,
++    text_args_get_Result,
++    text_args_put_Result,
++    text_args_get_IsCanceled,
++    text_args_GetDeferral,
++};
++
++/* the edit context that has the focus, with a reference, and the threads hooked for it */
++static CRITICAL_SECTION typing_cs;
++static CRITICAL_SECTION_DEBUG typing_cs_debug =
++{
++    0, 0, &typing_cs,
++    { &typing_cs_debug.ProcessLocksList, &typing_cs_debug.ProcessLocksList },
++      0, 0, { (DWORD_PTR)(__FILE__ ": typing_cs") }
++};
++static CRITICAL_SECTION typing_cs = { &typing_cs_debug, -1, 0, 0, 0, 0 };
++static struct core_text_edit_context *typing_focus;
++static DWORD typing_thread;
++static DWORD hooked_threads[16];
++static UINT hooked_count;
++
++/* the app's selection: asked through SelectionRequested when it listens, else the one it last told us */
++static CoreTextRange typing_selection( struct core_text_edit_context *impl )
++{
++    struct selection_request *request;
++    CoreTextRange selection;
++    IUnknown **handlers;
++    UINT count, i;
++
++    EnterCriticalSection( &impl->cs );
++    selection = impl->selection;
++    handlers = handler_list_snapshot( &impl->selection_requested, &count );
++    LeaveCriticalSection( &impl->cs );
++    if (!handlers) return selection;
++
++    if ((request = calloc( 1, sizeof(*request) )))
++    {
++        request->ICoreTextSelectionRequestedEventArgs_iface.lpVtbl = &selection_args_vtbl;
++        request->ICoreTextSelectionRequest_iface.lpVtbl = &selection_request_vtbl;
++        request->ref = 1;
++        request->selection = selection;
++        for (i = 0; i < count; i++)
++            ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs_Invoke(
++                    (ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs *)handlers[i],
++                    &impl->ICoreTextEditContext_iface, &request->ICoreTextSelectionRequestedEventArgs_iface );
++        selection = request->selection;
++        ICoreTextSelectionRequestedEventArgs_Release( &request->ICoreTextSelectionRequestedEventArgs_iface );
++    }
++    handler_snapshot_release( handlers, count );
++    return selection;
++}
++
++/* a WM_CHAR for the focused context: TRUE when it went to TextUpdating (or is half a surrogate pair waiting
++ * for the other half), and the message is to be dropped */
++static BOOL typing_char( struct core_text_edit_context *impl, WCHAR ch )
++{
++    struct text_updating_args *args;
++    CoreTextRange selection;
++    IUnknown **handlers;
++    WCHAR text[2];
++    UINT len = 0, count, i;
++    HRESULT hr;
++
++    if (ch < 0x20 || ch == 0x7f)
++    {
++        impl->high_surrogate = 0;
++        return FALSE;
++    }
++    if (IS_HIGH_SURROGATE( ch ))
++    {
++        impl->high_surrogate = ch;
++        return TRUE;
++    }
++    if (IS_LOW_SURROGATE( ch ))
++    {
++        if (!impl->high_surrogate) return FALSE;
++        text[len++] = impl->high_surrogate;
++    }
++    impl->high_surrogate = 0;
++    text[len++] = ch;
++
++    EnterCriticalSection( &impl->cs );
++    count = impl->text_updating.count;
++    LeaveCriticalSection( &impl->cs );
++    if (!count) return FALSE;
++
++    selection = typing_selection( impl );
++    if (selection.StartCaretPosition > selection.EndCaretPosition)
++    {
++        INT32 tmp = selection.StartCaretPosition;
++        selection.StartCaretPosition = selection.EndCaretPosition;
++        selection.EndCaretPosition = tmp;
++    }
++    if (selection.StartCaretPosition < 0) selection.StartCaretPosition = selection.EndCaretPosition = 0;
++
++    if (!(args = calloc( 1, sizeof(*args) ))) return FALSE;
++    args->ICoreTextTextUpdatingEventArgs_iface.lpVtbl = &text_args_vtbl;
++    args->ref = 1;
++    args->range = selection;
++    args->new_selection.StartCaretPosition = args->new_selection.EndCaretPosition = selection.StartCaretPosition + len;
++    args->result = CoreTextTextUpdatingResult_Succeeded;
++    if (FAILED(hr = WindowsCreateString( text, len, &args->text )))
++    {
++        free( args );
++        return FALSE;
++    }
++
++    TRACE( "context %p, text %s over %d-%d.\n", impl, debugstr_wn( text, len ),
++           selection.StartCaretPosition, selection.EndCaretPosition );
++    EnterCriticalSection( &impl->cs );
++    handlers = handler_list_snapshot( &impl->text_updating, &count );
++    LeaveCriticalSection( &impl->cs );
++    for (i = 0; i < count; i++)
++        ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs_Invoke(
++                (ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs *)handlers[i],
++                &impl->ICoreTextEditContext_iface, &args->ICoreTextTextUpdatingEventArgs_iface );
++    handler_snapshot_release( handlers, count );
++
++    if (args->result == CoreTextTextUpdatingResult_Succeeded)
++    {
++        EnterCriticalSection( &impl->cs );
++        impl->selection = args->new_selection;
++        LeaveCriticalSection( &impl->cs );
++    }
++    else TRACE( "context %p refused the text.\n", impl );
++    ICoreTextTextUpdatingEventArgs_Release( &args->ICoreTextTextUpdatingEventArgs_iface );
++    return TRUE;
++}
++
++/* only characters typed into the CoreWindow: a dialog of the same thread (a file picker) keeps its own */
++static BOOL is_core_window_message( HWND hwnd )
++{
++    WCHAR name[64];
++    HWND root = hwnd ? GetAncestor( hwnd, GA_ROOT ) : NULL;
++
++    if (!root || !GetClassNameW( root, name, ARRAY_SIZE(name) )) return FALSE;
++    if (!wcscmp( name, L"Windows.UI.Core.CoreWindow" )) return TRUE;
++    TRACE( "WM_CHAR for %p, class %s: not the CoreWindow's.\n", hwnd, debugstr_w( name ) );
++    return FALSE;
++}
++
++static LRESULT CALLBACK typing_hook( int code, WPARAM wparam, LPARAM lparam )
++{
++    MSG *msg = (MSG *)lparam;
++
++    if (code == HC_ACTION && wparam == PM_REMOVE && msg->message == WM_CHAR)
++    {
++        struct core_text_edit_context *impl = NULL;
++
++        EnterCriticalSection( &typing_cs );
++        if (typing_focus && typing_thread == GetCurrentThreadId())
++        {
++            impl = typing_focus;
++            ICoreTextEditContext_AddRef( &impl->ICoreTextEditContext_iface );
++        }
++        LeaveCriticalSection( &typing_cs );
++
++        if (impl)
++        {
++            if (is_core_window_message( msg->hwnd ) && typing_char( impl, msg->wParam ))
++                msg->message = WM_NULL;
++            ICoreTextEditContext_Release( &impl->ICoreTextEditContext_iface );
++        }
++    }
++    return CallNextHookEx( NULL, code, wparam, lparam );
++}
++
++static void typing_focus_enter( struct core_text_edit_context *impl )
++{
++    struct core_text_edit_context *old;
++    DWORD thread = impl->view_thread ? impl->view_thread : GetCurrentThreadId();
++    UINT i;
++
++    EnterCriticalSection( &typing_cs );
++    for (i = 0; i < hooked_count; i++) if (hooked_threads[i] == thread) break;
++    if (i == hooked_count && hooked_count < ARRAY_SIZE(hooked_threads))
++    {
++        /* the hook stays: an app moves the focus between its text boxes many times */
++        if (SetWindowsHookExW( WH_GETMESSAGE, typing_hook, NULL, thread ))
++            hooked_threads[hooked_count++] = thread;
++        else
++            WARN( "could not hook thread %04lx, error %lu\n", thread, GetLastError() );
++    }
++    old = typing_focus;
++    typing_focus = impl;
++    typing_thread = thread;
++    ICoreTextEditContext_AddRef( &impl->ICoreTextEditContext_iface );
++    impl->high_surrogate = 0;
++    LeaveCriticalSection( &typing_cs );
++
++    if (old) ICoreTextEditContext_Release( &old->ICoreTextEditContext_iface );
++}
++
++static void typing_focus_leave( struct core_text_edit_context *impl )
++{
++    BOOL release = FALSE;
++
++    EnterCriticalSection( &typing_cs );
++    if (typing_focus == impl)
++    {
++        typing_focus = NULL;
++        release = TRUE;
++    }
++    LeaveCriticalSection( &typing_cs );
++
++    if (release) ICoreTextEditContext_Release( &impl->ICoreTextEditContext_iface );
++}
+ 
+ static HRESULT WINAPI edit_context_NotifyFocusEnter( ICoreTextEditContext *iface )
+ {
+-    TRACE( "iface %p.\n", iface );
++    struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
++
++    TRACE( "iface %p, thread %04lx, view thread %04lx, xaml %d.\n", iface, GetCurrentThreadId(),
++           impl->view_thread, impl->xaml );
++    if (!impl->xaml) typing_focus_enter( impl );
+     return S_OK;
+ }
+ 
+ static HRESULT WINAPI edit_context_NotifyFocusLeave( ICoreTextEditContext *iface )
+ {
++    struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
++
+     TRACE( "iface %p.\n", iface );
++    typing_focus_leave( impl );
+     return S_OK;
+ }
+ 
+ static HRESULT WINAPI edit_context_NotifyTextChanged( ICoreTextEditContext *iface, CoreTextRange modified,
+                                                       INT32 new_length, CoreTextRange selection )
+ {
++    struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
++
+     TRACE( "iface %p, modified %d-%d, new_length %d, selection %d-%d.\n", iface, modified.StartCaretPosition,
+            modified.EndCaretPosition, new_length, selection.StartCaretPosition, selection.EndCaretPosition );
++    EnterCriticalSection( &impl->cs );
++    impl->selection = selection;
++    LeaveCriticalSection( &impl->cs );
+     return S_OK;
+ }
+ 
+ static HRESULT WINAPI edit_context_NotifySelectionChanged( ICoreTextEditContext *iface, CoreTextRange selection )
+ {
++    struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
++
+     TRACE( "iface %p, selection %d-%d.\n", iface, selection.StartCaretPosition, selection.EndCaretPosition );
++    EnterCriticalSection( &impl->cs );
++    impl->selection = selection;
++    LeaveCriticalSection( &impl->cs );
+     return S_OK;
+ }
+ 
+@@ -436,11 +1018,14 @@ static const struct ICoreTextEditContext2Vtbl edit_context2_vtbl =
+     edit_context2_remove_NotifyFocusLeaveCompleted,
+ };
+ 
+-HRESULT core_text_edit_context_create( ICoreTextEditContext **out )
++HRESULT core_text_edit_context_create( DWORD view_thread, ICoreTextEditContext **out )
+ {
+     struct core_text_edit_context *impl;
+ 
+     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    InitializeCriticalSectionEx( &impl->cs, 0, RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO );
++    impl->cs.DebugInfo->Spare[0] = (DWORD_PTR)(__FILE__ ": core_text_edit_context.cs");
++    impl->view_thread = view_thread;
+     impl->ICoreTextEditContext_iface.lpVtbl = &edit_context_vtbl;
+     impl->ICoreTextEditContext2_iface.lpVtbl = &edit_context2_vtbl;
+     impl->IPrivateEditContext_iface.lpVtbl = &private_vtbl;
+diff --git a/dlls/windows.ui.core.textinput/private.h b/dlls/windows.ui.core.textinput/private.h
+index fab24ac..28f0910 100644
+--- a/dlls/windows.ui.core.textinput/private.h
++++ b/dlls/windows.ui.core.textinput/private.h
+@@ -48,6 +48,8 @@ struct vector_iids
+ extern HRESULT vector_create(const struct vector_iids *iids, void **out);
+ 
+ extern IActivationFactory *core_text_services_manager_factory;
++extern HRESULT core_text_edit_context_create( DWORD view_thread, ICoreTextEditContext **out );
++extern HRESULT input_language_create( ILanguage **value );
+ 
+ #define DEFINE_IINSPECTABLE_(pfx, iface_type, impl_type, impl_from, iface_mem, expr)        \
+     static inline impl_type *impl_from(iface_type *iface)                                   \
+diff --git a/dlls/windows.ui.core.textinput/services.c b/dlls/windows.ui.core.textinput/services.c
+index 9b03b8a..733c153 100644
+--- a/dlls/windows.ui.core.textinput/services.c
++++ b/dlls/windows.ui.core.textinput/services.c
+@@ -20,7 +20,6 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(coreinputview);
+ 
+-extern HRESULT core_text_edit_context_create( ICoreTextEditContext **out );
+ 
+ struct core_text_services_manager_statics
+ {
+@@ -33,6 +32,7 @@ struct core_text_services_manager
+ {
+     ICoreTextServicesManager ICoreTextServicesManager_iface;
+     LONG ref;
++    DWORD view_thread; /* the thread GetForCurrentView was called on: the view's (CoreWindow's) thread */
+ };
+ 
+ static inline struct core_text_services_manager_statics *impl_from_IActivationFactory( IActivationFactory *iface )
+@@ -188,15 +188,13 @@ static HRESULT WINAPI core_text_services_manager_GetTrustLevel( ICoreTextService
+     *trust_level = FullTrust;
+     return S_OK;
+ }
+-static HRESULT WINAPI core_text_services_manager_get_InputLanguage( ICoreTextServicesManager *iface, ILanguage **value )
++HRESULT input_language_create( ILanguage **value )
+ {
+     ILanguageFactory *factory;
+     WCHAR locale[LOCALE_NAME_MAX_LENGTH];
+     HSTRING str, tag;
+     HRESULT hr;
+ 
+-    TRACE( "iface %p, value %p.\n", iface, value );
+-
+     /* No input-language switching: report the user's default locale. */
+     if (!GetUserDefaultLocaleName( locale, ARRAY_SIZE(locale) )) wcscpy( locale, L"en-US" );
+ 
+@@ -216,6 +214,12 @@ static HRESULT WINAPI core_text_services_manager_get_InputLanguage( ICoreTextSer
+     return hr;
+ }
+ 
++static HRESULT WINAPI core_text_services_manager_get_InputLanguage( ICoreTextServicesManager *iface, ILanguage **value )
++{
++    TRACE( "iface %p, value %p.\n", iface, value );
++    return input_language_create( value );
++}
++
+ static HRESULT WINAPI core_text_services_manager_add_InputLanguageChanged( ICoreTextServicesManager *iface, ITypedEventHandler_CoreTextServicesManager_IInspectable *handler, EventRegistrationToken* cookie )
+ {
+     FIXME( "iface %p, handler %p, cookie %p: event never fires.\n", iface, handler, cookie );
+@@ -231,8 +235,10 @@ static HRESULT WINAPI core_text_services_manager_remove_InputLanguageChanged( IC
+ 
+ static HRESULT WINAPI core_text_services_manager_CreateEditContext( ICoreTextServicesManager *iface, ICoreTextEditContext **value )
+ {
++    struct core_text_services_manager *impl = impl_from_ICoreTextServicesManager( iface );
++
+     TRACE( "iface %p, value %p.\n", iface, value );
+-    return core_text_edit_context_create( value );
++    return core_text_edit_context_create( impl->view_thread, value );
+ }
+ 
+ static const struct ICoreTextServicesManagerVtbl core_text_services_manager_vtbl =
+@@ -263,6 +269,7 @@ static HRESULT WINAPI core_text_services_manager_statics_GetForCurrentView( ICor
+ 
+     manager->ICoreTextServicesManager_iface.lpVtbl = &core_text_services_manager_vtbl;
+     manager->ref = 1;
++    manager->view_thread = GetCurrentThreadId();
+ 
+     *out = &manager->ICoreTextServicesManager_iface;
+ 
+diff --git a/dlls/windows.ui.core.textinput/tests/Makefile.in b/dlls/windows.ui.core.textinput/tests/Makefile.in
+index c48c263..c29d862 100644
+--- a/dlls/windows.ui.core.textinput/tests/Makefile.in
++++ b/dlls/windows.ui.core.textinput/tests/Makefile.in
+@@ -1,5 +1,5 @@
+ TESTDLL = windows.ui.core.textinput.dll
+-IMPORTS = combase
++IMPORTS = combase user32
+ 
+ SOURCES = \
+ 	textinput.c
+diff --git a/dlls/windows.ui.core.textinput/tests/textinput.c b/dlls/windows.ui.core.textinput/tests/textinput.c
+index df52bc3..36a1bf4 100644
+--- a/dlls/windows.ui.core.textinput/tests/textinput.c
++++ b/dlls/windows.ui.core.textinput/tests/textinput.c
+@@ -22,11 +22,13 @@
+ #include "windef.h"
+ #include "winbase.h"
+ #include "winstring.h"
++#include "winuser.h"
+ #include "roapi.h"
+ #include "weakreference.h"
+ #include "wine/test.h"
+ 
+ #define WIDL_using_Windows_UI_ViewManagement_Core
++#define WIDL_using_Windows_Foundation
+ #define WIDL_using_Windows_Foundation_Collections
+ #define WIDL_using_Windows_UI_Core
+ #define WIDL_using_Windows_UI_Text_Core
+@@ -174,6 +176,290 @@ static void test_CoreTextServicesManager(void)
+     ok(ref == 1, "Got unexpected refcount %ld.\n", ref);
+ }
+ 
++static const GUID IID_IPrivateEditContext_test = {0x2f292ff4, 0x823c, 0x4a17, {0x9f, 0xd5, 0x18, 0x8c, 0x56, 0xe2, 0x52, 0xf8}};
++
++struct typing_handler
++{
++    ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs_iface;
++    ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs_iface;
++    LONG ref;
++    unsigned int updates, requests;
++    WCHAR text[8];
++    CoreTextRange range, new_selection, selection;
++    BOOL refuse;
++};
++
++static struct typing_handler typing;
++static unsigned int window_chars;
++static WPARAM window_char;
++
++static HRESULT WINAPI text_handler_QueryInterface( ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs ))
++    {
++        *out = iface;
++        return S_OK;
++    }
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI text_handler_AddRef( ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs *iface )
++{
++    return InterlockedIncrement( &typing.ref );
++}
++
++static ULONG WINAPI text_handler_Release( ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs *iface )
++{
++    return InterlockedDecrement( &typing.ref );
++}
++
++static HRESULT WINAPI text_handler_Invoke( ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs *iface,
++                                           ICoreTextEditContext *sender, ICoreTextTextUpdatingEventArgs *args )
++{
++    const WCHAR *buffer;
++    UINT32 len;
++    HSTRING text;
++    HRESULT hr;
++
++    typing.updates++;
++    hr = ICoreTextTextUpdatingEventArgs_get_Text( args, &text );
++    ok( hr == S_OK, "get_Text returned %#lx.\n", hr );
++    buffer = WindowsGetStringRawBuffer( text, &len );
++    memset( typing.text, 0, sizeof(typing.text) );
++    memcpy( typing.text, buffer, min( len, 7 ) * sizeof(WCHAR) );
++    WindowsDeleteString( text );
++    ICoreTextTextUpdatingEventArgs_get_Range( args, &typing.range );
++    ICoreTextTextUpdatingEventArgs_get_NewSelection( args, &typing.new_selection );
++    if (typing.refuse) ICoreTextTextUpdatingEventArgs_put_Result( args, CoreTextTextUpdatingResult_Failed );
++    return S_OK;
++}
++
++static const ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgsVtbl text_handler_vtbl =
++{
++    text_handler_QueryInterface,
++    text_handler_AddRef,
++    text_handler_Release,
++    text_handler_Invoke,
++};
++
++static HRESULT WINAPI selection_handler_QueryInterface( ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs ))
++    {
++        *out = iface;
++        return S_OK;
++    }
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI selection_handler_AddRef( ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs *iface )
++{
++    return InterlockedIncrement( &typing.ref );
++}
++
++static ULONG WINAPI selection_handler_Release( ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs *iface )
++{
++    return InterlockedDecrement( &typing.ref );
++}
++
++static HRESULT WINAPI selection_handler_Invoke( ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs *iface,
++                                                ICoreTextEditContext *sender, ICoreTextSelectionRequestedEventArgs *args )
++{
++    ICoreTextSelectionRequest *request;
++    HRESULT hr;
++
++    typing.requests++;
++    hr = ICoreTextSelectionRequestedEventArgs_get_Request( args, &request );
++    ok( hr == S_OK, "get_Request returned %#lx.\n", hr );
++    hr = ICoreTextSelectionRequest_put_Selection( request, typing.selection );
++    ok( hr == S_OK, "put_Selection returned %#lx.\n", hr );
++    ICoreTextSelectionRequest_Release( request );
++    return S_OK;
++}
++
++static const ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgsVtbl selection_handler_vtbl =
++{
++    selection_handler_QueryInterface,
++    selection_handler_AddRef,
++    selection_handler_Release,
++    selection_handler_Invoke,
++};
++
++static LRESULT CALLBACK typing_wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
++{
++    if (msg == WM_CHAR)
++    {
++        window_chars++;
++        window_char = wparam;
++        return 0;
++    }
++    return DefWindowProcW( hwnd, msg, wparam, lparam );
++}
++
++static void type_char( HWND hwnd, WCHAR ch )
++{
++    MSG msg;
++
++    PostMessageW( hwnd, WM_CHAR, ch, 1 );
++    while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE ))
++    {
++        TranslateMessage( &msg );
++        DispatchMessageW( &msg );
++    }
++}
++
++static void test_CoreTextEditContext_typing(void)
++{
++    ICoreTextServicesManagerStatics *statics;
++    ICoreTextServicesManager *manager;
++    ICoreTextEditContext *context, *xaml;
++    EventRegistrationToken text_token, selection_token, xaml_token;
++    WNDCLASSW cls = {0};
++    IUnknown *private;
++    IActivationFactory *factory;
++    HWND window, dialog;
++    HSTRING str;
++    HRESULT hr;
++
++    hr = WindowsCreateString( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager,
++                              wcslen( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ), &str );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
++    WindowsDeleteString( str );
++    if (hr == REGDB_E_CLASSNOTREG)
++    {
++        win_skip( "CoreTextServicesManager not registered.\n" );
++        return;
++    }
++    hr = IActivationFactory_QueryInterface( factory, &IID_ICoreTextServicesManagerStatics, (void **)&statics );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = ICoreTextServicesManagerStatics_GetForCurrentView( statics, &manager );
++    if (hr != S_OK)
++    {
++        win_skip( "no view on this thread (hr %#lx).\n", hr );
++        ICoreTextServicesManagerStatics_Release( statics );
++        IActivationFactory_Release( factory );
++        return;
++    }
++    if (strcmp( winetest_platform, "wine" ))
++    {
++        /* Windows gives the characters to TSF, not to a WM_CHAR posted by hand */
++        skip( "TextUpdating from WM_CHAR is Wine's.\n" );
++        goto done;
++    }
++
++    cls.lpfnWndProc = typing_wndproc;
++    cls.lpszClassName = L"Windows.UI.Core.CoreWindow";
++    RegisterClassW( &cls );
++    cls.lpszClassName = L"typing_dialog";
++    RegisterClassW( &cls );
++    window = CreateWindowW( L"Windows.UI.Core.CoreWindow", NULL, WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, NULL, NULL, NULL, NULL );
++    dialog = CreateWindowW( L"typing_dialog", NULL, WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, NULL, NULL, NULL, NULL );
++    ok( window && dialog, "windows not created: %p %p, error %lu.\n", window, dialog, GetLastError() );
++
++    typing.ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs_iface.lpVtbl = &text_handler_vtbl;
++    typing.ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs_iface.lpVtbl = &selection_handler_vtbl;
++
++    hr = ICoreTextServicesManager_CreateEditContext( manager, &context );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = ICoreTextEditContext_add_TextUpdating( context, &typing.ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs_iface, &text_token );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++
++    /* no focus: the window gets it */
++    type_char( window, 'a' );
++    ok( window_chars == 1 && !typing.updates, "chars %u, updates %u.\n", window_chars, typing.updates );
++
++    /* focus: TextUpdating over the selection the app last told, and no WM_CHAR */
++    ICoreTextEditContext_NotifyFocusEnter( context );
++    type_char( window, 'b' );
++    ok( typing.updates == 1 && window_chars == 1, "updates %u, chars %u.\n", typing.updates, window_chars );
++    ok( !wcscmp( typing.text, L"b" ), "text %s.\n", wine_dbgstr_w( typing.text ) );
++    ok( typing.range.StartCaretPosition == 0 && typing.range.EndCaretPosition == 0, "range %d-%d.\n",
++        typing.range.StartCaretPosition, typing.range.EndCaretPosition );
++    ok( typing.new_selection.StartCaretPosition == 1 && typing.new_selection.EndCaretPosition == 1, "new %d-%d.\n",
++        typing.new_selection.StartCaretPosition, typing.new_selection.EndCaretPosition );
++    type_char( window, 'c' );
++    ok( typing.range.StartCaretPosition == 1 && typing.range.EndCaretPosition == 1, "range %d-%d.\n",
++        typing.range.StartCaretPosition, typing.range.EndCaretPosition );
++
++    /* a refused update keeps the selection */
++    typing.refuse = TRUE;
++    type_char( window, 'd' );
++    typing.refuse = FALSE;
++    type_char( window, 'e' );
++    ok( typing.range.StartCaretPosition == 2, "range %d-%d.\n", typing.range.StartCaretPosition, typing.range.EndCaretPosition );
++
++    /* the selection the app reports wins */
++    {
++        CoreTextRange told = {7, 9}, empty = {0, 0};
++        ICoreTextEditContext_NotifySelectionChanged( context, told );
++        type_char( window, 'f' );
++        ok( typing.range.StartCaretPosition == 7 && typing.range.EndCaretPosition == 9, "range %d-%d.\n",
++            typing.range.StartCaretPosition, typing.range.EndCaretPosition );
++        ok( typing.new_selection.StartCaretPosition == 8, "new %d.\n", typing.new_selection.StartCaretPosition );
++        ICoreTextEditContext_NotifyTextChanged( context, empty, 0, empty );
++    }
++    hr = ICoreTextEditContext_add_SelectionRequested( context, &typing.ITypedEventHandler_CoreTextEditContext_CoreTextSelectionRequestedEventArgs_iface, &selection_token );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    typing.selection.StartCaretPosition = typing.selection.EndCaretPosition = 5;
++    type_char( window, 'g' );
++    ok( typing.requests == 1, "requests %u.\n", typing.requests );
++    ok( typing.range.StartCaretPosition == 5 && typing.range.EndCaretPosition == 5, "range %d-%d.\n",
++        typing.range.StartCaretPosition, typing.range.EndCaretPosition );
++    ICoreTextEditContext_remove_SelectionRequested( context, selection_token );
++
++    /* a surrogate pair is one update */
++    typing.updates = 0;
++    type_char( window, 0xd83d );
++    ok( !typing.updates && window_chars == 1, "updates %u, chars %u.\n", typing.updates, window_chars );
++    type_char( window, 0xde00 );
++    ok( typing.updates == 1 && !wcscmp( typing.text, L"\xd83d\xde00" ), "updates %u, text %s.\n", typing.updates,
++        wine_dbgstr_w( typing.text ) );
++    ok( typing.new_selection.StartCaretPosition == typing.range.StartCaretPosition + 2, "new %d.\n",
++        typing.new_selection.StartCaretPosition );
++
++    /* control characters and another window's characters stay WM_CHAR */
++    type_char( window, '\b' );
++    ok( window_chars == 2 && window_char == '\b', "chars %u, char %#Ix.\n", window_chars, window_char );
++    type_char( window, '\r' );
++    ok( window_chars == 3 && window_char == '\r', "chars %u, char %#Ix.\n", window_chars, window_char );
++    type_char( dialog, 'h' );
++    ok( window_chars == 4 && window_char == 'h' && typing.updates == 1, "chars %u, updates %u.\n", window_chars, typing.updates );
++
++    /* focus left */
++    ICoreTextEditContext_NotifyFocusLeave( context );
++    type_char( window, 'i' );
++    ok( window_chars == 5 && typing.updates == 1, "chars %u, updates %u.\n", window_chars, typing.updates );
++
++    /* XAML's contexts read WM_CHAR themselves */
++    hr = ICoreTextServicesManager_CreateEditContext( manager, &xaml );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = ICoreTextEditContext_QueryInterface( xaml, &IID_IPrivateEditContext_test, (void **)&private );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    IUnknown_Release( private );
++    ICoreTextEditContext_add_TextUpdating( xaml, &typing.ITypedEventHandler_CoreTextEditContext_CoreTextTextUpdatingEventArgs_iface, &xaml_token );
++    ICoreTextEditContext_NotifyFocusEnter( xaml );
++    type_char( window, 'j' );
++    ok( window_chars == 6 && typing.updates == 1, "chars %u, updates %u.\n", window_chars, typing.updates );
++    ICoreTextEditContext_NotifyFocusLeave( xaml );
++    ICoreTextEditContext_remove_TextUpdating( xaml, xaml_token );
++    ICoreTextEditContext_Release( xaml );
++
++    ICoreTextEditContext_remove_TextUpdating( context, text_token );
++    ok( !typing.ref, "handlers still referenced: %ld.\n", typing.ref );
++    ICoreTextEditContext_Release( context );
++    DestroyWindow( window );
++    DestroyWindow( dialog );
++done:
++    ICoreTextServicesManager_Release( manager );
++    ICoreTextServicesManagerStatics_Release( statics );
++    IActivationFactory_Release( factory );
++}
++
+ START_TEST(textinput)
+ {
+     HRESULT hr;
+@@ -184,6 +470,7 @@ START_TEST(textinput)
+     test_CoreInputViewStatics();
+     test_CoreInputView();
+     test_CoreTextServicesManager();
++    test_CoreTextEditContext_typing();
+ 
+     RoUninitialize();
+ }
+-- 
+2.47.3
+
