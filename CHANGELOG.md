@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Fixed
+
+- **PLAY during an installation no longer says other games are running
+  (#412).** A build downloading from the Installations page holds this
+  profile's files until it is done, and a PLAY in the meantime answered that
+  "the games already running" were using them, then tried to start an
+  installed build "beside them" and failed on the launcher's own lock. PLAY
+  now waits for that download, and a launch refused for it says so, as does
+  one refused for another profile's installation or update.
+
+- **A Microsoft refusal of the download's sign-in no longer loops (#412).**
+  When Microsoft refused the saved session at the download's token exchange,
+  the launcher said the session had expired and asked for a sign-in, which
+  kept the refused device session, so the download failed the same way
+  after it. The refused sessions are now cleared first (the device itself
+  is kept, so it does not use up one of the account's ten), and the sign-in
+  starts new ones.
+
+- **A problem report no longer reads an old game log as today's (#412).**
+  A setup that fails never reaches the game, so `minecraft.log` stays the
+  one an older launcher wrote, and the report's reading of it told the
+  player to sign in again over an error that version no longer makes. The
+  reading now says which launcher wrote the log when it is not this one.
+
+- **The sign-in window no longer opens behind the launcher (#413).** KDE
+  and GNOME keep a new window from another program under the one that was
+  clicked last. Once the sign-in window has loaded its page, the launcher
+  steps aside while it is active (minimized, not closed) and comes back
+  when the sign-in is over.
+
+- **"Not owned" belongs to the game that was refused (#416).** Starting
+  Minecraft Dungeons on an account that owns only Bedrock said the account
+  did not own "Minecraft for Windows", and "not owned" then stayed under
+  every game's PLAY button and in the account menu. The message names the
+  game, and the mark stays on that game's page.
+
 ## 3.0.0 — 2026-12-05
 
 The next major version. Add-ons, maps and texture packs

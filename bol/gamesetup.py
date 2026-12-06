@@ -69,7 +69,8 @@ def import_uwp_package(path, progress=None, replace=False):
         return import_uwp_build(path, progress, replace=replace)
 
 
-def setup_or_join(edition, version, progress=None, busy=None):
+def setup_or_join(edition, version, progress=None, busy=None,
+                  profile_busy=None):
     """Prepare the build PLAY asked for, with other games possibly running.
 
     With no other game, this is :func:`do_setup`. While other profiles play,
@@ -79,9 +80,27 @@ def setup_or_join(edition, version, progress=None, busy=None):
     started from the Profiles page or a shortcut does. A build that still
     has to be downloaded waits until the other games are closed, and says
     so.
+
+    ``busy`` answers who holds the shared files (see
+    :func:`bol.prefix.shared_assets_holder`; True counts as "games").
     """
-    from .prefix import shared_assets_busy
-    if not (busy or shared_assets_busy)():
+    from .prefix import profile_busy as _profile_busy
+    from .prefix import shared_assets_holder
+    name = (edition or {}).get("name") or "Minecraft"
+    # This profile's own installation, update or game comes first: joining
+    # it is impossible (the profile lock is its alone), and calling it
+    # "other games" sent the player looking for a game that was not there
+    # (#412).
+    if (profile_busy or _profile_busy)():
+        raise BolError(
+            f"Cannot start {name} {version or ''}: this launcher is already "
+            "installing, updating or playing Minecraft (a download on the "
+            "Installations page counts). Wait for it to finish, or cancel "
+            "it, then try again.".replace("  ", " "))
+    holder = (busy or shared_assets_holder)()
+    if holder is True:
+        holder = "games"
+    if not holder:
         return do_setup(mc_edition=edition, mc_version=version,
                         progress=progress)
     edition_id = (edition or {}).get("id")
@@ -89,10 +108,19 @@ def setup_or_join(edition, version, progress=None, busy=None):
         else None
     if folder is not None and _game_root(
             folder, edition_exe(edition)) is not None:
-        info("Other games are running: starting the installed "
-             f"{version} beside them.")
+        if holder == "games":
+            info("Other games are running: starting the installed "
+                 f"{version} beside them.")
+        else:
+            info("Another profile is installing or preparing the shared "
+                 f"game files: starting the installed {version} once it "
+                 "lets them go.")
         return use_game_dir(folder)
-    name = (edition or {}).get("name") or "Minecraft"
+    if holder == "update":
+        raise BolError(
+            f"{name} {version or ''} is not installed yet, and another "
+            "profile is installing or updating the shared game files right "
+            "now. Wait for it to finish, then try again.".replace("  ", " "))
     raise BolError(
         f"{name} {version or ''} is not installed yet, and installing it "
         "needs the shared game files that the games already running are "

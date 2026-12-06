@@ -99,6 +99,17 @@ _NO_CREDENTIALS = re.compile(
     r"unable to initialize credentials|invalid sts token|"
     r"no user token|not logged in|didn't log in|"
     r"un(sup|sp)ported (user )?token|failed to get exchange ms token", re.I)
+# The saved sessions were sent and Microsoft answered with a SOAP Fault: it
+# no longer takes them. On the download path this is the first request
+# signed with the device's session, so a device session Microsoft refuses
+# lands here too -- and a sign-in alone keeps that device session, so the
+# download failed the same way after it and the launcher asked for the
+# sign-in again, round and round (#412). Expired sessions do not get this
+# far: xodus-cli reads their lifetime first and says "not logged in".
+_SESSION_FAULT = re.compile(r"failed to get exchange ms token", re.I)
+_SESSION_FAULT_MESSAGE = (
+    "Microsoft no longer accepts the saved sign-in for the Minecraft "
+    "download, so the launcher cleared it. Sign in again.")
 # This computer's Microsoft Store session, refused (#367). xodus-cli up to
 # 64d39eb87a56-p8 panicked on the refusal ("Exchange token supports only
 # singular token right now Fault(Fault)"); later ones sign the device in
@@ -701,7 +712,28 @@ def _record_login_output(lines, outcome):
         pass
 
 
-def login(on_line=None):
+# What xodus-cli's sign-in window prints once a page has loaded in it: the
+# window is on screen from then on.
+SIGN_IN_PAGE_LOADED = re.compile(r"^Sign-in page loaded:")
+
+
+def read_sign_in(proc, on_page):
+    """Everything a sign-in process prints, calling ``on_page`` once, when
+    its window has loaded its first page (#413)."""
+    lines, told = [], False
+    for raw in proc.stdout:
+        lines.append(raw)
+        if not told and SIGN_IN_PAGE_LOADED.search(_ANSI.sub("", raw)):
+            told = True
+            try:
+                on_page()
+            except Exception:  # noqa: BLE001 - only a courtesy to the caller
+                pass
+    proc.wait()
+    return "".join(lines)
+
+
+def login(on_line=None, on_page=None):
     """Run the interactive Xodus sign-in.
 
     This is a *separate* account link from bol.auth's device-code flow, which
@@ -713,6 +745,7 @@ def login(on_line=None):
 
     ``on_line`` is called with each line the sign-in prints, for a caller that
     wants to show them; every line is written to LOGIN_LOG regardless.
+    ``on_page`` is called once, when the window has loaded its first page.
     """
     if login_running():
         raise XodusError(
@@ -755,6 +788,12 @@ def login(on_line=None):
             del tail[:-40]
             if on_line:
                 on_line(line)
+            if on_page and SIGN_IN_PAGE_LOADED.search(line):
+                page, on_page = on_page, None
+                try:
+                    page()
+                except Exception:  # noqa: BLE001 - only a courtesy
+                    pass
             drew_nothing = webview.EGL_ABORT.search(line)
             if drew_nothing:
                 # The page process is gone and the window will stay blank
@@ -1438,6 +1477,18 @@ def _holds_keys(keys):
         return False
 
 
+def _drop_refused_session():
+    """Forget the sessions Microsoft refused, so the next sign-in makes new
+    ones. ``xodus-cli logout`` without --device drops the device's session
+    and the account's, and keeps the device itself, so it does not use up
+    one of the account's ten devices. Best effort: the sign-in is asked for
+    either way."""
+    try:
+        logout()
+    except Exception as exc:  # noqa: BLE001 - the sign-in is still asked for
+        warn(f"Could not clear the refused Microsoft sign-in ({exc}).")
+
+
 def _raise_unretryable(text, dest=None, needed=0, title=None):
     """Raise for the download failures another mirror cannot fix."""
     if _DEVICE_LIMIT.search(text):
@@ -1446,6 +1497,9 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
         raise NotOwned(not_owned_message(title))
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
         raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
+    if _SESSION_FAULT.search(text) and not _NO_NETWORK.search(text):
+        _drop_refused_session()
+        raise NotSignedIn(_SESSION_FAULT_MESSAGE)
     if _NO_CREDENTIALS.search(text):
         if _NO_NETWORK.search(text):
             raise XodusError(

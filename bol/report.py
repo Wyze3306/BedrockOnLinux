@@ -699,11 +699,38 @@ def _collect_checks(settings):
     return text
 
 
-def _collect_diagnosis():
+_LOG_LAUNCHER = re.compile(r"^\[BedrockOnLinux\] BedrockOnLinux (\S+)", re.M)
+
+
+def _game_log_launcher(path=None):
+    """Which launcher wrote minecraft.log: its version, "" for one older than
+    the line that names it, None when there is no log."""
+    path = Path(LOGS / "minecraft.log" if path is None else path)
+    try:
+        with path.open("rb") as stream:
+            head = stream.read(4096).decode("utf-8", "ignore")
+    except OSError:
+        return None
+    found = _LOG_LAUNCHER.search(head)
+    return found.group(1) if found else ""
+
+
+def _collect_diagnosis(log_path=None):
     """The launcher's own reading of the last launch's logs."""
     from .gamesetup import diagnose
     hits = list(dict.fromkeys(diagnose(quiet=True) or []))
-    return "\n".join("- " + str(hit) for hit in hits) or "no known cause"
+    reading = "\n".join("- " + str(hit) for hit in hits) or "no known cause"
+    # A setup that fails never gets as far as the game, so minecraft.log
+    # stays the one an older launcher wrote, and its reading was taken for
+    # today's: #412 was told to sign in to the Store again over a panic
+    # that xodus-cli had stopped making two releases earlier.
+    wrote = _game_log_launcher(log_path)
+    if hits and wrote is not None and wrote != VERSION:
+        reading = (f"(minecraft.log was written by "
+                   f"{'BedrockOnLinux ' + wrote if wrote else 'a launcher older than 3.0.0'}"
+                   f", not this {VERSION}: the game has not started since,"
+                   " so this may be out of date)\n" + reading)
+    return reading
 
 
 # ------------------------------------------------------------------ logs

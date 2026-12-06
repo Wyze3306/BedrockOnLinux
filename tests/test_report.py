@@ -441,5 +441,35 @@ class SendTests(CollectionCase):
                             opener=lambda _request, timeout, bad=bad: Answer(bad))
 
 
+
+class StaleGameLogTests(unittest.TestCase):
+    """#412: a reading of a minecraft.log an older launcher wrote."""
+
+    def _reading(self, log_text, hits=("Store sign-in refused",)):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "minecraft.log"
+            if log_text is not None:
+                log.write_text(log_text)
+            with mock.patch("bol.gamesetup.diagnose", return_value=list(hits)):
+                return report._collect_diagnosis(log)
+
+    def test_a_log_from_before_the_version_line_is_flagged(self):
+        said = self._reading("thread 'main' panicked\n")
+        self.assertIn("older than 3.0.0", said)
+        self.assertIn("Store sign-in refused", said)
+
+    def test_a_log_from_another_version_is_flagged(self):
+        said = self._reading("[BedrockOnLinux] BedrockOnLinux 2.3.1\n")
+        self.assertIn("BedrockOnLinux 2.3.1", said)
+
+    def test_this_versions_log_is_read_as_it_is(self):
+        said = self._reading(
+            f"[BedrockOnLinux] BedrockOnLinux {report.VERSION}\n")
+        self.assertEqual(said, "- Store sign-in refused")
+
+    def test_no_cause_needs_no_note(self):
+        self.assertEqual(self._reading("old\n", hits=()), "no known cause")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -377,6 +377,98 @@ class DownloadSignInIsOfferedWhereItIsMissedTests(unittest.TestCase):
             self.assertFalse(offer.called)
 
 
+class NotOwnedIsPerGameTests(unittest.TestCase):
+    """#416: Dungeons refused on an account that owns Bedrock said "Minecraft
+    for Windows", and "not owned" stayed on every game's page."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def _refuse(self, window, edition):
+        window._launched_edition = edition
+        box = mock.MagicMock()
+        box.clickedButton.return_value = None
+        with mock.patch.object(window, "_box", return_value=box) as made, \
+                mock.patch.object(gui.log, "_LOG_SINK"):
+            window._play_not_owned("not owned")
+        return made.call_args.args
+
+    def test_the_refused_game_is_named_and_only_it_is_marked(self):
+        dungeons = {"id": "dungeons", "name": "Minecraft Dungeons"}
+        with headless_window() as window:
+            window.select_edition("dungeons")
+            _icon, title, message = self._refuse(window, dungeons)
+            self.assertIn("Minecraft Dungeons", title)
+            self.assertIn("does not own Minecraft Dungeons", message)
+            self.assertNotIn("Minecraft for Windows", message)
+            self.assertTrue(window._store_not_owned)
+            self.assertIn("Minecraft Dungeons", window.status_label.text())
+
+            window.select_edition("release")
+            self.assertFalse(window._store_not_owned)
+            self.assertEqual(window.status_label.text(), "")
+
+            window.select_edition("dungeons")
+            self.assertTrue(window._store_not_owned)
+
+    def test_a_new_account_forgets_every_refusal(self):
+        with headless_window() as window:
+            window.select_edition("dungeons")
+            self._refuse(window, {"id": "dungeons",
+                                  "name": "Minecraft Dungeons"})
+            window._store_not_owned = False
+            self.assertFalse(window._store_not_owned)
+
+
+class SignInWindowIsNotLeftBehindTests(unittest.TestCase):
+    """#413: KWin kept the sign-in window under the launcher."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def test_the_active_launcher_steps_aside_and_comes_back(self):
+        with headless_window() as window, \
+                mock.patch.object(gui, "single_window_session",
+                                  return_value=False), \
+                mock.patch.object(window, "isActiveWindow",
+                                  return_value=True), \
+                mock.patch.object(window, "showMinimized") as minimize, \
+                mock.patch.object(window, "activateWindow") as activate:
+            window._step_aside_for_sign_in()
+            minimize.assert_called_once_with()
+            window._step_aside_for_sign_in()
+            minimize.assert_called_once_with()
+            window._back_from_sign_in()
+            activate.assert_called_once_with()
+            self.assertNotIn("signin_stepped_aside", window.ui_state)
+
+    def test_a_launcher_that_lost_the_focus_stays_where_it_is(self):
+        with headless_window() as window, \
+                mock.patch.object(gui, "single_window_session",
+                                  return_value=False), \
+                mock.patch.object(window, "isActiveWindow",
+                                  return_value=False), \
+                mock.patch.object(window, "showMinimized") as minimize, \
+                mock.patch.object(window, "activateWindow") as activate:
+            window._step_aside_for_sign_in()
+            window._back_from_sign_in()
+        minimize.assert_not_called()
+        activate.assert_not_called()
+
+    def test_the_page_is_reported_once(self):
+        proc = mock.Mock()
+        proc.stdout = iter(["Opening sign-in window\n",
+                            "Sign-in page loaded: https://login.live.com/x\n",
+                            "Sign-in page loaded: https://login.live.com/y\n"])
+        seen = []
+        out = xodus.read_sign_in(proc, lambda: seen.append(1))
+        self.assertEqual(seen, [1])
+        self.assertIn("Opening sign-in window", out)
+        proc.wait.assert_called_once_with()
+
+
 class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
     """PLAY with no account for online play (#240).
 

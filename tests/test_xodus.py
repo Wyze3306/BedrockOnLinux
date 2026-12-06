@@ -986,6 +986,34 @@ class InstallRoomTests(unittest.TestCase):
                 size=3 * self.GIB, free=40 * self.GIB)
         self.assertIsInstance(exc, xodus.NotSignedIn)
 
+    def test_a_refused_download_session_is_cleared_before_the_sign_in(self):
+        # #412: the download's token exchange got a Fault, the launcher said
+        # "session expired, sign in again", and the sign-in kept the refused
+        # device session, so the next download failed the same way.
+        lines = ["Failed to get exchange MS token",
+                 "thread 'main' panicked at crates/xodus/src/api/xbox/"
+                 "mod.rs:35:13:", "TODO"]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "logout") as logout:
+            calls, exc = self._install(
+                Path(tmp) / "1.26.65.1", [lambda d: (101, lines)],
+                size=3 * self.GIB, free=40 * self.GIB)
+        self.assertIsInstance(exc, xodus.NotSignedIn)
+        self.assertIn("cleared it", str(exc))
+        logout.assert_called_once_with()
+        self.assertEqual(len(calls), 1)
+
+    def test_a_fault_without_network_keeps_the_session(self):
+        lines = ["Failed to get exchange MS token",
+                 "error sending request for url (https://login.live.com/)"]
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "logout") as logout:
+            _, exc = self._install(
+                Path(tmp) / "1.26.65.1", [lambda d: (101, lines)],
+                size=3 * self.GIB, free=40 * self.GIB)
+        logout.assert_not_called()
+        self.assertNotIsInstance(exc, xodus.NotSignedIn)
+
     def test_a_refused_store_session_says_to_sign_out_and_in(self):
         # #367: what the download ended on with xodus-cli up to -p8, and what
         # a later one says when the session is refused even signed in afresh.

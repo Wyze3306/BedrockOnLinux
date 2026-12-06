@@ -518,11 +518,12 @@ class NativeAuth:
         return msa_signed_in()
 
     def start(self, on_auth=None, on_online=None, on_window=None,
-              on_failed=None):
+              on_failed=None, on_page=None):
         """Sign in on a worker thread.
 
         ``on_window`` is called once the sign-in window is up, so a caller
-        can offer to cancel it; ``on_failed`` once a sign-in that was not
+        can offer to cancel it; ``on_page`` once its first page has loaded,
+        so the window is really there; ``on_failed`` once a sign-in that was not
         stopped ends without an account. ``on_auth`` belonged to the device
         code this replaced and is never called.
         """
@@ -539,11 +540,12 @@ class NativeAuth:
         threading.Thread(target=self._flow,
                          args=(on_auth, on_online, account_epoch),
                          kwargs={"on_window": on_window,
-                                 "on_failed": on_failed},
+                                 "on_failed": on_failed,
+                                 "on_page": on_page},
                          daemon=True).start()
 
     def _flow(self, on_auth, on_online, account_epoch=None, on_window=None,
-              on_failed=None):
+              on_failed=None, on_page=None):
         linked = False
         failure_message = ""
         try:
@@ -572,7 +574,11 @@ class NativeAuth:
             if on_window:
                 on_window()
             try:
-                out, _ = proc.communicate()
+                if on_page:
+                    from .xodus import read_sign_in
+                    out = read_sign_in(proc, on_page)
+                else:
+                    out, _ = proc.communicate()
             finally:
                 self._proc = None
             rc = proc.returncode

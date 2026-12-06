@@ -1531,6 +1531,8 @@ class AuthBridge(QObject):
     unreachable = Signal(str)
     window = Signal()
     failed = Signal(str)
+    # A sign-in window (either account's) has loaded its first page.
+    page = Signal()
 
 
 # ======================================================================
@@ -3376,6 +3378,7 @@ class MainWindow(QMainWindow):
         self._auth_bridge.refused.connect(self._on_refused)
         self._auth_bridge.unreachable.connect(self._on_auth_unreachable)
         self._auth_bridge.window.connect(self._on_auth_window)
+        self._auth_bridge.page.connect(self._step_aside_for_sign_in)
         self._auth_bridge.failed.connect(self._on_auth_failed)
         self._acct_health = "unknown"
         self._acct_health_error = ""
@@ -5106,6 +5109,40 @@ class MainWindow(QMainWindow):
         self.ver_label.setText(label)
         self._update_selected_chip()
 
+    # Ownership is per game (#416): an account that owns Bedrock may not own
+    # Dungeons, and "not owned" belongs on the page of the game that was
+    # refused, not on every page and not in the account menu of the others.
+    # Kept by edition id; setting it True marks the game on screen, False
+    # forgets them all (a sign-in, a sign-out, another account).
+    @property
+    def _store_not_owned(self):
+        refused = getattr(self, "_not_owned_editions", None)
+        return bool(refused) and self._checked_edition_id() in refused
+
+    @_store_not_owned.setter
+    def _store_not_owned(self, value):
+        if value:
+            self._mark_not_owned(self._checked_edition_id())
+        else:
+            self._not_owned_editions = set()
+
+    def _mark_not_owned(self, edition_id):
+        refused = set(getattr(self, "_not_owned_editions", None) or ())
+        refused.add(str(edition_id or "release").lower())
+        self._not_owned_editions = refused
+
+    def _forget_other_games_status(self, edition_id):
+        """Leave the "not owned" status and account row to the game they are
+        about (#416) when another game's page is opened."""
+        said = getattr(self, "_not_owned_status", None)
+        refused = getattr(self, "_not_owned_editions", None) or set()
+        if said and edition_id not in refused \
+                and self.status_label.text() == said:
+            self._not_owned_status = None
+            self.set_status("")
+        if refused and hasattr(self, "accounts_menu"):
+            QTimer.singleShot(0, self._refresh_accounts)
+
     def _checked_edition_id(self):
         for edition_id, button in getattr(self, "edition_buttons", {}).items():
             if button.isChecked():
@@ -5117,6 +5154,7 @@ class MainWindow(QMainWindow):
 
     def select_edition(self, edition_id):
         eid = str(edition_id or "release").lower()
+        self._forget_other_games_status(eid)
         if eid in getattr(self, "edition_buttons", {}):
             if not self.edition_buttons[eid].isChecked():
                 self.edition_buttons[eid].setChecked(True)
@@ -5804,7 +5842,8 @@ class MainWindow(QMainWindow):
                     self._auth_bridge.auth.emit,
                     self._auth_bridge.online.emit,
                     on_window=self._auth_bridge.window.emit,
-                    on_failed=self._auth_bridge.failed.emit),
+                    on_failed=self._auth_bridge.failed.emit,
+                    on_page=self._auth_bridge.page.emit),
                 daemon=True).start()
 
     # ---------------------------------------------------------- download account
@@ -5898,6 +5937,7 @@ class MainWindow(QMainWindow):
             self._store_confirm = False
             if not _alive(self):
                 return False
+            self._back_from_sign_in()
             self.end_progress()
             self._refresh_store_row()
             return True
@@ -5925,7 +5965,8 @@ class MainWindow(QMainWindow):
             self.set_status("Microsoft account not linked.", self.theme.red)
             self.error_box("Microsoft account", message[:2000])
 
-        w = Worker(xodus.login)
+        page = self._auth_bridge.page.emit
+        w = Worker(xodus.login, on_page=page)
         w.done.connect(finished)
         w.failed.connect(failed)
         if not self._start_worker("store-account", w):
@@ -6138,12 +6179,44 @@ class MainWindow(QMainWindow):
             return
         self._refresh_account_row("auth")
 
+    def _step_aside_for_sign_in(self):
+        """Get out of the way of a sign-in window that opened behind us (#413).
+
+        The sign-in is another program's window, and a compositor that
+        prevents focus stealing (KWin, Mutter) keeps it under the window that
+        was clicked last -- this one -- where players took it for a sign-in
+        that never opened. A Wayland window can only be handed the focus with
+        an activation token, which PySide cannot ask for, so the launcher
+        minimizes itself instead, and comes back when the sign-in is over.
+        Only when it is the active window: then the sign-in was not given
+        the focus. A single-window session shows one window anyway.
+        """
+        # The saved state may be Qt.WindowNoState, which is falsy.
+        if not _alive(self) or "signin_stepped_aside" in self.ui_state:
+            return
+        if (not self.isActiveWindow() or self.isMinimized()
+                or single_window_session()):
+            return
+        self.ui_state["signin_stepped_aside"] = self.windowState()
+        self.showMinimized()
+
+    def _back_from_sign_in(self):
+        """Undo :meth:`_step_aside_for_sign_in` once the sign-in is over."""
+        state = self.ui_state.pop("signin_stepped_aside", None)
+        if state is None or not _alive(self):
+            return
+        self.setWindowState(state & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def _on_auth_failed(self, message: str = ""):
         # Reached via AuthBridge.failed: the window was closed or Microsoft
         # refused. Without this the button stayed on "Loading…", which
         # ignores clicks, until the launcher was restarted.
         if not _alive(self):
             return
+        self._back_from_sign_in()
         self.ui_state.pop("play_after_signin", None)
         self._refresh_account_row("in" if msa_signed_in() else "out")
         self.set_status(tr("Microsoft sign-in failed."), self.theme.red)
@@ -6156,6 +6229,7 @@ class MainWindow(QMainWindow):
         # Reached via AuthBridge.online, already queued onto the UI thread.
         if not _alive(self):
             return
+        self._back_from_sign_in()
         # Read before closing the dialog below: closing it runs the same
         # teardown a cancel does, which withdraws a pending PLAY.
         resume = bool(self.ui_state.pop("play_after_signin", False))
@@ -6375,6 +6449,16 @@ class MainWindow(QMainWindow):
         if ver is None:
             self.warn_box("No version selected", "Pick a Minecraft version first.")
             return
+        installing = self._installations_page
+        if installing is not None and getattr(installing, "_installing", False):
+            # The download holds this profile's files until it is done, so
+            # the launch could only fail -- and used to fail saying "other
+            # games" were running (#412).
+            self.warn_box(
+                "Installation in progress",
+                "A Minecraft build is being installed on the Installations "
+                "page. Wait for it to finish, or cancel it, then click PLAY.")
+            return
         if self.ui_state.get("store_login_active"):
             # The download needs the account that sign-in is for, so starting
             # it now buys one certain failure: setup gets as far as the
@@ -6393,6 +6477,7 @@ class MainWindow(QMainWindow):
         self.set_status("Preparing…")
         self._show_bar_busy()
 
+        self._launched_edition = (ver.get("edition") or {})
         w = LaunchWorker(ver, editor=editor, hidden=hidden)
         w.progress.connect(self.set_progress)
         w.done.connect(self._play_finished)
@@ -6504,18 +6589,22 @@ class MainWindow(QMainWindow):
             desktop_notify(message[:400], tr("Minecraft not owned on this account"))
             QApplication.instance().quit()
             return
-        self._store_not_owned = True
+        edition = getattr(self, "_launched_edition", None) or {}
+        game = edition.get("name") or "Minecraft"
+        self._mark_not_owned(edition.get("id") or self._checked_edition_id())
         self.end_progress()
         self._set_busy(False)
         self._refresh_accounts()
-        self.set_status(tr("Minecraft is not owned on this account."), self.theme.gold)
+        self._not_owned_status = tr("{game} is not owned on this account.").format(game=game)
+        self.set_status(self._not_owned_status, self.theme.gold)
 
         box = self._box(
             QMessageBox.Warning,
-            tr("Minecraft not owned on this account"),
-            tr("Your current Microsoft account does not own Minecraft for Windows.\n\n"
+            tr("{game} not owned on this account").format(game=game),
+            tr("Your current Microsoft account does not own {game}.\n\n"
                "You can keep playing with your current Xbox Live account and sign in "
-               "with another Microsoft account that owns Minecraft to download and verify the game."),
+               "with another Microsoft account that owns {game} to download and "
+               "verify the game.").format(game=game),
         )
         box.addButton(tr("Close"), QMessageBox.RejectRole)
         other_btn = box.addButton(tr("Use another account"), QMessageBox.AcceptRole)

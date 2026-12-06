@@ -221,16 +221,53 @@ def shared_assets_lock(operation, exclusive):
         os.close(fd)
 
 
-def shared_assets_busy():
-    """Whether a game or an installation holds the shared files right now.
+def shared_assets_holder():
+    """Who holds the shared files right now: None, "games" or "update".
 
-    A probe, not a lock: it takes the exclusive lock and lets go of it at
-    once. A launch that skips setup on its answer still goes through
+    "games" is one or more games sharing them, which a game of an installed
+    build can start beside. "update" is a hold nobody can share: an
+    installation, an update or a repair, or a game still writing what it
+    needs before it lets others in.
+
+    A probe, not a lock: it takes each lock and lets go of it at once. A
+    launch that skips setup on its answer still goes through
     :func:`launch_lock`, which settles any race with the real locks.
     """
     try:
         path = GAMES.resolve(strict=False).parent / ".shared-assets.lock"
         fd = os.open(path, os.O_RDWR)
+    except OSError:
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return None
+        except BlockingIOError:
+            pass
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return "games"
+        except BlockingIOError:
+            return "update"
+    finally:
+        os.close(fd)
+
+
+def shared_assets_busy():
+    """Whether a game or an installation holds the shared files right now."""
+    return shared_assets_holder() is not None
+
+
+def profile_busy():
+    """Whether this profile is installing, repairing or playing right now.
+
+    The same probe on the profile's own lock (:func:`prefix_operation_lock`).
+    An installation started from the Installations page holds it for the
+    whole download, and a PLAY in the meantime used to be told that "other
+    games" were running when there were none (#412).
+    """
+    try:
+        fd = os.open(DATA / ".launch.lock", os.O_RDWR)
     except OSError:
         return False
     try:
