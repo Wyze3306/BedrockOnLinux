@@ -203,17 +203,20 @@ bedrock-on-linux</code></pre>
           <div class="picker-pane" id="pane-flat">
             <div class="pick-head">
               <div>
-                <h3>The Flatpak</h3>
-                <p>For atomic systems where you cannot just install a package.</p>
+                <h3>The Flatpak, from FlatPark <span class="tag">Updates with your apps</span></h3>
+                <p>For atomic systems where you cannot just install a package. FlatPark installs the official release, and <code>flatpak update</code> keeps it current.</p>
               </div>
-              <a class="btn btn-primary" data-asset="flatpak" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-                Download Flatpak <span class="btn-size"></span>
+              <a class="btn btn-primary" href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+                Open on FlatPark
               </a>
             </div>
             <p class="cmd-label">Then, in a terminal</p>
+            <pre><code>flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
+            <p class="cmd-label">Or the .flatpak file from the release</p>
             <pre><code>flatpak install --user ./<span data-file="flatpak">BedrockOnLinux-*-x86_64.flatpak</span></code></pre>
-            <p>Sandboxed, so it cannot write desktop shortcuts. The Store sign-in also needs WebKitGTK, which this runtime does not ship yet, so on Bazzite the AppImage is the smoother ride today.</p>
+            <p><a data-asset="flatpak" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download the .flatpak file</a>. To switch to FlatPark later, remove it first with <code>flatpak uninstall --user io.github.wyze3306.BedrockOnLinux</code>: your worlds and settings stay. Either way it is sandboxed, so shortcuts go to your app menu, not the desktop.</p>
           </div>
 
         </div>
@@ -296,7 +299,7 @@ bedrock-on-linux</code></pre>
         </details>
         <details>
           <summary>Which Linux distributions work?</summary>
-          <p>Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems.</p>
+          <p>Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark.</p>
         </details>
         <details>
           <summary>Do Realms, servers and Xbox friends work?</summary>
@@ -386,7 +389,7 @@ bedrock-on-linux</code></pre>
   "mainEntity": [
     { "@type": "Question", "name": "Do I need to own Minecraft?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The game is downloaded from the Microsoft Store under your own account's licence, so that account has to own Minecraft Bedrock Edition. You can also point the launcher at a copy you already have." } },
     { "@type": "Question", "name": "Is this piracy? Does it ship Minecraft files?", "acceptedAnswer": { "@type": "Answer", "text": "No. BedrockOnLinux ships no Minecraft files and redistributes none by proxy either. It is a compatibility launcher: it fetches the real package from Microsoft's CDN with your licence, then runs it on Wine." } },
-    { "@type": "Question", "name": "Which Linux distributions work?", "acceptedAnswer": { "@type": "Answer", "text": "Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems." } },
+    { "@type": "Question", "name": "Which Linux distributions work?", "acceptedAnswer": { "@type": "Answer", "text": "Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark." } },
     { "@type": "Question", "name": "Do Realms, servers and Xbox friends work?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Sign-in, friends, invitations, joining a friend's world, public servers and Realms all run on a real Microsoft identity, implemented natively in the engine rather than on a proxy or a relay." } },
     { "@type": "Question", "name": "Where does my Microsoft password go?", "acceptedAnswer": { "@type": "Answer", "text": "Not through the launcher. Xbox sign-in uses Microsoft's device-code page in your browser, and the Store sign-in opens Microsoft's own page in a webview. Only the resulting tokens are stored, in the launcher's private data folder." } }
   ]
