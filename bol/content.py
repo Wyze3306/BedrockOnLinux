@@ -5,9 +5,9 @@ import json
 import os
 import re
 import shutil
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
+from . import ziparchive
 from .log import die, ok, warn
 from .perfcheck import find_options_file
 from .prefix import _mc_running, active_prefix
@@ -191,13 +191,25 @@ def _install_pack_tree(pack_root: Path, prefix, fallback_name: str):
 
 
 def _extract(archive, dest: Path):
-    """Unpack a zip into ``dest``, refusing entries that would leave it."""
-    with zipfile.ZipFile(archive) as z:
-        for m in z.infolist():
-            p = PurePosixPath(m.filename)
-            if p.is_absolute() or ".." in p.parts:
-                raise ValueError(f"unsafe path in zip archive: {m.filename}")
-        z.extractall(dest)
+    """Unpack a zip into ``dest``, refusing entries that would leave it.
+
+    Archives Python's zipfile refuses although nothing is missing from them
+    (a file list away from where the end record says) are read by
+    bol.ziparchive; one using a compression only 7-Zip knows goes to the
+    system's tool. Anything else that cannot be unpacked stops the import
+    with what is wrong with it.
+    """
+    try:
+        note = ziparchive.unpack(archive, dest)
+    except ziparchive.ZipProblem as problem:
+        if problem.kind == "unsupported":
+            shutil.rmtree(dest, ignore_errors=True)
+            dest.mkdir(parents=True)
+            if _extract_with_tool(Path(archive), "zip", dest):
+                return
+        die(str(problem))
+    if note:
+        warn(note)
 
 
 def _hoist_single_folder(dest: Path, marker: str):
@@ -235,7 +247,7 @@ def _expand_nested(root: Path, depth=3):
     for _ in range(depth):
         nested = [f for f in root.rglob("*") if f.is_file()
                   and f.suffix.lower() in _NESTED_PACKS
-                  and zipfile.is_zipfile(f)]
+                  and ziparchive.looks_like_zip(f)]
         if not nested:
             break
         for archive in nested:
@@ -245,7 +257,7 @@ def _expand_nested(root: Path, depth=3):
             archive.unlink()
     worlds = sorted(f for f in root.rglob("*") if f.is_file()
                     and f.suffix.lower() in _NESTED_WORLDS
-                    and zipfile.is_zipfile(f))
+                    and ziparchive.looks_like_zip(f))
     return worlds
 
 
@@ -269,10 +281,6 @@ def _sniff(src: Path):
     if size == 0:
         return "empty", (f"{src.name} is empty: its download did not "
                          "finish. Download it again.")
-    if head.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
-        return "damaged-zip", (
-            f"{src.name} is cut short: its download stopped before the end, "
-            "or the file was damaged on the way. Download it again.")
     for magic, kind in _ARCHIVE_KINDS:
         if head.startswith(magic):
             return kind, None
@@ -298,29 +306,6 @@ def _sniff(src: Path):
         "holds (or its folder).")
 
 
-def _repair_zip(src: Path, work: Path):
-    """A readable copy of a zip with something stuck after its end, or None.
-
-    Python only looks for a zip's directory in the last 64 KiB, so a zip a
-    download tool padded or appended to reads as "not a zip" although every
-    byte of it is there.
-    """
-    import mmap  # noqa: PLC0415
-    try:
-        with open(src, "rb") as stream, \
-                mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            end = data.rfind(b"PK\x05\x06")
-            if end < 0 or end + 22 > len(data):
-                return None
-            comment = int.from_bytes(data[end + 20:end + 22], "little")
-            fixed = work / ("repaired" + src.suffix.lower())
-            with open(fixed, "wb") as out:
-                out.write(data[:min(len(data), end + 22 + comment)])
-    except (OSError, ValueError):
-        return None
-    return fixed if zipfile.is_zipfile(fixed) else None
-
-
 def _extract_with_tool(src: Path, kind: str, dest: Path):
     """Unpack a RAR/7-Zip/tar archive with whatever the system has.
 
@@ -329,7 +314,7 @@ def _extract_with_tool(src: Path, kind: str, dest: Path):
     """
     import subprocess  # noqa: PLC0415
     tools = [("bsdtar", ["-xf", str(src), "-C", str(dest)])]
-    if kind in ("RAR", "7-Zip"):
+    if kind in ("RAR", "7-Zip", "zip"):
         for name in ("7z", "7zz", "7za"):
             tools.append((name, ["x", "-y", f"-o{dest}", str(src)]))
     if kind == "RAR":
@@ -498,19 +483,12 @@ def import_content(src, prefix=None, destinations=None):
         tmp = work / "content"
         if src.is_dir():
             shutil.copytree(src, tmp, symlinks=False)
-        elif zipfile.is_zipfile(src):
+        elif ziparchive.looks_like_zip(src):
             tmp.mkdir()
             _extract(src, tmp)
         else:
             kind, problem = _sniff(src)
-            repaired = _repair_zip(src, work) if kind == "damaged-zip" \
-                else None
-            if repaired is not None:
-                warn(f"{src.name} had extra data after its end; imported "
-                     "what the archive holds.")
-                tmp.mkdir()
-                _extract(repaired, tmp)
-            elif problem is None:
+            if problem is None:
                 tmp.mkdir()
                 if not _extract_with_tool(src, kind, tmp):
                     die(f"{src.name} is a {kind} archive, not a Minecraft "

@@ -318,7 +318,9 @@ def test_a_download_cut_short_is_named_for_what_it_is(tmp_path):
     prefix = tmp_path / "prefix"
     whole = _world_zip(tmp_path / "whole.mcworld").read_bytes()
     cut = tmp_path / "cut.mcworld"
-    cut.write_bytes(whole[:len(whole) // 2])
+    # Inside the last file: cut inside the list that follows the files, a
+    # world would still be whole, and is imported (tests/test_ziparchive.py).
+    cut.write_bytes(whole[:whole.index(b"PK\x01\x02") - 3])
     empty = tmp_path / "empty.mcpack"
     empty.write_bytes(b"")
 

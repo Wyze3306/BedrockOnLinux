@@ -42,6 +42,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from . import ziparchive
 from .config import APP, CACHE, DATA, VERSION
 from .log import BolError
 
@@ -486,7 +487,7 @@ def download(file, progress=None, cancelled=None):
         except (urllib.error.URLError, TimeoutError) as exc:
             raise CatalogError("The download stopped: the connection "
                                "dropped.") from exc
-        if not zipfile.is_zipfile(staged):
+        if not ziparchive.looks_like_zip(staged):
             raise CatalogError(f"{file.get('name')} is not a Minecraft "
                                "content file.")
         os.replace(staged, target)
@@ -509,8 +510,13 @@ def _content_suffix(path: Path):
     suffix = path.suffix.lower()
     if suffix != ".zip":
         return suffix
-    with zipfile.ZipFile(path) as archive:
-        names = [PurePosixPath(n) for n in archive.namelist()]
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = [PurePosixPath(n) for n in archive.namelist()]
+    except (zipfile.BadZipFile, OSError):
+        # An archive only bol.ziparchive reads: import_content sorts out
+        # what a plain .zip holds by itself.
+        return suffix
     if any(n.name == "level.dat" and len(n.parts) <= 2 for n in names):
         return ".mcworld"
     if any(n.name == "manifest.json" or n.suffix.lower() in (

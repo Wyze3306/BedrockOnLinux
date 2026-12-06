@@ -1,0 +1,301 @@
+"""Zip archives Python's zipfile refuses although nothing is missing.
+
+The shapes below are what pack tools and phone apps write: an end record
+whose size, offset or disk fields are wrong, a record between the file list
+and the end record, a file list that is gone. The game and 7-Zip open them;
+the launcher called them "cut short". A file that really stops early must
+still be refused, and say where it stops.
+"""
+# SPDX-License-Identifier: MIT
+
+import io
+import json
+import struct
+import zipfile
+
+import pytest
+
+from bol import content, ziparchive
+from bol.log import BolError
+
+WORLD = "LE FISH ON CRACK MAY RETURN (24).mcworld"
+PACK = "Minko`s Custom Red Diamonds And Stuff Pack V3.8.6.mcpack"
+
+_END = struct.Struct("<4s4H2LH")
+
+
+def _world_bytes(compression=zipfile.ZIP_DEFLATED):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression) as package:
+        package.writestr("level.dat", b"\x0a\x00\x00\x00" + bytes(300))
+        package.writestr("levelname.txt", "Le Fish ☃")
+        package.writestr("db/CURRENT", "MANIFEST-000001\n")
+        package.writestr("db/000005.ldb", bytes(range(256)) * 400)
+    return buffer.getvalue()
+
+
+def _pack_bytes():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
+        package.writestr("manifest.json", json.dumps({
+            "format_version": 2,
+            "header": {"name": "Minko`s Red Diamonds", "description": "x",
+                       "uuid": "11111111-2222-3333-4444-555555555555",
+                       "version": [3, 8, 6], "min_engine_version": [1, 21, 0]},
+            "modules": [{"type": "resources",
+                         "uuid": "66666666-7777-8888-9999-000000000000",
+                         "version": [3, 8, 6]}],
+        }))
+        package.writestr("textures/items/diamond.png", b"\x89PNG" + bytes(64))
+        package.writestr("textures/items/diamond_sword.png",
+                         b"\x89PNG" + bytes(96))
+    return buffer.getvalue()
+
+
+def _streamed_bytes():
+    """A zip written to a pipe: sizes follow each member's data."""
+    class Pipe(io.RawIOBase):
+        def __init__(self):
+            self.data = bytearray()
+
+        def writable(self):
+            return True
+
+        def write(self, chunk):
+            self.data += chunk
+            return len(chunk)
+
+    pipe = Pipe()
+    with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED) as package:
+        for name, data in (("level.dat", bytes(300)),
+                           ("levelname.txt", b"Streamed"),
+                           ("db/CURRENT", b"MANIFEST-000001\n")):
+            with package.open(name, "w") as member:
+                member.write(data)
+    return bytes(pipe.data)
+
+
+def _end_at(data):
+    return data.rindex(b"PK\x05\x06")
+
+
+def _edit_end(data, **fields):
+    """Rewrite fields of the end record: disk, disk_cd, size, offset."""
+    at = _end_at(data)
+    (sig, disk, disk_cd, here, total, size, offset,
+     comment) = _END.unpack_from(data, at)
+    values = dict(disk=disk, disk_cd=disk_cd, size=size, offset=offset)
+    values.update(fields)
+    record = _END.pack(sig, values["disk"], values["disk_cd"], here, total,
+                       values["size"], values["offset"], comment)
+    return data[:at] + record + data[at + _END.size:]
+
+
+def _python_misreads(path, members=4):
+    """zipfile refuses the archive, or lists fewer members than it holds
+    (a list size and offset of zero read as an empty archive)."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            archive.testzip()
+            return len(archive.infolist()) != members
+    except zipfile.BadZipFile:
+        return True
+
+
+def _odd_shapes():
+    world = _world_bytes()
+    at = _end_at(world)
+    directory = world.index(b"PK\x01\x02")
+    return {
+        # A record between the file list and the end record (a signature
+        # block, a tool's own data): the list is no longer straight before
+        # the end record, where zipfile looks for it.
+        "record before the end": world[:at] + b"PK\x05\x05\x08\x00"
+        + b"SIGNED!!" + world[at:],
+        # The size of the file list is counted wrong.
+        "wrong list size": _edit_end(world, size=at - directory + 40),
+        # Size and offset both left at zero by the writer.
+        "no list position": _edit_end(world, size=0, offset=0),
+        # The end record is gone: the download lost its last 22 bytes,
+        # which hold nothing but where the file list is.
+        "no end record": world[:at],
+    }
+
+
+# -------------------------------------------------------- the reader itself
+
+@pytest.mark.parametrize("shape", sorted(_odd_shapes()))
+def test_an_archive_zipfile_refuses_is_read_whole(tmp_path, shape):
+    archive = tmp_path / WORLD
+    archive.write_bytes(_odd_shapes()[shape])
+    assert _python_misreads(archive)
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    note = ziparchive.unpack(archive, dest)
+
+    assert note and "all 4 files in it were read and checked" in note
+    assert (dest / "levelname.txt").read_text() == "Le Fish ☃"
+    assert (dest / "db" / "000005.ldb").read_bytes() == \
+        bytes(range(256)) * 400
+
+
+def test_a_streamed_archive_without_its_file_list_is_read(tmp_path):
+    """Sizes after each member's data, and the list itself cut off: every
+    file is still there, as the list only ever follows the last one."""
+    streamed = _streamed_bytes()
+    archive = tmp_path / "s.mcworld"
+    archive.write_bytes(streamed[:streamed.index(b"PK\x01\x02") + 30])
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    assert ziparchive.unpack(archive, dest)
+    assert (dest / "levelname.txt").read_bytes() == b"Streamed"
+    assert (dest / "db" / "CURRENT").read_bytes() == b"MANIFEST-000001\n"
+
+
+def test_stored_and_zip64_members_are_read(tmp_path):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as package:
+        package.writestr("level.dat", bytes(50))
+        with package.open("db/CURRENT", "w", force_zip64=True) as member:
+            member.write(b"MANIFEST-000002\n")
+    data = buffer.getvalue()
+    # Cut inside the file list, so the members are found by their headers,
+    # where the zip64 sizes are.
+    archive = tmp_path / "w.mcworld"
+    archive.write_bytes(data[:data.index(b"PK\x01\x02") + 10])
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    assert ziparchive.unpack(archive, dest)
+    assert (dest / "level.dat").read_bytes() == bytes(50)
+    assert (dest / "db" / "CURRENT").read_bytes() == b"MANIFEST-000002\n"
+
+
+@pytest.mark.parametrize("keep", [0.3, 0.6, 0.85])
+def test_a_file_that_stops_early_is_refused_with_where(tmp_path, keep):
+    world = _world_bytes(zipfile.ZIP_STORED)
+    archive = tmp_path / WORLD
+    archive.write_bytes(world[:int(len(world) * keep)])
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ziparchive.ZipProblem) as caught:
+        ziparchive.unpack(archive, dest)
+
+    assert caught.value.kind == "truncated"
+    assert f"{WORLD} is cut short: it ends partway through “db/000005.ldb”" \
+        in str(caught.value)
+
+
+def test_a_file_cut_between_two_members_is_refused(tmp_path):
+    world = _world_bytes()
+    second = world.index(b"PK\x03\x04", 1)
+    archive = tmp_path / "w.mcworld"
+    archive.write_bytes(world[:second])
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ziparchive.ZipProblem, match="cut short: it ends "
+                       "after file 1 in it, before the list of its files"):
+        ziparchive.unpack(archive, dest)
+
+
+def test_a_damaged_member_is_named_not_called_cut_short(tmp_path):
+    world = bytearray(_world_bytes(zipfile.ZIP_STORED))
+    at = world.index(b"MANIFEST-000001")
+    world[at] ^= 0xFF
+    archive = tmp_path / "w.mcworld"
+    archive.write_bytes(bytes(world))
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ziparchive.ZipProblem) as caught:
+        ziparchive.unpack(archive, dest)
+
+    assert caught.value.kind == "damaged"
+    assert "“db/CURRENT” (file 3 in it) does not match its checksum" in \
+        str(caught.value)
+
+
+def test_a_locked_archive_says_so(tmp_path):
+    world = bytearray(_edit_end(_world_bytes(), size=0, offset=0))
+    for at in range(len(world) - 4):
+        if world[at:at + 4] in (b"PK\x03\x04", b"PK\x01\x02"):
+            flags = 6 if world[at + 2] == 3 else 8
+            world[at + flags] |= 1
+    archive = tmp_path / "w.mcworld"
+    archive.write_bytes(bytes(world))
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    with pytest.raises(ziparchive.ZipProblem, match="password"):
+        ziparchive.unpack(archive, dest)
+
+
+def test_an_entry_leaving_the_folder_is_refused_on_both_paths(tmp_path):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        package.writestr("../evil.txt", "x")
+    good = tmp_path / "good.zip"
+    good.write_bytes(buffer.getvalue())
+    odd = tmp_path / "odd.zip"
+    odd.write_bytes(_edit_end(buffer.getvalue(), size=0, offset=0))
+    dest = tmp_path / "out"
+    dest.mkdir()
+
+    for archive in (good, odd):
+        with pytest.raises(ValueError, match="unsafe path"):
+            ziparchive.unpack(archive, dest)
+    assert not (tmp_path / "evil.txt").exists()
+
+
+# ------------------------------------------------------- through the import
+
+def test_the_reported_world_and_pack_import_without_is_zipfile(
+        tmp_path, monkeypatch):
+    """Python 3.14 made is_zipfile refuse an end record whose disk fields
+    disagree: what the screenshots show. The import no longer asks it."""
+    prefix = tmp_path / "prefix"
+    world = tmp_path / WORLD
+    world.write_bytes(_edit_end(_world_bytes(), disk=0, disk_cd=1))
+    pack = tmp_path / PACK
+    pack.write_bytes(_pack_bytes())
+    monkeypatch.setattr(zipfile, "is_zipfile", lambda _path: False)
+
+    assert content.import_content(world, prefix=prefix) == \
+        ["world: LE FISH ON CRACK MAY RETURN (24)"]
+    assert content.import_content(pack, prefix=prefix) == \
+        ["resource pack: Minko_s Red Diamonds"]
+
+
+@pytest.mark.parametrize("shape", sorted(_odd_shapes()))
+def test_an_odd_world_imports(tmp_path, shape):
+    prefix = tmp_path / "prefix"
+    world = tmp_path / WORLD
+    world.write_bytes(_odd_shapes()[shape])
+
+    assert content.import_content(world, prefix=prefix) == \
+        ["world: LE FISH ON CRACK MAY RETURN (24)"]
+
+
+def test_an_odd_pack_inside_an_addon_imports(tmp_path):
+    prefix = tmp_path / "prefix"
+    addon = tmp_path / "Minko.mcaddon"
+    with zipfile.ZipFile(addon, "w") as package:
+        package.writestr(PACK, _edit_end(_pack_bytes(), size=0, offset=0))
+
+    assert content.import_content(addon, prefix=prefix) == \
+        ["resource pack: Minko_s Red Diamonds"]
+
+
+def test_a_truncated_world_is_still_refused_with_the_reason(tmp_path):
+    prefix = tmp_path / "prefix"
+    whole = _world_bytes(zipfile.ZIP_STORED)
+    cut = tmp_path / WORLD
+    cut.write_bytes(whole[:len(whole) // 2])
+
+    with pytest.raises(BolError, match="cut short: it ends partway through "
+                       "“db/000005.ldb”, file 4 in it"):
+        content.import_content(cut, prefix=prefix)
