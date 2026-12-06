@@ -4217,7 +4217,7 @@ class MainWindow(QMainWindow):
 
         dock = self._build_dock()
         self.play_btn = McPlayButton(tr("PLAY"), self.do_play, self.theme,
-                                     w=240, h=52)
+                                     w=248, h=54)
 
         class _HeroPlayComposite(QWidget):
             def __init__(self, hero_w, dock_w, play_w):

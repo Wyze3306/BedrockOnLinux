@@ -66,6 +66,37 @@ def mc_font(base: QFont, pixel_size: int, bold: bool = False) -> QFont:
     return f
 
 
+_MC_TEN_FAMILY: Optional[str] = None
+
+
+def load_minecraft_ten_font() -> str:
+    """Register the game's own Minecraft Ten font and return its family.
+
+    Minecraft Ten is the face the official launcher writes PLAY in. It is
+    Mojang's and is not shipped here: every installed build carries it in
+    its Ore UI bundle, so the first one found is used. Empty when no game is
+    installed yet; callers fall back to :func:`mc_font`.
+    """
+    global _MC_TEN_FAMILY
+    if _MC_TEN_FAMILY is not None:
+        return _MC_TEN_FAMILY
+    family = ""
+    try:
+        from .config import GAMES
+        fonts = sorted(GAMES.glob(
+            "*/*/data/gui/dist/hbui/fonts/Minecraft-Ten-*.otf"), reverse=True)
+    except OSError:
+        fonts = []
+    for path in fonts:
+        fid = QFontDatabase.addApplicationFont(str(path))
+        fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+        if fams:
+            family = fams[0]
+            break
+    _MC_TEN_FAMILY = family
+    return _MC_TEN_FAMILY
+
+
 def ui_font(base: QFont, pixel_size: int, bold: bool = False,
             weight: Optional[QFont.Weight] = None) -> QFont:
     """Crisp sans-serif UI font matching official launcher typography."""
@@ -1480,28 +1511,45 @@ class OreTabWidget(QTabWidget):
         self.setTabBar(OreTabBar(self))
 
 
-def _custom_play_palette(face: QColor) -> tuple:
-    """Derive a Play-button bevel palette from a user-picked accent, matching
-    the handcrafted ``_PLAY_PALETTES`` layout."""
+def _play_palette(face: QColor) -> tuple:
+    """Derive the PLAY button's colours from one face colour, in the
+    proportions of the official launcher's green button (``_PLAY_RELEASE``):
+    (top highlight, face top, face bottom, side, bottom lip, text shadow)."""
+    h, s, v, _a = face.getHsvF()
+    h = max(h, 0.0)
+
+    def hsv(hue, sat, val):
+        return QColor.fromHsvF(hue % 1.0, max(0.0, min(1.0, sat)),
+                               max(0.0, min(1.0, val)))
+
+    # Release green is h=0.39: its highlight leans 0.05 towards yellow.
+    hi_hue = h - 0.05 if 0.2 < h < 0.5 else h
     return (
-        face.name(), face.lighter(118).name(),
-        face.lighter(165).name(), face.lighter(190).name(),
-        face.lighter(140).name(), face.lighter(155).name(),
-        face.darker(140).name(), face.darker(125).name(),
-        face.darker(185).name(), face.darker(160).name(),
-        face.darker(230).name(),
+        hsv(hi_hue, s * 0.89, v * 1.46),
+        hsv(h, s, v * 1.03),
+        hsv(h, s, v * 0.95),
+        hsv(h, s, v * 0.78),
+        hsv(h, s, v * 0.54),
+        hsv(h, s, v * 0.54),
     )
 
 
-class McPlayButton(_HoverAnimMixin, QPushButton):
-    """Official Minecraft Launcher pixel-notched PLAY / KILL button.
+# Measured on the official Minecraft Launcher's PLAY button.
+_PLAY_RELEASE = ("#3acd46", "#1d9049", "#198443", "#1a6d3e", "#104c2b", "#0c4c2f")
 
-    Features the signature 3px stepped pixel-notched silhouette, matte Ore
-    green face with 4-sided 3D bevel, black outer outline at rest transitioning
-    smoothly to crisp white on hover, and bundled Minecraft Default pixel text.
+
+class McPlayButton(_HoverAnimMixin, QPushButton):
+    """The official Minecraft Launcher's PLAY / KILL button.
+
+    Drawn to the launcher's pixels: a 2 px black outline whose sides step
+    out 4 px below the top edge and above the bottom one, a bright 3 px top
+    highlight, a face that darkens slightly downwards, darker side faces, a
+    3 px dark lip along the bottom, and white Minecraft Ten text with a solid
+    shadow 2 px below. Hovered or focused, the outline turns white; pressed,
+    the face sinks onto its lip.
     """
 
-    def __init__(self, text: str, cmd, theme, w: int = 248, h: int = 58, tip: str = ""):
+    def __init__(self, text: str, cmd, theme, w: int = 248, h: int = 54, tip: str = ""):
         super().__init__(text)
         self._theme = theme
         if cmd:
@@ -1510,6 +1558,8 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setStyleSheet("background: transparent; border: none;")
+        if tip:
+            self.setToolTip(tip)
         self._nav_no_ring = True
         self._init_hover_anim(140)
 
@@ -1517,148 +1567,103 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         self._theme = theme
         self.update()
 
-    # Handcrafted Ore-UI 3D oblique bevel palettes per edition:
-    # (face, face_hov, hi_top, hi_top_hov, hi_left, hi_left_hov,
-    #  sh_right, sh_right_hov, lo_bot, lo_bot_hov, text_shadow)
-    _PLAY_PALETTES = {
-        "release": (
-            "#3c8527", "#4ca832", "#63c944", "#82e660", "#50ad36", "#64c746",
-            "#2c6b1c", "#398425", "#1d4d11", "#266117", "#15380c",
-        ),
-        "preview": (
-            "#c98e1e", "#de9f28", "#f5c654", "#ffd970", "#e0ab36", "#f2be49",
-            "#9e6d12", "#b57e16", "#734c09", "#8a5c0c", "#4a3004",
-        ),
-        "dungeons": (
-            "#cf6815", "#e67c22", "#f7a048", "#ffb866", "#e38229", "#f5943b",
-            "#a34c0b", "#ba5a11", "#753205", "#8c3d08", "#4a1d02",
-        ),
-        "dungeons2": (
-            "#5a4fd6", "#6c61ea", "#9389ff", "#aba3ff", "#7166e6", "#8379f5",
-            "#4238a8", "#4c42bd", "#2d2678", "#362e8f", "#1a1647",
-        ),
-        "legends": (
-            "#178fb8", "#24a8d4", "#54d2f5", "#78e0fc", "#33b0d9", "#4ac4eb",
-            "#106d8f", "#1782a8", "#0a4c66", "#0e5e7d", "#063042",
-        ),
-        "education": (
-            "#316ac7", "#427ee0", "#6da3fa", "#8cb8ff", "#4d86e0", "#6198f0",
-            "#234f99", "#2e61b5", "#17376e", "#1f478a", "#0d2247",
-        ),
-        "uwp": (
-            "#5b728c", "#6e87a3", "#92abc7", "#acc4de", "#748da8", "#88a1bd",
-            "#44576e", "#536982", "#2f3e4f", "#3b4d61", "#1e2833",
-        ),
+    # Face colour of each edition's button; release uses _PLAY_RELEASE.
+    _EDITION_FACES = {
+        "preview": "#c98e1e",
+        "dungeons": "#cf6815",
+        "dungeons2": "#5a4fd6",
+        "legends": "#178fb8",
+        "education": "#316ac7",
+        "uwp": "#5b728c",
     }
+    _KILL_FACE = "#c2352b"
+    _DISABLED_FACE = "#4a4a4a"
+
+    def _palette(self) -> tuple:
+        if not self.isEnabled():
+            return _play_palette(QColor(self._DISABLED_FACE))
+        if self.objectName() == "Kill" or "KILL" in self.text().upper():
+            return _play_palette(QColor(self._KILL_FACE))
+        custom = getattr(self._theme, "custom_accent", None)
+        if custom and QColor(custom).isValid():
+            return _play_palette(QColor(custom))
+        ed = getattr(self._theme, "edition", None)
+        if not ed:
+            ed = "preview" if getattr(self._theme, "beta", False) else "release"
+        face = self._EDITION_FACES.get(str(ed).lower())
+        if face is None:
+            return tuple(QColor(c) for c in _PLAY_RELEASE)
+        return _play_palette(QColor(face))
 
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, False)
-
-        is_kill = self.objectName() == "Kill" or "KILL" in self.text().upper()
-        ht = self._hover_t if self.isEnabled() else 0.0
-        down = self.isDown() and self.isEnabled()
-
-        if not self.isEnabled():
-            face = QColor("#4a4a4a")
-            hi_top = QColor("#666666")
-            hi_left = QColor("#575757")
-            sh_right = QColor("#363636")
-            lo_bot = QColor("#2a2a2a")
-            text_shadow = QColor("#222222")
-        elif is_kill:
-            face = _lerp_color(QColor("#c2352b"), QColor("#d9493e"), ht)
-            hi_top = _lerp_color(QColor("#e55c52"), QColor("#f77970"), ht)
-            hi_left = _lerp_color(QColor("#d4463c"), QColor("#e86056"), ht)
-            sh_right = _lerp_color(QColor("#99241c"), QColor("#b32e24"), ht)
-            lo_bot = _lerp_color(QColor("#781b15"), QColor("#8f221b"), ht)
-            text_shadow = QColor("#470e0a")
-        else:
-            custom = getattr(self._theme, "custom_accent", None)
-            if custom and QColor(custom).isValid():
-                pal = _custom_play_palette(QColor(custom))
-            else:
-                ed = getattr(self._theme, "edition", None)
-                if not ed:
-                    ed = "preview" if getattr(self._theme, "beta", False) else "release"
-                pal = self._PLAY_PALETTES.get(str(ed).lower(), self._PLAY_PALETTES["release"])
-            face = _lerp_color(QColor(pal[0]), QColor(pal[1]), ht)
-            hi_top = _lerp_color(QColor(pal[2]), QColor(pal[3]), ht)
-            hi_left = _lerp_color(QColor(pal[4]), QColor(pal[5]), ht)
-            sh_right = _lerp_color(QColor(pal[6]), QColor(pal[7]), ht)
-            lo_bot = _lerp_color(QColor(pal[8]), QColor(pal[9]), ht)
-            text_shadow = QColor(pal[10])
-
-        if down and self.isEnabled():
-            face = face.darker(110)
-
-        w, h = self.width(), self.height()
-        u = 3  # Pixel-notched corner & outline unit
-        press_shift = 2 if down else 0
-        y0 = press_shift
-        bh = h - y0
-
         p.setPen(Qt.NoPen)
 
-        # Stepped pixel-notched outer outline (black at rest -> crisp white on hover)
-        outline = _lerp_color(QColor("#0a0a0a"), QColor("#ffffff"), ht)
-        if not self.isEnabled():
-            outline = QColor("#181818")
+        ht = self._hover_t if self.isEnabled() else 0.0
+        down = self.isDown() and self.isEnabled()
+        hi, face_top, face_bot, side, lip, text_shadow = self._palette()
+        if ht > 0:
+            hi, face_top, face_bot, side, lip = (
+                _lerp_color(c, c.lighter(112), ht)
+                for c in (hi, face_top, face_bot, side, lip))
 
-        # Outer 4 stepped pixel bars (extreme 3x3 corners stay transparent)
+        w, h = self.width(), self.height()
+        o = 2            # outline thickness
+        step = 4         # how far the sides step out, and down from the top
+        lip_h = 3
+        sink = lip_h if down else 0   # pressed: the face sinks onto its lip
+
+        # Black silhouette: a full-height middle and full-width sides, so the
+        # corners come out stepped.
+        outline = _lerp_color(QColor("#000000"), QColor("#ffffff"), ht)
         p.setBrush(outline)
-        p.drawRect(u, y0, w - 2 * u, u)               # top bar
-        p.drawRect(u, h - u, w - 2 * u, u)            # bottom bar
-        p.drawRect(0, y0 + u, u, bh - 2 * u)          # left bar
-        p.drawRect(w - u, y0 + u, u, bh - 2 * u)      # right bar
+        p.drawRect(step, sink, w - 2 * step, h - sink)
+        p.drawRect(0, step + sink, w, h - 2 * step - sink)
 
-        # Subtle dark 1px hairline outside the white hover border for contrast on bright art
-        if ht > 0.15 and self.isEnabled():
-            halo = QColor(0, 0, 0, int(150 * ht))
-            p.setBrush(halo)
-            p.drawRect(u, y0, w - 2 * u, 1)
-            p.drawRect(u, h - 1, w - 2 * u, 1)
-            p.drawRect(0, y0 + u, 1, bh - 2 * u)
-            p.drawRect(w - 1, y0 + u, 1, bh - 2 * u)
+        # Side faces, inside the stepped-out parts.
+        p.setBrush(side)
+        p.drawRect(o, step + o + sink, w - 2 * o,
+                   max(0, h - 2 * (step + o) - sink))
 
-        # Interior bevelled green/red face
-        ix, iy = u, y0 + u
-        iw, ih = w - 2 * u, bh - 2 * u
-        bevel_top = 4
-        bevel_side = 3
-        bevel_bot = 2 if down else 5
+        # Middle: top highlight, shaded face, bottom lip.
+        ix, iw = step + o, w - 2 * (step + o)
+        top = o + sink
+        face_y = top + lip_h
+        bottom = h - o - (lip_h - sink)
+        p.setBrush(hi)
+        p.drawRect(ix, top, iw, lip_h)
+        grad = QLinearGradient(0, face_y, 0, bottom)
+        grad.setColorAt(0.0, face_top)
+        grad.setColorAt(1.0, face_bot)
+        p.setBrush(grad)
+        p.drawRect(ix, face_y, iw, max(0, bottom - face_y))
+        if lip_h - sink > 0:
+            p.setBrush(lip)
+            p.drawRect(ix, bottom, iw, lip_h - sink)
 
-        p.setBrush(face)
-        p.drawRect(ix, iy, iw, ih)
-
-        # Top & left highlights
-        p.setBrush(hi_top)
-        p.drawRect(ix, iy, iw, bevel_top)
-        p.setBrush(hi_left)
-        p.drawRect(ix, iy + bevel_top, bevel_side, max(0, ih - bevel_top - bevel_bot))
-
-        # Right & bottom 3D shadow bevels
-        p.setBrush(sh_right)
-        p.drawRect(ix + iw - bevel_side, iy + bevel_top, bevel_side,
-                   max(0, ih - bevel_top - bevel_bot))
-        p.setBrush(lo_bot)
-        p.drawRect(ix, iy + ih - bevel_bot, iw, bevel_bot)
-
-        # Crisp label + solid downward pixel shadow (Minecraft pixel TTF for ASCII, bold UI sans for CJK/Cyrillic)
+        # Label: Minecraft Ten from the game when there is one, the bundled
+        # pixel font otherwise; a bold UI sans for scripts neither covers.
         label = (self.text()
                  .replace("▶", "").replace("■", "").replace("⏹", "")
                  .strip() or self.text())
-        if label.isascii():
+        ten = load_minecraft_ten_font() if label.isascii() else ""
+        if ten:
+            f = QFont(ten)
+            f.setPixelSize(round(h * 0.44))
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 0.25)
+        elif label.isascii():
             f = mc_font(self.font(), 22, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
         else:
             f = ui_font(self.font(), 19, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 0.8)
+        f.setStyleStrategy(QFont.NoSubpixelAntialias)
         p.setFont(f)
 
-        text_rect = QRect(ix, iy + 1, iw, ih - bevel_bot)
+        text_rect = QRect(ix, top + 1, iw, bottom - top)
         p.setPen(text_shadow)
-        p.drawText(text_rect.translated(0, 3), Qt.AlignCenter, label)
+        p.drawText(text_rect.translated(0, 2), Qt.AlignCenter, label)
         p.setPen(QColor("#ffffff" if self.isEnabled() else "#a8a8a8"))
         p.drawText(text_rect, Qt.AlignCenter, label)
 
