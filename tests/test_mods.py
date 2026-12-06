@@ -545,13 +545,122 @@ def test_a_levilamina_left_from_another_minecraft_does_not_load(
     assert not (game / mods.LOADER_NAME).exists()
 
 
-def test_a_vcruntime140_1_that_is_not_ours_is_never_replaced(tmp_path):
+_RUNTIME_EXPORTS = ("__CxxFrameHandler4", "__NLG_Dispatch2", "__NLG_Return2")
+
+
+def _microsoft_runtime():
+    """vcruntime140_1.dll as Microsoft builds it: the runtime's exports and
+    a version resource naming the company and the file."""
+    return (_pe(_RUNTIME_EXPORTS)
+            + "CompanyName\0Microsoft Corporation\0".encode("utf-16le")
+            + "OriginalFilename\0vcruntime140_1.dll\0".encode("utf-16le"))
+
+
+def _wine_runtime():
+    image = bytearray(_pe(_RUNTIME_EXPORTS))
+    image[0x40:0x50] = b"Wine builtin DLL"
+    return bytes(image)
+
+
+def test_a_vcruntime140_1_nobody_knows_is_never_replaced(tmp_path):
     game = _game(tmp_path)
-    (game / mods.LOADER_NAME).write_bytes(b"MZ someone else's runtime")
-    with pytest.raises(mods.ModError, match="not the launcher's"):
+    foreign = _pe(["SomethingElse"])
+    (game / mods.LOADER_NAME).write_bytes(foreign)
+    with pytest.raises(mods.ModError, match="Move it out of that folder"):
         mods.install_loader(game)
     mods.remove_loader(game)
-    assert (game / mods.LOADER_NAME).exists()
+    assert (game / mods.LOADER_NAME).read_bytes() == foreign
+    assert not (game / (mods.LOADER_NAME + mods.BACKUP_SUFFIX)).exists()
+    # Not a DLL at all, or one that claims to be the runtime without its
+    # exports, is unknown too.
+    for blob in (b"not a dll", _pe(["f"]) + "Microsoft Corporation"
+                 "vcruntime140_1.dll".encode("utf-16le")):
+        (game / mods.LOADER_NAME).write_bytes(blob)
+        assert mods._loader_slot(game / mods.LOADER_NAME) == "unknown"
+
+
+def test_an_unknown_vcruntime140_1_stops_the_install_before_any_download(
+        tmp_path, registry):
+    game = _game(tmp_path)
+    (game / mods.LOADER_NAME).write_bytes(_pe(["SomethingElse"]))
+    with pytest.raises(mods.ModError, match="Another vcruntime140_1.dll"):
+        mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    assert mods.packages(game) == {}
+    assert not (game / "PreLoader.dll").exists()
+
+
+@pytest.mark.parametrize("runtime", [_microsoft_runtime, _wine_runtime])
+def test_a_cxx_runtime_in_the_game_folder_is_kept_aside_and_put_back(
+        tmp_path, registry, runtime):
+    game = _game(tmp_path)
+    original = runtime()
+    target = game / mods.LOADER_NAME
+    aside = game / (mods.LOADER_NAME + mods.BACKUP_SUFFIX)
+    target.write_bytes(original)
+    assert mods._loader_slot(target) == "runtime"
+
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    assert mods._is_our_loader(target)
+    assert aside.read_bytes() == original
+    assert mods.prepare_launch(game, {}) is True
+    assert aside.read_bytes() == original
+
+    # Mods off: the runtime is back where it was; on again: aside again.
+    mods.set_mods_enabled(game, False)
+    assert target.read_bytes() == original and not aside.exists()
+    mods.set_mods_enabled(game, True)
+    assert mods._is_our_loader(target) and aside.read_bytes() == original
+
+    mods.uninstall(game, LL)
+    assert target.read_bytes() == original
+    assert not aside.exists()
+
+
+def test_an_earlier_launchers_loader_is_replaced_in_place(tmp_path):
+    game = _game(tmp_path)
+    target = game / mods.LOADER_NAME
+    target.write_bytes(b"MZ older bol levi-loader build")
+    mods.install_loader(game)
+    assert target.read_bytes() == mods.loader_bytes()
+    assert not (game / (mods.LOADER_NAME + mods.BACKUP_SUFFIX)).exists()
+
+
+def test_another_launchers_levilamina_proxy_is_set_aside_for_good(
+        tmp_path, registry):
+    game = _game(tmp_path)
+    target = game / mods.LOADER_NAME
+    aside = game / (mods.LOADER_NAME + mods.BACKUP_SUFFIX)
+    # LeviLauncher's old GDK proxy: the runtime's exports, then PreLoader.
+    proxy = _pe(_RUNTIME_EXPORTS) + "PreLoader.dll\0".encode("utf-16le")
+    target.write_bytes(proxy)
+    assert mods._loader_slot(target) == "loader"
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    assert mods._is_our_loader(target)
+    assert aside.read_bytes() == proxy
+    # It would start LeviLamina too: it does not come back with mods off,
+    # nor after LeviLamina is removed. The player's copy is still there.
+    mods.set_mods_enabled(game, False)
+    assert not target.exists()
+    mods.uninstall(game, LL)
+    assert not target.exists()
+    assert aside.read_bytes() == proxy
+
+
+def test_two_different_runtimes_are_never_merged(tmp_path):
+    game = _game(tmp_path)
+    target = game / mods.LOADER_NAME
+    aside = game / (mods.LOADER_NAME + mods.BACKUP_SUFFIX)
+    aside.write_bytes(_wine_runtime())
+    target.write_bytes(_microsoft_runtime())
+    with pytest.raises(mods.ModError, match="two different copies"):
+        mods.install_loader(game)
+    assert target.read_bytes() == _microsoft_runtime()
+    assert aside.read_bytes() == _wine_runtime()
+    # The same runtime twice: one copy is enough.
+    target.write_bytes(_wine_runtime())
+    mods.install_loader(game)
+    assert mods._is_our_loader(target)
+    assert aside.read_bytes() == _wine_runtime()
 
 
 def test_the_bundled_loader_matches_its_source():

@@ -1413,6 +1413,7 @@ def install(game_dir, package_ids, progress=None, log=None, update=False,
     log = log or info
     _refuse_while_running(game_dir)
     _check_build(game_dir)
+    _check_loader_slot(game_dir)
     state = load_state(game_dir)
     resolver = _Resolver(game_dir, state, log)
     roots = {(pid, variant): rng for pid, variant, rng in _roots(state)}
@@ -1778,6 +1779,7 @@ def import_levilamina(game_dir, source, progress=None, log=None):
                        "(levilamina-…-client-release-windows-x64.zip).")
     _refuse_while_running(game_dir)
     build = _check_build(game_dir)
+    _check_loader_slot(game_dir)
     allowed = levilamina_versions(build)
     if version not in allowed:
         raise ModError(
@@ -1921,6 +1923,95 @@ def _is_our_loader(path):
     return b"bol levi-loader" in data
 
 
+# Text that gives away a DLL whose job is to start LeviLamina: PreLoader.dll
+# is what such a proxy loads, and LeviLauncher put one of its own in front
+# of GDK builds under this very name before it moved to the import table.
+_LOADER_MARKS = ("preloader.dll", "levilauncher")
+
+
+def _loader_slot(path):
+    """Who the file in the loader's place belongs to.
+
+    "ours" is the launcher's loader, of this release or an earlier one.
+    "runtime" is a plain C++ runtime: Microsoft's own (installed by hand or
+    copied from Windows) or Wine's builtin taken from a prefix. The game
+    does not ship one, so it only shadows the one in system32, which the
+    loader forwards to anyway. "loader" is another tool's LeviLamina loader,
+    LeviLauncher's old proxy: it does the loader's job, and both at once
+    would start LeviLamina twice. Anything else is "unknown".
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return "unknown"
+    if b"bol levi-loader" in data:
+        return "ours"
+    if data[:2] != b"MZ":
+        return "unknown"
+    lower = data.lower()
+    if any(m.encode() in lower or m.encode("utf-16le") in lower
+           for m in _LOADER_MARKS):
+        return "loader"
+    from .pe import PE  # noqa: PLC0415
+    try:
+        exports = PE(path).export_names()
+    except Exception:  # noqa: BLE001 - a broken image is simply not known
+        return "unknown"
+    if "__CxxFrameHandler4" not in exports:
+        return "unknown"
+    if (b"Wine builtin DLL" in data[:0x100]
+            or ("Microsoft Corporation".encode("utf-16le") in data
+                and LOADER_NAME.encode("utf-16le") in data)):
+        return "runtime"
+    return "unknown"
+
+
+def _foreign_loader_message(target):
+    return (f"Another {LOADER_NAME} is in the way: {target} is neither "
+            "the launcher's mod loader nor Microsoft's C++ runtime, so it "
+            "is left alone. Move it out of that folder (or delete it if you "
+            "put it there yourself), then install LeviLamina again.")
+
+
+def _check_loader_slot(game_dir):
+    """Refuse before anything is downloaded when install_loader() would."""
+    target = Path(game_dir) / LOADER_NAME
+    if ((target.exists() or target.is_symlink())
+            and _loader_slot(target) == "unknown"):
+        raise ModError(_foreign_loader_message(target))
+
+
+def _set_aside(target):
+    """Move what holds the loader's place out of the way, never deleting
+    it: ``remove_loader`` puts a runtime back."""
+    kind = _loader_slot(target)
+    if kind == "ours":
+        return
+    if kind == "unknown":
+        raise ModError(_foreign_loader_message(target))
+    aside = target.with_name(target.name + BACKUP_SUFFIX)
+    if aside.exists() or aside.is_symlink():
+        try:
+            same = aside.read_bytes() == target.read_bytes()
+        except OSError:
+            same = False
+        if not same:
+            raise ModError(
+                f"{target} and {aside.name} are two different copies of "
+                f"{LOADER_NAME}, and the launcher keeps only one aside. "
+                f"Move one of them out of {target.parent}, then install "
+                "LeviLamina again.")
+        target.unlink()
+    else:
+        os.replace(target, aside)
+    what = ("the C++ runtime" if kind == "runtime"
+            else "another launcher's LeviLamina loader")
+    info(f"{target.name} in {target.parent} was {what}: it is kept as "
+         f"{aside.name}"
+         + (", and comes back when mods are off or LeviLamina is removed."
+            if kind == "runtime" else "."))
+
+
 def install_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     blob = loader_bytes()
@@ -1929,9 +2020,8 @@ def install_loader(game_dir):
             return target
     except OSError:
         pass
-    if target.exists() and not _is_our_loader(target):
-        raise ModError(f"{target} exists and is not the launcher's; "
-                       "refusing to replace it.")
+    if target.exists() or target.is_symlink():
+        _set_aside(target)
     fd, staged = tempfile.mkstemp(dir=target.parent, prefix=".bol-loader-")
     with os.fdopen(fd, "wb") as stream:
         stream.write(blob)
@@ -1943,6 +2033,12 @@ def remove_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     if target.exists() and _is_our_loader(target):
         target.unlink()
+    # A runtime that was set aside goes back; another launcher's loader
+    # stays aside, as it would start LeviLamina behind "mods off".
+    aside = target.with_name(target.name + BACKUP_SUFFIX)
+    if (aside.is_file() and not target.exists() and not target.is_symlink()
+            and _loader_slot(aside) == "runtime"):
+        os.replace(aside, target)
 
 
 def mods_enabled(game_dir):
