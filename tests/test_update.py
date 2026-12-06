@@ -28,7 +28,7 @@ _RELEASE = {
 }
 
 
-def _flatpak_info(root, app_path):
+def _flatpak_info(root, app_path, branch="master"):
     """A sandbox's /.flatpak-info, as flatpak run writes it."""
     path = Path(root) / "flatpak-info"
     path.write_text(
@@ -40,8 +40,8 @@ def _flatpak_info(root, app_path):
         "instance-id=655197581\n"
         "instance-path=/home/player/.var/app/%s\n"
         "app-path=%s\n"
-        "branch=master\n"
-        "arch=x86_64\n" % (_APP, _APP, app_path))
+        "branch=%s\n"
+        "arch=x86_64\n" % (_APP, _APP, app_path, branch))
     return path
 
 
@@ -69,13 +69,45 @@ class FlatpakInstallationTests(unittest.TestCase):
         self.assertIsNone(update.flatpak_installation("/nonexistent/info"))
 
 
+class FlatpakBranchTests(unittest.TestCase):
+    def _branch(self, branch):
+        with tempfile.TemporaryDirectory() as td:
+            return update.flatpak_branch(_flatpak_info(
+                td, "/var/lib/flatpak/app/%s/x86_64/%s/2586/files"
+                % (_APP, branch), branch))
+
+    def test_the_release_bundle_is_master(self):
+        self.assertEqual(self._branch("master"), "master")
+
+    def test_a_repository_build_is_stable(self):
+        self.assertEqual(self._branch("stable"), "stable")
+
+    def test_outside_flatpak_there_is_no_branch(self):
+        self.assertIsNone(update.flatpak_branch("/nonexistent/info"))
+
+
 class FlatpakUpdateMessageTests(unittest.TestCase):
-    def _message(self, installation):
+    def _message(self, installation, branch="master"):
         with mock.patch.object(update, "update_kind", return_value="system"), \
                 mock.patch.object(update, "is_flatpak", return_value=True), \
                 mock.patch.object(update, "flatpak_installation",
-                                  return_value=installation):
+                                  return_value=installation), \
+                mock.patch.object(update, "flatpak_branch",
+                                  return_value=branch):
             return update.self_update(_RELEASE)
+
+    def test_a_repository_install_is_told_to_update_from_it(self):
+        # FlatPark ships the "stable" branch; the bundle would add "master"
+        # beside it and leave FlatPark's updates on the branch not launched.
+        state, msg = self._message("user", branch="stable")
+        self.assertEqual(state, "system")
+        self.assertIn("flatpak update --user %s" % _APP, msg)
+        self.assertNotIn(".flatpak", msg)
+        self.assertNotIn("flatpak install", msg)
+
+    def test_a_system_wide_repository_install_keeps_its_flag(self):
+        _state, msg = self._message("system", branch="stable")
+        self.assertIn("flatpak update --system %s" % _APP, msg)
 
     def test_a_per_user_install_is_told_to_keep_user(self):
         state, msg = self._message("user")

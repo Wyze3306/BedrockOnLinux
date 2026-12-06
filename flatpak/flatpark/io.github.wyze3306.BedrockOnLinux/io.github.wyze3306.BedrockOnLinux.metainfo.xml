@@ -26,8 +26,8 @@
     </p>
     <p>
       This is a community package. It installs the official AppImage from the
-      project's GitHub releases, unmodified. Updates come through Flatpak; the
-      launcher's own update check says so instead of replacing itself.
+      project's GitHub releases, unmodified. Updates come through Flatpak, with
+      flatpak update; the launcher never replaces itself.
     </p>
   </description>
 

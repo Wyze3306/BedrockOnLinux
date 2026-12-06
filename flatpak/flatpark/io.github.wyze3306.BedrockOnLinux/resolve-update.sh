@@ -6,8 +6,9 @@
 #
 # The repository also publishes the launcher's engine and tool builds as
 # releases of their own (engine-*, winegdk-*, xodus-*, ...). releases/latest
-# is the app today; should one of those ever be marked latest, the newest
-# non-prerelease vX.Y.Z release that carries the AppImage is taken instead.
+# is the app today; should one of those ever be marked latest, the most
+# recently published non-prerelease vX.Y.Z release that carries the AppImage
+# is taken instead.
 set -euo pipefail
 
 repo="Wyze3306/BedrockOnLinux"
@@ -31,7 +32,7 @@ pick='select(.draft == false and .prerelease == false
 rel="$(api releases/latest | jq -c "$pick")"
 if [ -z "$rel" ]; then
     echo "releases/latest is not an app release; walking the release list" >&2
-    rel="$(api 'releases?per_page=50' | jq -c "[.[] | $pick] | first // empty")"
+    rel="$(api 'releases?per_page=50' | jq -c "[.[] | $pick] | sort_by(.published_at) | last // empty")"
 fi
 [ -n "$rel" ] || { echo "no BedrockOnLinux release with an AppImage found" >&2; exit 1; }
 

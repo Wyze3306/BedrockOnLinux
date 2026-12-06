@@ -37,7 +37,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from . import rollback
-from .config import CACHE, PRETTY, SELF_REPO, VERSION
+from .config import CACHE, FLATPAK_APP_ID, PRETTY, SELF_REPO, VERSION
 from .log import BolError
 from .util import asset_url, download, gh_latest, gh_releases
 from .xdg_migration import is_flatpak
@@ -166,18 +166,41 @@ def flatpak_installation(info_path=Path("/.flatpak-info")):
     return None
 
 
-def _flatpak_update_message(rel, installation):
+def flatpak_branch(info_path=Path("/.flatpak-info")):
+    """The branch of the Flatpak this sandbox runs, or None outside one.
+
+    The release's .flatpak bundle is on "master". A repository that builds
+    the app (FlatPark, Flathub) ships "stable", and updates it there.
+    """
+    try:
+        text = Path(info_path).read_text(errors="replace")
+    except OSError:
+        return None
+    match = re.search(r"^branch=(.+)$", text, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
+def _flatpak_update_message(rel, installation, branch=None):
     """How to install release `rel` over the Flatpak that is running.
+
+    A copy installed from a repository is updated from it: installing the
+    bundle over it would add a "master" branch beside it, make that one
+    current, and leave the repository's updates on the branch no longer
+    launched.
 
     A bundle is installed with the same flag as the copy it replaces. Without
     --user, flatpak installs a second, system-wide copy beside a per-user
     one, and every launch keeps starting the per-user one: it comes first
     (#315).
     """
+    flag = {"user": "--user ", "system": "--system "}.get(installation, "")
+    if branch and branch != "master":
+        return (f"Installed from a Flatpak repository — v{rel['version']} "
+                "arrives there, then update with: "
+                f"flatpak update {flag}{FLATPAK_APP_ID}")
     _url, name, _size = asset_url(rel,
                                   lambda n: n.lower().endswith(".flatpak"))
     bundle = name or f"BedrockOnLinux-{rel['version']}-x86_64.flatpak"
-    flag = {"user": "--user ", "system": "--system "}.get(installation, "")
     msg = (f"Installed as a Flatpak — download {bundle} from {rel['url']} "
            f"and install it with: flatpak install {flag}./{bundle}")
     if installation == "user":
@@ -541,7 +564,8 @@ def _handoff(rel, kind):
     if kind == "git":
         return ("git", "This is a git checkout — run `git pull` to update.")
     if kind == "flatpak" or (kind == "system" and is_flatpak()):
-        return ("system", _flatpak_update_message(rel, flatpak_installation()))
+        return ("system", _flatpak_update_message(
+            rel, flatpak_installation(), flatpak_branch()))
     if kind == "nix":
         return ("system",
                 f"Installed with Nix — v{rel['version']} arrives through "
