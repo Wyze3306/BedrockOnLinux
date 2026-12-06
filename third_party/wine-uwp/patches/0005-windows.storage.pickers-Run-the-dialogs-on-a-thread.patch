@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 6 Dec 2026 13:13:10 +0100
+Subject: [PATCH 5/5] windows.storage.pickers: Run the dialogs on a thread of their
+ own.
+
+Pick*Async showed the common dialog modal on the app's UI thread, inside
+the app's own call, and returned an operation that had already completed.
+The CoreWindow's deactivation and activation reached the app in the
+middle of that call: Minecraft for Windows hid its pointer for good after
+its Import dialog closed, until the window was switched away from and
+back.
+
+As with Windows' broker, Pick*Async now returns at once with a started
+operation. The dialog runs on its own thread, owned by the window that
+was active when the app asked, and the operation completes when it
+closes. The WINE_UWP_PICKER_* test overrides stay synchronous.
+---
+ dlls/windows.storage.pickers/Makefile.in |   2 +-
+ dlls/windows.storage.pickers/main.c      | 227 ++++++++++++++++++-----
+ 2 files changed, 185 insertions(+), 44 deletions(-)
+
+diff --git a/dlls/windows.storage.pickers/Makefile.in b/dlls/windows.storage.pickers/Makefile.in
+index 84b4095..5bbf21c 100644
+--- a/dlls/windows.storage.pickers/Makefile.in
++++ b/dlls/windows.storage.pickers/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE  = windows.storage.pickers.dll
+-IMPORTS = combase comdlg32 shell32 user32
++IMPORTS = combase comdlg32 ole32 shell32 user32
+ 
+ SOURCES = \
+ 	async.c \
+diff --git a/dlls/windows.storage.pickers/main.c b/dlls/windows.storage.pickers/main.c
+index b49ae88..a150565 100644
+--- a/dlls/windows.storage.pickers/main.c
++++ b/dlls/windows.storage.pickers/main.c
+@@ -21,8 +21,13 @@
+  * Windows registers the pickers in twinui.appcore.dll, whose picker is shell UI in a broker process
+  * a prefix does not have: PickSingleFileAsync never completed, and FileSavePicker's constructor
+  * failed, which kept Shapr3D's dashboard from coming up. Here the pickers show the common file
+- * dialogs, modal on the calling (UI) thread, which pumps messages while one is up; the operation is
+- * then already complete. Closing a dialog is a cancelled pick: a NULL file, or no files.
++ * dialogs. As with Windows' broker, Pick*Async returns at once and the app's UI thread goes on
++ * running: the dialog runs on a thread of its own, owned by the window that was active when the app
++ * asked, and the operation completes when it closes. A dialog modal on the UI thread, inside the
++ * app's own call, delivered the CoreWindow's deactivation and activation to the app in the middle of
++ * that call: Minecraft for Windows hid its pointer for good after its Import dialog closed, until
++ * the window was switched away from and back. Closing a dialog is a cancelled pick: a NULL file, or
++ * no files.
+  *
+  * For scripted runs: WINE_UWP_PICKER_FILE names the file an open picker returns (if it matches the
+  * picker's FileTypeFilter), WINE_UWP_PICKER_SAVE_FILE the file a save picker returns (created if it
+@@ -34,6 +39,7 @@
+ #include "private.h"
+ #include "commdlg.h"
+ #include "shlobj.h"
++#include "ole2.h"
+ 
+ #include "wine/debug.h"
+ 
+@@ -132,6 +138,49 @@ static HRESULT return_result( IUnknown *invoker, IUnknown *param, PROPVARIANT *r
+     return S_OK;
+ }
+ 
++/* The dialog thread: the operation's callback, on the thread pool, waits there for the dialog to close. */
++typedef HRESULT (*pick_func)( IUnknown *picker, IUnknown **result );
++
++struct dialog_call
++{
++    pick_func pick;
++    IUnknown *picker;
++    IUnknown *result;
++    HRESULT hr;
++};
++
++static DWORD WINAPI dialog_thread( void *arg )
++{
++    struct dialog_call *call = arg;
++    HRESULT init = OleInitialize( NULL );
++
++    call->hr = call->pick( call->picker, &call->result );
++    if (SUCCEEDED(init)) OleUninitialize();
++    return 0;
++}
++
++static HRESULT pick_on_dialog_thread( pick_func pick, IUnknown *picker, PROPVARIANT *result )
++{
++    struct dialog_call call = {.pick = pick, .picker = picker};
++    HANDLE thread;
++
++    if (!(thread = CreateThread( NULL, 0, dialog_thread, &call, 0, NULL )))
++        return HRESULT_FROM_WIN32( GetLastError() );
++    WaitForSingleObject( thread, INFINITE );
++    CloseHandle( thread );
++    /* the operation takes the reference */
++    result->vt = VT_UNKNOWN;
++    result->punkVal = call.result;
++    return call.hr;
++}
++
++#define DEFINE_DEFERRED_PICK( name )                                                                     \
++    static HRESULT name##_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async ) \
++    {                                                                                                    \
++        if (!called_async) return STATUS_PENDING;                                                        \
++        return pick_on_dialog_thread( name, invoker, result );                                           \
++    }
++
+ /* The dialogs */
+ 
+ /* The directory a dialog starts in; Documents unless the app suggests somewhere else. */
+@@ -219,7 +268,7 @@ static BOOL matches_filter( IVector_HSTRING *filter, const WCHAR *path )
+ 
+ /* Runs the open dialog; buffer gets the path, or with multiple the directory and then the file
+  * names, each NUL-terminated, ending with an empty one. */
+-static BOOL open_dialog( IVector_HSTRING *filter_vector, PickerLocationId location, BOOL multiple,
++static BOOL open_dialog( IVector_HSTRING *filter_vector, PickerLocationId location, HWND owner, BOOL multiple,
+                          WCHAR *buffer, DWORD size )
+ {
+     OPENFILENAMEW ofn = {.lStructSize = sizeof(ofn)};
+@@ -232,7 +281,7 @@ static BOOL open_dialog( IVector_HSTRING *filter_vector, PickerLocationId locati
+     start_directory( location, dir );
+ 
+     buffer[0] = buffer[1] = 0;
+-    ofn.hwndOwner = GetActiveWindow();
++    ofn.hwndOwner = owner;
+     ofn.lpstrFilter = filter;
+     ofn.lpstrFile = buffer;
+     ofn.nMaxFile = size;
+@@ -297,7 +346,7 @@ static void choices_filter( IMap_HSTRING_IVector_HSTRING *choices, WCHAR *filter
+ }
+ 
+ static BOOL save_dialog( IMap_HSTRING_IVector_HSTRING *choices, HSTRING suggested, HSTRING default_ext,
+-                         PickerLocationId location, WCHAR *path, DWORD size )
++                         PickerLocationId location, HWND owner, WCHAR *path, DWORD size )
+ {
+     OPENFILENAMEW ofn = {.lStructSize = sizeof(ofn)};
+     WCHAR filter[2048], choice_ext[32] = L"", dir[MAX_PATH];
+@@ -313,7 +362,7 @@ static BOOL save_dialog( IMap_HSTRING_IVector_HSTRING *choices, HSTRING suggeste
+     if (len && *ext && !(len >= wcslen( ext ) && !wcsicmp( path + len - wcslen( ext ), ext )))
+         lstrcpynW( path + len, ext, size - len );
+ 
+-    ofn.hwndOwner = GetActiveWindow();
++    ofn.hwndOwner = owner;
+     ofn.lpstrFilter = filter;
+     ofn.lpstrFile = path;
+     ofn.nMaxFile = size;
+@@ -325,13 +374,13 @@ static BOOL save_dialog( IMap_HSTRING_IVector_HSTRING *choices, HSTRING suggeste
+     return FALSE;
+ }
+ 
+-static BOOL folder_dialog( WCHAR *path )
++static BOOL folder_dialog( HWND owner, WCHAR *path )
+ {
+     BROWSEINFOW info = {0};
+     LPITEMIDLIST pidl;
+     BOOL ok;
+ 
+-    info.hwndOwner = GetActiveWindow();
++    info.hwndOwner = owner;
+     info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+     if (!(pidl = SHBrowseForFolderW( &info ))) return FALSE;
+     ok = SHGetPathFromIDListW( pidl, path );
+@@ -352,6 +401,7 @@ struct picker
+     HSTRING settings_id;
+     HSTRING commit_text;
+     IVector_HSTRING *filter;
++    HWND owner;
+ };
+ 
+ static inline struct picker *impl_from_IFileOpenPicker( IFileOpenPicker *iface )
+@@ -482,6 +532,20 @@ static HRESULT WINAPI open_picker_get_FileTypeFilter( IFileOpenPicker *iface, IV
+     return S_OK;
+ }
+ 
++static HRESULT pick_single_file( IUnknown *picker, IUnknown **result )
++{
++    struct picker *impl = impl_from_IFileOpenPicker( (IFileOpenPicker *)picker );
++    IStorageFile *file = NULL;
++    WCHAR path[MAX_PATH];
++
++    if (open_dialog( impl->filter, impl->location, impl->owner, FALSE, path, ARRAY_SIZE(path) ))
++        storage_file_from_path( path, &file );
++    TRACE( "picked %s.\n", debugstr_w( file ? path : NULL ) );
++    *result = (IUnknown *)file;
++    return S_OK;
++}
++DEFINE_DEFERRED_PICK( pick_single_file )
++
+ static HRESULT WINAPI open_picker_PickSingleFileAsync( IFileOpenPicker *iface, IAsyncOperation_StorageFile **operation )
+ {
+     struct picker *impl = impl_from_IFileOpenPicker( iface );
+@@ -496,8 +560,11 @@ static HRESULT WINAPI open_picker_PickSingleFileAsync( IFileOpenPicker *iface, I
+         if (matches_filter( impl->filter, path )) storage_file_from_path( path, &file );
+         else WARN( "%s does not match the filter.\n", debugstr_w( path ) );
+     }
+-    else if (dialogs_enabled() && open_dialog( impl->filter, impl->location, FALSE, path, ARRAY_SIZE(path) ))
+-        storage_file_from_path( path, &file );
++    else if (dialogs_enabled())
++    {
++        impl->owner = GetActiveWindow();
++        return async_operation_file_create( (IUnknown *)iface, NULL, pick_single_file_async, operation );
++    }
+ 
+     TRACE( "picked %s.\n", debugstr_w( file ? path : NULL ) );
+     hr = async_operation_file_create( (IUnknown *)iface, (IUnknown *)file, return_result, operation );
+@@ -505,29 +572,15 @@ static HRESULT WINAPI open_picker_PickSingleFileAsync( IFileOpenPicker *iface, I
+     return hr;
+ }
+ 
+-static HRESULT WINAPI open_picker_PickMultipleFilesAsync( IFileOpenPicker *iface,
+-                                                          IAsyncOperation_IVectorView_StorageFile **operation )
++/* The files a multiple pick names: one full path, or a directory followed by the names in it, each
++ * NUL-terminated, ending with an empty one. */
++static HRESULT files_from_buffer( WCHAR *buffer, IVectorView_StorageFile **list )
+ {
+-    struct picker *impl = impl_from_IFileOpenPicker( iface );
+     IStorageFile **files = NULL, *file;
+-    IVectorView_StorageFile *list;
+-    WCHAR *buffer, *name, path[MAX_PATH];
++    WCHAR *name, path[MAX_PATH];
+     UINT32 count = 0;
+     HRESULT hr;
+ 
+-    TRACE( "iface %p, operation %p.\n", iface, operation );
+-
+-    *operation = NULL;
+-    if (!(buffer = malloc( 32768 * sizeof(WCHAR) ))) return E_OUTOFMEMORY;
+-    if (GetEnvironmentVariableW( L"WINE_UWP_PICKER_FILE", buffer, 32767 ))
+-    {
+-        if (!matches_filter( impl->filter, buffer )) buffer[0] = 0;
+-        buffer[wcslen( buffer ) + 1] = 0;
+-    }
+-    else if (!dialogs_enabled() || !open_dialog( impl->filter, impl->location, TRUE, buffer, 32768 ))
+-        buffer[0] = buffer[1] = 0;
+-
+-    /* one full path, or a directory followed by the names in it */
+     name = buffer + wcslen( buffer ) + 1;
+     if (!*name && *buffer) name = buffer;
+     for (; *buffer && *name; name += wcslen( name ) + 1)
+@@ -545,15 +598,59 @@ static HRESULT WINAPI open_picker_PickMultipleFilesAsync( IFileOpenPicker *iface
+         files[count++] = file;
+         if (name == buffer) break;
+     }
+-    free( buffer );
+ 
+     TRACE( "picked %u files.\n", count );
+-    if (FAILED(hr = file_list_create( files, count, &list )))
++    if (FAILED(hr = file_list_create( files, count, list )))
+     {
+         while (count) IStorageFile_Release( files[--count] );
+         free( files );
+-        return hr;
+     }
++    return hr;
++}
++
++static HRESULT pick_multiple_files( IUnknown *picker, IUnknown **result )
++{
++    struct picker *impl = impl_from_IFileOpenPicker( (IFileOpenPicker *)picker );
++    IVectorView_StorageFile *list;
++    WCHAR *buffer;
++    HRESULT hr;
++
++    *result = NULL;
++    if (!(buffer = malloc( 32768 * sizeof(WCHAR) ))) return E_OUTOFMEMORY;
++    if (!open_dialog( impl->filter, impl->location, impl->owner, TRUE, buffer, 32768 )) buffer[0] = buffer[1] = 0;
++    if (SUCCEEDED(hr = files_from_buffer( buffer, &list ))) *result = (IUnknown *)list;
++    free( buffer );
++    return hr;
++}
++DEFINE_DEFERRED_PICK( pick_multiple_files )
++
++static HRESULT WINAPI open_picker_PickMultipleFilesAsync( IFileOpenPicker *iface,
++                                                          IAsyncOperation_IVectorView_StorageFile **operation )
++{
++    struct picker *impl = impl_from_IFileOpenPicker( iface );
++    IVectorView_StorageFile *list;
++    WCHAR *buffer;
++    HRESULT hr;
++
++    TRACE( "iface %p, operation %p.\n", iface, operation );
++
++    *operation = NULL;
++    if (dialogs_enabled() && !GetEnvironmentVariableW( L"WINE_UWP_PICKER_FILE", NULL, 0 ))
++    {
++        impl->owner = GetActiveWindow();
++        return async_operation_files_create( (IUnknown *)iface, NULL, pick_multiple_files_async, operation );
++    }
++
++    if (!(buffer = malloc( 32768 * sizeof(WCHAR) ))) return E_OUTOFMEMORY;
++    if (GetEnvironmentVariableW( L"WINE_UWP_PICKER_FILE", buffer, 32767 ))
++    {
++        if (!matches_filter( impl->filter, buffer )) buffer[0] = 0;
++        buffer[wcslen( buffer ) + 1] = 0;
++    }
++    else buffer[0] = buffer[1] = 0;
++    hr = files_from_buffer( buffer, &list );
++    free( buffer );
++    if (FAILED(hr)) return hr;
+     hr = async_operation_files_create( (IUnknown *)iface, (IUnknown *)list, return_result, operation );
+     IVectorView_StorageFile_Release( list );
+     return hr;
+@@ -629,8 +726,22 @@ static HRESULT WINAPI folder_picker_get_FileTypeFilter( IFolderPicker *iface, IV
+     return open_picker_get_FileTypeFilter( &impl_from_IFolderPicker( iface )->IFileOpenPicker_iface, value );
+ }
+ 
++static HRESULT pick_single_folder( IUnknown *picker, IUnknown **result )
++{
++    struct picker *impl = impl_from_IFolderPicker( (IFolderPicker *)picker );
++    IStorageFolder *folder = NULL;
++    WCHAR path[MAX_PATH];
++
++    if (folder_dialog( impl->owner, path )) storage_folder_from_path( path, &folder );
++    TRACE( "picked %s.\n", debugstr_w( folder ? path : NULL ) );
++    *result = (IUnknown *)folder;
++    return S_OK;
++}
++DEFINE_DEFERRED_PICK( pick_single_folder )
++
+ static HRESULT WINAPI folder_picker_PickSingleFolderAsync( IFolderPicker *iface, IAsyncOperation_StorageFolder **operation )
+ {
++    struct picker *impl = impl_from_IFolderPicker( iface );
+     IStorageFolder *folder = NULL;
+     WCHAR path[MAX_PATH];
+     DWORD length;
+@@ -644,7 +755,11 @@ static HRESULT WINAPI folder_picker_PickSingleFolderAsync( IFolderPicker *iface,
+     length = GetEnvironmentVariableW( L"WINE_UWP_PICKER_FOLDER", path, ARRAY_SIZE(path) );
+     if (!length && GetLastError() == ERROR_ENVVAR_NOT_FOUND)
+     {
+-        if (dialogs_enabled() && folder_dialog( path )) storage_folder_from_path( path, &folder );
++        if (dialogs_enabled())
++        {
++            impl->owner = GetActiveWindow();
++            return async_operation_folder_create( (IUnknown *)iface, NULL, pick_single_folder_async, operation );
++        }
+     }
+     else
+     {
+@@ -717,6 +832,7 @@ struct save_picker
+     HSTRING file_name;
+     IStorageFile *suggested_file;
+     IMap_HSTRING_IVector_HSTRING *choices;
++    HWND owner;
+ };
+ 
+ static inline struct save_picker *impl_from_IFileSavePicker( IFileSavePicker *iface )
+@@ -858,28 +974,53 @@ static HRESULT WINAPI save_picker_put_SuggestedFileName( IFileSavePicker *iface,
+     return replace_string( &impl_from_IFileSavePicker( iface )->file_name, value );
+ }
+ 
++/* a save picker hands back a file that exists */
++static HRESULT saved_file( const WCHAR *path, IStorageFile **file )
++{
++    HANDLE handle;
++
++    *file = NULL;
++    handle = CreateFileW( path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
++    if (handle == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32( GetLastError() );
++    CloseHandle( handle );
++    storage_file_from_path( path, file );
++    return S_OK;
++}
++
++static HRESULT pick_save_file( IUnknown *picker, IUnknown **result )
++{
++    struct save_picker *impl = impl_from_IFileSavePicker( (IFileSavePicker *)picker );
++    IStorageFile *file = NULL;
++    WCHAR path[MAX_PATH];
++    HRESULT hr = S_OK;
++
++    if (save_dialog( impl->choices, impl->file_name, impl->default_ext, impl->location, impl->owner,
++                     path, ARRAY_SIZE(path) ))
++        hr = saved_file( path, &file );
++    TRACE( "picked %s.\n", debugstr_w( file ? path : NULL ) );
++    *result = (IUnknown *)file;
++    return hr;
++}
++DEFINE_DEFERRED_PICK( pick_save_file )
++
+ static HRESULT WINAPI save_picker_PickSaveFileAsync( IFileSavePicker *iface, IAsyncOperation_StorageFile **operation )
+ {
+     struct save_picker *impl = impl_from_IFileSavePicker( iface );
+     IStorageFile *file = NULL;
+     WCHAR path[MAX_PATH];
+-    BOOL picked;
+-    HANDLE handle;
+     HRESULT hr;
+ 
+     TRACE( "iface %p, operation %p.\n", iface, operation );
+ 
+     *operation = NULL;
+-    picked = GetEnvironmentVariableW( L"WINE_UWP_PICKER_SAVE_FILE", path, ARRAY_SIZE(path) ) ||
+-             (dialogs_enabled() && save_dialog( impl->choices, impl->file_name, impl->default_ext, impl->location,
+-                                                path, ARRAY_SIZE(path) ));
+-    if (picked)
++    if (GetEnvironmentVariableW( L"WINE_UWP_PICKER_SAVE_FILE", path, ARRAY_SIZE(path) ))
+     {
+-        /* a save picker hands back a file that exists */
+-        handle = CreateFileW( path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+-        if (handle == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32( GetLastError() );
+-        CloseHandle( handle );
+-        storage_file_from_path( path, &file );
++        if (FAILED(hr = saved_file( path, &file ))) return hr;
++    }
++    else if (dialogs_enabled())
++    {
++        impl->owner = GetActiveWindow();
++        return async_operation_file_create( (IUnknown *)iface, NULL, pick_save_file_async, operation );
+     }
+     TRACE( "picked %s.\n", debugstr_w( file ? path : NULL ) );
+     hr = async_operation_file_create( (IUnknown *)iface, (IUnknown *)file, return_result, operation );
+-- 
+2.47.3
+
