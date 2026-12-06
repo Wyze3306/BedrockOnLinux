@@ -54,8 +54,8 @@ from .config import (
 from .relocation import migrate_data, paths_overlap, DIRS_TO_MOVE, FILES_TO_MOVE
 from .content import game_content_dir, import_content
 from .doctor import acknowledge_gpu_crash, gpu_crash_acknowledgement_status
-from .games import (installed_builds, installed_versions, list_editions,
-                    list_versions, remove_build)
+from .games import (installed_builds, installed_versions, keeps_up_to_date,
+                    list_editions, list_versions, remove_build)
 from .gamesetup import setup_or_join
 from . import artwork, betterrtx, discord, engine_arch, gpus, i18n
 from .i18n import tr
@@ -5490,19 +5490,35 @@ class MainWindow(QMainWindow):
         # so the edition picks between them; then the tag alone, as before.
         edition = (settings.get("ui_edition") or settings.get("mc_edition")
                    or "").strip()
+        found = None
         for index, version in enumerate(versions):
             if version["tag"] == wanted and edition and \
                     _version_edition_id(version) == edition:
-                return index
-        for index, version in enumerate(versions):
-            if version["tag"] == wanted:
-                return index
-        for index, version in enumerate(versions):
-            if (version["tag"].startswith(wanted + ".")
-                    or format_display_version(version["tag"],
-                                              version["beta"]) == wanted):
-                return index
-        return 0
+                found = index
+                break
+        else:
+            for index, version in enumerate(versions):
+                if version["tag"] == wanted:
+                    found = index
+                    break
+            else:
+                for index, version in enumerate(versions):
+                    if (version["tag"].startswith(wanted + ".")
+                            or format_display_version(version["tag"],
+                                                      version["beta"])
+                            == wanted):
+                        found = index
+                        break
+        if found is None:
+            return 0
+        edition_id = _version_edition_id(versions[found])
+        if keeps_up_to_date(edition_id, settings):
+            # "Keep Minecraft up to date": the newest build of the edition
+            # being played, as the official launcher does, which PLAY then
+            # downloads. Each edition's builds are listed newest first.
+            return next(index for index, version in enumerate(versions)
+                        if _version_edition_id(version) == edition_id)
+        return found
 
     # ------------------------------------------------------------ profile menu
     def _wire_profile_menu(self):
@@ -7020,10 +7036,10 @@ class MainWindow(QMainWindow):
         startup.addWidget(close_row)
 
         update_row = self._switch(
-            tr("Update Minecraft when started from a shortcut"),
+            tr("Keep Minecraft up to date"),
             self.settings.get("auto_update_game", False),
-            tr("A direct launch shortcut installs the newest build before the game starts, instead of staying on the one picked here. Off by default: a server that has not updated yet refuses a newer game."))
-        update_row.toggled.connect(lambda on: self._save_setting("auto_update_game", on))
+            tr("Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game."))
+        update_row.toggled.connect(self._set_auto_update_game)
         startup.addWidget(update_row)
 
         in_game = card_section(v, tr("In the game"))
@@ -7231,6 +7247,16 @@ class MainWindow(QMainWindow):
             picked = self.selected_version()
             tag = picked["tag"] if picked else ""
             self.refresh_hero_artwork(tag, is_beta=active_is_beta, force=True)
+
+    def _set_auto_update_game(self, on):
+        self._save_setting("auto_update_game", on)
+        versions = self.ui_state.get("versions") or []
+        if on and versions and _alive(self.ver_label):
+            # Shown at once rather than at the next start: the version on
+            # the PLAY button is the one PLAY will download.
+            self.ver_label.setText(
+                self.ui_state["labels"][self._saved_version_index(versions)])
+            self._update_selected_chip()
 
     def _save_setting(self, key, value):
         self._flush_pending_settings()

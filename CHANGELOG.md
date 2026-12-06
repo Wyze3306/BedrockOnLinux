@@ -10,6 +10,16 @@
   package), into `games/dungeons2/current/`. `setup --mc dungeons2` does the
   same from the command line.
 
+- **Minecraft can keep itself up to date, as the official launcher does.**
+  **Settings ▸ General ▸ Keep Minecraft up to date** (formerly "Update
+  Minecraft when started from a shortcut") now also applies to the launcher:
+  it picks the newest build of Release or Preview, PLAY downloads it, and once
+  that build is set up the one it replaced is deleted. Worlds, settings,
+  skins and packs live in the prefix, not in a build, so they are kept. A
+  build is kept when another profile plays it, a shortcut starts it or it
+  has mods installed. Dungeons, Dungeons II, Legends, Education and the UWP
+  builds are left as they are. Off by default.
+
 ### Fixed
 
 - **PLAY during an installation no longer says other games are running

@@ -13,7 +13,8 @@ Nothing a shortcut starts is downloaded by it. A build is played from the
 folder it is installed in; one that is not there any more is reported, never
 fetched. The one exception is asked for by the player: a shortcut to the
 newest build may install a newer one first, the way Settings ▸ General's
-"Update Minecraft when started from a shortcut" does.
+"Keep Minecraft up to date" does. That setting never deletes a build a
+shortcut names.
 
 Starting a shortcut selects its build in its profile, as picking it next to
 PLAY does, for the time the game runs. When the game closes the profile's

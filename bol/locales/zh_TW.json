@@ -3,7 +3,6 @@
   "+ New Profile…": "+ 新增設定檔…",
   "0 backups": "0 個備份",
   "1:1 Native": "1:1 原比例",
-  "A direct launch shortcut installs the newest build before the game starts, instead of staying on the one picked here. Off by default: a server that has not updated yet refuses a newer game.": "直接啟動捷徑會在進入遊戲前自動安裝最新版本，而非固定於此處選定的版本。預設關閉：尚未更新的伺服器會拒絕新版用戶端連線。",
   "ACTIVITY LOG": "活動紀錄",
   "Accounts": "帳戶",
   "Accent color": "主題色",
@@ -330,7 +329,6 @@
   "UWP build": "UWP 版本",
   "Uninstall": "解除安裝",
   "Unlink": "取消連結",
-  "Update Minecraft when started from a shortcut": "透過捷徑啟動時自動更新遊戲",
   "Update all": "全部更新",
   "Update available — v{version} (you have v{current})": "有可用更新 — v{version}（目前為 v{current}）",
   "Update available: v{version} (current: v{current})": "發現新版本：v{version}（目前版本：v{current}）",
@@ -407,5 +405,7 @@
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "微軟早已告別 UWP，而你依然能在 Linux 獨立的 wine-uwp 前綴中暢玩 1.21.51 及以前的經典基岩版（也支援匯入本機 .appx/.msixvc 套件）。",
   "Yes, Linux is a PC": "沒錯，Linux 也是 PC",
   "Back": "返回",
-  "Tabs": "切換分頁"
+  "Tabs": "切換分頁",
+  "Keep Minecraft up to date": "保持 Minecraft 為最新版本",
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "與官方啟動器相同：開始遊戲和桌面捷徑會下載最新版本，然後刪除被取代的舊版本。世界、設定、外觀和資源包都會保留。預設關閉：尚未更新的伺服器會拒絕較新的遊戲版本。"
 }

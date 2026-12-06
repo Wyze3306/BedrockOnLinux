@@ -693,3 +693,104 @@ class BuildsPilingUpAreMentionedTests(unittest.TestCase):
             said = self._install(Path(tmp), "1.26.44.3")
 
         self.assertFalse([line for line in said if "still installed" in line])
+
+
+class ReplacedBuildTests(unittest.TestCase):
+    """"Keep Minecraft up to date" deletes the build PLAY moved away from."""
+
+    @contextlib.contextmanager
+    def _tree(self, other_profile_game_dir=None, shortcuts=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            games_dir = base / "games"
+            new = _write_store_game(games_dir / "release" / "1.26.63.1")
+            old = _write_store_game(games_dir / "release" / "1.26.60.5")
+            store = {"game_dir": str(new)}
+            profiles = base / "profiles"
+            listed = []
+            if other_profile_game_dir is not None:
+                (profiles / "server").mkdir(parents=True)
+                (profiles / "server" / "settings.json").write_text(
+                    json.dumps({"game_dir": str(other_profile_game_dir(
+                        games_dir))}), encoding="utf-8")
+                listed = [{"name": "Server", "slug": "server",
+                           "path": str(profiles / "server")}]
+            with mock.patch.object(games, "GAMES", games_dir), \
+                    mock.patch.object(games, "CONTENT", base / "content"), \
+                    mock.patch.object(games, "load_settings",
+                                      side_effect=lambda: dict(store)), \
+                    mock.patch.object(games, "save_settings",
+                                      side_effect=lambda new: (
+                                          store.clear(), store.update(new))), \
+                    mock.patch("bol.profiles.profiles_root",
+                               return_value=profiles), \
+                    mock.patch("bol.profiles.list_profiles",
+                               return_value=listed), \
+                    mock.patch("bol.shortcuts.load",
+                               return_value=list(shortcuts)), \
+                    mock.patch("bol.prefix._mc_running", return_value=False):
+                yield base, games_dir, new, old
+
+    def test_the_replaced_build_goes_and_the_worlds_stay(self):
+        with self._tree() as (base, games_dir, new, old):
+            worlds = base / "prefix" / "minecraftWorlds" / "my world"
+            worlds.mkdir(parents=True)
+            preview = _write_store_game(games_dir / "preview" / "1.26.50.25")
+
+            removed = games.remove_replaced_builds(new)
+
+            self.assertEqual(removed, ["1.26.60.5"])
+            self.assertFalse(old.exists())
+            self.assertTrue(new.exists())
+            self.assertTrue(worlds.exists())
+            # Another edition is not what this build replaced.
+            self.assertTrue(preview.exists())
+
+    def test_a_newer_build_is_never_removed(self):
+        with self._tree() as (_base, _games_dir, new, old):
+            self.assertEqual(games.remove_replaced_builds(old), [])
+            self.assertTrue(new.exists())
+
+    def test_a_build_with_mods_is_kept(self):
+        with self._tree() as (_base, _games_dir, new, old):
+            (old / "mods" / "MyMod").mkdir(parents=True)
+
+            self.assertEqual(games.remove_replaced_builds(new), [])
+            self.assertTrue(old.exists())
+
+    def test_a_build_another_profile_plays_is_kept(self):
+        def held(games_dir):
+            return games_dir / "release" / "1.26.60.5"
+
+        with self._tree(other_profile_game_dir=held) as (
+                _base, _games_dir, new, old):
+            self.assertEqual(games.remove_replaced_builds(new), [])
+            self.assertTrue(old.exists())
+
+    def test_a_build_a_shortcut_starts_is_kept(self):
+        shortcut = {"edition": "release", "version": "1.26.60.5"}
+        with self._tree(shortcuts=[shortcut]) as (
+                _base, _games_dir, new, old):
+            self.assertEqual(games.remove_replaced_builds(new), [])
+            self.assertTrue(old.exists())
+
+    def test_an_imported_copy_removes_nothing(self):
+        with self._tree() as (base, _games_dir, _new, old):
+            elsewhere = _write_game(base / "somewhere" / "Minecraft")
+
+            self.assertEqual(games.remove_replaced_builds(elsewhere), [])
+            self.assertTrue(old.exists())
+
+    def test_a_running_game_only_leaves_the_build_in_place(self):
+        with self._tree() as (_base, _games_dir, new, old), \
+                mock.patch("bol.prefix._mc_running", return_value=True):
+            self.assertEqual(games.remove_replaced_builds(new), [])
+            self.assertTrue(old.exists())
+
+    def test_only_bedrock_is_kept_up_to_date(self):
+        on = {"auto_update_game": True}
+        self.assertTrue(games.keeps_up_to_date("release", on))
+        self.assertTrue(games.keeps_up_to_date("preview", on))
+        for edition_id in ("uwp", "dungeons", "education", "unknown"):
+            self.assertFalse(games.keeps_up_to_date(edition_id, on))
+        self.assertFalse(games.keeps_up_to_date("release", {}))

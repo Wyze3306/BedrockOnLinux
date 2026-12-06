@@ -28,6 +28,7 @@ from .games import (
     list_versions,
     selected_edition,
     prune_legacy_game_archives,
+    remove_replaced_builds,
     use_game_dir,
     uses_gameinput,
     uses_xbox_live,
@@ -130,6 +131,10 @@ def setup_or_join(edition, version, progress=None, busy=None,
 
 # Off unless asked for: a server that has not updated yet refuses a newer
 # client, so moving to a new build stays the player's decision by default.
+# On, it is the official launcher's behaviour: the launcher picks the newest
+# build, PLAY downloads it, and the build it replaced is deleted once the new
+# one is set up (remove_replaced_builds). Worlds and settings are not in a
+# build, so they are kept.
 AUTO_UPDATE_SETTING = "auto_update_game"
 
 
@@ -238,6 +243,10 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
         return
     if bedrock:
         hide_signin_button(gd)
+        # Last, so a setup that failed anywhere above leaves the build that
+        # was working where it was.
+        if load_settings().get(AUTO_UPDATE_SETTING, False):
+            remove_replaced_builds(gd)
     # Not "sign in in-game": that button reaches a sign-in the engine does
     # not implement, and telling people to use it is how #227/#228 were
     # filed. The account is linked here, and PLAY carries it into the

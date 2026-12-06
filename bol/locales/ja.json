@@ -3,7 +3,6 @@
   "+ New Profile…": "+ 新規プロファイル…",
   "0 backups": "0 件のバックアップ",
   "1:1 Native": "1:1 原寸",
-  "A direct launch shortcut installs the newest build before the game starts, instead of staying on the one picked here. Off by default: a server that has not updated yet refuses a newer game.": "直接起動ショートカット使用時、ここで選んだバージョンではなく最新ビルドを起動前に自動インストールします（既定：オフ。未更新のサーバーに接続できなくなる場合があります）。",
   "ACTIVITY LOG": "アクティビティログ",
   "Accounts": "アカウント",
   "Accent color": "テーマカラー",
@@ -330,7 +329,6 @@
   "UWP build": "UWP ビルド",
   "Uninstall": "アンインストール",
   "Unlink": "連携解除",
-  "Update Minecraft when started from a shortcut": "ショートカット起動時に Minecraft を自動更新",
   "Update all": "すべて更新",
   "Update available — v{version} (you have v{current})": "アップデート利用可能 — v{version}（現在 v{current}）",
   "Update available: v{version} (current: v{current})": "アップデートがあります：v{version}（現在：v{current}）",
@@ -407,5 +405,7 @@
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft が UWP を卒業した後も、Linux 上の独立 wine-uwp プレフィックスで 1.21.51 以前のクラシック統合版やローカル .appx/.msixvc を動かせます。",
   "Yes, Linux is a PC": "Linux も立派な PC です",
   "Back": "戻る",
-  "Tabs": "タブ切替"
+  "Tabs": "タブ切替",
+  "Keep Minecraft up to date": "Minecraft を常に最新に保つ",
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "公式ランチャーと同じく、プレイとデスクトップのショートカットが最新バージョンをダウンロードし、置き換えた古いバージョンを削除します。ワールド、設定、スキン、パックは保持されます。既定ではオフ：未更新のサーバーは新しいバージョンを拒否します。"
 }

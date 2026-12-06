@@ -3,7 +3,6 @@
   "+ New Profile…": "+ Новый профиль…",
   "0 backups": "0 копий",
   "1:1 Native": "1:1 Оригинал",
-  "A direct launch shortcut installs the newest build before the game starts, instead of staying on the one picked here. Off by default: a server that has not updated yet refuses a newer game.": "Ярлык прямого запуска установит новейшую сборку перед стартом игры вместо выбранной здесь. По умолчанию выкл.: необновлённые серверы отклоняют новую версию.",
   "ACTIVITY LOG": "ЖУРНАЛ СОБЫТИЙ",
   "Accounts": "Учётные записи",
   "Accent color": "Акцентный цвет",
@@ -330,7 +329,6 @@
   "UWP build": "Сборка UWP",
   "Uninstall": "Удалить",
   "Unlink": "Отвязать",
-  "Update Minecraft when started from a shortcut": "Обновлять Minecraft при запуске с ярлыка",
   "Update all": "Обновить все",
   "Update available — v{version} (you have v{current})": "Доступно обновление — v{version} (установлена v{current})",
   "Update available: v{version} (current: v{current})": "Доступно обновление: v{version} (текущая: v{current})",
@@ -407,5 +405,7 @@
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft уже забыла про UWP, а вы всё ещё запускаете классический Bedrock (≤ 1.21.51) на Linux в изолированном префиксе wine-uwp — или импортируете локальные .appx/.msixvc.",
   "Yes, Linux is a PC": "Да, Linux — это ПК",
   "Back": "Назад",
-  "Tabs": "Вкладки"
+  "Tabs": "Вкладки",
+  "Keep Minecraft up to date": "Обновлять Minecraft автоматически",
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "Как в официальном лаунчере: «Играть» и ярлыки на рабочем столе скачивают новейшую версию, затем удаляют ту, которую она заменила. Миры, настройки, скины и наборы сохраняются. По умолчанию выкл.: необновлённые серверы отклоняют новую версию."
 }

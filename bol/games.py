@@ -733,6 +733,130 @@ def remove_build(path):
     return freed
 
 
+def keeps_up_to_date(edition_id, settings=None):
+    """Whether "Keep Minecraft up to date" moves this edition to its newest.
+
+    Bedrock only, Release and Preview: the Store titles have one build to
+    begin with, and a UWP build is an old one picked on purpose (#387).
+    """
+    settings = load_settings() if settings is None else settings
+    entry = xodus.edition(edition_id)
+    return (bool(settings.get("auto_update_game", False))
+            and entry is not None and is_bedrock(entry))
+
+
+# The one exception to "nothing the player made is in a build": mods. The mod
+# loader keeps them in the build's own folder (bol.mods), so a build that has
+# any is not deleted behind the player's back.
+_MOD_STATE = ".bol-mods.json"
+
+
+def _holds_mods(folder):
+    roots = {Path(folder)}
+    root = xodus.game_root(folder)
+    if root is not None:
+        roots.add(Path(root))
+    for root in roots:
+        if (root / _MOD_STATE).exists():
+            return True
+        try:
+            if any((root / "mods").iterdir()):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _builds_kept_elsewhere():
+    """Build folders a profile has selected, and (edition, version) pairs a
+    shortcut starts.
+
+    Builds are shared between profiles and the selection is not: a profile
+    kept on an older build for a server that has not updated still starts
+    that build, and so does a shortcut made for one (#392). Neither is this
+    profile's to delete.
+    """
+    from . import shortcuts  # noqa: PLC0415
+    from .profiles import list_profiles, profiles_root  # noqa: PLC0415
+
+    files = [profiles_root().parent / "settings.json"]
+    files += [Path(p["path"]) / "settings.json" for p in list_profiles()]
+    folders = []
+    for path in files:
+        try:
+            game_dir = (json.loads(path.read_text(encoding="utf-8"))
+                        .get("game_dir") or "").strip()
+            if game_dir:
+                folders.append(Path(game_dir).expanduser().resolve())
+        except (OSError, ValueError, AttributeError):
+            continue
+    try:
+        named = {(item["edition"], item["version"])
+                 for item in shortcuts.load()
+                 if item["version"] != shortcuts.LATEST}
+    except Exception:
+        named = set()
+    return folders, named
+
+
+def remove_replaced_builds(game_dir):
+    """Delete the builds of ``game_dir``'s edition older than it.
+
+    What "Keep Minecraft up to date" does once the new build is in place, as
+    the official launcher does: the build it replaced goes, and with it the
+    2.5 GiB that piled up a build at a time (#214). Worlds, settings, skins
+    and packs are in the prefix, not in a build, so they stay. Kept: a build
+    another profile has selected or a shortcut starts, one holding mods, a
+    copy imported from elsewhere, and every build newer than ``game_dir``.
+    Bedrock only (keeps_up_to_date). Never raises: a build that could not be
+    removed is only left where it was. Returns the versions removed.
+    """
+    parts = _managed_parts(game_dir)
+    if (not parts or len(parts) < 2 or not xodus.edition(parts[0])
+            or not is_bedrock(xodus.edition(parts[0]))):
+        return []
+    edition_id, current = parts[0], parts[1]
+    try:
+        folders, named = _builds_kept_elsewhere()
+        builds = installed_builds(with_size=False)
+    except Exception as exc:
+        warn(f"Could not look for replaced Minecraft builds ({exc}).")
+        return []
+    removed, freed = [], 0
+    for build in builds:
+        if (build["edition"] != edition_id or not build["managed"]
+                or build["in_use"]
+                or xodus.version_key(build["version"])
+                >= xodus.version_key(current)):
+            continue
+        path = build["path"]
+        if any(_holds(path, selected) for selected in folders):
+            info(f"Keeping Minecraft {build['version']}: another profile "
+                 "plays it.")
+            continue
+        if (edition_id, path.name) in named:
+            info(f"Keeping Minecraft {build['version']}: a shortcut starts "
+                 "it.")
+            continue
+        if _holds_mods(path):
+            info(f"Keeping Minecraft {build['version']}: it has mods "
+                 "installed. Remove it in Settings ▸ Versions once they are "
+                 "moved.")
+            continue
+        try:
+            freed += remove_build(path)
+        except Exception as exc:
+            warn(f"Could not remove Minecraft {build['version']} ({exc}).")
+            continue
+        removed.append(build["version"])
+    if removed:
+        ok(f"Removed the replaced Minecraft build"
+           f"{'s' if len(removed) != 1 else ''} {', '.join(removed)} "
+           f"({_human_size(freed)} freed). Worlds, settings, skins and packs "
+           "are kept.")
+    return removed
+
+
 _IDENTITY_VERSION = re.compile(
     r'<Identity\b[^>]*?\bVersion\s*=\s*"(\d+(?:\.\d+){1,3})"', re.I | re.S)
 
