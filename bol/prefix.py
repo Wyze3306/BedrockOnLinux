@@ -1923,7 +1923,7 @@ def _game_process_names():
     """The executable names a running game shows in its command line.
 
     Minecraft.Windows.exe always, and the selected build's own executable
-    when it is another title of the family (Minecraft Dungeons, Legends).
+    when it is another title of the family (Minecraft Dungeons, Dungeons II, Legends).
     """
     names = {b"Minecraft.Windows.exe"}
     try:

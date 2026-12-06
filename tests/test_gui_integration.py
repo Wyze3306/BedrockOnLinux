@@ -387,7 +387,7 @@ class TestRememberedVersion:
 
 
 class TestOtherTitlesInThePicker:
-    """Minecraft Dungeons and Legends beside Stable and Preview."""
+    """Minecraft Dungeons, Dungeons II and Legends beside Stable and Preview."""
 
     RELEASE = {"id": "release", "name": "Minecraft for Windows", "beta": False}
 
@@ -402,6 +402,9 @@ class TestOtherTitlesInThePicker:
             {"tag": "current", "beta": False,
              "edition": xodus.edition("legends"), "installed": False,
              "build": None},
+            {"tag": "current", "beta": False,
+             "edition": xodus.edition("dungeons2"), "installed": True,
+             "build": "1.0.12.0"},
         ]
 
     def test_each_edition_has_a_toggle(self, main_window):
@@ -409,6 +412,7 @@ class TestOtherTitlesInThePicker:
         assert list(buttons)[:2] == ["release", "preview"]
         assert buttons["dungeons"].accessibleName() == "Dungeons"
         assert buttons["legends"].accessibleName() == "Legends"
+        assert buttons["dungeons2"].accessibleName() == "Dungeons II"
         assert main_window.stable_btn is buttons["release"]
         assert main_window.preview_btn is buttons["preview"]
 
@@ -417,6 +421,7 @@ class TestOtherTitlesInThePicker:
         versions = self._versions()
         assert _version_label(versions[1]) == "Dungeons  ·  1.17.0.0"
         assert _version_label(versions[2]) == "Legends  ·  latest"
+        assert _version_label(versions[3]) == "Dungeons II  ·  1.0.12.0"
         assert _version_label(versions[0]) == "26.63"
 
     def test_edition_of_an_entry_in_every_shape(self):
@@ -440,6 +445,35 @@ class TestOtherTitlesInThePicker:
         assert saved["mc_version"] == "current"
         assert saved["ui_edition"] == "dungeons"
         assert saved["show_betas"] is False
+
+    def test_choosing_dungeons_ii_is_not_choosing_dungeons(self, main_window):
+        saved = {}
+        with mock.patch("bol.gui.load_settings", lambda: dict(saved)), \
+                mock.patch("bol.gui.save_settings", saved.update):
+            main_window._on_versions_loaded(self._versions())
+            main_window.edition_buttons["dungeons2"].click()
+            picked = main_window.selected_version()
+            main_window._flush_pending_settings()
+        assert picked["edition"]["id"] == "dungeons2"
+        assert picked["build"] == "1.0.12.0"
+        assert main_window.edition_buttons["dungeons2"].isChecked()
+        assert not main_window.edition_buttons["dungeons"].isChecked()
+        assert saved["ui_edition"] == "dungeons2"
+        assert saved["mc_version"] == "current"
+
+    def test_dungeons_ii_has_its_own_tile_and_header(self, main_window):
+        from bol.gui import MainWindow
+        rail = main_window.rail_edition_buttons
+        assert "dungeons2" in rail
+        assert MainWindow._edition_sub_label("dungeons2") == "Microsoft Store"
+        assert MainWindow._EDITION_HEADER_TITLES["dungeons2"] == \
+            "MINECRAFT: DUNGEONS II"
+        assert "dungeons2" in MainWindow._EDITION_INFO_META
+        # Its pixel icon is its own, not Dungeons' one.
+        two = main_window.edition_logo("dungeons2", 16).toImage()
+        one = main_window.edition_logo("dungeons", 16).toImage()
+        assert not two.isNull()
+        assert two != one
 
     def test_the_saved_title_is_offered_again(self, main_window):
         with mock.patch("bol.gui.load_settings",

@@ -34,7 +34,7 @@ nothing to compile.
 - **Online like on Windows:** Xbox sign-in, friends, servers, Realms,
   Marketplace and achievements.
 - **Any version** of Minecraft and Minecraft Preview, plus Education, Dungeons,
-  Legends and the old UWP versions.
+  Dungeons II, Legends and the old UWP versions.
 - **Add-ons, maps and texture packs** from MCPEDL and CurseForge in one click,
   and LeviLamina mods.
 - **Mouse, keyboard and controller**, so it works on a Steam Deck.

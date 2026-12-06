@@ -188,6 +188,7 @@ class ActivityTests(unittest.TestCase):
 
     def test_every_title_of_the_family_is_named(self):
         for edition, name in (({"id": "dungeons"}, "Minecraft Dungeons"),
+                              ({"id": "dungeons2"}, "Minecraft Dungeons II"),
                               ({"id": "legends"}, "Minecraft Legends"),
                               ({"id": "education"}, "Minecraft Education"),
                               ({"id": "uwp"}, "Minecraft Bedrock"),

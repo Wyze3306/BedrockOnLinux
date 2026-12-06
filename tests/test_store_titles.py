@@ -1,4 +1,5 @@
-"""The other Minecraft titles of the Microsoft Store: Dungeons, Legends.
+"""The other Minecraft titles of the Microsoft Store: Dungeons, Dungeons II,
+Legends.
 
 Bedrock is what the launcher was written for, and everything it does to the
 game -- its options.txt, HBUI, LeviLamina, the Editor, world backups, the
@@ -20,35 +21,37 @@ from tests.test_launch import ReadyLaunchHarness
 
 DUNGEONS = xodus.edition("dungeons")
 LEGENDS = xodus.edition("legends")
+DUNGEONS2 = xodus.edition("dungeons2")
 
 _GAME_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
 <Game configVersion="1">
-  <Identity Name="Microsoft.Lovika" Publisher="CN=Microsoft"
-            Version="1.17.0.0"/>
+  <Identity Name="{name}" Publisher="CN=Microsoft"
+            Version="{version}"/>
   <ExecutableList>
     <Executable TargetDeviceFamily="PC" Name="{exe}" Id="Game"/>
   </ExecutableList>
 </Game>
 """
 _MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
-<Package><Identity Name="Microsoft.Lovika" Version="1.17.0.0"/>
+<Package><Identity Name="{name}" Version="{version}"/>
 <Applications><Application Id="Game" Executable="{exe}"/></Applications>
 </Package>
 """
 
 
 def _write_dungeons(root, exe="Dungeons.exe", encrypted=True, package=True,
-                    config=True):
+                    config=True, name="Microsoft.Lovika", version="1.17.0.0"):
     """A Minecraft Dungeons build the way `xodus-cli streaming` leaves one."""
+    fields = {"exe": exe, "name": name, "version": version}
     root.mkdir(parents=True, exist_ok=True)
     target = root / exe.replace("\\", "/")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(b"\x9c\x1f ciphertext" if encrypted else b"MZ")
-    (root / "appxmanifest.xml").write_text(_MANIFEST.format(exe=exe),
+    (root / "appxmanifest.xml").write_text(_MANIFEST.format(**fields),
                                            encoding="utf-8")
     if config:
         (root / "MicrosoftGame.config").write_text(
-            _GAME_CONFIG.format(exe=exe), encoding="utf-8")
+            _GAME_CONFIG.format(**fields), encoding="utf-8")
     if package:
         (root / xodus.PACKAGE_CACHE).write_bytes(b"msixvc")
     return root
@@ -115,7 +118,9 @@ class DeclaredExecutableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "MicrosoftGame.config").write_text(
-                _GAME_CONFIG.format(exe="..\\..\\evil.exe"), encoding="utf-8")
+                _GAME_CONFIG.format(exe="..\\..\\evil.exe",
+                                    name="Microsoft.Lovika",
+                                    version="1.17.0.0"), encoding="utf-8")
             self.assertIsNone(xodus.declared_executable(root))
 
     def test_a_build_without_its_declared_executable_is_not_one(self):
@@ -192,7 +197,8 @@ class StoreTitleInstallTests(unittest.TestCase):
             def truncated(sources, dest, progress=None, **kwargs):
                 Path(dest).mkdir(parents=True, exist_ok=True)
                 (Path(dest) / "appxmanifest.xml").write_text(
-                    _MANIFEST.format(exe="Dungeons.exe"), encoding="utf-8")
+                    _MANIFEST.format(exe="Dungeons.exe", name="Microsoft.Lovika",
+                                     version="1.17.0.0"), encoding="utf-8")
 
             with mock.patch.object(games, "GAMES", base), \
                     mock.patch.object(games.xodus, "install",
@@ -267,6 +273,139 @@ class StoreTitleInstallTests(unittest.TestCase):
                 games.remove_build(root)
             self.assertFalse(root.exists())
             self.assertTrue((base / "dungeons").is_dir())
+
+
+def _write_dungeons2(root, **kwargs):
+    """A Minecraft Dungeons II build, as `xodus-cli streaming` leaves one."""
+    kwargs.setdefault("name", "Microsoft.MinecraftDungeons2")
+    kwargs.setdefault("version", "1.0.12.0")
+    return _write_dungeons(root, **kwargs)
+
+
+class DungeonsTwoTests(unittest.TestCase):
+    """Minecraft Dungeons II (#415), a title of its own beside Dungeons."""
+
+    def setUp(self):
+        self.settings = {}
+        for target, kwargs in (
+                ("load_settings",
+                 {"side_effect": lambda: dict(self.settings)}),
+                ("save_settings", {"side_effect": self.settings.update})):
+            patcher = mock.patch.object(games, target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_game_not_its_store_bundle(self):
+        # The Store page, 9NSN56SL5HC0, is a bundle with no package of its
+        # own; the game in it is the product the download asks for.
+        self.assertEqual(DUNGEONS2["product"], "9P5786PJB9RP")
+        self.assertEqual(DUNGEONS2["content_id"],
+                         "c1c08142-2be1-4620-b13b-d84d58bd730d")
+        self.assertEqual(DUNGEONS2["package_family"],
+                         "Microsoft.MinecraftDungeons2_8wekyb3d8bbwe")
+        self.assertEqual(DUNGEONS2["name"], "Minecraft Dungeons II")
+        self.assertEqual(DUNGEONS2["short"], "Dungeons II")
+        self.assertFalse(DUNGEONS2["beta"])
+
+    def test_it_is_listed_after_dungeons_and_is_not_bedrock(self):
+        ids = [entry["id"] for entry in games.list_editions(True)]
+        self.assertEqual(ids.index("dungeons2"), ids.index("dungeons") + 1)
+        self.assertEqual(games.edition_title(DUNGEONS2), "dungeons2")
+        self.assertFalse(games.is_bedrock(DUNGEONS2))
+        self.assertIsNone(games.edition_exe(DUNGEONS2))
+
+    def test_the_store_serves_one_build(self):
+        with mock.patch.object(xodus, "_fetch_with_fallback") as index:
+            catalogue = xodus.version_catalogue("dungeons2")
+        index.assert_not_called()
+        self.assertEqual(catalogue, [{"version": xodus.STORE_BUILD,
+                                      "urls": ["9P5786PJB9RP"]}])
+
+    def test_installs_into_its_own_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            calls = []
+
+            def fake_install(sources, dest, progress=None, **kwargs):
+                calls.append((list(sources), Path(dest), kwargs))
+                _write_dungeons2(Path(dest))
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "install",
+                                      side_effect=fake_install):
+                root = games.install_game(DUNGEONS2)
+
+        self.assertEqual(root, base / "dungeons2" / "current")
+        self.assertEqual(calls, [(["9P5786PJB9RP"],
+                                  base / "dungeons2" / "current",
+                                  {"exe": None,
+                                   "title": "Minecraft Dungeons II"})])
+
+    def test_the_download_streams_the_game_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "current"
+
+            def streamed(cmd, progress=None, record=None):
+                _write_dungeons2(dest)
+                return 0, []
+
+            with mock.patch.object(xodus, "ensure_cli",
+                                   return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_free_space", return_value=None), \
+                    mock.patch.object(xodus, "_open_download_log",
+                                      return_value=None), \
+                    mock.patch.object(xodus, "_run_streaming",
+                                      side_effect=streamed) as run:
+                xodus.install(DUNGEONS2["product"], dest, exe=None,
+                              title=DUNGEONS2["name"])
+        self.assertEqual(run.call_args[0][0][1:],
+                         ["streaming", "9P5786PJB9RP", str(dest)])
+
+    def test_a_refusal_names_dungeons_ii(self):
+        with self.assertRaisesRegex(xodus.NotOwned,
+                                    "own Minecraft Dungeons II"):
+            xodus._raise_unretryable(
+                "not entitled to this content", title=DUNGEONS2["name"])
+
+    def test_both_dungeons_installed_side_by_side_stay_apart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            one = _write_dungeons(base / "dungeons" / "current")
+            two = _write_dungeons2(base / "dungeons2" / "current",
+                                   exe="Dungeons2.exe")
+            with mock.patch.object(games, "GAMES", base):
+                self.assertEqual(games.edition_for_dir(one), DUNGEONS)
+                self.assertEqual(games.edition_for_dir(two), DUNGEONS2)
+                self.assertEqual(games.game_executable(two, DUNGEONS2),
+                                 two / "Dungeons2.exe")
+                builds = games.installed_builds(with_size=False)
+                listed = games.list_versions("dungeons2")
+        self.assertEqual(
+            sorted((b["edition"], b["version"]) for b in builds),
+            [("dungeons", "1.17.0.0"), ("dungeons2", "1.0.12.0")])
+        self.assertTrue(all(b["playable"] for b in builds))
+        self.assertEqual([(e["version"], e["build"]) for e in listed],
+                         [("current", "1.0.12.0")])
+
+    def test_selecting_it_records_dungeons_ii(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = _write_dungeons2(base / "games" / "dungeons2" / "current")
+            with mock.patch.object(games, "GAMES", base / "games"), \
+                    mock.patch.object(games, "CONTENT", base / "content"):
+                games.use_game_dir(root)
+                self.assertEqual(games.selected_edition(self.settings),
+                                 DUNGEONS2)
+        self.assertEqual(self.settings["mc_edition"], "dungeons2")
+        self.assertEqual(self.settings["mc_version"], "current")
+
+    def test_players_see_its_name(self):
+        from bol import discord, shortcuts
+        self.assertEqual(discord.game_name(DUNGEONS2),
+                         "Minecraft Dungeons II")
+        self.assertEqual(shortcuts._GAME_NAMES["dungeons2"],
+                         "Minecraft Dungeons II")
 
 
 class NotOwnedMessageTests(unittest.TestCase):

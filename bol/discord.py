@@ -88,6 +88,7 @@ _EDITION_NAMES = {
     "uwp": "Minecraft Bedrock",
     "education": "Minecraft Education",
     "dungeons": "Minecraft Dungeons",
+    "dungeons2": "Minecraft Dungeons II",
     "legends": "Minecraft Legends",
 }
 

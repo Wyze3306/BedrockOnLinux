@@ -239,6 +239,9 @@ class ChecksTests(_Isolated):
         item = self.make(edition="dungeons", version="1.17.0.0")
         self.assertEqual(item["version"], shortcuts.LATEST)
         self.assertEqual(item["name"], "Minecraft Dungeons")
+        item = self.make(edition="dungeons2", version="1.0.12.0")
+        self.assertEqual(item["version"], shortcuts.LATEST)
+        self.assertEqual(item["name"], "Minecraft Dungeons II")
 
     def test_refusals(self):
         for fields, words in (

@@ -132,7 +132,7 @@ def _write_atomic(path: Path, data: bytes) -> None:
     tmp.replace(path)
 
 
-_STORE_HERO_EDITIONS = frozenset({"dungeons", "legends", "education"})
+_STORE_HERO_EDITIONS = frozenset({"dungeons", "dungeons2", "legends", "education"})
 _BUNDLED_EDITION_COVERS = {
     "education": Path(__file__).resolve().parent / "assets" / "hero-education.jpg",
 }

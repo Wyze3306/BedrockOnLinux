@@ -876,6 +876,12 @@ class Theme:
                 self._pick("#ad540c", "#f59436"),
                 self._pick("#fae5d2", "#332011"),
             )
+        if ed == "dungeons2":
+            return (
+                self._pick("#4f43c9", "#7b6ff2"),
+                self._pick("#4237ad", "#978cff"),
+                self._pick("#e4e1fb", "#211d3d"),
+            )
         if ed == "legends":
             return (
                 self._pick("#1284ad", "#1ca7d6"),
@@ -3842,6 +3848,7 @@ class MainWindow(QMainWindow):
             "release": tr("BEDROCK EDITION"),
             "preview": tr("PREVIEW"),
             "dungeons": tr("DUNGEONS"),
+            "dungeons2": tr("DUNGEONS II"),
             "legends": tr("LEGENDS"),
             "education": tr("EDUCATION"),
             "uwp": tr("BEDROCK UWP"),
@@ -4338,6 +4345,13 @@ class MainWindow(QMainWindow):
             ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
             False,
         ),
+        "dungeons2": (
+            "A new threat descends… on Linux!",
+            "Minecraft Dungeons II comes straight from the Microsoft Store and runs through WineGDK, "
+            "Direct3D 11 via DXVK (Microsoft Store licence required).",
+            ("Microsoft Store", "Direct3D 11 · DXVK", "WineGDK"),
+            False,
+        ),
         "legends": (
             "Where is the play button!?",
             "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" "
@@ -4817,7 +4831,8 @@ class MainWindow(QMainWindow):
 
     # Editions that use crisp official 8x8 Minecraft Launcher pixel blocks
     # instead of Microsoft Store promotional posters.
-    _PIXEL_ICON_EDITIONS = frozenset({"release", "preview", "dungeons", "legends", "uwp"})
+    _PIXEL_ICON_EDITIONS = frozenset(
+        {"release", "preview", "dungeons", "dungeons2", "legends", "uwp"})
 
     def edition_logo(self, edition_id, size):
         eid = str(edition_id or "release").lower()
@@ -4860,6 +4875,7 @@ class MainWindow(QMainWindow):
         "release": "MINECRAFT: BEDROCK EDITION",
         "preview": "MINECRAFT: PREVIEW",
         "dungeons": "MINECRAFT: DUNGEONS",
+        "dungeons2": "MINECRAFT: DUNGEONS II",
         "legends": "MINECRAFT: LEGENDS",
         "education": "MINECRAFT: EDUCATION",
         "uwp": "MINECRAFT: BEDROCK UWP",
@@ -5195,6 +5211,10 @@ class MainWindow(QMainWindow):
             return tr("Preview build")
         if eid == "dungeons":
             return tr("Microsoft Store · Dungeons")
+        if eid == "dungeons2":
+            # The picker is too narrow for "· Dungeons II", and the line
+            # above it already names the game.
+            return tr("Microsoft Store")
         if eid == "legends":
             return tr("Microsoft Store · Legends")
         if eid == "education":

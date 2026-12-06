@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Minecraft Dungeons II (#415).** It sits in the games list beside
+  Dungeons and Legends, and installs the same way: with the Microsoft account
+  that owns it, from the Microsoft Store (product `9P5786PJB9RP`, an 11 GB
+  package), into `games/dungeons2/current/`. `setup --mc dungeons2` does the
+  same from the command line.
+
 ### Fixed
 
 - **PLAY during an installation no longer says other games are running

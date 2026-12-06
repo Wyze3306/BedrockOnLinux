@@ -99,6 +99,7 @@ _GAME_NAMES = {
     "education": "Minecraft Education",
     "uwp": "Minecraft for Windows 10",
     "dungeons": "Minecraft Dungeons",
+    "dungeons2": "Minecraft Dungeons II",
     "legends": "Minecraft Legends",
 }
 
@@ -1239,7 +1240,7 @@ def add_arguments(sub):
                                            "the game and its version)")
         parser.add_argument("--mc", metavar="EDITION",
                             help="the game: release, preview, education, "
-                                 "uwp, dungeons or legends"
+                                 "uwp, dungeons, dungeons2 or legends"
                                  + (" (default: release)" if creating else ""))
         parser.add_argument("--version", metavar="BUILD",
                             help="an installed build, or 'latest' for the "

@@ -82,6 +82,9 @@ _EDITION_LOGO_FILES = {
     "release": "logo-bedrock.png",
     "preview": "logo-preview.png",
     "dungeons": "logo-dungeons.png",
+    # No transparent "Dungeons II" logo is published; the hero adds a "II"
+    # plaque under Dungeons' (_EDITION_EMBLEMS).
+    "dungeons2": "logo-dungeons.png",
     "legends": "logo-legends.png",
     "education": "logo-education.png",
     "uwp": "logo-bedrock.png",
@@ -400,6 +403,19 @@ _DUNGEONS_8X8 = (
     ("#6b6562", "#88807f", "#88807f", "#544f4d", "#6b6562", "#88807f", "#6b6562", "#544f4d"),
 )
 
+# Dungeons II = the same dungeon wall, its lava turned to the soul fire of the
+# Store key art's portal
+_DUNGEONS2_8X8 = (
+    ("#2a4fd6", "#3a78f0", "#5fc0ff", "#3f8cf5", "#2a4fd6", "#3a78f0", "#2a4fd6", "#3f8cf5"),
+    ("#3a78f0", "#5fc0ff", "#2c2f4c", "#2a4fd6", "#5fc0ff", "#3f8cf5", "#2c2f4c", "#5fc0ff"),
+    ("#2c2f4c", "#a6ecff", "#3b3f66", "#2c2f4c", "#a6ecff", "#2c2f4c", "#4d5385", "#2c2f4c"),
+    ("#4d5385", "#2c2f4c", "#6a72ad", "#3b3f66", "#2c2f4c", "#4d5385", "#3b3f66", "#6a72ad"),
+    ("#2c2f4c", "#3b3f66", "#2c2f4c", "#3b3f66", "#4d5385", "#3b3f66", "#4d5385", "#2c2f4c"),
+    ("#2c2f4c", "#2c2f4c", "#4d5385", "#4d5385", "#2c2f4c", "#2c2f4c", "#6a72ad", "#3b3f66"),
+    ("#2c2f4c", "#4d5385", "#3b3f66", "#6a72ad", "#4d5385", "#2c2f4c", "#2c2f4c", "#4d5385"),
+    ("#3b3f66", "#4d5385", "#4d5385", "#2c2f4c", "#3b3f66", "#4d5385", "#3b3f66", "#2c2f4c"),
+)
+
 # Legends = glowing cyan Well-of-Fate crystal framed by deep cobalt prismarine
 _LEGENDS_8X8 = (
     ("#4ad5ff", "#70dfff", "#95e8ff", "#00225b", "#00225b", "#95e8ff", "#ffffff", "#4ad5ff"),
@@ -436,6 +452,7 @@ _UWP_8X8 = (
 
 _EDITION_FALLBACK_MATRICES = {
     "dungeons": _DUNGEONS_8X8,
+    "dungeons2": _DUNGEONS2_8X8,
     "legends": _LEGENDS_8X8,
     "education": _EDUCATION_8X8,
     "uwp": _UWP_8X8,
@@ -1025,6 +1042,7 @@ _EDITION_BAR_COLORS = {
     "release": "#3c8527",
     "preview": "#e3a832",
     "dungeons": "#e07a1f",
+    "dungeons2": "#7b6ff2",
     "legends": "#1ca7d6",
     "education": "#3f7de0",
     "uwp": "#748ca8",
@@ -1032,7 +1050,8 @@ _EDITION_BAR_COLORS = {
 
 
 class McRailEditionButton(_HoverAnimMixin, QPushButton):
-    """Compact left-rail game edition tile (Bedrock / Preview / Dungeons / Legends / Education / UWP)."""
+    """Compact left-rail game edition tile (Bedrock / Preview / Dungeons / Dungeons II /
+    Legends / Education / UWP)."""
 
     def __init__(self, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
@@ -1514,6 +1533,10 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
             "#cf6815", "#e67c22", "#f7a048", "#ffb866", "#e38229", "#f5943b",
             "#a34c0b", "#ba5a11", "#753205", "#8c3d08", "#4a1d02",
         ),
+        "dungeons2": (
+            "#5a4fd6", "#6c61ea", "#9389ff", "#aba3ff", "#7166e6", "#8379f5",
+            "#4238a8", "#4c42bd", "#2d2678", "#362e8f", "#1a1647",
+        ),
         "legends": (
             "#178fb8", "#24a8d4", "#54d2f5", "#78e0fc", "#33b0d9", "#4ac4eb",
             "#106d8f", "#1782a8", "#0a4c66", "#0e5e7d", "#063042",
@@ -1658,6 +1681,7 @@ class MinecraftStage(QFrame):
     # Subtle subtitle plaque shown only when an edition shares the Bedrock logo.
     _EDITION_EMBLEMS = {
         "uwp": ("BEDROCK · UWP", "#e4e6ea", "#2a2c30", "#9aa0a8"),
+        "dungeons2": ("II", "#ffd23f", "#1d2a6b", "#5f86ff"),
     }
 
     def __init__(self, theme, splash_text: str = "Bedrock on Linux!", parent=None):
@@ -1755,6 +1779,7 @@ class MinecraftStage(QFrame):
     _ART_Y_ALIGN = {
         "education": 0.00,
         "dungeons": 0.00,
+        "dungeons2": 0.40,
         "legends": 0.06,
     }
 
@@ -2013,6 +2038,10 @@ class MinecraftStage(QFrame):
             "dungeons": (
                 ("#110a1a", "#261238", "#4d1f47", "#b84e1b"),
                 (255, 145, 58), "#ffca4b", "#200f2e", "#36184a", "#261029", "#150918",
+            ),
+            "dungeons2": (
+                ("#070b1f", "#0f1c4a", "#1d3a8a", "#3f8cf5"),
+                (140, 220, 255), "#ffd23f", "#0e1638", "#17245a", "#101a40", "#080e24",
             ),
             "legends": (
                 ("#0a1c29", "#134254", "#247e8c", "#5fc4b2"),

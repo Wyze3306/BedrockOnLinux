@@ -404,6 +404,16 @@ MC_PRODUCTS = (
      "name": "Minecraft Dungeons", "beta": False,
      "title": "dungeons", "catalogue": "store", "short": "Dungeons",
      "exe": None},
+    # Out on 2026-09-29 (issue #415), by Mojang and Double Eleven: Direct3D
+    # 11, and Steam lists its own copy as Deck Verified. The Store page
+    # (9NSN56SL5HC0) is a bundle; this is the game in it, an 11 GB MSIXVC
+    # package for PC (an XVC one with another content id is the console's).
+    {"id": "dungeons2", "product": "9P5786PJB9RP", "channel": None,
+     "content_id": "c1c08142-2be1-4620-b13b-d84d58bd730d",
+     "package_family": "Microsoft.MinecraftDungeons2_8wekyb3d8bbwe",
+     "name": "Minecraft Dungeons II", "beta": False,
+     "title": "dungeons2", "catalogue": "store", "short": "Dungeons II",
+     "exe": None},
     # Bedrock's engine underneath, but its own game: none of Bedrock's
     # fixups apply. A 12.5 GB package; the Store served 1.18.19068.0 in
     # November 2026.

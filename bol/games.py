@@ -61,7 +61,7 @@ def list_editions(include_beta=True):
 
 
 def edition_title(edition_entry):
-    """The game an edition installs: "bedrock", "dungeons", "legends", ...
+    """The game an edition installs: "bedrock", "dungeons", "dungeons2", "legends", ...
 
     None -- a build imported from elsewhere, or one from before the move to
     the Store -- is Bedrock, as is an entry that predates the key: those were
