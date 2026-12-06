@@ -6,10 +6,11 @@
 <title>BedrockOnLinux: Minecraft Bedrock Edition on Linux</title>
 <meta name="description" content="Play Minecraft Bedrock Edition on Linux with real Xbox sign-in, friends, public servers and Realms. Free open-source launcher for Ubuntu, Fedora, Arch and Steam Deck.">
 <link rel="canonical" href="https://wyze3306.github.io/BedrockOnLinux/">
-<meta name="theme-color" content="#0F1115">
+<meta name="theme-color" content="#111112">
 <link rel="icon" href="icon.png" type="image/png">
-<link rel="preload" as="font" type="font/woff2" href="fonts/space-grotesk.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/ibm-plex-sans.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/jersey-10.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/noto-sans.woff2" crossorigin>
+<link rel="preload" as="image" href="img/bg-release.png">
 <link rel="stylesheet" href="style.css">
 
 <meta property="og:type" content="website">
@@ -22,271 +23,317 @@
 <meta name="twitter:description" content="Play Minecraft Bedrock Edition on Linux with real Xbox sign-in, friends, public servers and Realms.">
 </head>
 <body>
-
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <a class="wordmark" href="#top">
-    <img src="icon.png" width="128" height="128" alt="">
-    <span>BedrockOnLinux</span>
-  </a>
-  <nav class="topbar-nav" aria-label="Primary">
-    <a href="#how">How it works</a>
-    <a href="#get">Download</a>
-    <a href="#faq">FAQ</a>
-    <a href="details.html">Details</a>
-    <a class="topbar-cta" href="#get">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-      Download
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./">
+      <img src="icon.png" alt="" width="40" height="40">
+      <span>BedrockOnLinux</span>
     </a>
-  </nav>
+    <nav class="top-nav" aria-label="Main">
+      <a href="#editions">Editions</a>
+      <a href="#mods">Add-ons &amp; mods</a>
+      <a href="#news">What's new</a>
+      <a href="#faq">Help</a>
+      <a class="opt" href="https://github.com/Wyze3306/BedrockOnLinux">GitHub</a>
+      <a class="btn btn-green btn-sm" href="#get">Download</a>
+    </nav>
+  </div>
 </header>
 
 <main id="main">
 
-  <section class="hero" id="top">
-    <div class="wrap">
-      <p class="badge"><span class="dot"></span><span>Free, open source, MIT<span id="ver"></span></span></p>
+  <section class="hero" aria-label="BedrockOnLinux">
+    <input class="sr-only" type="radio" name="slide" id="sl-1" checked>
+    <input class="sr-only" type="radio" name="slide" id="sl-2">
+    <input class="sr-only" type="radio" name="slide" id="sl-3">
 
-      <h1>Minecraft Bedrock Edition,<br>running on Linux.</h1>
+    <div class="slide slide-1">
+      <div class="hero-art art e-release">
+        <img class="hero-shot" src="img/launcher.webp" width="1225" height="660"
+             alt="The BedrockOnLinux launcher: a Minecraft-style sky, the edition list on the left and the green PLAY button.">
+      </div>
+    </div>
+    <div class="slide slide-2">
+      <div class="hero-art art e-preview">
+        <img class="hero-shot" src="img/addons.webp" width="1180" height="740" loading="lazy"
+             alt="The Add-ons page of the launcher, listing add-ons from MCPEDL and CurseForge.">
+      </div>
+    </div>
+    <div class="slide slide-3">
+      <div class="hero-art art e-dungeons2">
+        <img class="hero-shot" src="img/mods.webp" width="1180" height="740" loading="lazy"
+             alt="The Mods page of the launcher, listing LeviLamina mods.">
+      </div>
+    </div>
 
-      <p class="lede">
-        Sign in with your real Microsoft account and play, with Realms, public
-        servers and Xbox friends included. The game downloads from the Microsoft
-        Store under <b>your own licence</b>.
-      </p>
-
-      <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" id="dl-main" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-          <span class="btn-title">Download for Linux</span>
-          <span class="btn-sub" id="dl-main-sub">AppImage, works everywhere</span>
-        </a>
-        <a class="btn" href="#how">See how it works</a>
+    <div class="wrap hero-foot">
+      <div class="hero-panel">
+        <span class="step" aria-hidden="true"></span>
+        <div class="hero-copy copy-1">
+          <h1 class="ptitle">Minecraft Bedrock on Linux</h1>
+          <p>Sign in with your Microsoft account and play. Realms, servers and your Xbox friends come along.</p>
+          <a class="btn btn-green" href="#get">Download free
+            <svg class="chev" viewBox="0 0 10 15" aria-hidden="true"><path fill="currentColor" d="M0 0h4v3H0zM3 3h4v3H3zM6 6h4v3H6zM3 9h4v3H3zM0 12h4v3H0z"/></svg>
+          </a>
+        </div>
+        <div class="hero-copy copy-2">
+          <h2 class="ptitle">Add-ons in one click</h2>
+          <p>Browse MCPEDL and CurseForge right in the launcher, and install without unzipping a thing.</p>
+          <a class="btn btn-green" href="#mods">See add-ons
+            <svg class="chev" viewBox="0 0 10 15" aria-hidden="true"><path fill="currentColor" d="M0 0h4v3H0zM3 3h4v3H3zM6 6h4v3H6zM3 9h4v3H3zM0 12h4v3H0z"/></svg>
+          </a>
+        </div>
+        <div class="hero-copy copy-3">
+          <h2 class="ptitle">LeviLamina mods</h2>
+          <p>Performance, shaders and client mods from the LeviLamina catalogue, matched to your Minecraft build.</p>
+          <a class="btn btn-green" href="#mods">See mods
+            <svg class="chev" viewBox="0 0 10 15" aria-hidden="true"><path fill="currentColor" d="M0 0h4v3H0zM3 3h4v3H3zM6 6h4v3H6zM3 9h4v3H3zM0 12h4v3H0z"/></svg>
+          </a>
+        </div>
       </div>
 
-      <ul class="distros">
-        <li>Ubuntu</li><li>Debian</li><li>Mint</li><li>Fedora</li>
-        <li>Arch</li><li>openSUSE</li><li>Steam Deck</li>
-      </ul>
-
-      <div class="shot">
-        <img src="screenshot.png" width="1225" height="660"
-             alt="The BedrockOnLinux launcher, signed in and ready to play Minecraft Bedrock.">
+      <div class="thumbs">
+        <label class="thumb art e-release" for="sl-1"><span class="sr-only">Show: Minecraft Bedrock on Linux</span></label>
+        <label class="thumb art e-preview" for="sl-2"><span class="sr-only">Show: add-ons</span></label>
+        <label class="thumb art e-dungeons2" for="sl-3"><span class="sr-only">Show: LeviLamina mods</span></label>
       </div>
-      <p class="shot-caption">One window. Pick an edition, press PLAY.</p>
     </div>
   </section>
 
-  <section class="band band-alt" id="how">
+  <section class="band" id="editions">
     <div class="wrap">
-      <div class="section-head">
-        <p class="eyebrow">How it works</p>
-        <h2>Three steps, once.</h2>
+      <h2 class="ptitle center">Every edition, one launcher</h2>
+      <div class="ed-grid">
+        <article class="ed-card">
+          <div class="ed-art art e-release"><img src="img/ic-release.png" alt="" width="96" height="96"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Bedrock Edition</h3><span class="chip">Stable</span></div>
+            <p>The full game, with Realms, servers and your Xbox friends.</p>
+          </div>
+        </article>
+        <article class="ed-card">
+          <div class="ed-art art e-preview"><img src="img/ic-preview.png" alt="" width="96" height="96"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Preview</h3><span class="chip chip-gold">Preview</span></div>
+            <p>The next update, before everyone else.</p>
+          </div>
+        </article>
+        <article class="ed-card">
+          <div class="ed-art art e-education"><img src="img/ic-education.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Education</h3><span class="chip chip-dim">Experimental</span></div>
+            <p>For school and work accounts.</p>
+          </div>
+        </article>
+        <article class="ed-card">
+          <div class="ed-art art e-dungeons"><img src="img/ic-dungeons.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Dungeons</h3><span class="chip chip-dim">Experimental</span></div>
+            <p>The dungeon crawler, from your Store library.</p>
+          </div>
+        </article>
+        <article class="ed-card">
+          <div class="ed-art art e-dungeons2"><img src="img/ic-dungeons2.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Dungeons II</h3><span class="chip chip-dim">Experimental</span></div>
+            <p>Installed the same way, with the account that owns it.</p>
+          </div>
+        </article>
+        <article class="ed-card">
+          <div class="ed-art art e-legends"><img src="img/ic-legends.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="ed-body">
+            <div class="ed-head"><h3>Legends</h3><span class="chip chip-dim">Experimental</span></div>
+            <p>The strategy game, from your Store library.</p>
+          </div>
+        </article>
       </div>
+    </div>
+  </section>
 
-      <ol class="steps">
-        <li>
-          <span class="step-num" aria-hidden="true">01</span>
-          <h3>Install and open it</h3>
-          <p>One file, one click. Nothing to configure, no Wine to learn, no compiler to install.</p>
-        </li>
-        <li>
-          <span class="step-num" aria-hidden="true">02</span>
-          <h3>Sign in to Microsoft</h3>
-          <p>On Microsoft's own pages, never in the launcher. Your password stays between you and Microsoft, and only the resulting tokens are kept.</p>
-        </li>
-        <li>
-          <span class="step-num" aria-hidden="true">03</span>
-          <h3>Press PLAY</h3>
-          <p>The first run downloads Minecraft and the engine, then verifies both. Every run after that just starts the game.</p>
-        </li>
-      </ol>
+  <section class="band band-blue" aria-labelledby="profiles-h">
+    <div class="wrap feature">
+      <img class="glow-blue" src="img/profiles.webp" width="1180" height="740" loading="lazy"
+           alt="The Profiles page of the launcher, with one card per profile.">
+      <div class="feature-text">
+        <h2 class="ptitle" id="profiles-h">Two accounts, two games at once</h2>
+        <p>Each profile has its own Xbox account, worlds and settings. Run them side by side, or hidden for a server.</p>
+        <a class="btn btn-gold" href="#get">Get the launcher</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-gold" id="mods" aria-labelledby="mods-h">
+    <span class="ff" style="left:6%;top:18%" aria-hidden="true"></span>
+    <span class="ff s" style="left:14%;top:62%" aria-hidden="true"></span>
+    <span class="ff l" style="left:31%;top:84%" aria-hidden="true"></span>
+    <span class="ff s" style="left:48%;top:12%" aria-hidden="true"></span>
+    <span class="ff" style="left:63%;top:90%" aria-hidden="true"></span>
+    <span class="ff s" style="left:78%;top:22%" aria-hidden="true"></span>
+    <span class="ff l" style="left:92%;top:70%" aria-hidden="true"></span>
+    <div class="wrap feature">
+      <div class="feature-text">
+        <h2 class="ptitle gold" id="mods-h">Add-ons, maps and mods</h2>
+        <p>Thousands of add-ons, maps, texture packs and skins from MCPEDL and CurseForge, and LeviLamina mods. One click to install.</p>
+        <a class="btn btn-gold" href="#get">Download free</a>
+      </div>
+      <div class="shots">
+        <figure>
+          <img src="img/addons.webp" width="1180" height="740" loading="lazy" alt="The Add-ons page of the launcher.">
+          <figcaption>Add-ons &amp; Maps</figcaption>
+        </figure>
+        <figure>
+          <img src="img/mods.webp" width="1180" height="740" loading="lazy" alt="The Mods page of the launcher.">
+          <figcaption>LeviLamina mods</figcaption>
+        </figure>
+      </div>
     </div>
   </section>
 
   <section class="band" id="get">
     <div class="wrap">
-      <div class="section-head">
-        <p class="eyebrow">Download</p>
-        <h2 id="get-h">What are you running?</h2>
-        <p class="lede">Pick your system and take the file underneath. That is the whole decision.</p>
-      </div>
+      <h2 class="ptitle center">Get it for your Linux</h2>
 
-      <div class="picker" role="group" aria-labelledby="get-h">
+      <div class="picker">
         <input class="sr-only" type="radio" name="sys" id="sys-deb" checked>
         <input class="sr-only" type="radio" name="sys" id="sys-rpm">
         <input class="sr-only" type="radio" name="sys" id="sys-app">
         <input class="sr-only" type="radio" name="sys" id="sys-deck">
         <input class="sr-only" type="radio" name="sys" id="sys-flat">
 
-        <div class="picker-tabs">
-          <label for="sys-deb"><span class="dot" aria-hidden="true"></span>Ubuntu, Debian, Mint</label>
-          <label for="sys-rpm"><span class="dot" aria-hidden="true"></span>Fedora, Nobara</label>
-          <label for="sys-app"><span class="dot" aria-hidden="true"></span>Arch, openSUSE, anything else</label>
-          <label for="sys-deck"><span class="dot" aria-hidden="true"></span>Steam Deck</label>
-          <label for="sys-flat"><span class="dot" aria-hidden="true"></span>Bazzite, Silverblue</label>
+        <div class="picker-list">
+          <label for="sys-deb"><img src="img/ic-release.png" alt="" width="44" height="44">Ubuntu, Debian, Mint</label>
+          <label for="sys-rpm"><img src="img/ic-preview.png" alt="" width="44" height="44">Fedora, Nobara</label>
+          <label for="sys-app"><img src="img/ic-chest.png" alt="" width="44" height="44">Arch, openSUSE, others</label>
+          <label for="sys-deck"><img src="img/ic-steve.png" alt="" width="44" height="44">Steam Deck</label>
+          <label for="sys-flat"><img src="img/ic-education.png" alt="" width="44" height="44">Bazzite, Silverblue</label>
         </div>
 
-        <div class="picker-card">
-
-          <div class="picker-pane" id="pane-deb">
-            <div class="pick-head">
-              <div>
-                <h3>The .deb package</h3>
-                <p>Installs like any other app: it lands on your <code>PATH</code> and pulls in what it needs.</p>
-              </div>
-              <a class="btn btn-primary" data-asset="deb" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-                Download .deb <span class="btn-size"></span>
-              </a>
-            </div>
+        <div class="picker-panes">
+          <div class="pane" id="pane-deb">
+            <h3>The .deb package</h3>
+            <p>Installs like any other app: it lands on your <code>PATH</code> and pulls in what it needs.</p>
             <p class="cmd-label">Then, in a terminal</p>
             <pre><code>sudo apt install ./<span data-file="deb">bedrock-on-linux_*_amd64.deb</span>
 bedrock-on-linux</code></pre>
-            <p>Debian, Ubuntu, Linux Mint and LMDE. Dependencies, including the WebKitGTK sign-in window, are declared for you.</p>
+            <div class="pane-foot">
+              <p>Debian, Ubuntu, Linux Mint and LMDE. Dependencies, including the WebKitGTK sign-in window, are declared for you.</p>
+              <a class="btn btn-green" data-asset="deb" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download .deb <span class="btn-size"></span></a>
+            </div>
           </div>
 
-          <div class="picker-pane" id="pane-rpm">
-            <div class="pick-head">
-              <div>
-                <h3>The .rpm package</h3>
-                <p>Same deal as the .deb: a real system install with its dependencies declared.</p>
-              </div>
-              <a class="btn btn-primary" data-asset="rpm" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-                Download .rpm <span class="btn-size"></span>
-              </a>
-            </div>
+          <div class="pane" id="pane-rpm">
+            <h3>The .rpm package</h3>
+            <p>Same deal as the .deb: a real system install with its dependencies declared.</p>
             <p class="cmd-label">Then, in a terminal</p>
             <pre><code>sudo dnf install ./<span data-file="rpm">bedrock-on-linux-*.x86_64.rpm</span>
 bedrock-on-linux</code></pre>
-            <p>Fedora and Nobara. On an atomic Fedora such as Silverblue, take the Flatpak instead.</p>
+            <div class="pane-foot">
+              <p>Fedora and Nobara. On an atomic Fedora such as Silverblue, take the Flatpak instead.</p>
+              <a class="btn btn-green" data-asset="rpm" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download .rpm <span class="btn-size"></span></a>
+            </div>
           </div>
 
-          <div class="picker-pane" id="pane-app">
-            <div class="pick-head">
-              <div>
-                <h3>The AppImage <span class="tag">Works everywhere</span></h3>
-                <p>One file that carries its own Python, GUI toolkit and certificates. Nothing to install.</p>
-              </div>
-              <a class="btn btn-primary" data-asset="appimage" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-                Download AppImage <span class="btn-size"></span>
-              </a>
-            </div>
+          <div class="pane" id="pane-app">
+            <h3>The AppImage</h3>
+            <p>One file that carries its own Python, GUI toolkit and certificates. Nothing to install.</p>
             <p class="cmd-label">Then, in a terminal</p>
             <pre><code>chmod +x <span data-file="appimage">BedrockOnLinux-*-x86_64.AppImage</span>
 ./<span data-file="appimage">BedrockOnLinux-*-x86_64.AppImage</span></code></pre>
-            <p>No FUSE on your system? Run it with <code>APPIMAGE_EXTRACT_AND_RUN=1</code>.</p>
+            <div class="pane-foot">
+              <p>No FUSE on your system? Run it with <code>APPIMAGE_EXTRACT_AND_RUN=1</code>.</p>
+              <a class="btn btn-green" data-asset="appimage" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download AppImage <span class="btn-size"></span></a>
+            </div>
           </div>
 
-          <div class="picker-pane" id="pane-deck">
-            <div class="pick-head">
-              <div>
-                <h3>On the Deck, take the AppImage</h3>
-                <p>Download it in Desktop Mode, then add it to Steam. Game Mode is handled.</p>
-              </div>
-              <a class="btn btn-primary" data-asset="appimage" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-                Download AppImage <span class="btn-size"></span>
-              </a>
-            </div>
+          <div class="pane" id="pane-deck">
+            <h3>On the Deck, take the AppImage</h3>
+            <p>Download it in Desktop Mode, then add it to Steam. Game Mode is handled.</p>
             <p class="cmd-label">Once, in Desktop Mode</p>
             <ol>
               <li>Run the AppImage and sign in.</li>
               <li>In the launcher: <span class="kbd">Tools</span> then <span class="kbd">Create direct launch shortcut</span>.</li>
               <li>In Steam: <span class="kbd">Add a Non-Steam Game</span>, pick <i>Minecraft Bedrock</i>.</li>
             </ol>
-            <p>In Game Mode the launcher hands the screen to Minecraft, then comes back when you quit. Steam Input and Deck fullscreen behave normally.</p>
+            <div class="pane-foot">
+              <p>In Game Mode the launcher hands the screen to Minecraft, then comes back when you quit. Steam Input and Deck fullscreen behave normally.</p>
+              <a class="btn btn-green" data-asset="appimage" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download AppImage <span class="btn-size"></span></a>
+            </div>
           </div>
 
-          <div class="picker-pane" id="pane-flat">
-            <div class="pick-head">
-              <div>
-                <h3>The Flatpak, from FlatPark <span class="tag">Updates with your apps</span></h3>
-                <p>For atomic systems where you cannot just install a package. FlatPark installs the official release, and <code>flatpak update</code> keeps it current.</p>
-              </div>
-              <a class="btn btn-primary" href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
-                Open on FlatPark
-              </a>
-            </div>
-            <p class="cmd-label">Then, in a terminal</p>
+          <div class="pane" id="pane-flat">
+            <h3>The Flatpak, from FlatPark</h3>
+            <p>For atomic systems where you cannot just install a package. FlatPark installs the official release, and <code>flatpak update</code> keeps it current.</p>
+            <p class="cmd-label">In a terminal</p>
             <pre><code>flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
 flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
             <p class="cmd-label">Or the .flatpak file from the release</p>
             <pre><code>flatpak install --user ./<span data-file="flatpak">BedrockOnLinux-*-x86_64.flatpak</span></code></pre>
-            <p><a data-asset="flatpak" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download the .flatpak file</a>. To switch to FlatPark later, remove it first with <code>flatpak uninstall --user io.github.wyze3306.BedrockOnLinux</code>: your worlds and settings stay. Either way it is sandboxed, so shortcuts go to your app menu, not the desktop.</p>
+            <div class="pane-foot">
+              <p><a data-asset="flatpak" href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Download the .flatpak file</a>. To switch to FlatPark later, remove it first with <code>flatpak uninstall --user io.github.wyze3306.BedrockOnLinux</code>: your worlds and settings stay. Either way it is sandboxed, so shortcuts go to your app menu, not the desktop.</p>
+              <a class="btn btn-green" href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">Open on FlatPark</a>
+            </div>
           </div>
-
         </div>
       </div>
 
       <p class="picker-foot">
-        Every release also ships a portable <code>.pyz</code> and SHA-256 checksums.
-        <a href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">All files and release notes are on GitHub</a>.
+        Also on every release: a portable <code>.pyz</code> and SHA-256 checksums.
+        <a href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">All downloads</a>
       </p>
 
       <div class="callout">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.5v5.5"></path><path d="M12 16.4v.1"></path></svg>
-        <p>
-          <b>You need to own Minecraft.</b>
-          The game is downloaded from Microsoft's own servers under your account's
-          licence. BedrockOnLinux ships no Minecraft files and redistributes none.
-        </p>
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path fill="currentColor" d="M9 2h4v12H9zM9 16h4v4H9z"/></svg>
+        <p><b>You need to own Minecraft.</b> The launcher downloads the game from the Microsoft Store with your own account's licence. It ships no Minecraft files.</p>
       </div>
     </div>
   </section>
 
-  <section class="band band-alt">
+  <section class="band band-alt" id="news">
     <div class="wrap">
-      <div class="section-head">
-        <p class="eyebrow">What you get</p>
-        <h2>The real thing, not a workaround.</h2>
-      </div>
-
-      <div class="cards cards-2">
-        <article class="card">
-          <div class="card-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"></circle><path d="M3 20c0-3.4 2.7-5.5 6-5.5s6 2.1 6 5.5"></path><path d="M16 5.5a3.2 3.2 0 010 5.9"></path><path d="M17.6 15c2 .8 3.4 2.5 3.4 5"></path></svg>
-          </div>
-          <h3>Real Xbox sign-in</h3>
-          <p>Friends, invitations, joining a friend's world, public servers and Realms all run on a real Microsoft identity. It is implemented natively, not proxied through anything.</p>
-        </article>
-
-        <article class="card">
-          <div class="card-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v6c0 4.4-3.1 8.2-7.5 9.4C7.6 20.2 4.5 16.4 4.5 12V6z"></path><path d="M9 12.2l2.2 2.2L15.4 10"></path></svg>
-          </div>
-          <h3>Nothing repacked, nothing relayed</h3>
-          <p>The package comes straight from Microsoft's CDN with your licence, and sign-in happens directly between you, Microsoft and Xbox. No third party sits in the middle.</p>
-        </article>
-
-        <article class="card">
-          <div class="card-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="4.5"></rect><path d="M7.4 10.4v3.2M5.8 12h3.2"></path><circle cx="16.4" cy="11.2" r="1"></circle><circle cx="18.4" cy="13.4" r="1"></circle></svg>
-          </div>
-          <h3>Steam Deck, Game Mode included</h3>
-          <p>One generated shortcut and Minecraft behaves like any other non-Steam game. The launcher steps aside while you play, then comes back when you quit.</p>
-        </article>
-
-        <article class="card">
-          <div class="card-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 10-2.4 5.7"></path><path d="M20 6.5V12h-5.4"></path></svg>
-          </div>
-          <h3>Updates that can roll back</h3>
-          <p>Engine updates are hash-pinned and swapped atomically. A bad download, a full disk or a mismatched hash leaves the version that worked exactly where it was.</p>
-        </article>
+      <h2 class="ptitle center">New in 3.0.0</h2>
+      <a class="more" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">All release notes ↗</a>
+      <div class="news-grid">
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-release"><img src="img/ic-steve.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>One sign-in, joinable worlds</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-preview"><img src="img/ic-chest.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>Add-ons from MCPEDL and CurseForge</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-dungeons2"><img src="icon.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>LeviLamina mods</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-legends"><img src="img/ic-release.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>Several games at once</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-education"><img src="img/ic-preview.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>Shortcuts to a game and a version</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-dungeons"><img src="img/ic-steve.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>Discord shows what you play</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-uwp"><img src="img/ic-dungeons.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip chip-green">Fix</span><h3>Dungeons starts again</h3></div>
+        </a>
+        <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
+          <div class="news-art art e-release"><img src="img/ic-chest.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip chip-green">Fix</span><h3>Exporting works on 1.26.65</h3></div>
+        </a>
       </div>
     </div>
   </section>
 
   <section class="band" id="faq">
     <div class="wrap">
-      <div class="section-head">
-        <p class="eyebrow">FAQ</p>
-        <h2>The five questions everyone asks</h2>
-      </div>
+      <h2 class="ptitle center">Questions</h2>
 
       <div class="faq">
         <details open>
@@ -311,22 +358,15 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
         </details>
       </div>
 
-      <p class="faq-more">
-        Requirements, what runs under the hood and six more answers are on the
-        <a href="details.html">details page</a>.
-      </p>
-    </div>
-  </section>
+      <p class="faq-more">Requirements, what runs under the hood and more answers: <a href="details.html">the details page</a>.</p>
 
-  <section class="band" style="padding-top: 0">
-    <div class="wrap">
       <div class="help">
         <div>
           <h3>Something is not working?</h3>
           <p>Run <code>bedrock-on-linux doctor</code>. It checks your host dependencies and graphics stack and tells you what is missing, in plain words.</p>
         </div>
         <div class="help-actions">
-          <a class="btn btn-primary" href="https://github.com/Wyze3306/BedrockOnLinux/issues">Report a bug</a>
+          <a class="btn btn-green" href="https://github.com/Wyze3306/BedrockOnLinux/issues">Report a bug</a>
           <a class="btn" href="https://discord.gg/5YJq54Yhbu">Ask on Discord</a>
         </div>
       </div>
@@ -335,34 +375,36 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
 
 </main>
 
-<footer class="footer">
-  <div class="wrap footer-grid">
-    <div>
-      <p class="wordmark"><img src="icon.png" width="128" height="128" alt=""><span>BedrockOnLinux</span></p>
-      <p class="footer-note">
-        An independent compatibility project. Not affiliated with, endorsed by or
-        supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
-      </p>
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="./"><img src="icon.png" alt="" width="40" height="40"><span>BedrockOnLinux</span></a>
+      <p>An independent compatibility project. Not affiliated with, endorsed by or supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB.</p>
     </div>
-    <nav aria-label="Project">
-      <h2 class="footer-h">Project</h2>
-      <a href="details.html">Requirements and details</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux">Source code</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Releases</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/issues">Issues</a>
+    <nav aria-label="Get it">
+      <p class="foot-h">Get it</p>
+      <a href="#get">Download</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/releases">All releases</a>
+      <a href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">FlatPark</a>
     </nav>
-    <nav aria-label="Licences">
-      <h2 class="footer-h">Licences</h2>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/LICENSE">BedrockOnLinux (MIT)</a>
+    <nav aria-label="Help">
+      <p class="foot-h">Help</p>
+      <a href="details.html">Requirements and details</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/issues">Issues</a>
+      <a href="https://discord.gg/5YJq54Yhbu">Discord</a>
+    </nav>
+    <nav aria-label="Project">
+      <p class="foot-h">Project</p>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux">Source code</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/LICENSE">Licence (MIT)</a>
       <a href="https://github.com/xodus-gaming/xodus">Xodus (GPL-3.0)</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/tree/main/third_party">Third-party provenance</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/tree/main/third_party">Third-party notices</a>
     </nav>
   </div>
 </footer>
 
 <script src="main.js" defer></script>
-
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",

@@ -6,10 +6,10 @@
 <title>Details: requirements and how it works | BedrockOnLinux</title>
 <meta name="description" content="What your machine needs to run Minecraft Bedrock Edition on Linux, where the game comes from, how the engine is verified, and what to do when something misbehaves.">
 <link rel="canonical" href="https://wyze3306.github.io/BedrockOnLinux/details.html">
-<meta name="theme-color" content="#0F1115">
+<meta name="theme-color" content="#111112">
 <link rel="icon" href="icon.png" type="image/png">
-<link rel="preload" as="font" type="font/woff2" href="fonts/space-grotesk.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/ibm-plex-sans.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/jersey-10.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/noto-sans.woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 
 <meta property="og:type" content="article">
@@ -25,26 +25,26 @@
 
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="topbar">
-  <a class="wordmark" href="index.html">
-    <img src="icon.png" width="128" height="128" alt="">
-    <span>BedrockOnLinux</span>
-  </a>
-  <nav class="topbar-nav" aria-label="Primary">
-    <a href="index.html#how">How it works</a>
-    <a href="index.html#get">Download</a>
-    <a href="index.html#faq">FAQ</a>
-    <a href="details.html" aria-current="page">Details</a>
-    <a class="topbar-cta" href="index.html#get">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg>
-      Download
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="index.html">
+      <img src="icon.png" alt="" width="40" height="40">
+      <span>BedrockOnLinux</span>
     </a>
-  </nav>
+    <nav class="top-nav" aria-label="Main">
+      <a href="index.html#editions">Editions</a>
+      <a href="index.html#mods">Add-ons &amp; mods</a>
+      <a href="index.html#news">What's new</a>
+      <a href="index.html#faq">Help</a>
+      <a class="opt" href="https://github.com/Wyze3306/BedrockOnLinux">GitHub</a>
+      <a class="btn btn-green btn-sm" href="index.html#get">Download</a>
+    </nav>
+  </div>
 </header>
 
 <main id="main">
 
-  <section class="page-head">
+  <section class="page-head art e-release">
     <div class="wrap">
       <p class="crumbs"><a href="index.html">Home</a><span>/</span>Details</p>
       <h1>Everything the home page leaves out.</h1>
@@ -57,8 +57,7 @@
 
   <section class="band">
     <div class="wrap">
-      <h2>What you need</h2>
-      <p class="lede" style="margin: .9rem 0 2.4rem; max-width: 38rem">Every build is x86-64.</p>
+      <h2 style="margin-bottom: 2.4rem">What you need</h2>
 
       <ul class="checks checks-2">
         <li>
@@ -91,7 +90,6 @@
 
   <section class="band band-alt">
     <div class="wrap">
-      <p class="eyebrow">Under the hood</p>
       <h2 style="margin-bottom: 2.4rem">Where the game comes from, and what runs it</h2>
 
       <div class="split">
@@ -197,7 +195,7 @@
             relevant logs. Never include account tokens.
           </p>
           <p class="help-actions" style="margin-top: 1.5rem">
-            <a class="btn btn-primary" href="https://github.com/Wyze3306/BedrockOnLinux/issues">Report a bug</a>
+            <a class="btn btn-green" href="https://github.com/Wyze3306/BedrockOnLinux/issues">Report a bug</a>
             <a class="btn" href="https://discord.gg/5YJq54Yhbu">Ask on Discord</a>
           </p>
         </div>
@@ -259,28 +257,31 @@ bedrock-on-linux import world.mcworld</code></pre>
 
 </main>
 
-<footer class="footer">
-  <div class="wrap footer-grid">
-    <div>
-      <p class="wordmark"><img src="icon.png" width="128" height="128" alt=""><span>BedrockOnLinux</span></p>
-      <p class="footer-note">
-        An independent compatibility project. Not affiliated with, endorsed by or
-        supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
-      </p>
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="index.html"><img src="icon.png" alt="" width="40" height="40"><span>BedrockOnLinux</span></a>
+      <p>An independent compatibility project. Not affiliated with, endorsed by or supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB.</p>
     </div>
-    <nav aria-label="Project">
-      <h2 class="footer-h">Project</h2>
-      <a href="details.html">Requirements and details</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux">Source code</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/releases/latest">Releases</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/issues">Issues</a>
+    <nav aria-label="Get it">
+      <p class="foot-h">Get it</p>
+      <a href="index.html#get">Download</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/releases">All releases</a>
+      <a href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">FlatPark</a>
     </nav>
-    <nav aria-label="Licences">
-      <h2 class="footer-h">Licences</h2>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/LICENSE">BedrockOnLinux (MIT)</a>
+    <nav aria-label="Help">
+      <p class="foot-h">Help</p>
+      <a href="details.html">Requirements and details</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/issues">Issues</a>
+      <a href="https://discord.gg/5YJq54Yhbu">Discord</a>
+    </nav>
+    <nav aria-label="Project">
+      <p class="foot-h">Project</p>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux">Source code</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/LICENSE">Licence (MIT)</a>
       <a href="https://github.com/xodus-gaming/xodus">Xodus (GPL-3.0)</a>
-      <a href="https://github.com/Wyze3306/BedrockOnLinux/tree/main/third_party">Third-party provenance</a>
+      <a href="https://github.com/Wyze3306/BedrockOnLinux/tree/main/third_party">Third-party notices</a>
     </nav>
   </div>
 </footer>
