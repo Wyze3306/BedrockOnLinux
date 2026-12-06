@@ -10,23 +10,17 @@ GNOME runtime for WebKitGTK. The permissions are the ones in
 `flatpak/io.github.wyze3306.BedrockOnLinux.yml`, which FlatPark compares
 against this file on every update sweep (`upstream:` in `flatpark.yml`).
 
-The package was built and run in a sandbox against 2.3.1: the window opens,
-`versions` reaches the network, settings survive a restart and an update, and
-the Microsoft sign-in page loads in the runtime's WebKitGTK. Signing in,
-downloading the game and PLAY were not run.
+Submitted to FlatPark in
+[flatpark/flatpark#1867](https://github.com/flatpark/flatpark/pull/1867), for
+3.0.0. Built with FlatPark's `scripts/build-app.sh` and installed apart from
+any other copy, it signed in to Microsoft, downloaded Minecraft 1.26.65.1,
+started it with PLAY and signed in to Xbox Live in the game.
 
-## Submitting it with 3.0.0
+## Updating it
 
-1. Publish v3.0.0 as a full release (not a pre-release) with its AppImage.
-   `resolve-update.sh` skips pre-releases.
-2. Point the AppImage source in `io.github.wyze3306.BedrockOnLinux.yml` at
-   v3.0.0, with its `sha256` and `size`, and add the 3.0.0 release to the
-   package metainfo.
-3. Build and install it with FlatPark's `scripts/build-app.sh`, then sign in,
-   download the game and press PLAY in the installed app.
-4. Copy this folder to `registry/` in a fork of flatpark/flatpark and open the
-   pull request.
-5. Once the pull request has a number, set `catalog.upstream_approved: true`
-   in `flatpark.yml` and, in the same pull request, add an "Approved by
-   construction" row citing it to FlatPark's
-   `docs/reference/upstream-approvals.md`.
+FlatPark's update sweep follows new releases through `resolve-update.sh`,
+which skips pre-releases. When this folder changes, make the same change in
+`registry/io.github.wyze3306.BedrockOnLinux/` with a pull request to
+flatpark/flatpark. `catalog.upstream_approved: true` stays: the "Approved by
+construction" row in FlatPark's `docs/reference/upstream-approvals.md` cites
+#1867.

@@ -8,6 +8,7 @@ build:
   branch: stable
   mode: extra-data
 catalog:
+  upstream_approved: true
   category: Game
   tags:
     - Minecraft
@@ -32,8 +33,8 @@ update:
 policy:
   proprietary: false
   dangerous_permissions:
-    # Minecraft is a game played with a GPU (Vulkan through vkd3d-proton) and,
-    # often, a game controller: Wine's winebus reads pads through hidraw and
-    # evdev, which have no portal. The same grant as upstream's own Flatpak
-    # manifest.
-    - --device=all
+    - permission: --device=all
+      reason: >-
+        Minecraft draws through the GPU and reads game controllers through
+        hidraw and evdev, which no portal offers. Upstream's own Flatpak
+        manifest makes the same grant.
