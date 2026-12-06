@@ -407,5 +407,7 @@
   "Back": "戻る",
   "Tabs": "タブ切替",
   "Keep Minecraft up to date": "Minecraft を常に最新に保つ",
-  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "公式ランチャーと同じく、プレイとデスクトップのショートカットが最新バージョンをダウンロードし、置き換えた古いバージョンを削除します。ワールド、設定、スキン、パックは保持されます。既定ではオフ：未更新のサーバーは新しいバージョンを拒否します。"
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "公式ランチャーと同じく、プレイとデスクトップのショートカットが最新バージョンをダウンロードし、置き換えた古いバージョンを削除します。ワールド、設定、スキン、パックは保持されます。既定ではオフ：未更新のサーバーは新しいバージョンを拒否します。",
+  "Hide": "非表示",
+  "Show it again from Settings › Show popular add-ons on the home page.": "設定 › ホーム画面に人気アドオンを表示 から再表示できます。"
 }

@@ -554,6 +554,13 @@ class _PagedChangelogController:
             self._loading_more = False
 
 
+# This week's popular add-ons under PLAY are opt-in: the Play page is the
+# game's key art and its PLAY button, as in the official launcher.
+_HOME_FEATURED_DEFAULT = False
+_HERO_HEIGHT = 352
+_QWIDGETSIZE_MAX = (1 << 24) - 1
+
+
 def _alive(widget) -> bool:
     """True if `widget`'s underlying C++ object hasn't been destroyed.
 
@@ -4208,7 +4215,7 @@ class MainWindow(QMainWindow):
             else LINUX_SPLASHES[0]
         )
         self.hero_stage = MinecraftStage(self.theme, splash_text=init_splash)
-        self.hero_stage.setFixedHeight(352)
+        self.hero_stage.setFixedHeight(_HERO_HEIGHT)
         self.hero_stage.splash_clicked.connect(self._cycle_splash)
         # Kept hidden for test compatibility; version is already shown in the Play bar below.
         self.selected_chip = QLabel(self.hero_stage)
@@ -4228,7 +4235,7 @@ class MainWindow(QMainWindow):
                 v = QVBoxLayout(self)
                 v.setContentsMargins(0, 0, 0, 0)
                 v.setSpacing(0)
-                v.addWidget(hero_w)
+                v.addWidget(hero_w, 1)
                 v.addWidget(dock_w)
                 play_w.setParent(self)
                 play_w.raise_()
@@ -4250,6 +4257,7 @@ class MainWindow(QMainWindow):
 
         self._hero_play_wrap = _HeroPlayComposite(self.hero_stage, dock, self.play_btn)
         col.addWidget(self._hero_play_wrap)
+        self._play_col = col
 
         # 3. Collapsible Activity Log drawer (toggled from the right-side logs button)
         self.log_drawer = self._build_log_drawer()
@@ -4268,7 +4276,7 @@ class MainWindow(QMainWindow):
         self.featured = FeaturedShelf(self)
         fb.addWidget(self.featured)
         col.addWidget(self.featured_band, 1)
-        if not self.settings.get("home_featured", True):
+        if not self.settings.get("home_featured", _HOME_FEATURED_DEFAULT):
             self.featured.hide()
             self.featured_band.hide()
 
@@ -4387,7 +4395,7 @@ class MainWindow(QMainWindow):
 
     def _sync_home_for_edition(self, edition_id: str, force: bool = False):
         eid = str(edition_id or "release").lower()
-        show_feat_setting = bool(self.settings.get("home_featured", True))
+        show_feat_setting = bool(self.settings.get("home_featured", _HOME_FEATURED_DEFAULT))
         state_key = (eid, show_feat_setting)
         if not force and getattr(self, "_last_home_state", None) == state_key:
             return
@@ -4405,10 +4413,12 @@ class MainWindow(QMainWindow):
             if (show_feat and getattr(self, "_network_started", False)
                     and not self.featured.shelves and not self.featured._loading):
                 QTimer.singleShot(120, self.featured.load)
+        meta = self._EDITION_INFO_META.get(eid)
+        self._set_hero_fills_page(
+            not show_feat and (is_bedrock_ed or meta is None))
         info_band = getattr(self, "edition_info_band", None)
         if not _alive(info_band):
             return
-        meta = self._EDITION_INFO_META.get(eid)
         if is_bedrock_ed or meta is None:
             if not info_band.isHidden():
                 info_band.hide()
@@ -4649,6 +4659,36 @@ class MainWindow(QMainWindow):
 
         worker.done.connect(on_done)
         self._start_worker(f"artwork-{req_id}", worker)
+
+    def _set_hero_fills_page(self, fill: bool):
+        """With nothing shown under the Play bar, the key art grows to fill
+        the page and the Play bar sits at the bottom of the window, as in the
+        official launcher; otherwise it keeps its height and the page
+        scrolls."""
+        stage = getattr(self, "hero_stage", None)
+        wrap = getattr(self, "_hero_play_wrap", None)
+        col = getattr(self, "_play_col", None)
+        if not (_alive(stage) and _alive(wrap)) or col is None:
+            return
+        if fill:
+            stage.setMinimumHeight(_HERO_HEIGHT)
+            stage.setMaximumHeight(_QWIDGETSIZE_MAX)
+            stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        else:
+            stage.setFixedHeight(_HERO_HEIGHT)
+            stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        col.setStretchFactor(wrap, 1 if fill else 0)
+
+    def hide_home_featured(self):
+        """The shelf's own Hide button: the same as turning it off in
+        Settings, whose switch follows."""
+        row = getattr(self, "_home_featured_switch", None)
+        if _alive(row):
+            row.switch.blockSignals(True)
+            row.switch.setChecked(False)
+            row.switch.blockSignals(False)
+            row.switch.update()
+        self._save_home_featured(False)
 
     def _save_home_featured(self, on):
         self._save_setting("home_featured", on)
@@ -7018,9 +7058,10 @@ class MainWindow(QMainWindow):
 
         featured_row = self._switch(
             tr("Show popular add-ons on the home page"),
-            self.settings.get("home_featured", True),
+            self.settings.get("home_featured", _HOME_FEATURED_DEFAULT),
             tr("Fetches this week's most popular add-ons, maps and texture packs from MCPEDL when the launcher starts."))
         featured_row.toggled.connect(self._save_home_featured)
+        self._home_featured_switch = featured_row
         startup.addWidget(featured_row)
 
         confine_row = self._switch(tr("Keep the mouse inside the window"),
@@ -8978,7 +9019,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(220, self.check_for_update_async)
         QTimer.singleShot(280, lambda: self._sync_account_avatar(fetch=True))
         QTimer.singleShot(340, self._load_edition_logos)
-        if (self.settings.get("home_featured", True)
+        if (self.settings.get("home_featured", _HOME_FEATURED_DEFAULT)
                 and self._checked_edition_id() in ("release", "preview")
                 and _alive(getattr(self, "featured", None))):
             QTimer.singleShot(550, self.featured.load)

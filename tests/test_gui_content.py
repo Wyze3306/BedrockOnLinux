@@ -278,6 +278,28 @@ class FeaturedShelfTests(unittest.TestCase):
         with headless_window(home_featured=False) as window:
             self.assertTrue(window.featured.isHidden())
 
+    def test_the_shelf_is_off_until_turned_on(self):
+        # The Play page is the key art and PLAY, as in the official
+        # launcher; the art grows into the room the shelf would take.
+        with headless_window() as window:
+            self.assertTrue(window.featured.isHidden())
+            self.assertGreater(window.hero_stage.maximumHeight(), 352)
+        with headless_window(home_featured=True) as window:
+            self.assertFalse(window.featured.isHidden())
+            self.assertEqual(window.hero_stage.maximumHeight(), 352)
+
+    def test_hide_turns_the_shelf_off_and_the_setting_with_it(self):
+        with headless_window(home_featured=True) as window:
+            saved = {}
+            with mock.patch.object(
+                    window, "_save_setting",
+                    lambda key, value: (saved.__setitem__(key, value),
+                                        window.settings.__setitem__(key, value))):
+                window.hide_home_featured()
+            self.assertEqual(saved, {"home_featured": False})
+            self.assertTrue(window.featured.isHidden())
+            self.assertGreater(window.hero_stage.maximumHeight(), 352)
+
 
 class HelperTests(unittest.TestCase):
 

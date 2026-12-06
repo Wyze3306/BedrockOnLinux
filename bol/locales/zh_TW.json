@@ -407,5 +407,7 @@
   "Back": "返回",
   "Tabs": "切換分頁",
   "Keep Minecraft up to date": "保持 Minecraft 為最新版本",
-  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "與官方啟動器相同：開始遊戲和桌面捷徑會下載最新版本，然後刪除被取代的舊版本。世界、設定、外觀和資源包都會保留。預設關閉：尚未更新的伺服器會拒絕較新的遊戲版本。"
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "與官方啟動器相同：開始遊戲和桌面捷徑會下載最新版本，然後刪除被取代的舊版本。世界、設定、外觀和資源包都會保留。預設關閉：尚未更新的伺服器會拒絕較新的遊戲版本。",
+  "Hide": "隱藏",
+  "Show it again from Settings › Show popular add-ons on the home page.": "可在 設定 › 在首頁顯示本週熱門附加包 中重新顯示。"
 }

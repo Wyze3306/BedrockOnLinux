@@ -1547,6 +1547,10 @@ class FeaturedShelf(QFrame):
         head.addStretch(1)
         head.addWidget(_button(tr("See all →"), "GhostSmall",
                                lambda: win.open_content(kind=self.kind)))
+        if hasattr(win, "hide_home_featured"):
+            head.addWidget(_button(
+                tr("Hide"), "GhostSmall", win.hide_home_featured,
+                tip=tr("Show it again from Settings › Show popular add-ons on the home page.")))
         v.addLayout(head)
         self.grid_host = QWidget()
         self.grid_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)

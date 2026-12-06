@@ -407,5 +407,7 @@
   "Back": "Назад",
   "Tabs": "Вкладки",
   "Keep Minecraft up to date": "Обновлять Minecraft автоматически",
-  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "Как в официальном лаунчере: «Играть» и ярлыки на рабочем столе скачивают новейшую версию, затем удаляют ту, которую она заменила. Миры, настройки, скины и наборы сохраняются. По умолчанию выкл.: необновлённые серверы отклоняют новую версию."
+  "Like the official launcher: PLAY and the desktop shortcuts download the newest version, then delete the one it replaces. Worlds, settings, skins and packs are kept. Off by default: a server that has not updated yet refuses a newer game.": "Как в официальном лаунчере: «Играть» и ярлыки на рабочем столе скачивают новейшую версию, затем удаляют ту, которую она заменила. Миры, настройки, скины и наборы сохраняются. По умолчанию выкл.: необновлённые серверы отклоняют новую версию.",
+  "Hide": "Скрыть",
+  "Show it again from Settings › Show popular add-ons on the home page.": "Вернуть можно в Настройки › Показывать популярные аддоны на главной."
 }
