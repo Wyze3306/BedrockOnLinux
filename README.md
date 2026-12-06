@@ -20,6 +20,8 @@ Friends, servers and Realms.**
 ![Steam Deck](https://img.shields.io/badge/Steam%20Deck-1A9FFF?style=flat-square&logo=steamdeck&logoColor=white)
 ![NixOS](https://img.shields.io/badge/NixOS-5277C3?style=flat-square&logo=nixos&logoColor=white)
 
+[![Get it on FlatPark](https://flatpark.org/badges/get-it-on-flatpark.svg)](https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux)
+
 ![BedrockOnLinux launcher](screenshot.png)
 
 </div>
@@ -52,8 +54,22 @@ Download the file for your system from the
 | Flatpak | Bazzite and other atomic systems | `flatpak install --user ./BedrockOnLinux-*-x86_64.flatpak` |
 | Nix | NixOS | `nix run github:Wyze3306/BedrockOnLinux` |
 
+On a system with Flatpak, you can also install it from
+[FlatPark](https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux) and
+update it with `flatpak update`, like your other apps:
+
+```bash
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux
+```
+
+If you installed the `.flatpak` file before, remove it first with
+`flatpak uninstall --user io.github.wyze3306.BedrockOnLinux`: your worlds and
+settings stay.
+
 The launcher tells you when a new version is out. The AppImage, `.deb` and
-`.rpm` update in one click; for the Flatpak, install the new file the same way.
+`.rpm` update in one click; for the `.flatpak` file, install the new file the
+same way.
 
 ## Play
 
