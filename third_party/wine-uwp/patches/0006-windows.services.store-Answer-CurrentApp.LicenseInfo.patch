@@ -1,0 +1,415 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 6 Dec 2026 14:25:37 +0100
+Subject: [PATCH 6/6] windows.services.store: Answer CurrentApp.LicenseInformation.
+
+Windows' CurrentApp reads LicenseInformation from the licence manager, an
+out-of-process server a prefix does not have, and the getter fails with
+REGDB_E_CLASSNOTREG. Minecraft for Windows 10 1.12 reads it on its view thread
+at start-up and closed its window when it threw.
+
+Answer the licence StoreContext already answers: active, not a trial, no end
+date, no product licences. wineuwp-setup registers the class to this DLL.
+---
+ dlls/windows.services.store/Makefile.in  |   1 +
+ dlls/windows.services.store/currentapp.c | 308 +++++++++++++++++++++++
+ dlls/windows.services.store/main.c       |  20 ++
+ programs/wineuwp-setup/main.c            |   3 +
+ 4 files changed, 332 insertions(+)
+ create mode 100644 dlls/windows.services.store/currentapp.c
+
+diff --git a/dlls/windows.services.store/Makefile.in b/dlls/windows.services.store/Makefile.in
+index 707857f..4a21fdc 100644
+--- a/dlls/windows.services.store/Makefile.in
++++ b/dlls/windows.services.store/Makefile.in
+@@ -5,6 +5,7 @@ PARENTSRC = ../windows.devices.enumeration
+ SOURCES = \
+ 	async.c \
+ 	async_private.idl \
++	currentapp.c \
+ 	extexec.c \
+ 	main.c \
+ 	updates.c \
+diff --git a/dlls/windows.services.store/currentapp.c b/dlls/windows.services.store/currentapp.c
+new file mode 100644
+index 0000000..54aea37
+--- /dev/null
++++ b/dlls/windows.services.store/currentapp.c
+@@ -0,0 +1,308 @@
++/*
++ * Windows.ApplicationModel.Store.CurrentApp
++ *
++ * Copyright 2026 wine-uwp contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Windows' CurrentApp (Windows.ApplicationModel.Store.dll) reads LicenseInformation from the licence manager, an
++ * out-of-process server ({22f5b1df-...}, InstallService's CoCreateLicenseManager) that a prefix does not have: the
++ * getter fails with REGDB_E_CLASSNOTREG. Minecraft for Windows 10 1.12 reads CurrentApp.LicenseInformation on its view
++ * thread at start-up and closed its window when that threw, five seconds in, the process left running.
++ *
++ * So, like StoreContext's GetAppLicenseAsync, this answers the licence this prefix has: active, not a trial, no end
++ * date, no product licences, and a LicenseChanged registration that is accepted and never raised. AppId is the null
++ * GUID and LinkUri NULL, what an app that is not from the Store gets. ICurrentApp2Statics answers both customer ids
++ * with StoreContext's empty string. Buying, listings and receipts answer E_NOTIMPL with a FIXME naming the slot: no
++ * Store can be reached here.
++ */
++
++#include <stdarg.h>
++
++#define COBJMACROS
++#include "windef.h"
++#include "winbase.h"
++#include "winstring.h"
++#include "activation.h"
++#include "roapi.h"
++#include "private.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(storecontext);
++
++static const GUID IID_ICurrentApp = { 0xd52dc065, 0xda3f, 0x4685, { 0x99, 0x5e, 0x9b, 0x48, 0x2e, 0xb5, 0xe6, 0x03 } };
++static const GUID IID_ICurrentApp2Statics = { 0xdf4e6e2d, 0x3171, 0x4ad3, { 0x86, 0x14, 0x2c, 0x61, 0x24, 0x43, 0x73, 0xcb } };
++static const GUID IID_ILicenseInformation = { 0x8eb7dc30, 0xf170, 0x4ed5, { 0x8e, 0x21, 0x15, 0x16, 0xda, 0x3f, 0xd3, 0x67 } };
++/* IMapView<String, ProductLicense> (piid.py) */
++static const GUID IID_IMapView_ProductLicense = { 0xd6434f65, 0xdd84, 0x534c, { 0xb5, 0x79, 0xcc, 0x10, 0xd6, 0x9e, 0xc3, 0x0a } };
++
++const WCHAR currentapp_class_name[] = L"Windows.ApplicationModel.Store.CurrentApp";
++
++/* main.c */
++void store_init( void );
++HRESULT WINAPI store_customer_id_async( IUnknown *iface, HSTRING ticket, HSTRING user, void **operation );
++
++#define APP_SLOTS 24
++
++struct object
++{
++    const void **vtbl;
++};
++
++static const void *app_vtbl[APP_SLOTS], *app2_vtbl[8], *info_vtbl[12], *licenses_vtbl[10];
++static struct object app = { app_vtbl }, app2 = { app2_vtbl }, info = { info_vtbl }, licenses = { licenses_vtbl };
++static LONG64 next_token;
++
++/* every object is static: no reference counting */
++static ULONG WINAPI object_AddRef( struct object *iface ) { return 2; }
++static ULONG WINAPI object_Release( struct object *iface ) { return 1; }
++
++static HRESULT WINAPI object_GetIids( struct object *iface, ULONG *iid_count, IID **iids )
++{
++    if (iid_count) *iid_count = 0;
++    if (iids) *iids = NULL;
++    return S_OK;
++}
++
++static HRESULT WINAPI object_GetTrustLevel( struct object *iface, TrustLevel *level )
++{
++    *level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT create_name( const WCHAR *str, HSTRING *name )
++{
++    return WindowsCreateString( str, wcslen( str ), name );
++}
++
++/* ---- the statics: IActivationFactory, ICurrentApp, ICurrentApp2Statics ---- */
++
++static HRESULT WINAPI app_QueryInterface( struct object *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ) || IsEqualGUID( iid, &IID_ICurrentApp ))
++        *out = &app;
++    else if (IsEqualGUID( iid, &IID_ICurrentApp2Statics )) *out = &app2;
++    else
++    {
++        FIXME( "CurrentApp: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    return S_OK;
++}
++
++static HRESULT WINAPI app_GetRuntimeClassName( struct object *iface, HSTRING *name )
++{
++    return create_name( currentapp_class_name, name );
++}
++
++/* IActivationFactory::ActivateInstance and ICurrentApp::get_LicenseInformation share slot 6; a static class is never
++ * activated, so the slot answers get_LicenseInformation */
++static HRESULT WINAPI app_get_LicenseInformation( struct object *iface, struct object **value )
++{
++    TRACE( "-> active, not a trial.\n" );
++    if (!value) return E_POINTER;
++    *value = &info;
++    return S_OK;
++}
++
++static HRESULT WINAPI app_get_LinkUri( struct object *iface, IUnknown **value )
++{
++    TRACE( "-> none.\n" );
++    if (!value) return E_POINTER;
++    *value = NULL;
++    return S_OK;
++}
++
++static HRESULT WINAPI app_get_AppId( struct object *iface, GUID *value )
++{
++    TRACE( "-> null GUID.\n" );
++    if (!value) return E_POINTER;
++    memset( value, 0, sizeof(*value) );
++    return S_OK;
++}
++
++#define APP_SLOT(n) \
++    static HRESULT WINAPI app_slot_##n( struct object *iface, void *a, void *b, void *c, void *d, void *e ) \
++    { \
++        FIXME( "ICurrentApp slot %u: not implemented.\n", n ); \
++        return E_NOTIMPL; \
++    }
++
++APP_SLOT(9)  APP_SLOT(10) APP_SLOT(11) APP_SLOT(12) APP_SLOT(13) APP_SLOT(14) APP_SLOT(15) APP_SLOT(16)
++APP_SLOT(17) APP_SLOT(18) APP_SLOT(19) APP_SLOT(20) APP_SLOT(21) APP_SLOT(22) APP_SLOT(23)
++
++static HRESULT WINAPI app2_GetCustomerId( struct object *iface, HSTRING ticket, HSTRING user, void **operation )
++{
++    return store_customer_id_async( (IUnknown *)iface, ticket, user, operation );
++}
++
++/* ---- LicenseInformation ---- */
++
++static HRESULT WINAPI info_QueryInterface( struct object *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ILicenseInformation ))
++    {
++        *out = &info;
++        return S_OK;
++    }
++    FIXME( "LicenseInformation: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static HRESULT WINAPI info_GetRuntimeClassName( struct object *iface, HSTRING *name )
++{
++    return create_name( L"Windows.ApplicationModel.Store.LicenseInformation", name );
++}
++
++static HRESULT WINAPI info_get_ProductLicenses( struct object *iface, struct object **value )
++{
++    if (!value) return E_POINTER;
++    *value = &licenses;
++    return S_OK;
++}
++
++static HRESULT WINAPI info_true( struct object *iface, boolean *value )
++{
++    if (!value) return E_POINTER;
++    *value = TRUE;
++    return S_OK;
++}
++
++static HRESULT WINAPI info_false( struct object *iface, boolean *value )
++{
++    if (!value) return E_POINTER;
++    *value = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI info_get_ExpirationDate( struct object *iface, INT64 *value )
++{
++    if (!value) return E_POINTER;
++    *value = 0x7fffffffffffffff;   /* never: a full licence has no end date */
++    return S_OK;
++}
++
++static HRESULT WINAPI info_add_LicenseChanged( struct object *iface, IUnknown *handler, INT64 *token )
++{
++    TRACE( "handler %p, token %p: never raised.\n", handler, token );
++    if (!token) return E_POINTER;
++    *token = InterlockedIncrement64( &next_token );
++    return S_OK;
++}
++
++static HRESULT WINAPI info_remove_LicenseChanged( struct object *iface, INT64 token )
++{
++    TRACE( "token %#I64x.\n", token );
++    return S_OK;
++}
++
++/* ProductLicenses: an empty IMapView<String, ProductLicense> */
++static HRESULT WINAPI licenses_QueryInterface( struct object *iface, REFIID iid, void **out )
++{
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMapView_ProductLicense ))
++    {
++        *out = &licenses;
++        return S_OK;
++    }
++    FIXME( "ProductLicenses: %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static HRESULT WINAPI licenses_GetRuntimeClassName( struct object *iface, HSTRING *name )
++{
++    return create_name( L"Windows.Foundation.Collections.IMapView`2<String, Windows.ApplicationModel.Store.ProductLicense>",
++                        name );
++}
++
++static HRESULT WINAPI licenses_Lookup( struct object *iface, HSTRING key, IInspectable **value )
++{
++    if (value) *value = NULL;
++    return E_BOUNDS;
++}
++
++static HRESULT WINAPI licenses_get_Size( struct object *iface, UINT32 *size )
++{
++    if (!size) return E_POINTER;
++    *size = 0;
++    return S_OK;
++}
++
++static HRESULT WINAPI licenses_HasKey( struct object *iface, HSTRING key, boolean *found )
++{
++    if (!found) return E_POINTER;
++    *found = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI licenses_Split( struct object *iface, IInspectable **first, IInspectable **second )
++{
++    if (first) *first = NULL;
++    if (second) *second = NULL;
++    return S_OK;
++}
++
++static void init_vtables( void )
++{
++    static const void *slots[] =
++    {
++        app_slot_9, app_slot_10, app_slot_11, app_slot_12, app_slot_13, app_slot_14, app_slot_15, app_slot_16,
++        app_slot_17, app_slot_18, app_slot_19, app_slot_20, app_slot_21, app_slot_22, app_slot_23,
++    };
++    const void **v;
++    unsigned int i;
++
++    v = app_vtbl;
++    v[0] = app_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = app_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = app_get_LicenseInformation; v[7] = app_get_LinkUri; v[8] = app_get_AppId;
++    for (i = 0; i < ARRAY_SIZE(slots); i++) v[9 + i] = slots[i];
++
++    v = app2_vtbl;
++    v[0] = app_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = app_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = app2_GetCustomerId;          /* GetCustomerPurchaseIdAsync */
++    v[7] = app2_GetCustomerId;          /* GetCustomerCollectionsIdAsync: same parameters */
++
++    v = info_vtbl;
++    v[0] = info_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = info_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = info_get_ProductLicenses;
++    v[7] = info_true;                   /* IsActive */
++    v[8] = info_false;                  /* IsTrial */
++    v[9] = info_get_ExpirationDate;
++    v[10] = info_add_LicenseChanged;
++    v[11] = info_remove_LicenseChanged;
++
++    v = licenses_vtbl;
++    v[0] = licenses_QueryInterface; v[1] = object_AddRef; v[2] = object_Release; v[3] = object_GetIids;
++    v[4] = licenses_GetRuntimeClassName; v[5] = object_GetTrustLevel;
++    v[6] = licenses_Lookup; v[7] = licenses_get_Size; v[8] = licenses_HasKey; v[9] = licenses_Split;
++}
++
++IActivationFactory *currentapp_factory( void )
++{
++    store_init();
++    if (!app_vtbl[0]) init_vtables();
++    return (IActivationFactory *)&app;
++}
+diff --git a/dlls/windows.services.store/main.c b/dlls/windows.services.store/main.c
+index b4102f9..62367ee 100644
+--- a/dlls/windows.services.store/main.c
++++ b/dlls/windows.services.store/main.c
+@@ -81,6 +81,10 @@ IActivationFactory *extexec_factory( void );
+ /* updates.c */
+ HRESULT WINAPI store_get_updates( IUnknown *iface, IInspectable **out );
+ 
++/* currentapp.c */
++extern const WCHAR currentapp_class_name[];
++IActivationFactory *currentapp_factory( void );
++
+ #define CONTEXT_SLOTS 48
+ 
+ struct object
+@@ -646,6 +650,17 @@ static void init_vtables(void)
+     statics_vtbl[7] = statics_GetForUser;
+ }
+ 
++/* for currentapp.c */
++void store_init( void )
++{
++    if (!context_vtbl[0]) init_vtables();
++}
++
++HRESULT WINAPI store_customer_id_async( IUnknown *iface, HSTRING ticket, HSTRING user, void **operation )
++{
++    return context_GetCustomerPurchaseIdAsync( &context, ticket, user, (struct object **)operation );
++}
++
+ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
+ {
+     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );
+@@ -662,6 +677,11 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
+         *factory = extexec_factory();
+         return S_OK;
+     }
++    if (!wcscmp( WindowsGetStringRawBuffer( classid, NULL ), currentapp_class_name ))
++    {
++        *factory = currentapp_factory();
++        return S_OK;
++    }
+     if (wcscmp( WindowsGetStringRawBuffer( classid, NULL ), class_name )) return CLASS_E_CLASSNOTAVAILABLE;
+     if (!context_vtbl[0]) init_vtables();
+     *factory = (IActivationFactory *)&statics;
+diff --git a/programs/wineuwp-setup/main.c b/programs/wineuwp-setup/main.c
+index 1aebff3..b454896 100644
+--- a/programs/wineuwp-setup/main.c
++++ b/programs/wineuwp-setup/main.c
+@@ -1639,6 +1639,8 @@ static void register_wine_classes(void)
+     {
+         set_class( L"Windows.Services.Store.StoreContext", L"windows.services.store.dll", 1 );
+         set_class( L"Windows.ApplicationModel.ExtendedExecution.ExtendedExecutionSession", L"windows.services.store.dll", 1 );
++        /* Windows' CurrentApp asks a licence manager service the prefix does not have (currentapp.c) */
++        set_class( L"Windows.ApplicationModel.Store.CurrentApp", L"windows.services.store.dll", 0 );
+     }
+     /* Windows' Windows.UI.Immersive.dll needs the shell's DirectUI: a game's error dialog crashed instead of showing */
+     set_class( L"Windows.UI.Popups.MessageDialog", L"windows.ui.popups.dll", 1 );
+@@ -1924,6 +1926,7 @@ static void collect_checked_classes( BOOL write )
+     {
+         check_class( L"Windows.Services.Store.StoreContext", L"windows.services.store.dll", 1 );
+         check_class( L"Windows.ApplicationModel.ExtendedExecution.ExtendedExecutionSession", L"windows.services.store.dll", 1 );
++        check_class( L"Windows.ApplicationModel.Store.CurrentApp", L"windows.services.store.dll", 0 );
+     }
+     check_class( L"Windows.UI.Popups.MessageDialog", L"windows.ui.popups.dll", 1 );
+     check_class( L"Windows.UI.Popups.UICommand", L"windows.ui.popups.dll", 1 );
+-- 
+2.47.3
+
