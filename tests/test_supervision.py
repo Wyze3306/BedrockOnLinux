@@ -64,7 +64,9 @@ class DeferralTests(unittest.TestCase):
         supervision.begin_session()
         supervision._on_signal(signal.SIGTERM, None)
         since = supervision._state["since"]
-        self.assertEqual(
+        # since is time.monotonic(), and for some of its values
+        # (since + 7.5) - since rounds to 7.499999999999986.
+        self.assertAlmostEqual(
             supervision.stop_requested_for(clock=lambda: since + 7.5), 7.5)
 
     def test_ending_the_session_delivers_the_held_signal_once(self):
