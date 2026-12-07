@@ -110,7 +110,7 @@
   Runtime refused to start (`0x8924010b`) and the game closed at once.
   Microsoft's schema makes `MSAAppId` optional for such configs, and the
   same package runs on Windows. Engine patch `0027` accepts a config without
-  one, and leaves out one written as a GUID instead of refusing the file.
+  one, and leaves out one written as a GUID instead of refusing the file (engine native31).
   Checked by compiling the engine's own parser and running it on configs
   like Dungeons', not yet with the game itself.
 - **No more "reinstall the engine" when a game's MicrosoftGame.config is

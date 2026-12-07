@@ -424,7 +424,7 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "4fa1d80fde1f11366bbb2af114b6793663d84208599aaaaf5657713a0afafdf7" \
+    "d1fb0115d24cc73364d3aa8bd1a5b04c885f24e5502c036f1ab0ef86250cb1ad" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
     "bc26476365d60f9c99ac5a6abb7503b19d5ea0596f3f401afb7c1253b6c0a382" \

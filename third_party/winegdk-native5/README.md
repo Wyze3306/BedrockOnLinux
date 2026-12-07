@@ -375,4 +375,5 @@ enforces, not the runtime: the same package runs on Windows. Nothing in this
 runtime reads the value, so an absent one is accepted, and one that is not
 sixteen hexadecimal digits (the schema also allows a GUID) is left out with a
 warning; XML the parser cannot read is still refused. The packager refuses an
-`xgameruntime.dll` without that warning's text.
+`xgameruntime.dll` without that warning's text. native31 is the first engine
+built with it.
