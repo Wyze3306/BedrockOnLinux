@@ -22,6 +22,21 @@
 
 ### Fixed
 
+- **Minecraft Dungeons from the Store starts the game, not its bootstrap
+  (#420).** The package holds two `Dungeons.exe`: Unreal's small bootstrap at
+  its root and the game under `Dungeons/Binaries/Win64`, the one
+  `MicrosoftGame.config` names. The launcher picked the decrypted executable
+  by its name alone and started the bootstrap, which looked for a
+  `Dungeons-Win64-Shipping.exe` the Store build does not have and quit with
+  exit 45. It now picks it by its path in the package. The game itself then
+  still quits at start until the engine accepts its `MicrosoftGame.config`,
+  which has no `MSAAppId`.
+- **No more "reinstall the engine" when a game's MicrosoftGame.config is
+  refused (#420, #425).** When the engine refuses a game's
+  `MicrosoftGame.config`, every Gaming Runtime call after it fails, and one
+  of those failures read as an engine without WineGDK XUser: the launcher
+  told the player to reinstall the engine they already had. It now says that
+  the engine refused the game's config, and that reinstalling does not help.
 - **PLAY during an installation no longer says other games are running
   (#412).** A build downloading from the Installations page holds this
   profile's files until it is done, and a PLAY in the meantime answered that

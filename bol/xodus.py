@@ -2074,7 +2074,9 @@ ARGV = json.loads({argv!r})
 # protocol URI, for one.
 GAME_ARGS = json.loads({game_args!r})
 LAUNCHER_PATH = {launcher_path!r}
-EXE_NAME = {exe_name!r}
+# The executable's path under the game directory, component by component and
+# lower-cased, as the package's map would spell its tail.
+EXE_PATH = json.loads({exe_path!r})
 # Whether the staged copy gets Minecraft's 16 MB stack reserve (#27). Only
 # Minecraft's own executable does: another title's is its own, and one that
 # checks itself reads an edited header as a tampered file -- Minecraft Dungeons
@@ -2096,14 +2098,30 @@ for entry in (os.environ.get("WINE_DLL_FILE_MAP") or "").split("|"):
     if fd_text.isdigit() and mapped:
         ENTRIES.append((int(fd_text), mapped))
 
-# Pick the game executable out of the map by name. Naming it to xodus-cli
+# Pick the game executable out of the map by its path. Naming it to xodus-cli
 # instead would mean guessing how the package spells its own segment keys, and
-# a wrong guess is fatal there ("Could not find .exe"); here the name is known
-# for certain. chr(92) is the NT separator -- a literal backslash would have to
-# survive both this template and the generated file.
-target = next((e for e in ENTRIES
-               if e[1].lower().rsplit(chr(92), 1)[-1] == EXE_NAME.lower()),
-              None)
+# a wrong guess is fatal there ("Could not find .exe"); here the path is known
+# for certain. The name alone is not enough: Minecraft Dungeons holds two
+# Dungeons.exe, Unreal's 190 KB bootstrap at the root and the game itself
+# under Dungeons/Binaries/Win64, and the bootstrap that ran instead looked
+# for a Dungeons-Win64-Shipping.exe the Store build does not have and quit
+# with 45 (#420). So the entry that shares the most trailing components with
+# EXE_PATH wins, and the name has to match at the very least. chr(92) is the
+# NT separator -- a literal backslash would have to survive both this
+# template and the generated file.
+def _trailing_match(mapped):
+    parts = mapped.replace("/", chr(92)).lower().split(chr(92))
+    score = 0
+    for want, have in zip(reversed(EXE_PATH), reversed(parts)):
+        if want != have:
+            break
+        score += 1
+    return score
+
+
+target = max(ENTRIES, key=lambda e: _trailing_match(e[1]), default=None)
+if target is not None and _trailing_match(target[1]) == 0:
+    target = None
 nt_name = target[1] if target else (sys.argv[1] if len(sys.argv) > 1 else None)
 if not nt_name:
     sys.exit("no NT executable name was passed by xodus-cli run")
@@ -2197,6 +2215,21 @@ def _wrapper_interpreter(executable=None):
     return "/usr/bin/env python3"
 
 
+def _exe_components(exe, game_dir):
+    """The executable's path under ``game_dir``, lower-cased, by component.
+
+    That is what tells one ``Dungeons.exe`` from the other in the package's
+    map (#420). An executable outside the game directory is known by its name
+    alone, as it always was.
+    """
+    exe = Path(exe)
+    try:
+        parts = exe.relative_to(game_dir).parts
+    except ValueError:
+        parts = (exe.name,)
+    return [part.lower() for part in parts] or [exe.name.lower()]
+
+
 def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
                           launcher_path=None, env=None, game_args=(),
                           raise_stack_reserve=True):
@@ -2279,7 +2312,8 @@ def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
                         argv=json.dumps(list(argv[:-1])),
                         game_args=json.dumps([str(a) for a in game_args]),
                         launcher_path=launcher_path,
-                        exe_name=Path(argv[-1]).name,
+                        exe_path=json.dumps(_exe_components(argv[-1],
+                                                            game_dir)),
                         raise_stack_reserve=bool(raise_stack_reserve),
                         stage_dir=str(stage_dir),
                         pycache_prefix=sys.pycache_prefix,
