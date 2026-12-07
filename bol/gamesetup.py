@@ -478,8 +478,10 @@ def diagnose(quiet=False):
     ``quiet`` returns the causes without printing them, for a problem report
     (bol.report) that carries them rather than shows them.
     """
+    from .raytracing import engine_log
     blobs = []
-    for p in (LOGS / "proton.log", LOGS / "minecraft.log",
+    # Proton's log is still steam-<appid>.log while the game runs (#418).
+    for p in (engine_log(LOGS) or LOGS / "proton.log", LOGS / "minecraft.log",
               LOGS / "winegdk-build.log"):
         if p.exists():
             try:

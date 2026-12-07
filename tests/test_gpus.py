@@ -266,6 +266,14 @@ class RenderedOnTests(unittest.TestCase):
                               "proton.log": (_GEFORCE_LINE, 0)})
             self.assertEqual(gpus.rendered_on(td)[0][1], "10de:25a2")
 
+    def test_a_game_still_running_is_read_from_protons_log(self):
+        """The report was sent with the game open: no proton.log yet (#418)."""
+        with tempfile.TemporaryDirectory() as td:
+            self._logs(td, **{"minecraft.log": (b"Proton: run\n", 0),
+                              "steam-default.log": (_GEFORCE_LINE, 0)})
+            self.assertEqual(gpus.rendered_on(td), [
+                ("NVIDIA GeForce RTX 3050 Laptop GPU", "10de:25a2")])
+
     def test_an_engine_that_does_not_say_is_unknown(self):
         with tempfile.TemporaryDirectory() as td:
             self._logs(td, **{"minecraft.log": (b"info:vkd3d-proton:x\n", 0)})

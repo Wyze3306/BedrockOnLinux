@@ -152,6 +152,25 @@ class RayTracingReportTest(unittest.TestCase):
         self.assertEqual(
             raytracing.graphics_capabilities(self.logs)["tier"], "1.1")
 
+    def test_a_game_still_running_answers_from_protons_own_log(self):
+        """Until the game closes, Proton's log is steam-<appid>.log (#418)."""
+        self._write(INSTANCE, name="minecraft.log")
+        self._write(INSTANCE + DEVICE + DXR_1_1, name="steam-default.log")
+        os.utime(self.logs / "minecraft.log", (1, 1))
+        self.assertEqual(
+            raytracing.graphics_capabilities(self.logs)["tier"], "1.1")
+
+    def test_the_engine_log_is_the_newest_of_proton_and_steam(self):
+        self.assertIsNone(raytracing.engine_log(self.logs))
+        self._write("old launch", name="proton.log")
+        self.assertEqual(raytracing.engine_log(self.logs).name, "proton.log")
+        self._write("running", name="steam-default.log")
+        os.utime(self.logs / "proton.log", (1, 1))
+        self.assertEqual(raytracing.engine_log(self.logs).name,
+                         "steam-default.log")
+        os.utime(self.logs / "steam-default.log", (0, 0))
+        self.assertEqual(raytracing.engine_log(self.logs).name, "proton.log")
+
 
 class LaunchAsksForTheVerdictTest(unittest.TestCase):
     """Without info-level graphics logging there is nothing to read back."""

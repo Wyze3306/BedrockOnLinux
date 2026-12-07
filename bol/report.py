@@ -835,8 +835,16 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
     if activity_log and str(activity_log).strip():
         report.add("activity", "Launcher activity (this session)",
                    _tail(str(activity_log), 48_000), kind="log")
+    from .raytracing import engine_log
     for name, title, limit, included in LOG_FILES:
-        text = read_log(logs_dir / name, limit)
+        path = logs_dir / name
+        if name == "proton.log":
+            # With the game still open, Proton's log has not been renamed
+            # yet, and it is the one that says what the GPU did (#418).
+            path = engine_log(logs_dir) or path
+            if path.name != name:
+                title = "Engine log (game still running)"
+        text = read_log(path, limit)
         if text.strip():
             report.add("log:" + name, title, text, kind="log",
                        included=included)
