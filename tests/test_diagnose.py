@@ -477,3 +477,41 @@ class LauncherLinesInTheGameLogTests(unittest.TestCase):
         hits = self._diagnose(self.LINE + "\n")
         self.assertTrue(any("sign-in failed in-game" in hit for hit in hits),
                         hits)
+
+
+class UwpLaunchDiagnosisTests(unittest.TestCase):
+    """A UWP build runs on wine-uwp and writes no proton.log: the one in the
+    folder is an earlier GDK launch's, and its causes are not this one's
+    (#423, #424)."""
+
+    CRASH = ("wine: Unhandled page fault on read access to 0000000000000008 "
+             "at address 0000000140427AB5 (thread 0118), starting "
+             "debugger...\n")
+
+    def _diagnose(self, game_log):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "proton.log").write_text(self.CRASH, encoding="utf-8")
+            (logs / "minecraft.log").write_text(game_log, encoding="utf-8")
+            with mock.patch.object(gamesetup, "LOGS", logs), \
+                    mock.patch.object(gamesetup, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(gamesetup, "warn"), \
+                    mock.patch.object(gamesetup, "info"):
+                return gamesetup.diagnose(quiet=True)
+
+    def test_an_earlier_launchs_engine_log_is_not_read(self):
+        hits = self._diagnose(
+            f"{gamesetup.GAME_LOG_TAG} BedrockOnLinux 3.0.1\n"
+            f"{gamesetup.GAME_LOG_TAG} {gamesetup.UWP_ENGINE_LINE} "
+            "v2026.11.17, Minecraft for Windows (UWP) 1.21.51.1\n"
+            "0128:trace:loaddll:build_module Loaded start.exe\n")
+        self.assertEqual(hits, [])
+
+    def test_after_a_gdk_launch_it_still_is(self):
+        hits = self._diagnose(f"{gamesetup.GAME_LOG_TAG} BedrockOnLinux "
+                              "3.0.1\nINFO: umu-launcher version 1.4.3\n")
+        self.assertTrue(
+            any("memory access violation" in hit for hit in hits), hits)

@@ -22,6 +22,31 @@
 
 ### Fixed
 
+- **The UWP prefix no longer fails on one slow read from Microsoft's symbol
+  server (#422).** Building the prefix for the UWP builds fetches the debug
+  symbols of two Windows DLLs, one of them 354 MB, and wine-uwp's script
+  fetched each in one go with no second try: a read that timed out on a slow
+  connection failed the whole setup. The launcher now fetches them first,
+  resuming each try where the last one stopped, into the cache the script
+  reads, so it finds them there. A connection that cannot be had says so
+  before the prefix is started, and the next try goes on from what was
+  already fetched. Every download also retries a TLS connection dropped in
+  the middle of a file, which it used to give up on.
+
+- **A UWP build whose package names another executable is no longer
+  refused once installed (#419).** wineuwp-install installed Minecraft:
+  Windows 10 Edition Beta 0.14.x and the launcher said it had not: it looked
+  for `Minecraft.Windows.exe`, and 0.14's package starts
+  `Minecraft.Win10.DX11.exe`. A UWP build's executable is now the one its
+  package declares, which is also the one wine-uwp starts.
+
+- **A problem report after a UWP build's launch no longer carries another
+  launch's engine log (#423, #424).** A UWP build runs on wine-uwp and writes
+  no `proton.log`, so the one a report attached, and the launcher read for a
+  likely cause, was an earlier launch's through GDK-Proton. The game log now
+  says when it was wine-uwp's; that `proton.log` is then left unticked and
+  out of the diagnosis, and the UWP prefix and install logs go in instead.
+
 - **PLAY during an installation no longer says other games are running
   (#412).** A build downloading from the Installations page holds this
   profile's files until it is done, and a PLAY in the meantime answered that

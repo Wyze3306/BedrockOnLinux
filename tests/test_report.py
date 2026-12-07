@@ -62,6 +62,53 @@ class CollectionCase(unittest.TestCase):
             "It crashed on La Ferme de Mamie.\n" + TRAPPED)
 
 
+class UwpLaunchReportTests(unittest.TestCase):
+    """After a UWP build's launch (wine-uwp), proton.log is an earlier GDK
+    launch's and goes unticked; wine-uwp's own logs go in (#419, #422-#424)."""
+
+    def _collect(self, game_log):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        logs = Path(directory.name)
+        (logs / "minecraft.log").write_text(game_log, encoding="utf-8")
+        (logs / "proton.log").write_text("Proton: GE-Proton10-32\n",
+                                         encoding="utf-8")
+        (logs / "wine-uwp-install.log").write_text(
+            "STAGE Reading the package\n"
+            + "".join(f"PROGRESS {n} 9000\n" for n in range(0, 9000, 3))
+            + "INSTALLED 0.14.2.1\n", encoding="utf-8")
+        (logs / "wine-uwp-prefix.log").write_text(
+            "STAGE Resolving Windows symbols\nTimeoutError: The read "
+            "operation timed out\n", encoding="utf-8")
+        with mock.patch.object(report, "nvidia_driver_version",
+                               return_value=None), \
+                mock.patch.object(report, "mesa_version", return_value=None):
+            return report.collect(activity_log="", settings={},
+                                  logs_dir=logs, identity=[])
+
+    def test_the_engine_log_of_an_earlier_launch_is_left_unticked(self):
+        collected = self._collect(
+            "[BedrockOnLinux] BedrockOnLinux 3.0.1\n"
+            "[BedrockOnLinux] Engine: wine-uwp v2026.11.17, Minecraft for "
+            "Windows (UWP) 1.21.51.1\n")
+        proton = collected.piece("log:proton.log")
+        self.assertFalse(proton.included)
+        self.assertIn("earlier launch", proton.title)
+
+    def test_after_a_gdk_launch_the_engine_log_goes_in(self):
+        collected = self._collect("[BedrockOnLinux] BedrockOnLinux 3.0.1\n")
+        self.assertTrue(collected.piece("log:proton.log").included)
+
+    def test_wine_uwps_logs_go_in_without_the_progress_lines(self):
+        collected = self._collect("")
+        install = collected.piece("log:wine-uwp-install.log")
+        self.assertTrue(install.included)
+        self.assertNotIn("PROGRESS", install.text)
+        self.assertIn("INSTALLED 0.14.2.1", install.text)
+        self.assertIn("timed out",
+                      collected.piece("log:wine-uwp-prefix.log").text)
+
+
 class CollectionTests(CollectionCase):
     def outgoing(self):
         """Every form the report can leave in, joined."""

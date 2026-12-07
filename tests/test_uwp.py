@@ -24,15 +24,31 @@ UWP = xodus.edition("uwp")
 UWP_MANIFEST = ('<Package><Identity Name="Microsoft.MinecraftUWP" '
                 'Publisher="CN=Microsoft Corporation" '
                 'Version="1.21.5101.0" ProcessorArchitecture="x64" />'
+                '<Applications><Application Id="App" '
+                'Executable="Minecraft.Windows.exe" '
+                'EntryPoint="Minecraft_Win10.App" /></Applications>'
                 '</Package>')
+# Minecraft: Windows 10 Edition Beta 0.14.2.1, as Windows Update serves it
+# (#419): another executable than every build since 1.0.
+BETA_MANIFEST = ('<Package><Identity Name="Microsoft.MinecraftUWP" '
+                 'Publisher="CN=Microsoft Corporation, O=Microsoft '
+                 'Corporation, L=Redmond, S=Washington, C=US" '
+                 'Version="0.142.1.0" ProcessorArchitecture="x64" />'
+                 '<Applications><Application Id="App" '
+                 'Executable="Minecraft.Win10.DX11.exe" '
+                 'EntryPoint="Minecraft_Win10.App"></Application>'
+                 '</Applications></Package>')
 
 
-def _write_build(folder, manifest=UWP_MANIFEST):
+def _write_build(folder, manifest=UWP_MANIFEST, exe="Minecraft.Windows.exe"):
+    """A build as wineuwp-install leaves it: the package's files, and the
+    identity.env wineuwp-launch reads (UWP_EXE is what it starts)."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "Minecraft.Windows.exe").write_bytes(b"MZ plaintext")
+    (folder / exe).write_bytes(b"MZ plaintext")
     (folder / "AppxManifest.xml").write_text(manifest, encoding="utf-8")
     (folder / "identity.env").write_text(
-        f"export WINE_UWP_PACKAGE_FAMILY_NAME={uwp.FAMILY}\n")
+        f"export WINE_UWP_PACKAGE_FAMILY_NAME={uwp.FAMILY}\n"
+        f"export UWP_EXE='{exe}'\n")
     return folder
 
 
@@ -258,6 +274,109 @@ class _Paths:
         (root / "logs").mkdir()
 
 
+# What new-prefix.sh's symbol step knows, the shape of wine-uwp's own
+# packaging/harvest/resolve_symbols.py: the DLLs, the server, the PDB a DLL
+# names. Here every DLL names "<dll>.pdb" with a signature of its first bytes.
+_RESOLVE_SYMBOLS = """
+WANTED = {"twinapi.appcore.dll": ["a"], "windows.ui.xaml.dll": ["b"]}
+SYMSRV = "https://symbols.example/download/symbols"
+
+
+def pe_info(path):
+    with open(path, "rb") as handle:
+        signature = handle.read().decode()
+    name = path.rsplit("/", 1)[-1].lower().replace(".dll", ".pdb")
+    return 0, 0, [], (name, signature)
+"""
+
+
+class SymbolPrefetchTests(unittest.TestCase):
+    """resolve_symbols.py fetches each PDB in one go and fails the prefix on
+    a read that times out (#422): the launcher fetches them first, resuming,
+    into the cache the script then finds them in."""
+
+    def setUp(self):
+        self.paths = _Paths(self)
+        harvest = self.paths.share / "packaging" / "harvest"
+        harvest.mkdir(parents=True)
+        (harvest / "resolve_symbols.py").write_text(_RESOLVE_SYMBOLS)
+        system32 = self.paths.root / "wine-uwp" / "windows" / "Windows" \
+            / "System32"
+        system32.mkdir(parents=True)
+        (system32 / "twinapi.appcore.dll").write_text("AAAA1")
+        (system32 / "Windows.UI.Xaml.dll").write_text("BBBB2")
+        cache = mock.patch.dict(os.environ, {
+            "XDG_CACHE_HOME": str(self.paths.root / "xdg-cache")})
+        cache.start()
+        self.addCleanup(cache.stop)
+        self.cache = self.paths.root / "xdg-cache" / "wine-uwp" / "pdb"
+
+    def _fetched(self, url, path, label, progress=None, attempts=5):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(b"MSF " + url.encode())
+
+    def test_each_pdb_lands_where_resolve_symbols_looks(self):
+        with mock.patch.object(uwp, "download",
+                               side_effect=self._fetched) as fetched:
+            uwp.prefetch_symbols()
+        self.assertEqual(uwp.symbol_cache(), self.cache)
+        urls = [call.args[0] for call in fetched.call_args_list]
+        self.assertEqual(urls, [
+            "https://symbols.example/download/symbols/twinapi.appcore.pdb/"
+            "AAAA1/twinapi.appcore.pdb",
+            "https://symbols.example/download/symbols/windows.ui.xaml.pdb/"
+            "BBBB2/windows.ui.xaml.pdb"])
+        self.assertTrue((self.cache / "AAAA1-twinapi.appcore.pdb").is_file())
+        self.assertTrue((self.cache / "BBBB2-windows.ui.xaml.pdb").is_file())
+        # Resumed and retried, not one read that may time out.
+        for call in fetched.call_args_list:
+            self.assertGreater(call.kwargs["attempts"], 5)
+
+    def test_a_pdb_already_fetched_is_not_fetched_again(self):
+        self.cache.mkdir(parents=True)
+        (self.cache / "AAAA1-twinapi.appcore.pdb").write_bytes(b"MSF")
+        with mock.patch.object(uwp, "download",
+                               side_effect=self._fetched) as fetched:
+            uwp.prefetch_symbols()
+        self.assertEqual(fetched.call_count, 1)
+        self.assertIn("windows.ui.xaml.pdb", fetched.call_args.args[0])
+
+    def test_the_prefix_is_not_started_without_its_symbols(self):
+        with mock.patch.object(uwp, "download",
+                               side_effect=BolError("timed out")), \
+                mock.patch("bol.prefix.prefix_processes", return_value=[]), \
+                mock.patch.object(uwp, "_run") as ran, \
+                self.assertRaisesRegex(uwp.UwpError,
+                                       "next try goes on from there"):
+            uwp.ensure_prefix()
+        ran.assert_not_called()
+        self.assertFalse(uwp.prefix_ready())
+
+    def test_the_symbols_come_before_new_prefix_sh(self):
+        order = []
+
+        def new_prefix(cmd, *args, **kwargs):
+            order.append(Path(cmd[1]).name)
+            Path(cmd[3]).mkdir(parents=True)
+
+        with mock.patch.object(uwp, "download",
+                               side_effect=lambda *a, **k: (
+                                   order.append("pdb"),
+                                   self._fetched(*a, **k))), \
+                mock.patch("bol.prefix.prefix_processes", return_value=[]), \
+                mock.patch.object(uwp, "_run", side_effect=new_prefix):
+            uwp.ensure_prefix()
+        self.assertEqual(order, ["pdb", "pdb", "new-prefix.sh"])
+        self.assertTrue(uwp.prefix_ready())
+
+    def test_a_runtime_without_the_script_is_left_to_new_prefix_sh(self):
+        (self.paths.share / "packaging" / "harvest"
+         / "resolve_symbols.py").unlink()
+        with mock.patch.object(uwp, "download") as fetched:
+            uwp.prefetch_symbols()
+        fetched.assert_not_called()
+
+
 class EnvironmentTests(unittest.TestCase):
     def test_wine_uwps_variables_and_nothing_of_another_wine(self):
         paths = _Paths(self)
@@ -411,6 +530,57 @@ class InstallTests(unittest.TestCase):
                 self.assertRaisesRegex(uwp.UwpError, "did not install"):
             uwp.install(UWP, self.entry, self.dest)
         self.assertFalse(self.dest.exists())
+
+    def test_a_beta_build_with_its_own_executable_is_installed(self):
+        # 0.14.x: wineuwp-install said INSTALLED, the launcher "did not
+        # install", for want of a Minecraft.Windows.exe (#419).
+        def beta(cmd, env, what, progress=None, **kwargs):
+            stage = Path(cmd[3]) / "stage" / "0.14.2.1"
+            _write_build(stage, BETA_MANIFEST, "Minecraft.Win10.DX11.exe")
+            return []
+
+        dest = self.paths.games / "uwp" / "0.14.2.1"
+        entry = dict(self.entry, version="0.14.2.1")
+        with mock.patch.object(uwp, "require_ownership"), \
+                mock.patch.object(uwp, "_package_url",
+                                  return_value=(self.digest, "http://x/p")), \
+                mock.patch.object(uwp, "download",
+                                  side_effect=self._download()), \
+                mock.patch.object(uwp, "_run", side_effect=beta):
+            uwp.install(UWP, entry, dest)
+        self.assertTrue((dest / "Minecraft.Win10.DX11.exe").is_file())
+        self.assertEqual(uwp.executable(dest), "Minecraft.Win10.DX11.exe")
+        # ...and the launcher then counts it installed and starts that file.
+        with mock.patch.object(games, "GAMES", self.paths.games):
+            self.assertIn("0.14.2.1", games.installed_versions("uwp"))
+            self.assertEqual(games.game_executable(dest, UWP),
+                             dest / "Minecraft.Win10.DX11.exe")
+
+    def test_a_build_without_its_declared_executable_is_refused(self):
+        def missing(cmd, env, what, progress=None, **kwargs):
+            stage = _write_build(Path(cmd[3]) / "stage" / "0.14.2.1",
+                                 BETA_MANIFEST, "Minecraft.Win10.DX11.exe")
+            (stage / "Minecraft.Win10.DX11.exe").unlink()
+            (stage / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            return []
+
+        with mock.patch.object(uwp, "require_ownership"), \
+                mock.patch.object(uwp, "_package_url",
+                                  return_value=(self.digest, "http://x/p")), \
+                mock.patch.object(uwp, "download",
+                                  side_effect=self._download()), \
+                mock.patch.object(uwp, "_run", side_effect=missing), \
+                self.assertRaisesRegex(uwp.UwpError, "did not install"):
+            uwp.install(UWP, dict(self.entry, version="0.14.2.1"),
+                        self.paths.games / "uwp" / "0.14.2.1")
+
+    def test_the_executable_is_the_manifests_without_an_identity(self):
+        folder = _write_build(self.paths.games / "uwp" / "0.14.0.1",
+                              BETA_MANIFEST, "Minecraft.Win10.DX11.exe")
+        (folder / "identity.env").unlink()
+        self.assertEqual(uwp.executable(folder), "Minecraft.Win10.DX11.exe")
+        (folder / "AppxManifest.xml").write_text("<Package/>")
+        self.assertEqual(uwp.executable(folder), uwp.EXE)
 
     def test_too_little_room_is_said_before_the_download(self):
         self.free_space.return_value = 4 << 30
@@ -729,6 +899,39 @@ class LaunchTests(unittest.TestCase):
                 launch._launch_uwp((), UWP, str(build),
                                    build / "Minecraft.Windows.exe")
             prepared.assert_not_called()
+
+    def test_the_game_log_says_it_ran_on_wine_uwp(self):
+        # What a report reads to leave an earlier launch's proton.log out
+        # of a UWP build's (#423, #424).
+        from bol import gamesetup
+        with tempfile.TemporaryDirectory() as td:
+            build = _write_build(Path(td) / "uwp" / "1.21.51.1")
+            logs = Path(td) / "logs"
+            logs.mkdir()
+            with mock.patch.object(launch, "LOGS", logs), \
+                    mock.patch.object(launch.uwp, "require_ownership"), \
+                    mock.patch.object(launch.uwp, "check_ready",
+                                      return_value=None), \
+                    mock.patch.object(launch.uwp, "before_launch"), \
+                    mock.patch.object(launch.uwp, "link_d3d_runtime"), \
+                    mock.patch.object(launch,
+                                      "retire_idle_current_boot_marker"), \
+                    mock.patch.object(launch, "require_safe_graphics_session"), \
+                    mock.patch.object(launch, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(launch.supervision, "begin_session"), \
+                    mock.patch.object(launch, "arm_gpu_launch"), \
+                    mock.patch.object(launch, "disarm_gpu_launch",
+                                      return_value=True), \
+                    mock.patch.object(launch.subprocess, "Popen",
+                                      side_effect=OSError("no wine")), \
+                    self.assertRaises(OSError):
+                launch._launch_uwp((), UWP, str(build),
+                                   build / "Minecraft.Windows.exe")
+            log = logs / "minecraft.log"
+            self.assertTrue(gamesetup.last_launch_on_wine_uwp(log),
+                            log.read_text())
+            self.assertIn("1.21.51.1", log.read_text())
 
     def test_the_editor_is_not_offered(self):
         with mock.patch.object(launch.uwp, "require_ownership") as owned, \

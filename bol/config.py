@@ -383,7 +383,8 @@ GDK_LINKS_URL = ("https://raw.githubusercontent.com/"
 # the GdkLinks index above, which only knows Bedrock; "store" is whatever build
 # the Store serves today, installed by product id into one folder that each
 # update is a delta of. "exe" is None when the package's MicrosoftGame.config
-# is what names the executable, which is the only place that knows for sure.
+# (or, for a UWP package, its AppxManifest.xml) is what names the executable,
+# which is the only place that knows for sure.
 # An entry without these keys is a Bedrock one (bol.games.edition_title).
 MC_PRODUCTS = (
     {"id": "release", "product": "9NBLGGH2JHXJ", "channel": "release",
@@ -454,7 +455,11 @@ MC_PRODUCTS = (
      "content_id": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
      "name": "Minecraft for Windows (UWP)", "beta": False,
      "xbox_live": False, "title": "uwp", "catalogue": "versiondb",
-     "short": "UWP", "exe": "Minecraft.Windows.exe"},
+     # "exe" None: the package's manifest names it. Windows 10 Edition Beta
+     # 0.14.x starts Minecraft.Win10.DX11.exe, and requiring
+     # Minecraft.Windows.exe refused it as not installed although
+     # wineuwp-install had installed it (#419).
+     "short": "UWP", "exe": None},
 )
 
 
