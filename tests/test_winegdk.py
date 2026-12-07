@@ -70,6 +70,7 @@ class WineGDKInstallTests(unittest.TestCase):
             mock.patch.object(winegdk, "WINEGDK_ARCHIVE_SHA256", "0" * 64),
             mock.patch.dict(sys.modules, {"bol.vkd3d": fake_vkd3d}),
             mock.patch.dict(os.environ, {"BOL_ENGINE_ARCHIVE": ""}),
+            mock.patch.object(winegdk, "_INSTALL_FAILURES", {}),
         ]
         for patcher in self._patches:
             patcher.start()
@@ -158,6 +159,86 @@ class WineGDKInstallTests(unittest.TestCase):
         with tarfile.open(archive) as tf, self.assertRaisesRegex(
                 ValueError, "unsupported entry"):
             winegdk._extract_archive(tf, destination)
+
+    def _deep_link_archive(self, extra=()):
+        """The shape of the engine's ADO links (#426): a relative symlink
+        seven directories down that climbs back to files/lib."""
+        archive = self.base / "deep-link.tar.gz"
+        ado = ("GDK-Proton-xuser/files/share/default_pfx/drive_c/"
+               "Program Files/Common Files/System/ADO")
+        payload = b"dll"
+        with tarfile.open(archive, "w:gz") as tf:
+            target = tarfile.TarInfo(
+                "GDK-Proton-xuser/files/lib/wine/x86_64-windows/msado15.dll")
+            target.size = len(payload)
+            tf.addfile(target, io.BytesIO(payload))
+            link = tarfile.TarInfo(ado + "/msado15.dll")
+            link.type = tarfile.SYMTYPE
+            link.linkname = ("../../../../../../../lib/wine/x86_64-windows/"
+                             "msado15.dll")
+            tf.addfile(link)
+            for member in extra:
+                tf.addfile(member)
+        return archive, ado
+
+    def _extract_deep_links(self):
+        archive, ado = self._deep_link_archive()
+        destination = self.base / "extract"
+        destination.mkdir()
+        with tarfile.open(archive) as tf:
+            winegdk._extract_archive(tf, destination)
+        link = destination / ado / "msado15.dll"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.read_bytes(), b"dll")
+
+    def test_a_deep_relative_symlink_inside_the_engine_is_extracted(self):
+        self._extract_deep_links()
+
+    @unittest.skipUnless(hasattr(tarfile, "data_filter"),
+                         "no tarfile extraction filters")
+    def test_python_3_10_12_filter_bug_is_worked_around(self):
+        """Ubuntu 22.04's Python 3.10.12 checks a link's target from the
+        extraction root (CPython gh-107845) and refused every engine."""
+        with mock.patch.object(winegdk, "_data_filter_misreads_links",
+                               return_value=True):
+            self._extract_deep_links()
+
+    @unittest.skipUnless(hasattr(tarfile, "data_filter"),
+                         "no tarfile extraction filters")
+    def test_the_corrected_filter_still_refuses_a_chained_link_escape(self):
+        # engine/up -> ".." is the engine root; "hop" lexically stays inside
+        # (engine/up/engine/up/.. -> engine/up/engine) but on disk it leaves.
+        up = tarfile.TarInfo("engine/up")
+        up.type = tarfile.SYMTYPE
+        up.linkname = ".."
+        hop = tarfile.TarInfo("hop")
+        hop.type = tarfile.SYMTYPE
+        hop.linkname = "engine/up/engine/up/.."
+        archive = self.base / "chained.tar.gz"
+        with tarfile.open(archive, "w:gz") as tf:
+            tf.addfile(up)
+            tf.addfile(hop)
+        for misreads in (True, False):
+            with self.subTest(misreads=misreads):
+                destination = self.base / f"extract-{misreads}"
+                destination.mkdir()
+                with mock.patch.object(winegdk, "_data_filter_misreads_links",
+                                       return_value=misreads), \
+                        tarfile.open(archive) as tf:
+                    try:
+                        winegdk._extract_archive(tf, destination)
+                    except tarfile.LinkOutsideDestinationError:
+                        pass
+                # Refused, or (Python 3.13+) rewritten to stay inside.
+                hop_path = destination / "hop"
+                if hop_path.is_symlink():
+                    real = Path(os.path.realpath(hop_path))
+                    self.assertTrue(
+                        real.is_relative_to(destination.resolve()), real)
+
+    def test_this_python_filter_is_probed_without_error(self):
+        if hasattr(tarfile, "data_filter"):
+            self.assertIsInstance(winegdk._data_filter_misreads_links(), bool)
 
     def test_wire_removes_legacy_custom_fields(self):
         settings = {
@@ -422,7 +503,9 @@ class WineGDKInstallTests(unittest.TestCase):
                 mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
                 mock.patch.object(winegdk, "load_settings", return_value={}), \
                 mock.patch.object(winegdk, "warn"):
-            with self.assertRaisesRegex(BolError, "Connect to the network"):
+            with self.assertRaisesRegex(
+                    BolError, "could not be downloaded "
+                    r"\(Network is unreachable\)\. Check the network"):
                 winegdk.ensure_winegdk()
 
     def test_download_prunes_the_archives_of_other_engine_revisions(self):
@@ -729,6 +812,72 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertEqual(save.call_args.args[0]["winegdk_built"],
                          "prebuilt:" + self.REV)
 
+
+    def _download_as(self, source):
+        def fetch(_url, dest, _label, **_kwargs):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest)
+        return fetch
+
+    def _ensure_fails(self, download_side_effect):
+        with mock.patch.object(winegdk, "download",
+                               side_effect=download_side_effect), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "warn"), \
+                self.assertRaises(BolError) as raised:
+            winegdk.ensure_winegdk()
+        return raised.exception
+
+    def test_a_rejected_archive_is_not_blamed_on_the_network(self):
+        """#426: the archive downloaded and matched its pin, then failed to
+        unpack; the launcher said "Connect to the network and retry"."""
+        archive = self._archive(marker="good")
+        self.validator.side_effect = ValueError("simulated unpack refusal")
+        exc = self._ensure_fails(self._download_as(archive))
+        self.assertIn("could not unpack it (simulated unpack refusal)",
+                      str(exc))
+        self.assertNotIn("Connect to the network", str(exc))
+        self.assertFalse(getattr(exc, "player_fixable", False))
+        # Its bytes are the pinned ones: no 400 MB download again next time.
+        self.assertTrue(
+            (self.cache / f"GDK-Proton-xuser-{self.REV}.tar.gz").is_file())
+
+    def test_a_checksum_mismatch_says_so_and_drops_the_archive(self):
+        archive = self._archive(marker="good")
+        winegdk.WINEGDK_ARCHIVE_SHA256 = "1" * 64
+        exc = self._ensure_fails(self._download_as(archive))
+        self.assertIn("was not the file this launcher expects", str(exc))
+        self.assertIn("SHA-256 mismatch", str(exc))
+        self.assertFalse(
+            (self.cache / f"GDK-Proton-xuser-{self.REV}.tar.gz").exists())
+
+    def test_a_full_disk_says_so(self):
+        import errno
+
+        def full(_url, _dest, _label, **_kwargs):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        exc = self._ensure_fails(full)
+        self.assertIn("not enough free disk space", str(exc))
+        self.assertTrue(exc.player_fixable)
+
+    def test_a_full_disk_while_unpacking_says_so(self):
+        import errno
+        archive = self._archive(marker="good")
+        with mock.patch.object(
+                winegdk, "_extract_archive",
+                side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            exc = self._ensure_fails(self._download_as(archive))
+        self.assertIn("not enough free disk space", str(exc))
+
+    def test_a_reason_does_not_outlive_a_later_success(self):
+        archive = self._archive(marker="good")
+        winegdk._INSTALL_FAILURES[self.REV] = ("network", "earlier")
+        with mock.patch.object(winegdk, "download",
+                               side_effect=self._download_as(archive)):
+            self.assertTrue(winegdk._install_prebuilt_winegdk())
+        self.assertNotIn(self.REV, winegdk._INSTALL_FAILURES)
 
 if __name__ == "__main__":
     unittest.main()

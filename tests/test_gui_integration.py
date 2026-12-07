@@ -485,6 +485,58 @@ class TestOtherTitlesInThePicker:
         assert main_window.edition_buttons["legends"].isChecked()
 
 
+    # -- #429: Minecraft's list of builds out of reach -----------------
+    def _store_titles_only(self):
+        return self._versions()[1:]
+
+    def test_an_unreadable_minecraft_list_does_not_select_dungeons(
+            self, main_window):
+        """The other titles list without the network; they arrive in the
+        background merge, and used to take the selection, so PLAY
+        downloaded Dungeons for a Minecraft owner (#429)."""
+        with mock.patch("bol.gui.load_settings", lambda: {}):
+            main_window._on_versions_loaded(self._store_titles_only(),
+                                            merge=True)
+        assert main_window.selected_version() is None
+        assert main_window.edition_buttons["release"].isChecked()
+        assert not main_window.edition_buttons["dungeons"].isChecked()
+
+    def test_a_full_refresh_without_minecraft_selects_nothing_either(
+            self, main_window):
+        for saved in ({}, {"mc_version": "current"}):
+            with mock.patch("bol.gui.load_settings", lambda: dict(saved)):
+                main_window._on_versions_loaded(self._store_titles_only())
+            assert main_window.selected_version() is None, saved
+            assert main_window.edition_buttons["release"].isChecked()
+
+    def test_play_says_the_list_could_not_be_read(self, main_window):
+        from bol import gui
+        with mock.patch.dict(gui._VERSION_LIST_ERRORS, {
+                "release": "Could not read the list of Minecraft builds "
+                           "(Remote end closed connection without response)."
+        }), mock.patch.object(main_window, "warn_box") as box, \
+                mock.patch("bol.gui.LaunchWorker") as worker:
+            main_window.do_play()
+        worker.assert_not_called()
+        title, text = box.call_args.args[:2]
+        assert title == "No Minecraft builds to install"
+        assert "Remote end closed connection" in text
+
+    def test_a_failed_list_read_is_remembered_and_forgotten(self):
+        from bol import gui
+        edition = {"id": "release", "beta": False}
+        with mock.patch.dict(gui._VERSION_LIST_ERRORS, clear=True), \
+                mock.patch.object(gui.log, "_LOG_SINK", lambda _line: None):
+            with mock.patch("bol.gui.list_versions",
+                            side_effect=OSError("reset by peer")):
+                assert gui.MainWindow._fetch_edition_versions(edition) == []
+            assert gui._VERSION_LIST_ERRORS["release"] == "reset by peer"
+            with mock.patch("bol.gui.list_versions", return_value=[
+                    {"version": "1.26.63.1"}]):
+                assert gui.MainWindow._fetch_edition_versions(edition)
+            assert "release" not in gui._VERSION_LIST_ERRORS
+
+
 # ======================================================================
 # Settings Persistence Tests
 # ======================================================================

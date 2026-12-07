@@ -41,12 +41,66 @@ from .util import (
     sha256_file,
 )
 
+def _data_filter_misreads_links():
+    """Whether this Python's tarfile ``data`` filter checks a symlink's
+    target from the extraction root instead of from the link's directory.
+
+    That is CPython gh-107845: the filter as first released (3.8.17, 3.9.17,
+    3.10.12, 3.11.4) joined ``linkname`` to the destination itself, so a
+    correct relative link deep in the tree -- the engine's
+    ``default_pfx/drive_c/.../ADO/msado15.dll -> ../../../../../../../lib/wine/...``
+    -- looked like it climbed out of it. 3.10.13, 3.11.5 and 3.12 fixed it,
+    but Ubuntu 22.04 (Linux Mint 21, Pop!_OS 22.04, Zorin 17) still ships
+    3.10.12, where every engine archive was refused (#426).
+    """
+    probe = tarfile.TarInfo("bol-probe/link")
+    probe.type = tarfile.SYMTYPE
+    probe.linkname = "../target"
+    try:
+        tarfile.data_filter(probe, os.path.join(os.sep, "bol-tar-probe", "dest"))
+    except Exception:
+        return True
+    return False
+
+
+def _engine_data_filter(member, dest_path):
+    """tarfile's ``data`` filter with gh-107845 fixed, for the Pythons whose
+    own filter has it (_data_filter_misreads_links): the ``tar`` filter's
+    checks (no absolute or escaping member name, no setuid/setgid or
+    group/other write bits), then the ``data`` filter's own ones, a symlink's
+    target resolved from the link's own directory as fixed Pythons do."""
+    member = tarfile.tar_filter(member, dest_path)
+    if member is None:
+        return None
+    dest = os.path.realpath(os.fspath(dest_path))
+    if member.issym():
+        if os.path.isabs(member.linkname):
+            raise tarfile.AbsoluteLinkError(member)
+        target = os.path.realpath(os.path.join(
+            dest, os.path.dirname(member.name), member.linkname))
+        if os.path.commonpath([target, dest]) != dest:
+            raise tarfile.LinkOutsideDestinationError(member, target)
+    elif not (member.isreg() or member.isdir()):
+        raise tarfile.SpecialFileError(member)
+    attrs = {"uid": None, "gid": None, "uname": None, "gname": None}
+    if member.mode is not None:
+        if member.isreg():
+            mode = member.mode
+            if not mode & 0o100:
+                mode &= ~0o111
+            attrs["mode"] = mode | 0o600
+        else:
+            attrs["mode"] = None
+    return member.replace(**attrs, deep=False)
+
+
 def _extract_archive(archive, destination: Path):
     """Extract a trusted engine archive without permitting path escapes.
 
-    Python 3.12+'s data filter also validates links and special files.  Keep a
-    lexical traversal check for supported older Python versions where that
-    filter is unavailable.
+    The data filter also validates links and special files.  Keep a lexical
+    traversal check for supported older Python versions where that filter is
+    unavailable, and use a corrected copy of it where it misreads relative
+    symlinks (_data_filter_misreads_links).
     """
     members = archive.getmembers()
     symlinks = set()
@@ -88,7 +142,10 @@ def _extract_archive(archive, destination: Path):
                     f"archive member is nested below a symlink: {name}")
 
     if hasattr(tarfile, "data_filter"):
-        archive.extractall(destination, members=members, filter="data")
+        archive.extractall(
+            destination, members=members,
+            filter=(_engine_data_filter if _data_filter_misreads_links()
+                    else "data"))
     else:
         archive.extractall(destination, members=members)
 
@@ -367,6 +424,59 @@ def _prune_stale_engine_archives(keep):
 # published at (HTTP 404), as opposed to unreachable.
 _UNPUBLISHED_REVS = set()
 
+# Why the last install of each engine revision failed: (kind, detail), kind
+# one of "network", "disk", "checksum", "rejected" or "local-missing", so the
+# message that ends the launch names what happened instead of always blaming
+# the network (#426).
+_INSTALL_FAILURES = {}
+
+
+def _failure_kind(exc, default):
+    """"disk" for a full disk or quota, else ``default``."""
+    import errno
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC,
+                                                      errno.EDQUOT):
+            return "disk"
+        exc = exc.__cause__ or exc.__context__
+    return default
+
+
+def _engine_failure_message(eng):
+    """The end-of-launch message for ``eng`` when it could not be
+    installed and nothing usable is on disk, or None when no reason was
+    recorded (the generic offline advice then applies)."""
+    kind, detail = _INSTALL_FAILURES.get(eng.build_rev, (None, ""))
+    rev, asset = eng.build_rev, eng.asset
+    if kind == "network":
+        return ("The game engine %s could not be downloaded (%s). Check the "
+                "network connection and retry; a download that stopped part "
+                "way resumes where it stopped. AppImage/zipapp users can also "
+                "place %s beside the launcher." % (rev, detail, asset))
+    if kind == "disk":
+        return ("There is not enough free disk space to install the game "
+                "engine %s (%s). It needs about 3 GiB free in %s while it "
+                "unpacks. Free some space and retry." %
+                (rev, detail, PROTON_DIR.parent))
+    if kind == "checksum":
+        return ("The downloaded game engine %s was not the file this "
+                "launcher expects (%s), so it was deleted. Retry to download "
+                "it again; if this keeps happening, something between this "
+                "computer and GitHub (a proxy, a filtering antivirus or a "
+                "captive portal) is changing the download." % (rev, detail))
+    if kind == "rejected":
+        return ("The game engine %s was downloaded and its checksum is "
+                "right, but the launcher could not unpack it (%s). This is "
+                "not a network problem and retrying will not change it: "
+                "please send it with Report a problem." %
+                (rev, detail))
+    if kind == "local-missing":
+        return ("BOL_ENGINE_ARCHIVE names %s, which does not exist. Point it "
+                "at a GDK-Proton-xuser archive or unset it." % detail)
+    return None
+
 
 def _install_prebuilt_winegdk(progress=None, force=False, eng=None):
     """Install while holding the stable engine lock for the whole transaction.
@@ -412,6 +522,12 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
     the current one."""
     eng = eng or engine_for(engine_arch.X86_64)
     asset = eng.asset
+    _INSTALL_FAILURES.pop(eng.build_rev, None)
+
+    def failed(kind, detail):
+        _INSTALL_FAILURES[eng.build_rev] = (kind, str(detail))
+        return False
+
     override = os.environ.get("BOL_ENGINE_ARCHIVE", "").strip()
     if not override:
         # Portable candidates are shipped beside their exact engine archive.
@@ -435,7 +551,7 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
         archive = Path(override).expanduser()
         if not archive.is_file():
             warn(f"BOL_ENGINE_ARCHIVE does not exist: {archive}")
-            return False
+            return failed("local-missing", archive)
         info(f"Using local game engine archive: {archive}")
     else:
         # An engine is addressed by its file name, in the launcher's file
@@ -468,7 +584,7 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
                 return False
             except Exception as e:
                 warn(f"Game engine checksum download failed ({e}).")
-                return False
+                return failed(_failure_kind(e, "network"), e)
             finally:
                 remove_path(sidecar)
         if not archive.exists():
@@ -488,16 +604,26 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
                 return False
             except Exception as e:
                 warn(f"Game engine download failed ({e}).")
-                return False
+                return failed(_failure_kind(e, "network"), e)
 
     info("Unpacking and validating the game engine …")
-    PROTON_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix=".xuser-dl-", dir=PROTON_DIR))
-    try:
-        # An archive the player supplied for a revision they chose has no
-        # SHA-256 to be held to: its manifest is still checked below.
-        if eng.reviewed or not local_archive:
+    # An archive the player supplied for a revision they chose has no
+    # SHA-256 to be held to: its manifest is still checked below.
+    if eng.reviewed or not local_archive:
+        try:
             _verify_engine_archive(archive, eng)
+        except Exception as e:
+            warn(f"Prebuilt engine rejected ({e}).")
+            if not local_archive:
+                remove_path(archive)        # retry corrected bytes next time
+            return failed(_failure_kind(e, "checksum"), e)
+    try:
+        PROTON_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix=".xuser-dl-", dir=PROTON_DIR))
+    except OSError as e:
+        warn(f"Could not prepare the game engine directory ({e}).")
+        return failed(_failure_kind(e, "rejected"), e)
+    try:
         with tarfile.open(archive) as t:
             _extract_archive(t, tmp)
         root = tmp if (tmp / "proton").is_file() else next(
@@ -509,10 +635,10 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
         # The installer already owns the stable lock.
         _activate_engine_locked(root, eng)
     except Exception as e:
-        warn(f"Prebuilt engine rejected ({e}) — keeping the installed engine.")
-        if not local_archive:
-            remove_path(archive)        # retry corrected bytes next time
-        return False
+        # The archive matched its SHA-256 above: downloading it again would
+        # bring the same bytes back, so it stays in the cache.
+        warn(f"Prebuilt engine rejected ({e}).")
+        return failed(_failure_kind(e, "rejected"), e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     ok("Game engine ready (prebuilt — no compiler needed).")
@@ -623,6 +749,13 @@ def _ensure_engine(eng, force=False, progress=None, required=True):
             "Update BedrockOnLinux: install the newest version from "
             "https://github.com/%s/releases over this one. Your worlds, "
             "accounts and settings are kept." % (rev, WINEGDK_PREBUILT_REPO))
+    reason = _engine_failure_message(eng)
+    if reason:
+        kind = _INSTALL_FAILURES[rev][0]
+        if installed:
+            reason += (" The engine already installed was kept, but this "
+                       "version of the launcher cannot use it.")
+        die(reason, fixable=kind in ("disk", "local-missing"))
     if installed:
         die("Required game engine %s could not be installed. The previous "
             "engine was preserved but is incompatible with this launcher. "

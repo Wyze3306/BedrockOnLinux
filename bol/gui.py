@@ -3311,6 +3311,11 @@ class LaunchWorker(QThread):
                 self.failed.emit(message)
 
 
+# Why the last read of each edition's list of builds failed, by edition id:
+# PLAY with nothing to pick says so instead of "Pick a version" (#429).
+_VERSION_LIST_ERRORS = {}
+
+
 def _version_edition_id(v):
     """The edition id of one picker entry, whatever shape it was given in."""
     edition = (v or {}).get("edition")
@@ -5328,7 +5333,9 @@ class MainWindow(QMainWindow):
             builds = list_versions(ed["id"], ignore_cache=ignore_cache)
         except Exception as exc:
             log._LOG_SINK(f"xx versions for {ed['id']}: {exc}")
+            _VERSION_LIST_ERRORS[ed["id"]] = str(exc) or type(exc).__name__
             return []
+        _VERSION_LIST_ERRORS.pop(ed["id"], None)
         return [
             {"tag": b["version"], "beta": ed.get("beta", False),
              "edition": ed, "installed": b.get("installed", False),
@@ -5438,6 +5445,11 @@ class MainWindow(QMainWindow):
         def done_primary(versions):
             if versions:
                 self._on_versions_loaded(versions, merge=False)
+            elif (_alive(self.ver_label)
+                  and self.ver_label.text() in ("Loading…", tr("Loading…"))
+                  and any(e["id"] in _VERSION_LIST_ERRORS for e in primary)):
+                # Nothing to offer for this edition: not "Loading…" forever.
+                self.ver_label.setText("")
             start_rest()
 
         def failed_primary(exc):
@@ -5505,10 +5517,26 @@ class MainWindow(QMainWindow):
             l for l, v in zip(labels, versions)
             if _version_edition_id(v) == cur_eid
         ]
-        if merge and ed_matches:
+        if merge:
+            if not ed_matches:
+                return      # see below: another title is no stand-in
             self.ver_label.setText(ed_matches[0])
         else:
-            self.ver_label.setText(labels[self._saved_version_index(versions)])
+            saved = self._saved_version_index(versions)
+            saved_eid = _version_edition_id(versions[saved])
+            chosen_eid = (load_settings().get("ui_edition") or "").strip()
+            if saved_eid in (cur_eid, chosen_eid):
+                # The build last chosen, in the edition it was chosen in.
+                self.ver_label.setText(labels[saved])
+            elif ed_matches:
+                self.ver_label.setText(ed_matches[0])
+            else:
+                # No build of the edition the player chose is listed -- its
+                # list could not be read. Another title's build is no
+                # stand-in: with Minecraft's list out of reach this used to
+                # select Dungeons, whose Store entry needs no list, and PLAY
+                # downloaded a game the player did not have (#429).
+                return
         self._update_selected_chip()
 
     @staticmethod
@@ -6523,6 +6551,17 @@ class MainWindow(QMainWindow):
             return
         ver = self.selected_version()
         if ver is None:
+            edition_id = self._checked_edition_id()
+            why = _VERSION_LIST_ERRORS.get(edition_id)
+            if why and not any(self._edition_matches(v, edition_id) for v in
+                               self.ui_state.get("versions") or []):
+                self.warn_box(
+                    "No Minecraft builds to install",
+                    "The list of builds could not be read, so there is "
+                    f"nothing to install yet:\n\n{why}\n\nCheck the "
+                    "internet connection, then open the version picker and "
+                    "click ↻ to read it again.")
+                return
             self.warn_box("No version selected", "Pick a Minecraft version first.")
             return
         installing = self._installations_page
@@ -6674,13 +6713,21 @@ class MainWindow(QMainWindow):
         self._not_owned_status = tr("{game} is not owned on this account.").format(game=game)
         self.set_status(self._not_owned_status, self.theme.gold)
 
+        text = tr("Your current Microsoft account does not own {game}.\n\n"
+                  "You can keep playing with your current Xbox Live account and sign in "
+                  "with another Microsoft account that owns {game} to download and "
+                  "verify the game.").format(game=game)
+        if edition.get("title") in ("dungeons", "dungeons2", "legends"):
+            # A Minecraft owner who landed on another title by mistake read
+            # "not owned" as a refusal of their Minecraft (#429).
+            text += "\n\n" + tr(
+                "{game} is a game of its own: owning Minecraft does not "
+                "include it. To play Minecraft, choose Minecraft in the list "
+                "of games, then click PLAY.").format(game=game)
         box = self._box(
             QMessageBox.Warning,
             tr("{game} not owned on this account").format(game=game),
-            tr("Your current Microsoft account does not own {game}.\n\n"
-               "You can keep playing with your current Xbox Live account and sign in "
-               "with another Microsoft account that owns {game} to download and "
-               "verify the game.").format(game=game),
+            text,
         )
         box.addButton(tr("Close"), QMessageBox.RejectRole)
         other_btn = box.addButton(tr("Use another account"), QMessageBox.AcceptRole)
