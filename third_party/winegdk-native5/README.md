@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0026`. The Bullseye builder applies
+native5 delta and its follow-ups through `0027`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0026`, then verifies the complete resulting
+always applies `0002` through `0027`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -363,3 +363,16 @@ choice's extension, and a dismissed dialog gave no result; the UWP picker
 still answers older builds. The launcher registers the class in the prefix
 before every launch, as it does the UWP one, and the packager refuses a
 `windows.storage.dll` without it. native30 is the first engine built with it.
+
+`0027` lets `parse_game_config` accept a `MicrosoftGame.config` without an
+`MSAAppId`. Minecraft Dungeons' config has a `TitleId` and `MSAFullTrust` but
+no `MSAAppId`, and the parser took a `TitleId` without one for a malformed
+file: `GDKC_InitAPI` failed with `E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT`
+(`0x8924010b`) and the game quit at once (issues #420, #425). Microsoft's
+schema makes `MSAAppId` optional under `configVersion` 0 and pairs it with
+`TitleId` only from `configVersion` 1, which the submission validator
+enforces, not the runtime: the same package runs on Windows. Nothing in this
+runtime reads the value, so an absent one is accepted, and one that is not
+sixteen hexadecimal digits (the schema also allows a GUID) is left out with a
+warning; XML the parser cannot read is still refused. The packager refuses an
+`xgameruntime.dll` without that warning's text.

@@ -3,6 +3,9 @@
 
 import hashlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -104,13 +107,16 @@ DEVICE_NAME_PATCH = (
 APP_SAVE_PICKER_PATCH = (
     DELTA / "0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
 )
+GAME_CONFIG_PATCH = (
+    DELTA / "0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
-                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH)
+                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -196,6 +202,71 @@ CHANGED_FILES = {
     "server/thread.c",
 }
 PINNED_SOURCE_FILES = CHANGED_FILES | {"dlls/winex11.drv/init.c"}
+
+
+XGAME_C = "dlls/xgameruntime/GDKComponent/System/XGame.c"
+# Just enough of Wine to compile XGame.c's MicrosoftGame.config parser on its
+# own and run it on a file.
+_PARSER_PRELUDE = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef int BOOL;
+typedef unsigned char BOOLEAN;
+typedef uint32_t UINT32;
+typedef size_t SIZE_T;
+typedef int32_t HRESULT;
+#define TRUE 1
+#define FALSE 0
+#define S_OK ((HRESULT)0)
+#define E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT ((HRESULT)0x8924010B)
+const char *debugstr_an( const char *s, int n ) { (void)s; (void)n; return ""; }
+#define WARN(...) fprintf(stderr, __VA_ARGS__)
+UINT32 winegdk_game_title_id;
+char winegdk_game_msa_app_id[17];
+BOOLEAN winegdk_game_msa_full_trust;
+"""
+_PARSER_MAIN = r"""
+int main( int argc, char **argv )
+{
+    static char buffer[1 << 16];
+    FILE *file = fopen( argv[1], "rb" );
+    size_t read = fread( buffer, 1, sizeof(buffer) - 1, file );
+    HRESULT hr;
+
+    (void)argc;
+    fclose( file );
+    buffer[read] = 0;
+    hr = parse_game_config( buffer );
+    printf( "%08x %08x %s %d\n", (unsigned)hr, winegdk_game_title_id,
+            winegdk_game_msa_app_id, winegdk_game_msa_full_trust );
+    return 0;
+}
+"""
+
+
+def _xgame_source(patches):
+    """XGame.c as the given patches leave it: 0001 creates the file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        for patch in patches:
+            subprocess.run(["git", "-C", tmp, "apply", f"--include={XGAME_C}",
+                            str(patch)], check=True)
+        return (Path(tmp) / XGAME_C).read_bytes()
+
+
+def _parser_program(source):
+    """The config parser of an XGame.c, with a main() around it."""
+    text = source.decode()
+    start = text.index("static BOOL ascii_space(")
+    helpers = text[start:text.index("\n}\n", start) + 3]
+    start = text.index("static const char *skip_xml_misc(")
+    end = text.index("malformed:\n    return E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT;"
+                     "\n}\n", start)
+    parser = text[start:text.index("}\n", end) + 2]
+    return _PARSER_PRELUDE + helpers + parser + _PARSER_MAIN
+
 
 
 class WineGdkSourceDeltaTests(unittest.TestCase):
@@ -1109,6 +1180,89 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                       packager)
         self.assertIn(r'"\Microsoft.Windows.Storage.Pickers.FileSavePicker"',
                       (ROOT / "bol" / "auth.py").read_text())
+
+    def test_a_game_config_without_an_msa_app_id_is_accepted(self):
+        # #420, #425: Minecraft Dungeons' MicrosoftGame.config has a TitleId
+        # and MSAFullTrust but no MSAAppId. The parser called that malformed,
+        # GDKC_InitAPI failed with 0x8924010b and the game quit at once.
+        text = GAME_CONFIG_PATCH.read_text()
+        removals = "\n".join(
+            line[1:] for line in text.splitlines()
+            if line.startswith("-") and not line.startswith("---"))
+        self.assertIn("if (!!has_title != !!has_msa) goto malformed;", removals)
+        self.assertNotIn("!!has_msa", self._additions(GAME_CONFIG_PATCH))
+        self.assertEqual(self._changed_files(GAME_CONFIG_PATCH), {XGAME_C})
+        digest = hashlib.sha256(GAME_CONFIG_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_GAME_CONFIG_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn('has_text "$xgdk" "is not sixteen hexadecimal digits, '
+                      'leaving it out"', PACKAGER.read_text())
+
+    @unittest.skipUnless(shutil.which("git") and shutil.which("cc"),
+                         "needs git and a C compiler")
+    def test_the_config_parser_reads_the_configs_titles_ship(self):
+        # The parser itself, compiled out of XGame.c as 0001 and 0027 leave
+        # it -- the same file SOURCE-SHA256SUMS pins -- and run on configs.
+        before = _xgame_source([PATCH])
+        after = _xgame_source([PATCH, GAME_CONFIG_PATCH])
+        pinned = re.search(r"^([0-9a-f]{64})  " + re.escape(XGAME_C) + "$",
+                           SOURCE_SUMS.read_text(), re.MULTILINE).group(1)
+        self.assertEqual(hashlib.sha256(after).hexdigest(), pinned)
+
+        head = ('<?xml version="1.0" encoding="utf-8"?>\n'
+                '<Game configVersion="0">\n'
+                '  <Identity Name="Microsoft.Lovika" Publisher="CN=x" '
+                'Version="1.17.0.0"/>\n')
+        configs = {
+            # Minecraft Dungeons: TitleId and MSAFullTrust, no MSAAppId.
+            "dungeons": head + "  <TitleId>67ACC3CD</TitleId>\n"
+                               "  <MSAFullTrust>true</MSAFullTrust>\n</Game>\n",
+            "both": head + "  <TitleId>35760C07</TitleId>\n"
+                           "  <MSAAppId>0000000048183522</MSAAppId>\n</Game>\n",
+            # The schema allows a GUID too; nothing reads it, so it is left out.
+            "guid": head + "  <TitleId>67ACC3CD</TitleId>\n"
+                           "  <MSAAppId>7bd5e2f6-1d4a-4a8e-9a43-3c1f0e3bb1a2"
+                           "</MSAAppId>\n</Game>\n",
+            "msa_only": head + "  <MSAAppId>0000000048183522</MSAAppId>\n"
+                               "</Game>\n",
+            "unclosed": head + "  <TitleId>67ACC3CD</TitleId>\n"
+                               "  <MSAAppId>0000000048183522\n</Game>\n",
+            "bad_title": head + "  <TitleId>67ACC3</TitleId>\n</Game>\n",
+        }
+        bad = "8924010b"
+
+        def run(source):
+            with tempfile.TemporaryDirectory() as tmp:
+                program = Path(tmp) / "parser.c"
+                program.write_text(_parser_program(source))
+                binary = Path(tmp) / "parser"
+                subprocess.run(["cc", "-std=c99", "-Wall", "-Werror", "-o",
+                                str(binary), str(program)], check=True)
+                results = {}
+                for name, config in configs.items():
+                    path = Path(tmp) / f"{name}.config"
+                    path.write_text(config)
+                    results[name] = subprocess.run(
+                        [str(binary), str(path)], check=True,
+                        capture_output=True, text=True).stdout.split()
+                return results
+
+        old, new = run(before), run(after)
+        # The bug, reproduced on the parser as 0001 left it.
+        self.assertEqual(old["dungeons"][0], bad)
+        self.assertEqual(new["dungeons"], ["00000000", "67acc3cd", "1"])
+        self.assertEqual(new["both"],
+                         ["00000000", "35760c07", "0000000048183522", "0"])
+        self.assertEqual(old["both"], new["both"])
+        self.assertEqual(new["guid"], ["00000000", "67acc3cd", "0"])
+        self.assertEqual(new["msa_only"],
+                         ["00000000", "00000000", "0000000048183522", "0"])
+        self.assertEqual(new["unclosed"][0], bad)
+        self.assertEqual(new["bad_title"][0], bad)
 
     @staticmethod
     def _additions(path):

@@ -371,6 +371,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch
   0025-winevulkan-name-the-device-a-program-creates.patch
   0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
+  0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch
 )
 
 verify_sha256() {
@@ -423,10 +424,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "0690ad90426627ecd45e3d2681c93a337e7064e841234ec9f491df2b2a0cc0c4" \
+    "4fa1d80fde1f11366bbb2af114b6793663d84208599aaaaf5657713a0afafdf7" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e" \
+    "bc26476365d60f9c99ac5a6abb7503b19d5ea0596f3f401afb7c1253b6c0a382" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -532,6 +533,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch" \
     "8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410" \
     "WineGDK Windows App SDK save picker"
+  verify_sha256 \
+    "$native_root/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch" \
+    "1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd" \
+    "WineGDK MicrosoftGame.config MSAAppId"
 }
 
 has_marker() {
@@ -860,6 +865,11 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK Windows App SDK FileSavePicker registration missing for $arch" >&2
     exit 1
   }
+  # Minecraft Dungeons' MicrosoftGame.config has no MSAAppId (#420, #425).
+  has_text "$xgdk" "is not sixteen hexadecimal digits, leaving it out" || {
+    echo "!! WineGDK MicrosoftGame.config without an MSAAppId (0027) missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1057,6 +1067,7 @@ for relative_root, names in (
         "native5/0024-winex11-keep-a-window-s-frame-and-place-across-fullscreen-changes.patch",
         "native5/0025-winevulkan-name-the-device-a-program-creates.patch",
         "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
+        "native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

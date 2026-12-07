@@ -103,9 +103,16 @@
   `MicrosoftGame.config` names. The launcher picked the decrypted executable
   by its name alone and started the bootstrap, which looked for a
   `Dungeons-Win64-Shipping.exe` the Store build does not have and quit with
-  exit 45. It now picks it by its path in the package. The game itself then
-  still quits at start until the engine accepts its `MicrosoftGame.config`,
-  which has no `MSAAppId`.
+  exit 45. It now picks it by its path in the package.
+- **Minecraft Dungeons no longer quits at start over its MicrosoftGame.config
+  (#420, #425).** Dungeons' `MicrosoftGame.config` has a `TitleId` but no
+  `MSAAppId`, and the engine took that for a malformed file: the Gaming
+  Runtime refused to start (`0x8924010b`) and the game closed at once.
+  Microsoft's schema makes `MSAAppId` optional for such configs, and the
+  same package runs on Windows. Engine patch `0027` accepts a config without
+  one, and leaves out one written as a GUID instead of refusing the file.
+  Checked by compiling the engine's own parser and running it on configs
+  like Dungeons', not yet with the game itself.
 - **No more "reinstall the engine" when a game's MicrosoftGame.config is
   refused (#420, #425).** When the engine refuses a game's
   `MicrosoftGame.config`, every Gaming Runtime call after it fails, and one

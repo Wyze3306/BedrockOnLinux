@@ -96,6 +96,8 @@ readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0
 readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
 readonly VENDORED_APP_SAVE_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
 readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410"
+readonly VENDORED_GAME_CONFIG_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch"
+readonly VENDORED_GAME_CONFIG_PATCH_SHA256="1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -445,6 +447,15 @@ echo "== Applying the Windows App SDK save picker"
 git -C "$SRC" apply --check "$VENDORED_APP_SAVE_PICKER_PATCH" \
   || { echo "!! Windows App SDK save picker patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_APP_SAVE_PICKER_PATCH"
+echo "== Applying the MicrosoftGame.config without an MSAAppId"
+[ -f "$VENDORED_GAME_CONFIG_PATCH" ] \
+  || { echo "!! missing MicrosoftGame.config MSAAppId patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_GAME_CONFIG_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_GAME_CONFIG_PATCH_SHA256" ] \
+  || { echo "!! MicrosoftGame.config MSAAppId patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_GAME_CONFIG_PATCH" \
+  || { echo "!! MicrosoftGame.config MSAAppId patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_GAME_CONFIG_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

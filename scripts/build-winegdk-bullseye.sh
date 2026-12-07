@@ -75,8 +75,10 @@ readonly VENDORED_DEVICE_NAME_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0
 readonly VENDORED_DEVICE_NAME_PATCH_SHA256="3284faaedda7948233837d0ebb27cf40dac909691e93167eb4e5f5cccfdc5028"
 readonly VENDORED_APP_SAVE_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch"
 readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410"
+readonly VENDORED_GAME_CONFIG_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch"
+readonly VENDORED_GAME_CONFIG_PATCH_SHA256="1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="2a6af33624ee309f031a4052751aa47549c75f80906a76df271f694911f6434e"
+readonly SOURCE_SHA256SUMS_SHA256="bc26476365d60f9c99ac5a6abb7503b19d5ea0596f3f401afb7c1253b6c0a382"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -690,6 +692,11 @@ fi
 [[ "$(sha256sum "$VENDORED_APP_SAVE_PICKER_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_APP_SAVE_PICKER_PATCH_SHA256" ]] ||
   die "vendored Windows App SDK save picker patch SHA-256 mismatch"
+[[ -f "$VENDORED_GAME_CONFIG_PATCH" ]] ||
+  die "vendored MicrosoftGame.config MSAAppId patch is missing"
+[[ "$(sha256sum "$VENDORED_GAME_CONFIG_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_GAME_CONFIG_PATCH_SHA256" ]] ||
+  die "vendored MicrosoftGame.config MSAAppId patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -756,6 +763,7 @@ vendored_mapped_image_read_patch_sha256=$VENDORED_MAPPED_IMAGE_READ_PATCH_SHA256
 vendored_fullscreen_frame_patch_sha256=$VENDORED_FULLSCREEN_FRAME_PATCH_SHA256
 vendored_device_name_patch_sha256=$VENDORED_DEVICE_NAME_PATCH_SHA256
 vendored_app_save_picker_patch_sha256=$VENDORED_APP_SAVE_PICKER_PATCH_SHA256
+vendored_game_config_patch_sha256=$VENDORED_GAME_CONFIG_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -913,6 +921,11 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_APP_SAVE_PICKER_PATCH" ||
   die "vendored Windows App SDK save picker patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_APP_SAVE_PICKER_PATCH" ||
   die "could not apply vendored Windows App SDK save picker patch"
+printf '==> Applying the MicrosoftGame.config without an MSAAppId\n'
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_GAME_CONFIG_PATCH" ||
+  die "vendored MicrosoftGame.config MSAAppId patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_GAME_CONFIG_PATCH" ||
+  die "could not apply vendored MicrosoftGame.config MSAAppId patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

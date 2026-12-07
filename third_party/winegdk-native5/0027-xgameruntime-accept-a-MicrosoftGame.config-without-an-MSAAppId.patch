@@ -1,0 +1,56 @@
+From a39cc701eb68223a775b2fc4231133504c7d98d9 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 7 Dec 2026 19:26:12 +0100
+Subject: [PATCH] xgameruntime: accept a MicrosoftGame.config without an
+ MSAAppId
+
+Minecraft Dungeons' MicrosoftGame.config has a TitleId and MSAFullTrust
+but no MSAAppId. parse_game_config refused a TitleId without an MSAAppId
+as a malformed file, so GDKC_InitAPI failed with
+E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT (0x8924010b) and the game quit at
+once with exit 1 (issues #420, #425). The schema makes MSAAppId optional
+under configVersion 0 and pairs it with TitleId only from configVersion
+1, a rule the submission validator enforces, not the runtime: the same
+package runs on Windows. Nothing in this runtime reads the MSAAppId, so
+an absent one is accepted, and one that is not sixteen hexadecimal
+digits (the schema also allows a GUID) is left out with a warning rather
+than taken for a malformed file. Broken XML is still refused.
+---
+ dlls/xgameruntime/GDKComponent/System/XGame.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGame.c b/dlls/xgameruntime/GDKComponent/System/XGame.c
+index 680931acab2..bb56d943f22 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XGame.c
++++ b/dlls/xgameruntime/GDKComponent/System/XGame.c
+@@ -330,12 +330,23 @@ static HRESULT parse_game_config( const char *contents )
+         (has_title && !parse_title_id( value, length, &title_id )))
+         goto malformed;
+ 
++    /* MSAAppId is optional, with or without a TitleId: the schema only
++     * pairs the two from configVersion 1, and that is enforced when a
++     * package is submitted, not when it runs.  Minecraft Dungeons ships a
++     * TitleId and MSAFullTrust without one and runs on Windows; refusing it
++     * here failed XGameRuntimeInitialize and the game quit at once.  The
++     * value can also be a GUID rather than sixteen hexadecimal digits.
++     * Nothing in this runtime reads it, so an unrecognised one is left out
++     * rather than taken for a malformed file; broken XML still is one. */
+     has_msa = get_element_text( root_open_end + 1, root_end,
+                                 "<MSAAppId", "</MSAAppId>", &value, &length );
+-    if (has_msa < 0 ||
+-        (has_msa && !parse_msa_app_id( value, length, msa_app_id )))
+-        goto malformed;
+-    if (!!has_title != !!has_msa) goto malformed;
++    if (has_msa < 0) goto malformed;
++    if (has_msa && !parse_msa_app_id( value, length, msa_app_id ))
++    {
++        WARN( "MSAAppId %s is not sixteen hexadecimal digits, leaving it out.\n",
++              debugstr_an( value, (int)length ) );
++        msa_app_id[0] = 0;
++    }
+ 
+     found = get_element_text( root_open_end + 1, root_end, "<MSAFullTrust",
+                               "</MSAFullTrust>", &value, &length );
+-- 
+2.47.3
+
