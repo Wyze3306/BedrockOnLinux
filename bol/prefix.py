@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -168,9 +169,30 @@ def active_prefix():
     return Path(override).expanduser() if override else PFX
 
 
+# How many profile locks this process holds right now, by lock file. flock()
+# conflicts between two descriptors of one process as between two
+# processes, and every process that asks has the file open while it asks,
+# so this is how a launcher tells its own hold from someone else's.
+_HELD = {}
+_HELD_LOCK = threading.Lock()
+
+
+def held_here(path=None):
+    """Whether this process holds the profile lock at ``path``."""
+    path = Path(path) if path is not None else DATA / ".launch.lock"
+    with _HELD_LOCK:
+        return _HELD.get(path, 0) > 0
+
+
 @contextmanager
 def prefix_operation_lock(operation="modify the Wine prefix"):
-    """Serialize prefix mutations for the complete game session."""
+    """Serialize prefix mutations for the complete game session.
+
+    When the lock is held, whoever holds it is looked up (see
+    :func:`profile_lock_holder`): a session nothing is left of but what the
+    game's wrapper still waits on is ended here, and anything else is
+    refused with what is really holding it (#412, #421, #428).
+    """
     DATA.mkdir(parents=True, exist_ok=True)
     path = DATA / ".launch.lock"
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -179,12 +201,23 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise BolError(
-                f"Cannot {operation}: another BedrockOnLinux setup, repair, "
-                "or game session is already in progress. Close Minecraft or "
-                "use 'Force stop Minecraft' before trying again."
-            ) from exc
-        yield fd
+            try:
+                problem = profile_session_problem(operation, path=path)
+            except Exception:  # noqa: BLE001 - the refusal must still come
+                problem = busy_message(operation)
+            try:
+                if problem is not None:
+                    raise BlockingIOError
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise BolError(problem or busy_message(operation)) from exc
+        with _HELD_LOCK:
+            _HELD[path] = _HELD.get(path, 0) + 1
+        try:
+            yield fd
+        finally:
+            with _HELD_LOCK:
+                _HELD[path] -= 1
     finally:
         # Closing releases the lock when this is the last reference. PLAY
         # passes the descriptor to UMU, so an unexpected launcher exit does
@@ -266,8 +299,12 @@ def profile_busy():
     whole download, and a PLAY in the meantime used to be told that "other
     games" were running when there were none (#412).
     """
+    return _lock_busy(DATA / ".launch.lock")
+
+
+def _lock_busy(path):
     try:
-        fd = os.open(DATA / ".launch.lock", os.O_RDWR)
+        fd = os.open(path, os.O_RDWR)
     except OSError:
         return False
     try:
@@ -277,6 +314,221 @@ def profile_busy():
     finally:
         os.close(fd)
     return False
+
+
+def busy_message(operation):
+    """What a held profile lock is said as when nothing more is known."""
+    return (f"Cannot {operation}: another BedrockOnLinux setup, repair, or "
+            "game session is already in progress. Close Minecraft or use "
+            "'Force stop Minecraft' before trying again.")
+
+
+def lock_holders(path, proc=Path("/proc")):
+    """PIDs of the processes that have ``path`` open, this one included.
+
+    flock() records no owner, and the lock belongs to every process that
+    shares the open file -- the launcher and, once the game starts, the
+    wrapper it hands its descriptors to (pass_fds), which outlives a
+    launcher that crashes or is closed. So the holders are found the way
+    fuser finds them, by the descriptors each process has open. Only this
+    user's processes can be read, which are the only ones that open it.
+    """
+    try:
+        wanted = os.stat(path)
+    except OSError:
+        return []
+    key = (wanted.st_dev, wanted.st_ino)
+    found = []
+    try:
+        pids = [entry for entry in os.listdir(proc) if entry.isdigit()]
+    except OSError:
+        return []
+    for pid in pids:
+        fd_dir = Path(proc) / pid / "fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                st = os.stat(fd_dir / fd)
+            except OSError:
+                continue
+            if (st.st_dev, st.st_ino) == key:
+                found.append(int(pid))
+                break
+    return sorted(found)
+
+
+# What runs in a prefix besides the game: Wine's own services, Proton's
+# steam.exe shim, and what the game leaves behind (bol.leftovers). Any
+# other Windows program found there is taken for a game, so that nothing
+# is ever stopped from under a player. A Linux process (umu-run, the
+# runtime's container, wineserver, Wine's loaders) has no ".exe" image.
+_NOT_A_GAME = frozenset({
+    "conhost.exe", "explorer.exe", "plugplay.exe", "rpcss.exe",
+    "rundll32.exe", "services.exe", "start.exe", "steam.exe",
+    "svchost.exe", "tabtip.exe", "winedevice.exe", "wineboot.exe",
+    "winemenubuilder.exe", "xalia.exe", "microsoftedgeupdate.exe",
+    "msedgewebview2.exe", "crashlogger.exe",
+})
+
+
+def _process_image(pid, proc=Path("/proc")):
+    """Lower-case file name of a process's argv[0], Windows paths included."""
+    try:
+        argv0 = (Path(proc) / str(pid) / "cmdline").read_bytes().split(
+            b"\0", 1)[0]
+    except OSError:
+        return ""
+    name = argv0.decode("utf-8", "replace").replace("/", "\\")
+    return name.rsplit("\\", 1)[-1].strip().lower()
+
+
+def _game_images(pids, image=_process_image):
+    """The game programs among ``pids``, by the program each one is.
+
+    By argv[0], never by the whole command line: the umu-run wrapper names
+    the game as an argument, and would read as the game itself for as long
+    as it waits on what the game left behind.
+    """
+    games = []
+    for pid in pids:
+        name = image(pid)
+        if name.endswith(".exe") and name not in _NOT_A_GAME:
+            games.append(name)
+    return games
+
+
+def _session_prefixes():
+    prefixes = [active_prefix()]
+    if WINE_UWP_PREFIX.is_dir():
+        prefixes.append(WINE_UWP_PREFIX)
+    return prefixes
+
+
+def profile_lock_holder(path=None, holders=None, scan=None, image=None,
+                        mine=None):
+    """Who holds this profile's launch lock: (kind, pids, prefixes).
+
+    ``kind`` is one of
+
+    - "self": this launcher, installing, repairing or playing;
+    - "launcher": another BedrockOnLinux process of this profile (a second
+      window, a shortcut's ``bol play``, a ``bol setup``);
+    - "game": a game's wrapper whose launcher has gone, the game still up;
+    - "leftover": that wrapper with the game gone. Proton's wrapper waits
+      for every process in the prefix, and the WebView2 updater the game
+      leaves behind never exits under Wine; the launcher closes it
+      (bol.leftovers), but a launcher that crashed or was closed while the
+      game ran is not there to. The lock then stayed held until a reboot,
+      with nothing on screen (#412, #421, #428);
+    - "unknown": nothing could be seen holding it.
+
+    ``pids`` are the processes concerned; ``prefixes`` the Wine prefixes a
+    leftover session is in.
+    """
+    path = Path(path) if path is not None else DATA / ".launch.lock"
+    if (held_here(path) if mine is None else mine):
+        return ("self", [os.getpid()], [])
+    holders = lock_holders(path) if holders is None else list(holders)
+    # This process has the file open to ask, which is no hold.
+    holders = [pid for pid in holders if pid != os.getpid()]
+    scan = scan or prefix_processes
+    image = image or _process_image
+    in_prefix = {}
+    for pfx in _session_prefixes():
+        try:
+            for pid in scan(pfx):
+                in_prefix.setdefault(pid, pfx)
+        except Exception:
+            continue
+    games = _game_images(in_prefix, image)
+    others = [pid for pid in holders if pid not in in_prefix]
+    if others:
+        return ("launcher", others, [])
+    wrappers = [pid for pid in holders if pid in in_prefix]
+    if not wrappers:
+        return ("unknown", [], [])
+    if games:
+        return ("game", wrappers, [])
+    prefixes = list(dict.fromkeys(in_prefix[pid] for pid in wrappers))
+    return ("leftover", wrappers, prefixes)
+
+
+def _game_running_in_prefixes(scan=None, image=None):
+    scan = scan or prefix_processes
+    pids = []
+    for pfx in _session_prefixes():
+        try:
+            pids += scan(pfx)
+        except Exception:
+            continue
+    return bool(_game_images(pids, image or _process_image))
+
+
+def profile_session_problem(operation="start Minecraft", path=None,
+                            holder=None, stop=None, running=None):
+    """Why this profile cannot be locked now, or None when it can.
+
+    A session that has ended but is still held by what its game left behind
+    is ended here, as 'Force stop Minecraft' would, and None is returned:
+    nothing of the game is running, and no launcher is waiting on it. Every
+    other holder is named, with the way out that fits it.
+    """
+    path = Path(path) if path is not None else DATA / ".launch.lock"
+    if not _lock_busy(path):
+        return None
+    kind, pids, prefixes = (holder or profile_lock_holder)(path)
+    if kind == "leftover":
+        names = set()
+        for pfx in prefixes:
+            try:
+                names.update(_process_image(pid) for pid in
+                             prefix_processes(pfx))
+            except Exception:
+                continue
+        names = sorted(name for name in names if name.endswith(".exe")) \
+            or ["the game's wrapper"]
+        try:
+            for pfx in prefixes:
+                (stop or stop_prefix_procs)(pfx)
+        except BolError as exc:
+            return (f"Cannot {operation}: Minecraft has closed, but what it "
+                    "left running in Wine still holds its session and could "
+                    f"not be stopped ({exc}). Use 'Force stop Minecraft', "
+                    "then try again.")
+        warn("Minecraft had closed, but what it left running in Wine "
+             f"({', '.join(names[:6])}) still held its session: the "
+             "launcher that started it stopped while it ran, and was not "
+             "there to close them. Stopped them, so this can go ahead.")
+        return None
+    game = (running or _game_running_in_prefixes)()
+    if kind == "self":
+        if game:
+            return (f"Cannot {operation}: Minecraft is running from this "
+                    "launcher. Close it, or use 'Force stop Minecraft', then "
+                    "try again.")
+        return (f"Cannot {operation}: this launcher is still installing, "
+                "updating, repairing or starting Minecraft (a download on "
+                "the Installations page counts). Wait for it to finish, or "
+                "cancel it, then try again.")
+    if kind == "launcher":
+        who = ", ".join(str(pid) for pid in pids)
+        if game:
+            return (f"Cannot {operation}: Minecraft is running, started by "
+                    f"another BedrockOnLinux window or command (PID {who}). "
+                    "Close it, or use 'Force stop Minecraft', then try "
+                    "again.")
+        return (f"Cannot {operation}: another BedrockOnLinux window or "
+                f"command (PID {who}) is installing, updating or repairing "
+                "Minecraft for this profile. Wait for it to finish, or "
+                "close it, then try again.")
+    if kind == "game":
+        return (f"Cannot {operation}: Minecraft is still running, from a "
+                "launcher that has since closed. Close the game, or use "
+                "'Force stop Minecraft', then try again.")
+    return busy_message(operation)
 
 
 # How long a launch waits for the shared files while another profile's launch

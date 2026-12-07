@@ -71,7 +71,7 @@ def import_uwp_package(path, progress=None, replace=False):
 
 
 def setup_or_join(edition, version, progress=None, busy=None,
-                  profile_busy=None):
+                  profile_problem=None):
     """Prepare the build PLAY asked for, with other games possibly running.
 
     With no other game, this is :func:`do_setup`. While other profiles play,
@@ -84,20 +84,21 @@ def setup_or_join(edition, version, progress=None, busy=None,
 
     ``busy`` answers who holds the shared files (see
     :func:`bol.prefix.shared_assets_holder`; True counts as "games").
+    ``profile_problem`` says why this profile's own lock cannot be had (see
+    :func:`bol.prefix.profile_session_problem`), None when it can.
     """
-    from .prefix import profile_busy as _profile_busy
-    from .prefix import shared_assets_holder
+    from .prefix import profile_session_problem, shared_assets_holder
     name = (edition or {}).get("name") or "Minecraft"
     # This profile's own installation, update or game comes first: joining
     # it is impossible (the profile lock is its alone), and calling it
     # "other games" sent the player looking for a game that was not there
-    # (#412).
-    if (profile_busy or _profile_busy)():
-        raise BolError(
-            f"Cannot start {name} {version or ''}: this launcher is already "
-            "installing, updating or playing Minecraft (a download on the "
-            "Installations page counts). Wait for it to finish, or cancel "
-            "it, then try again.".replace("  ", " "))
+    # (#412, #421, #428). A session that ended but is still held by what the
+    # game left in Wine is ended there, before the shared files are asked
+    # about: the same wrapper holds those too.
+    problem = (profile_problem or profile_session_problem)(
+        f"start {name} {version or ''}".replace("  ", " ").strip())
+    if problem:
+        raise BolError(problem)
     holder = (busy or shared_assets_holder)()
     if holder is True:
         holder = "games"

@@ -272,7 +272,7 @@ class JoinableLaunchLockTests(unittest.TestCase):
         first.share()
         data, games = self._profile("one")
         with data, games, self.assertRaisesRegex(
-                BolError, "already in progress"):
+                BolError, "this launcher is still"):
             with prefix.launch_lock(join=True):
                 pass
 

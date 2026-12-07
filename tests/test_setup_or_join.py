@@ -18,7 +18,7 @@ class SetupOrJoinTests(unittest.TestCase):
     def test_with_no_other_game_it_is_the_full_setup(self):
         with mock.patch.object(gamesetup, "do_setup") as setup:
             gamesetup.setup_or_join(EDITION, "1.26.60", busy=lambda: None,
-                                    profile_busy=lambda: False)
+                                    profile_problem=lambda _op: None)
         setup.assert_called_once_with(mc_edition=EDITION,
                                       mc_version="1.26.60", progress=None)
 
@@ -33,7 +33,7 @@ class SetupOrJoinTests(unittest.TestCase):
                     mock.patch.object(gamesetup, "do_setup") as setup:
                 gamesetup.setup_or_join(EDITION, "1.26.60",
                                         busy=lambda: True,
-                                        profile_busy=lambda: False)
+                                        profile_problem=lambda _op: None)
         setup.assert_not_called()
         use.assert_called_once_with(folder)
 
@@ -43,7 +43,7 @@ class SetupOrJoinTests(unittest.TestCase):
             with self.assertRaises(BolError) as raised:
                 gamesetup.setup_or_join(EDITION, "1.26.70",
                                         busy=lambda: "games",
-                                        profile_busy=lambda: False)
+                                        profile_problem=lambda _op: None)
         setup.assert_not_called()
         said = str(raised.exception)
         self.assertIn("1.26.70 is not installed yet", said)
@@ -58,11 +58,13 @@ class SetupOrJoinTests(unittest.TestCase):
             with self.assertRaises(BolError) as raised:
                 gamesetup.setup_or_join(EDITION, "1.26.65.1",
                                         busy=lambda: "update",
-                                        profile_busy=lambda: True)
+                                        profile_problem=lambda op: (
+                                            f"Cannot {op}: this launcher is "
+                                            "still installing"))
         setup.assert_not_called()
         use.assert_not_called()
         said = str(raised.exception)
-        self.assertIn("already installing", said)
+        self.assertIn("still installing", said)
         self.assertNotIn("games already running", said)
 
     def test_another_profiles_installation_is_named_as_one(self):
@@ -71,7 +73,7 @@ class SetupOrJoinTests(unittest.TestCase):
             with self.assertRaises(BolError) as raised:
                 gamesetup.setup_or_join(EDITION, "1.26.70",
                                         busy=lambda: "update",
-                                        profile_busy=lambda: False)
+                                        profile_problem=lambda _op: None)
         setup.assert_not_called()
         said = str(raised.exception)
         self.assertIn("installing or updating", said)

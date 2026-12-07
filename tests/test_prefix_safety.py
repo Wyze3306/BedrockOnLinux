@@ -1520,7 +1520,7 @@ class PrefixOperationLockTests(unittest.TestCase):
                 mock.patch.object(prefix, "stop_prefix_procs") as stop, \
                 mock.patch.object(prefix.shutil, "rmtree") as rmtree:
             with prefix.prefix_operation_lock("test operation"):
-                with self.assertRaisesRegex(BolError, "another BedrockOnLinux"):
+                with self.assertRaisesRegex(BolError, "this launcher is still"):
                     prefix.reset_prefix()
 
         stop.assert_not_called()
@@ -1537,7 +1537,7 @@ class PrefixOperationLockTests(unittest.TestCase):
                 mock.patch.object(prefix, "DATA", Path(td)), \
                 mock.patch.object(auth, "wine_reg_remove_refresh_token") as rm:
             with prefix.prefix_operation_lock("test operation"):
-                with self.assertRaisesRegex(BolError, "another BedrockOnLinux"):
+                with self.assertRaisesRegex(BolError, "this launcher is still"):
                     auth.msa_logout()
 
         rm.assert_not_called()

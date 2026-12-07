@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bol import gpu_safety
+from bol import gpu_safety, prefix
 
 
 def _live_pid(test):
@@ -1077,6 +1077,58 @@ class LauncherIdentityTests(unittest.TestCase):
                              launcher_start="yesterday")
         self.assertFalse(gpu_safety.retire_idle_current_boot_marker())
         self.assertTrue(self.marker.exists())
+
+    def test_this_launchers_own_ended_session_is_retired_under_its_lock(self):
+        # Left "running" by a session whose teardown never reached it; the
+        # same launcher's next PLAY holds the profile lock, which that
+        # session would still hold if it were going on. It used to say
+        # "still marked active in this launcher" until a restart.
+        self._running_marker(
+            launcher_start=gpu_safety._process_start(os.getpid()))
+        with tempfile.TemporaryDirectory() as data, \
+                mock.patch.object(prefix, "DATA", Path(data)), \
+                mock.patch.object(gpu_safety, "warn") as said:
+            with prefix.prefix_operation_lock("start Minecraft"):
+                self.assertTrue(gpu_safety.retire_idle_current_boot_marker())
+        self.assertFalse(self.marker.exists())
+        self.assertIn("this launcher", said.call_args[0][0])
+
+    def test_without_the_lock_this_launchers_marker_stays(self):
+        self._running_marker(
+            launcher_start=gpu_safety._process_start(os.getpid()))
+        self.assertFalse(gpu_safety.retire_idle_current_boot_marker())
+        self.assertTrue(self.marker.exists())
+
+    def test_another_homes_marker_of_this_launcher_stays(self):
+        self._running_marker(
+            launcher_start=gpu_safety._process_start(os.getpid()),
+            home="/elsewhere/profile")
+        with tempfile.TemporaryDirectory() as data, \
+                mock.patch.object(prefix, "DATA", Path(data)), \
+                mock.patch.object(gpu_safety, "_home_session_over",
+                                  return_value=True):
+            with prefix.prefix_operation_lock("start Minecraft"):
+                self.assertFalse(
+                    gpu_safety.retire_idle_current_boot_marker())
+        self.assertTrue(self.marker.exists())
+
+    def test_a_session_being_played_is_told_apart_for_the_report(self):
+        # #418: a report sent while Minecraft ran listed the game's own
+        # marker as a session to close or force-stop.
+        self._running_marker(
+            launcher_start=gpu_safety._process_start(os.getpid()))
+        self.assertFalse(gpu_safety.session_running_here())
+        with tempfile.TemporaryDirectory() as data, \
+                mock.patch.object(prefix, "DATA", Path(data)):
+            with prefix.prefix_operation_lock("start Minecraft"):
+                self.assertTrue(gpu_safety.session_running_here())
+                with mock.patch.object(
+                        gpu_safety, "graphics_safety_problem",
+                        return_value=None):
+                    from bol import report
+                    self.assertEqual(
+                        report._graphics_safety_line(),
+                        "OK (Minecraft is running from this launcher now)")
 
 
 

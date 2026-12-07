@@ -30,6 +30,29 @@
   now waits for that download, and a launch refused for it says so, as does
   one refused for another profile's installation or update.
 
+- **"Another BedrockOnLinux setup, repair, or game session is already in
+  progress" with nothing running (#412, #421, #428).** The launcher now looks
+  up what really holds this profile's session, by the files each process has
+  open, and says it: this launcher's own installation (Cancel on the
+  Installations page), another BedrockOnLinux window or command with its
+  PID, or a Minecraft that is still running. A session nothing is left of
+  but what the game left in Wine is ended by itself: when the launcher
+  crashed or was closed while Minecraft ran, Proton's wrapper kept the
+  session held, waiting on the WebView2 updater only the launcher closes,
+  and every PLAY was refused until a reboot or 'Force stop Minecraft'. A
+  game that is still running is never stopped.
+- **Cancel on the Installations page stops every download (#421).** It used
+  to reach the Store download alone: the engine, wine-uwp, the Windows files
+  read from Microsoft's ISO and Windows Update packages went on, holding the
+  profile, while the page said "Cancelling download…" and PLAY was refused.
+- **A session's record no longer outlives it in the same launcher.** A GPU
+  safety record left "running" by a session whose teardown never cleared it
+  is cleared at the next PLAY of the same launcher, which holds the
+  profile's lock, instead of saying "still marked active in this launcher"
+  until the launcher was restarted. A problem report sent while Minecraft
+  runs says so, rather than calling the game's own record a session to
+  force-stop (#418).
+
 - **A Microsoft refusal of the download's sign-in no longer loops (#412).**
   When Microsoft refused the saved session at the download's token exchange,
   the launcher said the session had expired and asked for a sign-in, which

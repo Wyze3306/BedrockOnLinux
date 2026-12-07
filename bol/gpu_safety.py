@@ -432,6 +432,42 @@ def _launcher_alive(state: dict) -> bool:
     return _process_start(pid) == started
 
 
+def _written_here(state: dict) -> bool:
+    """Whether this very launcher process wrote a marker.
+
+    By PID and start time both: a marker without the start time predates
+    it, and its PID can only be a recycled one (see _launcher_alive).
+    """
+    if state.get("launcher_pid") != os.getpid() or "launcher_start" not in \
+            state:
+        return False
+    return state.get("launcher_start") == _process_start(os.getpid())
+
+
+def _held_here() -> bool:
+    from .prefix import held_here
+    return held_here()
+
+
+def session_running_here(path: Optional[Path] = None) -> bool:
+    """Whether a game session of this launcher is going on right now.
+
+    Its marker says "running", this process wrote it, and this process
+    holds the profile's lock. A problem report written meanwhile read that
+    marker as one to close or force-stop (#418): it is the game being
+    played.
+    """
+    marker = Path(path) if path is not None else GPU_LAUNCH_MARKER
+    boot = _boot_id()
+    for candidate in _all_markers(marker):
+        state = _read_state(candidate)
+        if (state and state.get("version") == _STATE_VERSION
+                and state.get("phase") == "running" and boot
+                and state.get("boot_id") == boot and _written_here(state)):
+            return _held_here()
+    return False
+
+
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 
 
@@ -788,6 +824,7 @@ def _retire_idle_marker(marker: Path) -> bool:
     if set(state) - {"launcher_start", "home"} != expected_fields:
         return False
     home = state.get("home")
+    foreign = False
     if home is not None:
         if not isinstance(home, str) or not home:
             return False
@@ -822,7 +859,21 @@ def _retire_idle_marker(marker: Path) -> bool:
                 or wrapper_returned < created):
             return False
     elif _launcher_alive(state):
-        return False
+        # This launcher's own record, left "running" by a session whose
+        # teardown never got to it (an error while it waited on the game):
+        # the caller holds the profile's lock, which a session of this
+        # process would still hold, so that session is over. It used to
+        # stay "still marked active in this launcher" until the launcher
+        # was restarted.
+        if foreign or not (_written_here(state) and _held_here()):
+            return False
+        if not disarm_gpu_launch(token, marker):
+            return False
+        warn("Cleared the record of an earlier Minecraft session of this "
+             "launcher that ended without clearing it; nothing of it is "
+             "left running. Kernel and display-server safety checks still "
+             "apply.")
+        return True
     if not disarm_gpu_launch(token, marker):
         return False
     if phase == "wrapper_returned":
