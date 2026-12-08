@@ -11,8 +11,8 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QProgressBar, QPushButton, QSizePolicy,
-    QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton,
+    QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 import threading
@@ -216,6 +216,17 @@ class NewInstallationDialog(QDialog):
         # Bottom action buttons
         foot = QHBoxLayout()
         foot.setSpacing(10)
+        # A build that is out but not listed yet (#427): the index the list
+        # comes from catches up about a day after a release.
+        self.add_version_btn = QPushButton("+  " + tr("Add a version"))
+        self.add_version_btn.setObjectName("Ghost")
+        self.add_version_btn.setCursor(Qt.PointingHandCursor)
+        self.add_version_btn.setFixedHeight(34)
+        self.add_version_btn.setStyleSheet("padding: 0px 14px;")
+        self.add_version_btn.setToolTip(tr(
+            "A Minecraft build that is out but not in this list yet"))
+        self.add_version_btn.clicked.connect(self._add_version)
+        foot.addWidget(self.add_version_btn)
         foot.addStretch(1)
         cancel_b = QPushButton(tr("Cancel"))
         cancel_b.setObjectName("Ghost")
@@ -255,6 +266,13 @@ class NewInstallationDialog(QDialog):
 
         self.win.refresh_versions(ignore_cache=True, on_done=_after)
 
+    def _add_version(self):
+        dlg = AddVersionDialog(self.win, parent=self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        self._wanted_tag = dlg.added_version
+        self._refresh_index()
+
     def _populate(self):
         labels = list(self.win.ui_state.get("labels") or [])
         versions = list(self.win.ui_state.get("versions") or [])
@@ -281,7 +299,11 @@ class NewInstallationDialog(QDialog):
             it = QListWidgetItem(lab)
             it.setData(_CatalogueVersionDelegate.ROLE_PREVIEW, is_beta)
             it.setData(_CatalogueVersionDelegate.ROLE_INSTALLED, lab in installed)
-            it.setData(_CatalogueVersionDelegate.ROLE_SUB, f"{sub}  ·  {ver.get('tag', '')}")
+            line = f"{sub}  ·  {ver.get('tag', '')}"
+            origin = build_source_label(ver.get("source"))
+            if origin:
+                line += f"  ·  {origin}"
+            it.setData(_CatalogueVersionDelegate.ROLE_SUB, line)
             it.setData(Qt.UserRole + 10, (lab, ver))
             self.list.addItem(it)
             self._rows.append((lab, ver))
@@ -291,6 +313,16 @@ class NewInstallationDialog(QDialog):
         else:
             self.note_lbl.setText(tr("{count} builds available.", count=len(self._rows)))
         self._apply_filter()
+        wanted = getattr(self, "_wanted_tag", None)
+        if wanted:
+            # The build just added: show it picked, ready to install.
+            for i in range(self.list.count()):
+                it = self.list.item(i)
+                data = it.data(Qt.UserRole + 10)
+                if data and data[1].get("tag") == wanted and not it.isHidden():
+                    self.list.setCurrentItem(it)
+                    self._wanted_tag = None
+                    break
 
     def _apply_filter(self):
         q = self.search.text().strip().lower()
@@ -325,6 +357,217 @@ class NewInstallationDialog(QDialog):
             return
         self.chosen_label, self.chosen_version = data
         self.accept()
+
+
+def build_source_label(source):
+    """How the build list marks a build the GdkLinks index lacks (#427)."""
+    if source == "store":
+        return tr("From the Microsoft Store, not in the list yet")
+    if source == "added":
+        return tr("Added by you")
+    return ""
+
+
+class AddVersionDialog(QDialog):
+    """Add a Minecraft build the version list does not show yet (#427).
+
+    The list comes from a community index that catches up with the Store
+    about a day after a release. The launcher asks the Store itself every
+    few hours (bol.extrabuilds); this is for the player who wants it now:
+    ask the Store again, or paste the build's download link.
+    """
+
+    def __init__(self, win, parent=None):
+        super().__init__(parent or win)
+        self.win = win
+        self.added_version = None
+        self._busy = False
+        self.setModal(True)
+        self.resize(560, 470)
+        self.setMinimumSize(480, 420)
+
+        _frame, _tb, body = wrap_ore_dialog(
+            self, tr("Add a version"), win.theme,
+            subtitle=tr("A Minecraft build that is not in the list yet"))
+
+        intro = QLabel(tr(
+            "New Minecraft versions reach the list about a day after they "
+            "come out. The launcher also asks the Microsoft Store for its "
+            "newest version every few hours. To get one right now, ask the "
+            "Store again or paste the version's download link."))
+        intro.setWordWrap(True)
+        body.addWidget(intro)
+
+        store_row = QHBoxLayout()
+        store_row.setSpacing(8)
+        self.store_btn = QPushButton(tr("Ask the Microsoft Store"))
+        self.store_btn.setObjectName("Ghost")
+        self.store_btn.setCursor(Qt.PointingHandCursor)
+        self.store_btn.setFixedHeight(34)
+        self.store_btn.setStyleSheet("padding: 0px 14px;")
+        self.store_btn.clicked.connect(self._ask_store)
+        make_instant_press(self.store_btn)
+        store_row.addWidget(self.store_btn)
+        store_row.addStretch(1)
+        body.addLayout(store_row)
+
+        heading = QLabel(tr("DOWNLOAD LINK"))
+        heading.setObjectName("SectionTitle")
+        body.addWidget(heading)
+        self.links = QPlainTextEdit()
+        self.links.setPlaceholderText(
+            "http://assets1.xboxlive.com/…/"
+            "Microsoft.MinecraftUWP_1.26.6601.0_x64__8wekyb3d8bbwe.msixvc")
+        self.links.setFixedHeight(84)
+        self.links.textChanged.connect(self._check)
+        body.addWidget(self.links)
+
+        self.verdict = QLabel("")
+        self.verdict.setWordWrap(True)
+        body.addWidget(self.verdict)
+
+        note = QLabel(tr(
+            "Only links to Microsoft's servers are accepted. Your account "
+            "still has to own Minecraft: the download asks Microsoft for "
+            "the licence, as for every version."))
+        note.setObjectName("Muted")
+        note.setWordWrap(True)
+        body.addWidget(note)
+        body.addStretch(1)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        foot.addStretch(1)
+        cancel_b = QPushButton(tr("Cancel"))
+        cancel_b.setObjectName("Ghost")
+        cancel_b.setCursor(Qt.PointingHandCursor)
+        cancel_b.setFixedSize(96, 34)
+        cancel_b.setStyleSheet("padding: 0px 14px;")
+        cancel_b.clicked.connect(self.reject)
+        foot.addWidget(cancel_b)
+        self.add_btn = QPushButton(tr("Add"))
+        self.add_btn.setObjectName("Primary")
+        self.add_btn.setCursor(Qt.PointingHandCursor)
+        self.add_btn.setFixedSize(112, 34)
+        self.add_btn.setStyleSheet("padding: 0px 14px;")
+        self.add_btn.setEnabled(False)
+        self.add_btn.clicked.connect(self._add)
+        foot.addWidget(self.add_btn)
+        body.addLayout(foot)
+
+    def _say(self, text, good=None):
+        theme = self.win.theme
+        colour = (getattr(theme, "green", "#3c8527") if good
+                  else getattr(theme, "red", "#ca3636") if good is False
+                  else getattr(theme, "sub", "#9a9a9a"))
+        self.verdict.setStyleSheet(f"color: {colour};")
+        self.verdict.setText(text)
+
+    def _check(self):
+        """Read the pasted links as they are typed; no network yet."""
+        from . import extrabuilds  # noqa: PLC0415
+
+        text = self.links.toPlainText().strip()
+        if not text:
+            self._say("")
+            self.add_btn.setEnabled(False)
+            return
+        try:
+            build = extrabuilds.check_links(text)
+        except extrabuilds.ExtraBuildError as exc:
+            self._say(str(exc), good=False)
+            self.add_btn.setEnabled(False)
+            return
+        name = (extrabuilds.edition(build["edition"]) or {}).get("name", "")
+        self._say(tr("{name} {version} — {count} link(s)", name=name,
+                     version=build["version"], count=len(build["urls"])),
+                  good=True)
+        self.add_btn.setEnabled(not self._busy)
+
+    def _run(self, name, work, done, failed):
+        from .gui import Worker  # noqa: PLC0415
+
+        self._busy = True
+        self.add_btn.setEnabled(False)
+        self.store_btn.setEnabled(False)
+
+        def finish():
+            self._busy = False
+            self.store_btn.setEnabled(True)
+
+        def on_done(result):
+            finish()
+            done(result)
+
+        def on_fail(message):
+            finish()
+            failed(message)
+
+        worker = Worker(work)
+        worker.done.connect(on_done)
+        worker.failed.connect(on_fail)
+        if not self.win._start_worker(name, worker):
+            finish()
+
+    def _add(self):
+        from . import extrabuilds  # noqa: PLC0415
+
+        text = self.links.toPlainText()
+        self._say(tr("Checking the link with Microsoft's server…"))
+
+        def done(build):
+            self.added_version = build["version"]
+            self.accept()
+
+        def failed(message):
+            self._say(message, good=False)
+            self._check()
+
+        self._run("add-version", lambda: extrabuilds.add_build(text),
+                  done, failed)
+
+    def _ask_store(self):
+        from . import extrabuilds  # noqa: PLC0415
+
+        if not extrabuilds._preauth_ready():
+            self._say(tr(
+                "The Store can only be asked once you have played with your "
+                "Xbox account signed in. Paste the download link instead."),
+                good=False)
+            return
+        self._say(tr("Asking the Microsoft Store…"))
+
+        def work():
+            found = []
+            for entry in extrabuilds.indexed_editions():
+                build = extrabuilds.store_lookup(entry["id"], force=True)
+                if build:
+                    listed = build["version"] in extrabuilds._index_versions(
+                        entry["id"])
+                    found.append((entry["name"], build["version"], listed))
+            return found
+
+        def done(found):
+            if not found:
+                self._say(tr(
+                    "The Microsoft Store did not answer. Try again later, "
+                    "or paste the download link."), good=False)
+                return
+            new = [f"{name} {version}" for name, version, listed in found
+                   if not listed]
+            if not new:
+                self._say(tr("The list already has the Store's newest "
+                             "versions: {builds}.", builds=", ".join(
+                                 f"{n} {v}" for n, v, _ in found)))
+                return
+            self.added_version = next(
+                v for _n, v, listed in found if not listed)
+            self._say(tr("Added from the Microsoft Store: {builds}.",
+                         builds=", ".join(new)), good=True)
+            self.accept()
+
+        self._run("ask-store", work, done,
+                  lambda message: self._say(message, good=False))
 
 
 class InstallationsPage(QWidget):

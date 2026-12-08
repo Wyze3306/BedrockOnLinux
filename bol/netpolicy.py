@@ -114,7 +114,8 @@ ENDPOINTS = (
         "Your Microsoft account's tokens, to Microsoft only: the Store "
         "checks that the account owns the game.",
         "The Minecraft package itself, its licence and its Store artwork, "
-        "from Microsoft's own servers."),
+        "from Microsoft's own servers, and which build the Store serves "
+        "now, so a new one is listed before the index has it."),
     Endpoint(
         "install", ("go.microsoft.com",
                     "software-static.download.prss.microsoft.com",

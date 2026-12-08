@@ -298,7 +298,9 @@ def version_catalogue(edition_id, ignore_cache=False):
 
     Each entry is ``{"version": "1.26.44.3", "urls": [...]}``. Network failures
     fall back to the cached copy, so an offline launcher still lists what it
-    listed last time instead of offering nothing.
+    listed last time instead of offering nothing. A build the index does not
+    list yet carries ``"source"``: "store" (the Store serves it now) or
+    "added" (the player gave its link).
     """
     entry = edition(edition_id)
     if entry is None:
@@ -309,6 +311,27 @@ def version_catalogue(edition_id, ignore_cache=False):
         # <product-id>` downloads it -- or the delta to it, over the build
         # already in the folder. So there is one entry, the product itself.
         return [{"version": STORE_BUILD, "urls": [entry["product"]]}]
+    from . import extrabuilds  # noqa: PLC0415
+
+    # The index runs about a day behind the Store (#427). The builds it has
+    # not listed yet -- the one the Store serves now, and any the player
+    # added by link -- come from bol.extrabuilds, until the index lists them.
+    try:
+        out = _index_builds(entry, ignore_cache)
+    except XodusError:
+        extra = extrabuilds.merge(edition_id, [], index_ok=False,
+                                  force=ignore_cache)
+        if not extra:
+            raise
+        out = extra
+    else:
+        out = extrabuilds.merge(edition_id, out, force=ignore_cache)
+    out.sort(key=lambda item: version_key(item["version"]), reverse=True)
+    return out
+
+
+def _index_builds(entry, ignore_cache=False):
+    """The builds the GdkLinks index lists for an edition."""
     try:
         payload = _fetch_with_fallback(
             "gdk-links.json", GDK_LINKS_URL,
@@ -331,7 +354,6 @@ def version_catalogue(edition_id, ignore_cache=False):
                               for candidate in urls) if u]
         if usable:
             out.append({"version": str(version), "urls": usable})
-    out.sort(key=lambda item: version_key(item["version"]), reverse=True)
     return out
 
 
