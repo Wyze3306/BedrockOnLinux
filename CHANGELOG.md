@@ -4,6 +4,25 @@
 
 ### Added
 
+- **A new Minecraft build no longer waits a day for the version list
+  (#427).** The list comes from the GdkLinks index, which catches up with
+  the Microsoft Store about a day after a release. The launcher now asks the
+  Store itself, every few hours, which build of Minecraft for Windows and of
+  Minecraft Preview it serves (the same `GetBasePackage` request the index
+  is filled from, with the Xbox Live sign-in of the player), and lists a
+  build the index does not have yet as "From the Microsoft Store, not in the
+  list yet". **Installations ▸ New installation ▸ Add a version** asks the
+  Store again on the spot, or takes the build's download link from
+  Microsoft's servers (`http://assets1.xboxlive.com/….msixvc`, what the
+  index itself stores); `versions --add LINK` does the same from the command
+  line and `versions --forget BUILD` takes it off again. Only links to
+  `*.xboxlive.com` that name a Minecraft for Windows or Preview package are
+  accepted, the server has to answer with the package before it is added,
+  and the download still asks Microsoft for the licence of the account, as
+  for every build. Such a build stays listed until the index has it; from
+  then on the index's entry is used. `versions --refresh` asks the Store
+  too.
+
 - **Minecraft Dungeons II (#415).** It sits in the games list beside
   Dungeons and Legends, and installs the same way: with the Microsoft account
   that owns it, from the Microsoft Store (product `9P5786PJB9RP`, an 11 GB

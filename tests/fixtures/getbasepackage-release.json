@@ -1,0 +1,39 @@
+{
+  "PackageFound": true,
+  "ContentId": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
+  "VersionId": "2e8f9d04-0703-4a00-a3fd-2af9560248db",
+  "Version": "1.26.6501.0",
+  "HashOfHashes": "",
+  "UpdatePredownload": false,
+  "AvailabilityDate": "2026-11-16T00:00:00Z",
+  "PackageFiles": [
+    {
+      "ContentId": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
+      "VersionId": "2e8f9d04-0703-4a00-a3fd-2af9560248db",
+      "FileName": "Microsoft.MinecraftUWP_1.26.6501.0_x64__8wekyb3d8bbwe.phf",
+      "FileSize": 1048576,
+      "FileHash": "",
+      "KeyBlob": "",
+      "CdnRootPaths": ["http://assets1.xboxlive.com", "http://assets2.xboxlive.com"],
+      "BackgroundCdnRootPaths": [],
+      "RelativeUrl": "/8/19ef2a46-d048-420e-93f1-1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/1.26.6501.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/Microsoft.MinecraftUWP_1.26.6501.0_x64__8wekyb3d8bbwe.phf",
+      "UpdateType": 0,
+      "LicenseUsageType": 1,
+      "ModifiedDate": "2026-11-16T00:31:31Z"
+    },
+    {
+      "ContentId": "7792d9ce-355a-493c-afbd-768f4a77c3b0",
+      "VersionId": "2e8f9d04-0703-4a00-a3fd-2af9560248db",
+      "FileName": "Microsoft.MinecraftUWP_1.26.6501.0_x64__8wekyb3d8bbwe.msixvc",
+      "FileSize": 2087256064,
+      "FileHash": "",
+      "KeyBlob": "",
+      "CdnRootPaths": ["http://assets1.xboxlive.com", "http://assets2.xboxlive.com", "http://cdn.example.net"],
+      "BackgroundCdnRootPaths": [],
+      "RelativeUrl": "/8/19ef2a46-d048-420e-93f1-1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/1.26.6501.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/Microsoft.MinecraftUWP_1.26.6501.0_x64__8wekyb3d8bbwe.msixvc",
+      "UpdateType": 0,
+      "LicenseUsageType": 1,
+      "ModifiedDate": "2026-11-16T00:31:31Z"
+    }
+  ]
+}

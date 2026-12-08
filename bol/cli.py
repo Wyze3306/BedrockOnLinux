@@ -100,6 +100,43 @@ def _build_label(build):
     return build["version"]
 
 
+# How 'versions' marks a build the GdkLinks index does not list yet (#427).
+_BUILD_SOURCES = {
+    "store": "from the Microsoft Store, not in the index yet",
+    "added": "added by you, not in the index yet",
+}
+
+
+def _add_build(links, edition_id=None):
+    """'versions --add': keep a build the index does not list yet."""
+    from . import extrabuilds  # noqa: PLC0415
+
+    try:
+        build = extrabuilds.add_build(links, edition_id)
+    except extrabuilds.ExtraBuildError as exc:
+        die(str(exc))
+    name = (extrabuilds.edition(build["edition"]) or {}).get(
+        "name", "Minecraft")
+    ok(f"{name} {build['version']} added to the list of builds "
+       f"({len(build['urls'])} link(s), {build['size'] / 2**30:.2f} GiB).")
+    info(f"Install it with: setup --mc {build['edition']} "
+         f"--version {build['version']}. Your account still has to own "
+         "Minecraft: the download asks Microsoft for its licence.")
+
+
+def _forget_build(version, edition_id=None):
+    """'versions --forget': drop a build added with --add."""
+    from . import extrabuilds  # noqa: PLC0415
+
+    editions = ([edition_id] if edition_id
+                else [e["id"] for e in extrabuilds.indexed_editions()])
+    gone = [e for e in editions if extrabuilds.forget_build(e, version)]
+    if not gone:
+        die(f"{version} is not a build added to the list.")
+    ok(f"{version} taken off the list ({', '.join(gone)}). A build "
+       "already installed stays installed.")
+
+
 def _list_installed_builds():
     """Every Minecraft build on this machine, and what it takes up."""
     builds = installed_builds()
@@ -762,12 +799,22 @@ def main():
              "settings and screenshots are kept")
     lv.add_argument(
         "--mc", metavar="EDITION",
-        help="which edition --remove means, when a build is installed for "
-             "more than one")
+        help="which edition --remove or --forget means, when a build is "
+             "in more than one; with --add, the edition the link must be")
     lv.add_argument(
         "--refresh", action="store_true",
         help="check Microsoft's build index again instead of using the "
-             "cached copy, which can be up to 12 hours old")
+             "cached copy, which can be up to 12 hours old, and ask the "
+             "Microsoft Store which build it serves now")
+    lv.add_argument(
+        "--add", metavar="LINK", nargs="+",
+        help="add a build the list does not show yet, by its download "
+             "link(s) on Microsoft's servers (http://assets1.xboxlive.com/"
+             "….msixvc); it is listed until the index has it")
+    lv.add_argument(
+        "--forget", metavar="BUILD",
+        help="take a build added with --add (or found on the Store) off "
+             "the list; with --mc when it is in more than one edition")
     sub.add_parser("login", help="sign in to a Microsoft account")
     sub.add_parser(
         "store-login",
@@ -992,7 +1039,12 @@ def main():
             for pending in ([] if profile else direct_launch_readiness()):
                 warn(pending)
         elif a.cmd == "versions":
-            if a.remove:
+            if a.add:
+                _add_build(a.add, (a.mc or "").strip().lower() or None)
+            elif a.forget:
+                _forget_build(a.forget.strip(),
+                              (a.mc or "").strip().lower() or None)
+            elif a.remove:
                 _remove_installed_build(a.remove, a.mc)
             elif a.installed:
                 _list_installed_builds()
@@ -1009,8 +1061,11 @@ def main():
                              f"listed ({exc}).")
                         continue
                     for build in builds:
+                        notes = [_BUILD_SOURCES.get(build.get("source"))]
+                        if build["installed"]:
+                            notes.insert(0, "installed")
                         print(f"    {_build_label(build):<14}"
-                              f"{'installed' if build['installed'] else ''}")
+                              + ", ".join(n for n in notes if n))
                 info("Builds are downloaded from Microsoft's own CDN with "
                      "your account, which must own Minecraft. Minecraft "
                      "Education comes from Windows Update and asks for a "

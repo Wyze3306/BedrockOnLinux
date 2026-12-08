@@ -5339,7 +5339,7 @@ class MainWindow(QMainWindow):
         return [
             {"tag": b["version"], "beta": ed.get("beta", False),
              "edition": ed, "installed": b.get("installed", False),
-             "build": b.get("build")}
+             "build": b.get("build"), "source": b.get("source")}
             for b in builds
         ]
 
