@@ -165,8 +165,8 @@ modules:
       #   git rev-parse vX.Y.Z^{commit}
       - type: git
         url: https://github.com/Wyze3306/BedrockOnLinux.git
-        tag: v3.0.0
-        commit: c00d139c38680aa6e1097ea20486a6baa49019ee
+        tag: v3.0.1
+        commit: 60462810d927674c5ce6ca14037bf95c1cc93a84
         x-checker-data:
           type: git
           tag-pattern: ^v([\d.]+)$
