@@ -248,7 +248,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native31"
 # native31 accepts a MicrosoftGame.config without an MSAAppId (0027), which
 # Minecraft Dungeons' is: the engine refused it and the game quit at start
 # (#420, #425).
-WINEGDK_ARCHIVE_SHA256 = "eb0c53d4722858f811c653cc5eff7f3c3aa23405566381fab6a7411a1fd701fa"
+WINEGDK_ARCHIVE_SHA256 = "80852ba9db9e0b4544435a31d47a96f2e66fc435771550e0e392c932f8495d56"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "f2d4af6f6aae913ba116381195dfa502595085af8a295934a23f15a78ea72f17"
 
