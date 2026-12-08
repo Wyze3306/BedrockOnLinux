@@ -514,11 +514,13 @@ def diagnose(quiet=False):
     ``quiet`` returns the causes without printing them, for a problem report
     (bol.report) that carries them rather than shows them.
     """
+    from .raytracing import engine_log
     blobs = []
     # A UWP build's launch writes minecraft.log alone: the engine logs are an
-    # earlier launch's, whose causes are not this one's.
+    # earlier launch's, whose causes are not this one's. Proton's log is still
+    # steam-<appid>.log while the game runs (#418).
     logs = ((LOGS / "minecraft.log",) if last_launch_on_wine_uwp() else
-            (LOGS / "proton.log", LOGS / "minecraft.log",
+            (engine_log(LOGS) or LOGS / "proton.log", LOGS / "minecraft.log",
              LOGS / "winegdk-build.log"))
     for p in logs:
         if p.exists():

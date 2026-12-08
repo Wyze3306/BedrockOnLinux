@@ -72,6 +72,35 @@ _CONFIG_PREFIX = b"VKD3D_CONFIG='"
 
 # Logs a launch may have left, newest first once sorted by modification time.
 _LOG_NAMES = ("minecraft.log", "proton.log")
+# Proton's own log, under the name it writes while the game runs. The launcher
+# renames it to proton.log once the game has closed (bol.launch), so a report
+# sent or a Doctor run with the game still open has only this one (#418).
+_RUNNING_ENGINE_LOGS = "steam-*.log"
+
+
+def launch_logs(logs_dir=None):
+    """Every log a launch may have written the graphics payload's lines to."""
+    directory = Path(LOGS if logs_dir is None else logs_dir)
+    return ([directory / name for name in _LOG_NAMES]
+            + sorted(directory.glob(_RUNNING_ENGINE_LOGS)))
+
+
+def engine_log(logs_dir=None):
+    """Proton's log of the latest launch, or None when there is none.
+
+    proton.log once the game has closed; while it still runs, the
+    steam-<appid>.log Proton is writing, which is newer than any proton.log
+    an earlier launch left behind.
+    """
+    directory = Path(LOGS if logs_dir is None else logs_dir)
+    candidates = []
+    for path in [directory / "proton.log",
+                 *directory.glob(_RUNNING_ENGINE_LOGS)]:
+        try:
+            candidates.append((path.stat().st_mtime, path.name, path))
+        except OSError:
+            continue
+    return max(candidates)[2] if candidates else None
 
 
 def _log_head(path):
@@ -90,10 +119,8 @@ def _graphics_log_head(logs_dir=None):
     Newest first, because a diagnostics launch writes both files and only the
     launch being asked about should answer.
     """
-    directory = Path(LOGS if logs_dir is None else logs_dir)
     candidates = []
-    for name in _LOG_NAMES:
-        path = directory / name
+    for path in launch_logs(logs_dir):
         try:
             candidates.append((path.stat().st_mtime, path))
         except OSError:

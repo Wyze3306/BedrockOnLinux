@@ -318,7 +318,6 @@ def missing_driver_files_problem(dropped, flatpak=False):
 _RENDERED_ON = re.compile(
     rb'trace:vkdevice:[^ ]* "((?:[^"\\]|\\.)*)", vendor (0x[0-9a-f]+|0), '
     rb'device (0x[0-9a-f]+|0)', re.I)
-_LOG_NAMES = ("minecraft.log", "proton.log")
 # Device creation happens in a launch's first seconds.
 _MAX_READ = 1 << 20
 
@@ -329,13 +328,9 @@ def rendered_on(logs_dir=None):
     A list of ``(name, "vendor:device")`` in order of first use, empty when
     no launch log says: none yet, or an engine that does not log it.
     """
-    if logs_dir is None:
-        from .config import LOGS
-        logs_dir = LOGS
-    directory = Path(logs_dir)
+    from .raytracing import launch_logs
     candidates = []
-    for name in _LOG_NAMES:
-        path = directory / name
+    for path in launch_logs(logs_dir):
         try:
             candidates.append((path.stat().st_mtime, path))
         except OSError:

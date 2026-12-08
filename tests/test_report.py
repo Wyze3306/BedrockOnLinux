@@ -108,6 +108,45 @@ class UwpLaunchReportTests(unittest.TestCase):
         self.assertIn("timed out",
                       collected.piece("log:wine-uwp-prefix.log").text)
 
+class RunningGameEngineLogTests(unittest.TestCase):
+    """A report sent with the game still open (#418).
+
+    Proton writes steam-<appid>.log until the game closes and the launcher
+    renames it proton.log, so that one is the engine log to attach then.
+    """
+
+    def collect(self, files):
+        import os
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            for name, (text, mtime) in files.items():
+                (logs / name).write_text(text, encoding="utf-8")
+                os.utime(logs / name, (mtime, mtime))
+            with mock.patch.object(report, "nvidia_driver_version",
+                                   return_value="595.71.05"), \
+                    mock.patch.object(report, "mesa_version",
+                                      return_value="26.3.1"):
+                return report.collect(settings={}, logs_dir=logs,
+                                      identity=[])
+
+    def test_the_running_games_log_is_attached_as_the_engine_log(self):
+        collected = self.collect({
+            "minecraft.log": ("Proton: run\n", 2_000_000),
+            "steam-default.log": ("info:vkd3d-proton:vkd3d_instance_init: "
+                                  "vkd3d-proton - build: 1\n", 2_000_000)})
+        piece = collected.piece("log:proton.log")
+        self.assertIsNotNone(piece)
+        self.assertEqual(piece.title, "Engine log (game still running)")
+        self.assertIn("vkd3d-proton - build", piece.text)
+
+    def test_a_closed_games_proton_log_wins_over_an_older_leftover(self):
+        collected = self.collect({
+            "proton.log": ("the last launch\n", 2_000_000),
+            "steam-default.log": ("a launch that never closed\n", 1_000_000)})
+        piece = collected.piece("log:proton.log")
+        self.assertEqual(piece.title, "Engine log (proton.log)")
+        self.assertIn("the last launch", piece.text)
+
 
 class CollectionTests(CollectionCase):
     def outgoing(self):

@@ -31,6 +31,26 @@ class FreezeDiagnosisTests(unittest.TestCase):
         self.assertIn("xe", hits[0])
         self.assertIn("setup --force", hits[0])
 
+    def test_a_game_still_running_is_read_from_protons_own_log(self):
+        """Before the game closes, Proton's log is steam-<appid>.log (#418)."""
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "steam-default.log").write_text(
+                "d3d12_command_signature_create: Device generated commands "
+                "is not supported by implementation.\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(gamesetup, "LOGS", logs), \
+                    mock.patch.object(gamesetup, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(gamesetup, "warn"), \
+                    mock.patch.object(gamesetup, "info"):
+                hits = gamesetup.diagnose()
+        self.assertEqual(len(hits), 1)
+        self.assertIn("Device Generated Commands", hits[0])
+
 
 class GameCrashDiagnosisTests(unittest.TestCase):
     def _diagnose(self, log):

@@ -84,6 +84,16 @@
   chosen, and PLAY says the list could not be read and why. The "not owned"
   window of Dungeons, Dungeons II and Legends also says that owning
   Minecraft does not include them, for a player who already landed there.
+- **A problem report sent while the game is open carries the engine log
+  (#418).** Proton writes its log as `steam-<appid>.log` until the game
+  closes, and only then does the launcher rename it `proton.log`. A report
+  sent from the launcher with the game still running therefore left out the
+  one log that says what the graphics card did, and its Graphics section read
+  "rendered on: not in the last launch log" and "no graphics log yet". The
+  report, Doctor's "rendered on" and ray tracing lines and the launcher's
+  reading of the last launch now take Proton's log under whichever name it
+  has; attached while the game runs, it is titled "Engine log (game still
+  running)".
 
 - **PLAY during an installation no longer says other games are running
   (#412).** A build downloading from the Installations page holds this

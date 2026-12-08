@@ -854,14 +854,23 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
         report.add("activity", "Launcher activity (this session)",
                    _tail(str(activity_log), 48_000), kind="log")
     from .gamesetup import last_launch_on_wine_uwp
+    from .raytracing import engine_log
     on_wine_uwp = last_launch_on_wine_uwp(logs_dir / "minecraft.log")
     for name, title, limit, included in LOG_FILES:
-        text = read_log(logs_dir / name, limit)
-        if name == "proton.log" and on_wine_uwp:
-            # The last launch was a UWP build's, on wine-uwp, which writes no
-            # proton.log: this one is an earlier launch's (#423, #424).
-            title = "Engine log (proton.log, from an earlier launch)"
-            included = False
+        path = logs_dir / name
+        if name == "proton.log":
+            if on_wine_uwp:
+                # The last launch was a UWP build's, on wine-uwp, which writes
+                # no proton.log: this one is an earlier launch's (#423, #424).
+                title = "Engine log (proton.log, from an earlier launch)"
+                included = False
+            else:
+                # With the game still open, Proton's log has not been renamed
+                # yet, and it is the one that says what the GPU did (#418).
+                path = engine_log(logs_dir) or path
+                if path.name != name:
+                    title = "Engine log (game still running)"
+        text = read_log(path, limit)
         if text.strip():
             report.add("log:" + name, title, text, kind="log",
                        included=included)
