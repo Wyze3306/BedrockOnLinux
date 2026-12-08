@@ -313,6 +313,35 @@ class OnlineDiagnosisTests(unittest.TestCase):
         )
         self.assertTrue(any("no WineGDK XUser" in hit for hit in hits))
 
+    def test_a_refused_game_config_is_not_a_missing_xuser(self):
+        # #420, #425: Minecraft Dungeons' MicrosoftGame.config has no
+        # MSAAppId. The engine refused it, every Gaming Runtime call failed
+        # after that, and the E_NOTIMPL of QueryApiImpl told the player to
+        # reinstall an engine that has XUser.
+        hits = self._diagnose(
+            "0024:err:gdkc:load_game_config_once could not load "
+            "MicrosoftGame.Config, hr 0x8924010b.\n"
+            "0024:err:gdkc:GDKC_InitAPI MicrosoftGame.Config initialization "
+            "failed, hr 0x8924010b\n"
+            "0024:err:xgameruntime:query_api_result unsupported GDK "
+            "QueryApiImpl class {0651aae2-4012-4077-bf84-8b9097090e2c}, "
+            "interface {0651aae2-4012-4077-bf84-8b9097090e2c}, "
+            "hr 0x80004001.\n",
+            {},
+        )
+        self.assertIn(gamesetup.GAME_CONFIG_REFUSED, hits)
+        self.assertFalse(any("no WineGDK XUser" in hit for hit in hits), hits)
+
+    def test_query_api_impl_alone_still_reports_missing_xuser(self):
+        hits = self._diagnose(
+            "0024:err:xgameruntime:query_api_result unsupported GDK "
+            "QueryApiImpl class {0651aae2-4012-4077-bf84-8b9097090e2c}, "
+            "hr 0x80004001.\n",
+            {},
+        )
+        self.assertTrue(any("no WineGDK XUser" in hit for hit in hits))
+        self.assertNotIn(gamesetup.GAME_CONFIG_REFUSED, hits)
+
     def test_large_log_keeps_initialization_proof_and_tail(self):
         log = (
             "native XGame identity loaded: TitleId 0x35760c07\n"

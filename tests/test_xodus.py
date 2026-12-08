@@ -1527,6 +1527,40 @@ class WrapEncryptedLaunchTests(unittest.TestCase):
 
             self.assertEqual(recorder.read_text(), self.NT)
 
+    def test_two_executables_of_one_name_are_told_apart_by_path(self):
+        # #420: Minecraft Dungeons holds two Dungeons.exe. The one at the
+        # package root is Unreal's bootstrap, which exited with 45 looking
+        # for a Dungeons-Win64-Shipping.exe the Store build does not ship;
+        # the game is the one under Dungeons\Binaries\Win64.
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp) / "game"
+            exe = game / "Dungeons" / "Binaries" / "Win64" / "Dungeons.exe"
+            recorder, argv = self._recorder(tmp, "sys.argv[-1]")
+            cmd = self._wrap(tmp, argv[:-1] + [str(exe)])
+            root_fd, game_fd = self._memfd(), self._memfd()
+            prefix = "\\??\\Z:" + str(game).replace("/", "\\")
+            bootstrap = prefix + "\\Dungeons.exe"
+            real = prefix + "\\DUNGEONS\\Binaries\\Win64\\Dungeons.exe"
+
+            # The bootstrap comes first, and it is the one xodus passed.
+            self._run(cmd[3], bootstrap,
+                      f"{root_fd}:{bootstrap}|{game_fd}:{real}",
+                      (root_fd, game_fd), check=True)
+
+            self.assertEqual(recorder.read_text(), real)
+
+    def test_an_executable_outside_the_game_directory_goes_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder, argv = self._recorder(tmp, "sys.argv[-1]")
+            cmd = self._wrap(tmp, argv)
+            fd = self._memfd()
+            elsewhere = "\\??\\Z:\\elsewhere\\Minecraft.Windows.exe"
+
+            self._run(cmd[3], "\\??\\Z:\\other.dll",
+                      f"{fd}:{elsewhere}", (fd,), check=True)
+
+            self.assertEqual(recorder.read_text(), elsewhere)
+
     def test_the_map_hands_over_paths_not_descriptors(self):
         with tempfile.TemporaryDirectory() as tmp:
             recorder, argv = self._recorder(

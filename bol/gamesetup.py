@@ -368,6 +368,23 @@ def _virtio_gpu(text=""):
     return False
 
 
+# The engine read the game's MicrosoftGame.config and refused it, so
+# XGameRuntimeInitialize failed and the game quit at once. Every Gaming
+# Runtime call after that fails too, among them a QueryApiImpl that answers
+# E_NOTIMPL -- which the "no WineGDK XUser" rule below took for an engine
+# without XUser and sent the player to reinstall the one they had (#420).
+# Engines up to native30 refused a config without an MSAAppId, Minecraft
+# Dungeons' (#420, #425); 0x8924010b is E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT.
+GAME_CONFIG_REFUSED = (
+    "The engine refused this game's MicrosoftGame.config, so the Gaming "
+    "Runtime did not start and the game quit at once. It is the engine "
+    "that has to change, not the install: reinstalling the engine or the "
+    "game does not help. Minecraft Dungeons hits this with engines up to "
+    "wow64-archs-native30, which refuse a config without an MSAAppId.")
+_GAME_CONFIG_REFUSED = (
+    r"could not load MicrosoftGame\.Config, hr 0x|"
+    r"MicrosoftGame\.Config initialization failed")
+
 _DIAG_RULES = [
     (r"d3d12_command_signature_init_state_template_dgc_(?:ext|nv):.*"
      r"Cannot implement command signature|"
@@ -461,6 +478,7 @@ _DIAG_RULES = [
      r"QueryApiImpl.*(?:unimpl|stub|not implemented|E_NOTIMPL|0x80004001)",
      "The GDK-Proton in use has no WineGDK XUser — reinstall the engine: "
      "'bedrock-on-linux setup --force'."),
+    (_GAME_CONFIG_REFUSED, GAME_CONFIG_REFUSED),
 ]
 
 
@@ -545,6 +563,11 @@ def diagnose(quiet=False):
     # a benign HRESULT elsewhere can't tell the user to reinstall a working
     # engine.
     if re.search(r"InitializeApiImplEx2 patched|preauth: loaded user/XSTS", text):
+        hits = [h for h in hits if "no WineGDK XUser" not in h]
+    # A refused MicrosoftGame.config fails every Gaming Runtime call after
+    # it, QueryApiImpl's included: that E_NOTIMPL is the config's doing, and
+    # the engine has XUser (#420).
+    if GAME_CONFIG_REFUSED in hits:
         hits = [h for h in hits if "no WineGDK XUser" not in h]
     if re.search(r"preauth: loaded user/XSTS", text, re.I) and not re.search(
             r"native XGame identity loaded", text, re.I):
