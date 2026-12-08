@@ -15,12 +15,46 @@ from PySide6.QtWidgets import (
     QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+import threading
+
 from .gamesetup import setup_or_join
 from .i18n import tr
 from .mc_style import (
     OreMessageBox, OreScrollArea, OreSkeletonRow, enable_smooth_scroll,
     make_block_pixmap, make_instant_press, wrap_ore_dialog,
 )
+
+
+INSTALL_CANCELLED = "Installation cancelled."
+
+
+def install_build(ver, cancel, progress=None, setup=None):
+    """Install one build for the Installations page; ``cancel`` stops it.
+
+    Cancel used to reach the Store download alone (xodus.cancel_download).
+    Everything else an installation downloads -- the engine, wine-uwp, the
+    Windows files out of Microsoft's ISO, a Windows Update package -- went
+    on, holding this profile's lock for as long as it took, while the page
+    said "Cancelling download…" and PLAY was refused for an installation the
+    player had stopped (#421). Every downloader reports to ``progress``, so
+    that is where any of them stops, as on the Play page (LaunchWorker).
+    """
+    from .log import BolError, Cancelled  # noqa: PLC0415
+
+    def checked(got, total):
+        if cancel.is_set():
+            raise Cancelled(INSTALL_CANCELLED)
+        if progress is not None:
+            progress(got, total)
+
+    try:
+        (setup or setup_or_join)(ver["edition"], ver["tag"],
+                                 progress=checked)
+    except Cancelled as exc:
+        # Not an Exception, so a worker thread would not report it.
+        raise BolError(INSTALL_CANCELLED) from exc
+    if cancel.is_set():
+        raise BolError(INSTALL_CANCELLED)
 
 
 class _CatalogueVersionDelegate(QStyledItemDelegate):
@@ -301,6 +335,7 @@ class InstallationsPage(QWidget):
         self.win = win
         self._all_builds: list[dict] = []
         self._installing = False
+        self._install_cancel = threading.Event()
         self._build_ui()
 
     def _build_ui(self):
@@ -464,13 +499,14 @@ class InstallationsPage(QWidget):
         from .gui import Worker  # noqa: PLC0415
 
         self._installing = True
+        cancel = self._install_cancel = threading.Event()
         self.new_install_btn.setEnabled(False)
         self.install_status.setText(f"Downloading & installing {label}…")
         self.install_progress.setRange(0, 0)
         self.install_bar.show()
 
         def work(progress=None):
-            setup_or_join(ver["edition"], ver["tag"], progress=progress)
+            install_build(ver, cancel, progress)
             return label
 
         def on_progress(got, total):
@@ -514,6 +550,7 @@ class InstallationsPage(QWidget):
 
     def _cancel_install(self):
         from .xodus import cancel_download  # noqa: PLC0415
+        self._install_cancel.set()
         cancel_download()
         self.install_status.setText("Cancelling download…")
 

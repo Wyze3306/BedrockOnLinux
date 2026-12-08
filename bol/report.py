@@ -663,10 +663,20 @@ def _collect_settings(settings):
         "\n".join(env) if env else "    (none)")
 
 
+def _graphics_safety_line():
+    """The graphics-safety row: a session of this launcher that is being
+    played is not a problem, though its marker says "running" (#418)."""
+    from .gpu_safety import graphics_safety_problem, session_running_here
+    if session_running_here():
+        problem = graphics_safety_problem(include_interrupted=False)
+        return problem or ("OK (Minecraft is running from this launcher "
+                           "now)")
+    return graphics_safety_problem() or "OK (no unsafe state found)"
+
+
 def _collect_checks(settings):
     """What `doctor` prints, as a report reads it: the summaries only."""
     from . import discord, hidraw, perfcheck, presence, raytracing, webview
-    from .gpu_safety import graphics_safety_problem
     from .ntsync import inproc_sync_problem, inproc_sync_summary
     from .prefix import active_prefix
     from .proton import proton_path
@@ -681,8 +691,7 @@ def _collect_checks(settings):
          _safely(inproc_sync_summary, engine, environ=custom)),
         ("fast sync problem",
          _safely(inproc_sync_problem, engine, environ=custom)),
-        ("graphics safety", _safely(
-            lambda: graphics_safety_problem() or "OK (no unsafe state found)")),
+        ("graphics safety", _safely(_graphics_safety_line)),
         ("wayland driver", _safely(wayland_driver_summary, engine)),
         ("hidraw", _safely(hidraw.summary)),
         ("ray tracing", _safely(raytracing.ray_tracing_summary)),
