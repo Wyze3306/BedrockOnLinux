@@ -4,6 +4,15 @@
 
 ### Added
 
+- **24 more launcher languages.** Settings › Language now also offers
+  Arabic, Czech, Danish, Dutch, Finnish, French, German, Greek, Hungarian,
+  Indonesian, Italian, Korean, Norwegian Bokmål, Polish, Portuguese (Brazil
+  and Portugal), Romanian, Spanish, Swedish, Thai, Turkish, Ukrainian and
+  Vietnamese, using the game's own words for packs, worlds and buttons. The
+  first launch picks the system language; Arabic lays the window out right
+  to left. Japanese, Russian and Chinese gain the strings they were missing,
+  and a test now fails when a catalog misses a string, keeps a stale one or
+  drops a placeholder.
 - **Minecraft Dungeons II (#415).** It sits in the games list beside
   Dungeons and Legends, and installs the same way: with the Microsoft account
   that owns it, from the Microsoft Store (product `9P5786PJB9RP`, an 11 GB
