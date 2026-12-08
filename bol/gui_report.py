@@ -104,6 +104,11 @@ class ReportDialog(QDialog):
         self._workers = []
         self._sending = False
         self._activity_log = activity_log
+        # What the launcher wrote by itself, when it opened the window on an
+        # error: as long as the player keeps it as it is, the relay may find
+        # it is a problem already reported.
+        self._prefilled = (title, comment) if problem.is_automatic_comment(
+            comment) else None
         # Injected by the tests; the real ones otherwise.
         self._collect = collect or problem.collect
         self._send = send or problem.send
@@ -313,8 +318,10 @@ class ReportDialog(QDialog):
     # ------------------------------------------------------------- message
     def _apply_message(self):
         if self.report is not None:
-            self.report.set_message(self.title_edit.text(),
-                                    self.comment_edit.toPlainText())
+            words = (self.title_edit.text(), self.comment_edit.toPlainText())
+            self.report.set_message(*words)
+            self.report.automatic = self._prefilled is not None and \
+                words == self._prefilled
 
     def _message_text(self):
         self._apply_message()
@@ -386,6 +393,19 @@ class ReportDialog(QDialog):
     def _sent(self, url):
         self._sending = False
         self.result_url = url
+        self.done_folder.setVisible(False)
+        if getattr(url, "duplicate", False):
+            self.done_title.setText("Already reported")
+            self.done_text.setText(
+                "This problem has already been reported, so no new issue "
+                "was filed. Follow it, and the answer, here:<br><br>"
+                f"<a href=\"{url}\" style=\"color:{self._link_color()};\">"
+                f"{url}</a><br><br>"
+                "Something different happened, or you have more to say? "
+                "Close this, open “Report a problem” again and describe it "
+                "in your own words: it is then filed on its own.")
+            self.pages.setCurrentIndex(1)
+            return
         self.done_title.setText("Report filed")
         self.done_text.setText(
             "Thank you. Your report is now a public issue, where the answer "

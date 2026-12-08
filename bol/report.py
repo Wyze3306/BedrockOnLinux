@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from . import scrub
+from . import reportsig, scrub
 from .config import (
     APP, DATA, LOGS, OPENSSL_XCURL_REV, PRETTY, SELF_REPO, UMU_VERSION,
     VERSION, WINEGDK_BUILD_REV, XODUS_DIR, XODUS_REV, XODUS_WEBVIEW_REV,
@@ -108,6 +108,15 @@ class ReportError(Exception):
     """The report could not be sent; the message is for the player."""
 
 
+class Filed(str):
+    """What send() returns: the issue's URL, and whether the relay filed it
+    (duplicate False) or found the same problem already open and filed
+    nothing (duplicate True; the URL is that issue's). A str, so a caller
+    that only wants the link still gets one."""
+    duplicate = False
+    number = None
+
+
 @dataclass
 class Piece:
     """One part of a report, already scrubbed. `included` is the checkbox."""
@@ -125,6 +134,10 @@ class Report:
     pieces: list = field(default_factory=list)
     title: str = ""
     comment: str = ""
+    # True while the title and the comment are still exactly what the
+    # launcher wrote itself (an error it offered to report): only such a
+    # report may be found to be one already filed (bol/reportsig.py).
+    automatic: bool = False
 
     # ------------------------------------------------------- the only exit
     def _out(self, text, prose=False):
@@ -186,6 +199,7 @@ class Report:
         return {
             "v": PROTOCOL,
             "launcher": VERSION,
+            "auto": bool(self.automatic),
             "title": self._out(self.title, prose=True),
             "comment": self._out(self.comment, prose=True),
             "summary": self.summary(),
@@ -881,6 +895,12 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
 # The ways out
 # ====================================================================
 
+def is_automatic_comment(comment):
+    """Whether `comment` is the one the launcher writes when it offers to
+    report an error it showed (bol.gui MainWindow.error_box)."""
+    return reportsig.automatic_error(comment) is not None
+
+
 def relay_url(environ=None):
     """The relay to send to, or None when the browser is the only way."""
     environ = os.environ if environ is None else environ
@@ -917,7 +937,8 @@ def destination(environ=None):
 
 
 def send(report, url=None, timeout=30, opener=None):
-    """POST the report to the relay; the URL of the issue it filed.
+    """POST the report to the relay; the URL of the issue it filed, or of
+    the open one that already reports the same problem (a Filed).
 
     Raises ReportError with a sentence for the player. Called from a click.
     """
@@ -954,7 +975,12 @@ def send(report, url=None, timeout=30, opener=None):
     # The link is shown and opened: only ever one into the project's issues.
     if not re.fullmatch(re.escape(ISSUES_URL) + r"/\d+", issue):
         raise ReportError("The report relay gave an unexpected answer.")
-    return issue
+    filed = Filed(issue)
+    # A relay older than duplicates never says so: everything it answers
+    # was filed.
+    filed.duplicate = answer.get("duplicate") is True
+    filed.number = int(issue.rsplit("/", 1)[1])
+    return filed
 
 
 def reports_dir():

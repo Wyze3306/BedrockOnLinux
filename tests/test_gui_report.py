@@ -214,6 +214,67 @@ class RelayRouteTests(DialogCase):
         self.assertEqual(QApplication.clipboard().text(), ISSUE)
         self.assertTrue(dialog.done_folder.isHidden())
 
+    AUTO = ("The launcher showed this error:\nCannot start Minecraft: "
+            "shared Minecraft files are in use by another BedrockOnLinux "
+            "profile or are being updated.")
+
+    def test_the_launchers_own_words_are_marked_as_such(self):
+        dialog = self.ready(title="Minecraft could not start",
+                            comment=self.AUTO)
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        (payload, _url), = self.sent
+        self.assertIs(payload["auto"], True)
+
+    def test_a_word_of_the_players_makes_it_their_report(self):
+        for title, comment in (
+                ("Minecraft could not start", self.AUTO + "\nSince today."),
+                ("It will not start", self.AUTO),
+                ("FPS drops when breaking blocks", "")):
+            self.sent.clear()
+            dialog = self.ready(title="Minecraft could not start",
+                                comment=self.AUTO)
+            dialog.title_edit.setText(title)
+            dialog.comment_edit.setPlainText(comment)
+            dialog.send_btn.click()
+            self.assertTrue(pump(lambda d=dialog: d.pages.currentIndex() == 1))
+            (payload, _url), = self.sent
+            self.assertIs(payload["auto"], False, title)
+        # Opened from the menu: nothing the launcher wrote, ever automatic.
+        self.sent.clear()
+        dialog = self.ready()
+        dialog.title_edit.setText("Minecraft could not start")
+        dialog.comment_edit.setPlainText(self.AUTO)
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        self.assertIs(self.sent[0][0]["auto"], False)
+
+    def test_a_problem_already_reported_points_at_its_issue(self):
+        def duplicate(sending, url):
+            self.sent.append((sending.payload(), url))
+            filed = report.Filed(ISSUE)
+            filed.duplicate = True
+            return filed
+
+        dialog = self.ready(send=duplicate, title="Minecraft could not start",
+                            comment=self.AUTO)
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        self.assertEqual(dialog.done_title.text(), "Already reported")
+        self.assertIn("already been reported", dialog.done_text.text())
+        self.assertIn(ISSUE, dialog.done_text.text())
+        self.assertNotIn("Thank you", dialog.done_text.text())
+        self.assertEqual(dialog.done_open.text(), "Open the issue")
+        self.assertEqual(dialog.result_url, ISSUE)
+        self.assertTrue(dialog.done_folder.isHidden())
+
+    def test_a_plain_link_from_an_older_send_is_a_filed_report(self):
+        dialog = self.ready(title="Minecraft could not start",
+                            comment=self.AUTO)
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        self.assertEqual(dialog.done_title.text(), "Report filed")
+
     def test_a_refusal_is_shown_and_the_browser_offered(self):
         def refused(_report, _url):
             raise report.ReportError("Too many reports were sent.")

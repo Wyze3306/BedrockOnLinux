@@ -465,6 +465,22 @@ class BrowserTests(CollectionCase):
 
 
 @unittest.skipUnless(reportharness.HAVE_OPENSSL, "needs the openssl command")
+class _Answer:
+    """What urlopen returns, with a JSON body."""
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def read(self, _limit):
+        return json.dumps(self.payload).encode()
+
+
 class SendTests(CollectionCase):
     @classmethod
     def setUpClass(cls):
@@ -484,6 +500,42 @@ class SendTests(CollectionCase):
             self.assertEqual(leaked, {})
             self.assertIn("game log (minecraft.log)", filed)
             self.assertIn("ntsync: up and running.", filed)
+
+    def test_a_filed_report_is_not_a_duplicate(self):
+        with reportharness.running_relay(self.keys.name) as (url, _r, _g):
+            link = report.send(self.report, url)
+        self.assertIsInstance(link, report.Filed)
+        self.assertFalse(link.duplicate)
+        self.assertEqual(link.number, 401)
+        self.assertIs(self.report.payload()["auto"], False)
+
+    def test_an_error_already_reported_is_said_to_be(self):
+        """The launcher's automatic error, sent from two machines: the second
+        is pointed at the first one's issue."""
+        self.report.set_message(
+            "Minecraft could not start",
+            "The launcher showed this error:\nCannot start Minecraft: "
+            "shared Minecraft files are in use by another BedrockOnLinux "
+            "profile or are being updated.")
+        self.report.automatic = True
+        with reportharness.running_relay(self.keys.name) as (url, _r, github):
+            first = report.send(self.report, url)
+            self.report.piece("system").text += "\nanother machine"
+            again = report.send(self.report, url)
+            self.assertEqual(len(github.issues), 1)
+        self.assertFalse(first.duplicate)
+        self.assertTrue(again.duplicate)
+        self.assertEqual(again, first)
+        self.assertEqual(again.number, 401)
+
+    def test_a_relay_older_than_duplicates_still_files(self):
+        """Its answer has no "duplicate": the report was filed."""
+        for answer in ({"url": report.ISSUES_URL + "/7", "number": 7},
+                       {"url": report.ISSUES_URL + "/7", "duplicate": "yes"}):
+            link = report.send(self.report, "http://127.0.0.1:9/x",
+                               opener=lambda _r, timeout, a=answer: _Answer(a))
+            self.assertEqual((link, link.duplicate, link.number),
+                             (report.ISSUES_URL + "/7", False, 7))
 
     def test_a_refusal_is_a_sentence_for_the_player(self):
         with reportharness.running_relay(
