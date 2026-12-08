@@ -386,6 +386,121 @@ class TestRememberedVersion:
         assert saved["mc_version"] == "1.26.44.3"
 
 
+class TestEachEditionKeepsItsBuild:
+    """#434: going to another game and back kept the newest build.
+
+    The picker took each edition's first, newest, entry, and ``mc_version``
+    holds one build for the whole launcher, so a trip to Dungeons replaced
+    the Minecraft build chosen (and installed) with the newest one, which
+    PLAY then downloaded.
+    """
+
+    RELEASE = {"id": "release", "name": "Minecraft for Windows", "beta": False}
+    PREVIEW = {"id": "preview", "name": "Minecraft Preview", "beta": True}
+
+    def _versions(self):
+        from bol import xodus
+        return [
+            {"tag": "1.26.70.2", "beta": False, "edition": self.RELEASE,
+             "installed": False},
+            {"tag": "1.26.65.1", "beta": False, "edition": self.RELEASE,
+             "installed": False},
+            {"tag": "1.26.44.3", "beta": False, "edition": self.RELEASE,
+             "installed": True},
+            {"tag": "1.26.80.21", "beta": True, "edition": self.PREVIEW,
+             "installed": False},
+            {"tag": "1.26.80.20", "beta": True, "edition": self.PREVIEW,
+             "installed": False},
+            {"tag": "current", "beta": False,
+             "edition": xodus.edition("dungeons"), "installed": True,
+             "build": "1.17.0.0"},
+            {"tag": "current", "beta": False,
+             "edition": xodus.edition("legends"), "installed": False,
+             "build": None},
+        ]
+
+    @staticmethod
+    def _tag(window):
+        picked = window.selected_version()
+        return picked and (picked["edition"]["id"], picked["tag"])
+
+    def _choose_older_release(self, window):
+        window.settings = {"network_updates": "off"}
+        with mock.patch("bol.gui.load_settings", lambda: {}):
+            window._on_versions_loaded(self._versions())
+        assert self._tag(window) == ("release", "1.26.70.2")
+        window.set_version("26.44")
+        assert self._tag(window) == ("release", "1.26.44.3")
+
+    def test_going_to_another_game_and_back_keeps_the_build(self,
+                                                            main_window):
+        self._choose_older_release(main_window)
+        for other in ("dungeons", "legends", "preview"):
+            main_window._on_edition_rail_clicked(other)
+            assert self._tag(main_window)[0] == other
+            main_window._on_edition_rail_clicked("release")
+            assert self._tag(main_window) == ("release", "1.26.44.3"), other
+        # The build PLAY starts is the one shown, not the newest.
+        assert main_window.settings["mc_version"] == "1.26.44.3"
+
+    def test_each_edition_comes_back_to_its_own_choice(self, main_window):
+        self._choose_older_release(main_window)
+        main_window._on_edition_rail_clicked("preview")
+        # An edition with nothing chosen yet still opens on its newest.
+        assert self._tag(main_window) == ("preview", "1.26.80.21")
+        main_window.set_version(next(
+            label for label, v in zip(main_window.ui_state["labels"],
+                                      main_window.ui_state["versions"])
+            if v["tag"] == "1.26.80.20"))
+        main_window._on_edition_rail_clicked("release")
+        assert self._tag(main_window) == ("release", "1.26.44.3")
+        main_window._on_edition_rail_clicked("preview")
+        assert self._tag(main_window) == ("preview", "1.26.80.20")
+
+    def test_the_choices_survive_a_restart(self, main_window, temp_settings_dir):
+        settings_file = temp_settings_dir / "settings.json"
+        self._choose_older_release(main_window)
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window._flush_pending_settings()
+        on_disk = json.loads(settings_file.read_text())
+        assert on_disk["mc_version"] == "current"
+        assert on_disk["ui_edition"] == "dungeons"
+        assert on_disk["edition_versions"]["release"] == "1.26.44.3"
+
+        # Next start: Dungeons comes back, then Minecraft is picked.
+        main_window.settings = dict(on_disk)
+        main_window._on_versions_loaded(self._versions())
+        assert self._tag(main_window) == ("dungeons", "current")
+        main_window._on_edition_rail_clicked("release")
+        assert self._tag(main_window) == ("release", "1.26.44.3")
+
+    def test_a_build_gone_from_the_list_falls_back_to_the_newest(
+            self, main_window):
+        self._choose_older_release(main_window)
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window.settings["edition_versions"]["release"] = "1.20.0.1"
+        main_window._on_edition_rail_clicked("release")
+        assert self._tag(main_window) == ("release", "1.26.70.2")
+
+    def test_keep_up_to_date_still_moves_to_the_newest(self, main_window):
+        self._choose_older_release(main_window)
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window.settings["auto_update_game"] = True
+        main_window._on_edition_rail_clicked("release")
+        assert self._tag(main_window) == ("release", "1.26.70.2")
+
+    def test_a_background_merge_keeps_the_build(self, main_window):
+        """Another edition's list arriving later leaves the choice alone,
+        and a fresh Minecraft list keeps the build chosen in it."""
+        self._choose_older_release(main_window)
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window._on_edition_rail_clicked("release")
+        release = [v for v in self._versions()
+                   if v["edition"]["id"] == "release"]
+        main_window._on_versions_loaded(release, merge=True)
+        assert self._tag(main_window) == ("release", "1.26.44.3")
+
+
 class TestOtherTitlesInThePicker:
     """Minecraft Dungeons, Dungeons II and Legends beside Stable and Preview."""
 

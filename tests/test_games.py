@@ -357,6 +357,10 @@ class SelectionTests(unittest.TestCase):
 
         self.assertEqual(settings["mc_edition"], "preview")
         self.assertEqual(settings["mc_version"], "1.26.50.25")
+        # Also kept for that edition alone, so the launcher comes back to
+        # it after another game was picked (#434).
+        self.assertEqual(settings["edition_versions"],
+                         {"preview": "1.26.50.25"})
 
     def test_imported_folder_leaves_the_selection_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
