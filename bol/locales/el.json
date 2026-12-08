@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Κλείστε το παιχνίδι πριν επαναφέρετε ένα αντίγραφο ασφαλείας.",
   "Close the game before you copy your worlds.": "Κλείστε το παιχνίδι πριν αντιγράψετε τους κόσμους σας.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "Το {game} είναι ξεχωριστό παιχνίδι: η κατοχή του Minecraft δεν το περιλαμβάνει. Για να παίξετε Minecraft, επιλέξτε το Minecraft στη λίστα παιχνιδιών και πατήστε ΠΑΙΞΕ."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "Το {game} είναι ξεχωριστό παιχνίδι: η κατοχή του Minecraft δεν το περιλαμβάνει. Για να παίξετε Minecraft, επιλέξτε το Minecraft στη λίστα παιχνιδιών και πατήστε ΠΑΙΞΕ.",
+  "A Minecraft build that is not in the list yet": "Ένα build του Minecraft που δεν είναι ακόμη στη λίστα",
+  "A Minecraft build that is out but not in this list yet": "Ένα build του Minecraft που έχει κυκλοφορήσει αλλά δεν είναι ακόμη σε αυτή τη λίστα",
+  "Add": "Προσθήκη",
+  "Add a version": "Προσθήκη έκδοσης",
+  "Added by you": "Προστέθηκε από εσάς",
+  "Added from the Microsoft Store: {builds}.": "Προστέθηκε από το Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Ερώτηση στο Microsoft Store",
+  "Asking the Microsoft Store…": "Ερώτηση στο Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Έλεγχος του συνδέσμου στον διακομιστή της Microsoft…",
+  "DOWNLOAD LINK": "ΣΥΝΔΕΣΜΟΣ ΛΗΨΗΣ",
+  "From the Microsoft Store, not in the list yet": "Από το Microsoft Store, δεν είναι ακόμη στη λίστα",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Οι νέες εκδόσεις του Minecraft μπαίνουν στη λίστα περίπου μία μέρα μετά την κυκλοφορία τους. Ο εκκινητής ρωτά επίσης το Microsoft Store για τη νεότερη έκδοσή του κάθε λίγες ώρες. Για να την έχετε αμέσως, ρωτήστε ξανά το Store ή επικολλήστε τον σύνδεσμο λήψης της έκδοσης.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Γίνονται δεκτοί μόνο σύνδεσμοι προς διακομιστές της Microsoft. Ο λογαριασμός σας πρέπει να εξακολουθεί να κατέχει το Minecraft: η λήψη ζητά την άδεια από τη Microsoft, όπως για κάθε έκδοση.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Το Microsoft Store δεν απάντησε. Δοκιμάστε ξανά αργότερα ή επικολλήστε τον σύνδεσμο λήψης.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Μπορείτε να ρωτήσετε το Store μόνο αφού παίξετε με συνδεδεμένο τον λογαριασμό Xbox. Επικολλήστε τον σύνδεσμο λήψης αντί γι' αυτό.",
+  "The list already has the Store's newest versions: {builds}.": "Η λίστα έχει ήδη τις νεότερες εκδόσεις του Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — σύνδεσμοι: {count}"
 }

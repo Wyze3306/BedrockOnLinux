@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Biztonsági mentés visszaállítása előtt zárd be a játékot.",
   "Close the game before you copy your worlds.": "A világaid másolása előtt zárd be a játékot.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "A(z) {game} önálló játék: a Minecraft birtoklása nem tartalmazza. A Minecraft játszásához válaszd ki a Minecraftot a játékok listájában, majd kattints a JÁTÉK gombra."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "A(z) {game} önálló játék: a Minecraft birtoklása nem tartalmazza. A Minecraft játszásához válaszd ki a Minecraftot a játékok listájában, majd kattints a JÁTÉK gombra.",
+  "A Minecraft build that is not in the list yet": "Egy Minecraft-build, amely még nincs a listában",
+  "A Minecraft build that is out but not in this list yet": "Egy Minecraft-build, amely már megjelent, de még nincs ebben a listában",
+  "Add": "Hozzáadás",
+  "Add a version": "Verzió hozzáadása",
+  "Added by you": "Te adtad hozzá",
+  "Added from the Microsoft Store: {builds}.": "Hozzáadva a Microsoft Store-ból: {builds}.",
+  "Ask the Microsoft Store": "Microsoft Store megkérdezése",
+  "Asking the Microsoft Store…": "A Microsoft Store megkérdezése…",
+  "Checking the link with Microsoft's server…": "A hivatkozás ellenőrzése a Microsoft szerverén…",
+  "DOWNLOAD LINK": "LETÖLTÉSI HIVATKOZÁS",
+  "From the Microsoft Store, not in the list yet": "A Microsoft Store-ból, még nincs a listában",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Az új Minecraft-verziók nagyjából egy nappal a megjelenésük után kerülnek a listába. Az indító néhány óránként a Microsoft Store-tól is lekéri a legújabb verziót. Ha most rögtön kell, kérdezd meg újra a Store-t, vagy illeszd be a verzió letöltési hivatkozását.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Csak a Microsoft szervereire mutató hivatkozások fogadhatók el. A fiókodnak továbbra is birtokolnia kell a Minecraftot: a letöltés a Microsofttól kéri a licencet, mint minden verziónál.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "A Microsoft Store nem válaszolt. Próbáld újra később, vagy illeszd be a letöltési hivatkozást.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "A Store csak azután kérdezhető meg, hogy bejelentkezett Xbox-fiókkal játszottál. Illeszd be helyette a letöltési hivatkozást.",
+  "The list already has the Store's newest versions: {builds}.": "A lista már tartalmazza a Store legújabb verzióit: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — hivatkozások: {count}"
 }

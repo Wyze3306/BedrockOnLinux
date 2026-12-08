@@ -406,5 +406,22 @@
   "Minecraft not owned on this account": "Minecraft не куплен на этом аккаунте",
   "Close the game before you restore a backup.": "Закройте игру перед восстановлением резервной копии.",
   "Close the game before you copy your worlds.": "Закройте игру перед копированием миров.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} — отдельная игра: покупка Minecraft её не включает. Чтобы играть в Minecraft, выберите Minecraft в списке игр и нажмите «ИГРАТЬ»."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} — отдельная игра: покупка Minecraft её не включает. Чтобы играть в Minecraft, выберите Minecraft в списке игр и нажмите «ИГРАТЬ».",
+  "A Minecraft build that is not in the list yet": "Сборка Minecraft, которой ещё нет в списке",
+  "A Minecraft build that is out but not in this list yet": "Сборка Minecraft, которая уже вышла, но ещё не попала в этот список",
+  "Add": "Добавить",
+  "Add a version": "Добавить версию",
+  "Added by you": "Добавлено вами",
+  "Added from the Microsoft Store: {builds}.": "Добавлено из Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Спросить Microsoft Store",
+  "Asking the Microsoft Store…": "Запрос к Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Проверка ссылки на сервере Microsoft…",
+  "DOWNLOAD LINK": "ССЫЛКА НА СКАЧИВАНИЕ",
+  "From the Microsoft Store, not in the list yet": "Из Microsoft Store, ещё нет в списке",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Новые версии Minecraft попадают в список примерно через день после выхода. Лаунчер также раз в несколько часов спрашивает у Microsoft Store его новейшую версию. Чтобы получить её прямо сейчас, спросите Store ещё раз или вставьте ссылку на скачивание версии.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Принимаются только ссылки на серверы Microsoft. Ваш аккаунт всё равно должен владеть Minecraft: при скачивании лицензия запрашивается у Microsoft, как и для любой версии.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store не ответил. Попробуйте позже или вставьте ссылку на скачивание.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Спросить Store можно только после того, как вы поиграете с выполненным входом в аккаунт Xbox. Вместо этого вставьте ссылку на скачивание.",
+  "The list already has the Store's newest versions: {builds}.": "В списке уже есть новейшие версии Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — ссылок: {count}"
 }

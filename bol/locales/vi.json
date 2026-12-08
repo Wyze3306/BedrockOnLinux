@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Hãy đóng trò chơi trước khi khôi phục bản sao lưu.",
   "Close the game before you copy your worlds.": "Hãy đóng trò chơi trước khi sao chép thế giới.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} là một trò chơi riêng: sở hữu Minecraft không bao gồm trò chơi này. Để chơi Minecraft, hãy chọn Minecraft trong danh sách trò chơi rồi nhấp CHƠI."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} là một trò chơi riêng: sở hữu Minecraft không bao gồm trò chơi này. Để chơi Minecraft, hãy chọn Minecraft trong danh sách trò chơi rồi nhấp CHƠI.",
+  "A Minecraft build that is not in the list yet": "Bản dựng Minecraft chưa có trong danh sách",
+  "A Minecraft build that is out but not in this list yet": "Bản dựng Minecraft đã ra mắt nhưng chưa có trong danh sách này",
+  "Add": "Thêm",
+  "Add a version": "Thêm phiên bản",
+  "Added by you": "Do bạn thêm",
+  "Added from the Microsoft Store: {builds}.": "Đã thêm từ Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Hỏi Microsoft Store",
+  "Asking the Microsoft Store…": "Đang hỏi Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Đang kiểm tra liên kết với máy chủ của Microsoft…",
+  "DOWNLOAD LINK": "LIÊN KẾT TẢI XUỐNG",
+  "From the Microsoft Store, not in the list yet": "Từ Microsoft Store, chưa có trong danh sách",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Các phiên bản Minecraft mới có trong danh sách khoảng một ngày sau khi ra mắt. Trình khởi chạy cũng hỏi Microsoft Store phiên bản mới nhất vài giờ một lần. Để có ngay, hãy hỏi lại Store hoặc dán liên kết tải xuống của phiên bản đó.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Chỉ chấp nhận liên kết đến máy chủ của Microsoft. Tài khoản của bạn vẫn phải sở hữu Minecraft: khi tải xuống, giấy phép được yêu cầu từ Microsoft, như với mọi phiên bản.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store không phản hồi. Hãy thử lại sau hoặc dán liên kết tải xuống.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Chỉ có thể hỏi Store sau khi bạn đã chơi với tài khoản Xbox đã đăng nhập. Hãy dán liên kết tải xuống thay thế.",
+  "The list already has the Store's newest versions: {builds}.": "Danh sách đã có các phiên bản mới nhất của Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — {count} liên kết"
 }

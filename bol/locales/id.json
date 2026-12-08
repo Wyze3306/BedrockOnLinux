@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Tutup game sebelum memulihkan cadangan.",
   "Close the game before you copy your worlds.": "Tutup game sebelum menyalin dunia Anda.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} adalah game tersendiri: memiliki Minecraft tidak termasuk game ini. Untuk bermain Minecraft, pilih Minecraft di daftar game, lalu klik MAIN."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} adalah game tersendiri: memiliki Minecraft tidak termasuk game ini. Untuk bermain Minecraft, pilih Minecraft di daftar game, lalu klik MAIN.",
+  "A Minecraft build that is not in the list yet": "Build Minecraft yang belum ada di daftar",
+  "A Minecraft build that is out but not in this list yet": "Build Minecraft yang sudah rilis tetapi belum ada di daftar ini",
+  "Add": "Tambah",
+  "Add a version": "Tambah versi",
+  "Added by you": "Ditambahkan oleh Anda",
+  "Added from the Microsoft Store: {builds}.": "Ditambahkan dari Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Tanya Microsoft Store",
+  "Asking the Microsoft Store…": "Menanyakan Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Memeriksa tautan di server Microsoft…",
+  "DOWNLOAD LINK": "TAUTAN UNDUHAN",
+  "From the Microsoft Store, not in the list yet": "Dari Microsoft Store, belum ada di daftar",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Versi Minecraft baru masuk ke daftar sekitar sehari setelah rilis. Peluncur juga menanyakan versi terbaru ke Microsoft Store setiap beberapa jam. Untuk mendapatkannya sekarang juga, tanyakan lagi ke Store atau tempel tautan unduhan versi tersebut.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Hanya tautan ke server Microsoft yang diterima. Akun Anda tetap harus memiliki Minecraft: unduhan meminta lisensi ke Microsoft, seperti untuk setiap versi.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store tidak menjawab. Coba lagi nanti, atau tempel tautan unduhan.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store baru bisa ditanya setelah Anda bermain dengan akun Xbox yang sudah masuk. Tempel tautan unduhan sebagai gantinya.",
+  "The list already has the Store's newest versions: {builds}.": "Daftar sudah berisi versi terbaru dari Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — {count} tautan"
 }

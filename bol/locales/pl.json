@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Zamknij grę przed przywróceniem kopii zapasowej.",
   "Close the game before you copy your worlds.": "Zamknij grę przed skopiowaniem światów.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} to osobna gra: posiadanie Minecrafta jej nie obejmuje. Aby zagrać w Minecrafta, wybierz Minecrafta z listy gier, a następnie kliknij GRAJ."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} to osobna gra: posiadanie Minecrafta jej nie obejmuje. Aby zagrać w Minecrafta, wybierz Minecrafta z listy gier, a następnie kliknij GRAJ.",
+  "A Minecraft build that is not in the list yet": "Kompilacja Minecrafta, której jeszcze nie ma na liście",
+  "A Minecraft build that is out but not in this list yet": "Kompilacja Minecrafta, która już wyszła, ale jeszcze nie ma jej na tej liście",
+  "Add": "Dodaj",
+  "Add a version": "Dodaj wersję",
+  "Added by you": "Dodana przez ciebie",
+  "Added from the Microsoft Store: {builds}.": "Dodano ze sklepu Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Zapytaj Microsoft Store",
+  "Asking the Microsoft Store…": "Odpytywanie Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Sprawdzanie linku na serwerze Microsoftu…",
+  "DOWNLOAD LINK": "LINK DO POBRANIA",
+  "From the Microsoft Store, not in the list yet": "Z Microsoft Store, jeszcze nie na liście",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Nowe wersje Minecrafta trafiają na listę mniej więcej dzień po premierze. Launcher co kilka godzin pyta też Microsoft Store o najnowszą wersję. Aby mieć ją od razu, zapytaj Store ponownie lub wklej link do pobrania wersji.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Akceptowane są tylko linki do serwerów Microsoftu. Twoje konto nadal musi posiadać Minecrafta: pobieranie prosi Microsoft o licencję, jak przy każdej wersji.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store nie odpowiedział. Spróbuj później lub wklej link do pobrania.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store można odpytać dopiero po zagraniu z zalogowanym kontem Xbox. Zamiast tego wklej link do pobrania.",
+  "The list already has the Store's newest versions: {builds}.": "Lista zawiera już najnowsze wersje ze Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — linki: {count}"
 }

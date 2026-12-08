@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "백업을 복원하기 전에 게임을 닫으세요.",
   "Close the game before you copy your worlds.": "세계를 복사하기 전에 게임을 닫으세요.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game}은(는) 별도의 게임입니다. Minecraft를 소유해도 포함되지 않습니다. Minecraft를 플레이하려면 게임 목록에서 Minecraft를 선택한 다음 플레이를 클릭하세요."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game}은(는) 별도의 게임입니다. Minecraft를 소유해도 포함되지 않습니다. Minecraft를 플레이하려면 게임 목록에서 Minecraft를 선택한 다음 플레이를 클릭하세요.",
+  "A Minecraft build that is not in the list yet": "아직 목록에 없는 Minecraft 빌드",
+  "A Minecraft build that is out but not in this list yet": "출시되었지만 아직 이 목록에 없는 Minecraft 빌드",
+  "Add": "추가",
+  "Add a version": "버전 추가",
+  "Added by you": "직접 추가함",
+  "Added from the Microsoft Store: {builds}.": "Microsoft Store에서 추가됨: {builds}.",
+  "Ask the Microsoft Store": "Microsoft Store에 확인",
+  "Asking the Microsoft Store…": "Microsoft Store에 확인하는 중…",
+  "Checking the link with Microsoft's server…": "Microsoft 서버에서 링크를 확인하는 중…",
+  "DOWNLOAD LINK": "다운로드 링크",
+  "From the Microsoft Store, not in the list yet": "Microsoft Store에서 가져옴, 아직 목록에 없음",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "새 Minecraft 버전은 출시 후 약 하루 뒤에 목록에 올라옵니다. 런처는 몇 시간마다 Microsoft Store에 최신 버전도 확인합니다. 지금 바로 받으려면 Store에 다시 확인하거나 해당 버전의 다운로드 링크를 붙여넣으세요.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Microsoft 서버로 연결되는 링크만 허용됩니다. 계정은 여전히 Minecraft를 소유해야 합니다. 다운로드는 모든 버전과 마찬가지로 Microsoft에 라이선스를 요청합니다.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store가 응답하지 않았습니다. 나중에 다시 시도하거나 다운로드 링크를 붙여넣으세요.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Xbox 계정에 로그인한 상태로 한 번 플레이한 뒤에만 Store에 확인할 수 있습니다. 대신 다운로드 링크를 붙여넣으세요.",
+  "The list already has the Store's newest versions: {builds}.": "목록에 이미 Store의 최신 버전이 있습니다: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — 링크 {count}개"
 }

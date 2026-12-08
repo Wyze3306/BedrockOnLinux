@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Bir yedeği geri yüklemeden önce oyunu kapat.",
   "Close the game before you copy your worlds.": "Dünyalarını kopyalamadan önce oyunu kapat.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} ayrı bir oyundur: Minecraft'a sahip olmak bu oyunu kapsamaz. Minecraft oynamak için oyun listesinden Minecraft'ı seçin, ardından OYNA'ya tıklayın."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} ayrı bir oyundur: Minecraft'a sahip olmak bu oyunu kapsamaz. Minecraft oynamak için oyun listesinden Minecraft'ı seçin, ardından OYNA'ya tıklayın.",
+  "A Minecraft build that is not in the list yet": "Henüz listede olmayan bir Minecraft derlemesi",
+  "A Minecraft build that is out but not in this list yet": "Çıkmış ama henüz bu listede olmayan bir Minecraft derlemesi",
+  "Add": "Ekle",
+  "Add a version": "Sürüm ekle",
+  "Added by you": "Sizin eklediğiniz",
+  "Added from the Microsoft Store: {builds}.": "Microsoft Store'dan eklendi: {builds}.",
+  "Ask the Microsoft Store": "Microsoft Store'a sor",
+  "Asking the Microsoft Store…": "Microsoft Store'a soruluyor…",
+  "Checking the link with Microsoft's server…": "Bağlantı Microsoft sunucusunda denetleniyor…",
+  "DOWNLOAD LINK": "İNDİRME BAĞLANTISI",
+  "From the Microsoft Store, not in the list yet": "Microsoft Store'dan, henüz listede yok",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Yeni Minecraft sürümleri çıktıktan yaklaşık bir gün sonra listeye gelir. Başlatıcı ayrıca birkaç saatte bir Microsoft Store'a en yeni sürümünü sorar. Hemen almak için Store'a yeniden sorun veya sürümün indirme bağlantısını yapıştırın.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Yalnızca Microsoft sunucularına giden bağlantılar kabul edilir. Hesabınızın yine de Minecraft'a sahip olması gerekir: indirme, her sürümde olduğu gibi lisansı Microsoft'tan ister.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store yanıt vermedi. Daha sonra yeniden deneyin veya indirme bağlantısını yapıştırın.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store'a ancak Xbox hesabınızla oturum açıkken oynadıktan sonra sorulabilir. Bunun yerine indirme bağlantısını yapıştırın.",
+  "The list already has the Store's newest versions: {builds}.": "Listede Store'un en yeni sürümleri zaten var: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — bağlantı sayısı: {count}"
 }

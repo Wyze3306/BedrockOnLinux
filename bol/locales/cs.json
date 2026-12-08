@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Před obnovením zálohy zavřete hru.",
   "Close the game before you copy your worlds.": "Před kopírováním světů zavřete hru.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} je samostatná hra: vlastnictví Minecraftu ji nezahrnuje. Chcete-li hrát Minecraft, vyberte Minecraft v seznamu her a klikněte na HRÁT."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} je samostatná hra: vlastnictví Minecraftu ji nezahrnuje. Chcete-li hrát Minecraft, vyberte Minecraft v seznamu her a klikněte na HRÁT.",
+  "A Minecraft build that is not in the list yet": "Sestavení Minecraftu, které ještě není v seznamu",
+  "A Minecraft build that is out but not in this list yet": "Sestavení Minecraftu, které už vyšlo, ale ještě není v tomto seznamu",
+  "Add": "Přidat",
+  "Add a version": "Přidat verzi",
+  "Added by you": "Přidáno vámi",
+  "Added from the Microsoft Store: {builds}.": "Přidáno z Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Zeptat se Microsoft Store",
+  "Asking the Microsoft Store…": "Dotazování Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Ověřování odkazu na serveru Microsoftu…",
+  "DOWNLOAD LINK": "ODKAZ KE STAŽENÍ",
+  "From the Microsoft Store, not in the list yet": "Z Microsoft Store, zatím není v seznamu",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Nové verze Minecraftu se do seznamu dostanou zhruba den po vydání. Launcher se také každých pár hodin ptá Microsoft Store na jeho nejnovější verzi. Chcete-li ji hned, zeptejte se Store znovu nebo vložte odkaz ke stažení verze.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Přijímají se jen odkazy na servery Microsoftu. Váš účet musí Minecraft stále vlastnit: stahování si žádá licenci od Microsoftu, jako u každé verze.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store neodpověděl. Zkuste to později nebo vložte odkaz ke stažení.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store se lze zeptat až poté, co budete hrát s přihlášeným účtem Xbox. Místo toho vložte odkaz ke stažení.",
+  "The list already has the Store's newest versions: {builds}.": "Seznam už obsahuje nejnovější verze ze Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — odkazy: {count}"
 }

@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "أغلق اللعبة قبل استعادة نسخة احتياطية.",
   "Close the game before you copy your worlds.": "أغلق اللعبة قبل نسخ عوالمك.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} لعبة مستقلة: امتلاك Minecraft لا يشملها. للعب Minecraft، اختر Minecraft في قائمة الألعاب، ثم انقر على «العب»."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} لعبة مستقلة: امتلاك Minecraft لا يشملها. للعب Minecraft، اختر Minecraft في قائمة الألعاب، ثم انقر على «العب».",
+  "A Minecraft build that is not in the list yet": "بنية Minecraft ليست في القائمة بعد",
+  "A Minecraft build that is out but not in this list yet": "بنية Minecraft صدرت لكنها ليست في هذه القائمة بعد",
+  "Add": "إضافة",
+  "Add a version": "إضافة إصدار",
+  "Added by you": "أضفتها أنت",
+  "Added from the Microsoft Store: {builds}.": "أُضيفت من Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "سؤال Microsoft Store",
+  "Asking the Microsoft Store…": "جارٍ سؤال Microsoft Store…",
+  "Checking the link with Microsoft's server…": "جارٍ التحقق من الرابط لدى خادم Microsoft…",
+  "DOWNLOAD LINK": "رابط التنزيل",
+  "From the Microsoft Store, not in the list yet": "من Microsoft Store، ليست في القائمة بعد",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "تصل إصدارات Minecraft الجديدة إلى القائمة بعد نحو يوم من صدورها. ويسأل المشغّل أيضًا Microsoft Store عن أحدث إصدار لديه كل بضع ساعات. للحصول عليه الآن، اسأل المتجر مجددًا أو الصق رابط تنزيل الإصدار.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "لا تُقبل إلا الروابط إلى خوادم Microsoft. يجب أن يظل حسابك مالكًا لـ Minecraft: فالتنزيل يطلب الترخيص من Microsoft، كما في كل إصدار.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "لم يستجب Microsoft Store. حاول لاحقًا أو الصق رابط التنزيل.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "لا يمكن سؤال المتجر إلا بعد أن تلعب وحساب Xbox مسجّل الدخول. الصق رابط التنزيل بدلًا من ذلك.",
+  "The list already has the Store's newest versions: {builds}.": "القائمة تحتوي بالفعل على أحدث إصدارات المتجر: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — عدد الروابط: {count}"
 }

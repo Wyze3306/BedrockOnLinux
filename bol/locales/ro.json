@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Închide jocul înainte de a restaura o copie de rezervă.",
   "Close the game before you copy your worlds.": "Închide jocul înainte de a copia lumile.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} este un joc separat: deținerea Minecraft nu îl include. Pentru a juca Minecraft, alege Minecraft din lista de jocuri, apoi apasă JOACĂ."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} este un joc separat: deținerea Minecraft nu îl include. Pentru a juca Minecraft, alege Minecraft din lista de jocuri, apoi apasă JOACĂ.",
+  "A Minecraft build that is not in the list yet": "Un build Minecraft care nu este încă în listă",
+  "A Minecraft build that is out but not in this list yet": "Un build Minecraft care a apărut, dar nu este încă în această listă",
+  "Add": "Adaugă",
+  "Add a version": "Adaugă o versiune",
+  "Added by you": "Adăugat de tine",
+  "Added from the Microsoft Store: {builds}.": "Adăugat din Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Întreabă Microsoft Store",
+  "Asking the Microsoft Store…": "Se întreabă Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Se verifică linkul la serverul Microsoft…",
+  "DOWNLOAD LINK": "LINK DE DESCĂRCARE",
+  "From the Microsoft Store, not in the list yet": "Din Microsoft Store, încă nu este în listă",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Versiunile noi de Minecraft ajung în listă la aproximativ o zi după lansare. Lansatorul întreabă și Microsoft Store, la câteva ore, care este cea mai nouă versiune. Ca s-o ai chiar acum, întreabă din nou Store-ul sau lipește linkul de descărcare al versiunii.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Sunt acceptate doar linkuri către serverele Microsoft. Contul tău trebuie în continuare să dețină Minecraft: descărcarea cere licența de la Microsoft, ca pentru orice versiune.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store nu a răspuns. Încearcă mai târziu sau lipește linkul de descărcare.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store-ul poate fi întrebat doar după ce ai jucat cu contul Xbox conectat. Lipește în schimb linkul de descărcare.",
+  "The list already has the Store's newest versions: {builds}.": "Lista are deja cele mai noi versiuni din Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — linkuri: {count}"
 }

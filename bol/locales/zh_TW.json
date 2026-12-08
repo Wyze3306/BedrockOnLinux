@@ -406,5 +406,22 @@
   "Minecraft not owned on this account": "目前帳號未擁有 Minecraft",
   "Close the game before you restore a backup.": "還原備份前請先關閉遊戲。",
   "Close the game before you copy your worlds.": "複製世界前請先關閉遊戲。",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} 是一款獨立的遊戲：擁有 Minecraft 並不包含它。要玩 Minecraft，請在遊戲清單中選擇 Minecraft，然後點擊「開始遊戲」。"
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} 是一款獨立的遊戲：擁有 Minecraft 並不包含它。要玩 Minecraft，請在遊戲清單中選擇 Minecraft，然後點擊「開始遊戲」。",
+  "A Minecraft build that is not in the list yet": "尚未列在清單中的 Minecraft 版本",
+  "A Minecraft build that is out but not in this list yet": "已經發布但尚未列在此清單中的 Minecraft 版本",
+  "Add": "新增",
+  "Add a version": "新增版本",
+  "Added by you": "由你新增",
+  "Added from the Microsoft Store: {builds}.": "已從 Microsoft Store 新增：{builds}。",
+  "Ask the Microsoft Store": "詢問 Microsoft Store",
+  "Asking the Microsoft Store…": "正在詢問 Microsoft Store…",
+  "Checking the link with Microsoft's server…": "正在透過 Microsoft 伺服器檢查連結…",
+  "DOWNLOAD LINK": "下載連結",
+  "From the Microsoft Store, not in the list yet": "來自 Microsoft Store，尚未列在清單中",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "新的 Minecraft 版本大約在發布一天後列入清單。啟動器也會每隔幾小時向 Microsoft Store 詢問其最新版本。若想立即取得，請再次詢問 Store，或貼上該版本的下載連結。",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "只接受指向 Microsoft 伺服器的連結。你的帳號仍需擁有 Minecraft：與所有版本一樣，下載時會向 Microsoft 要求授權。",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store 沒有回應。請稍後再試，或貼上下載連結。",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "只有在登入 Xbox 帳號並玩過一次之後才能詢問 Store。請改為貼上下載連結。",
+  "The list already has the Store's newest versions: {builds}.": "清單中已有 Store 的最新版本：{builds}。",
+  "{name} {version} — {count} link(s)": "{name} {version} — {count} 個連結"
 }

@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Sluit de game voordat je een back-up herstelt.",
   "Close the game before you copy your worlds.": "Sluit de game voordat je je werelden kopieert.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} is een op zichzelf staande game: het bezit van Minecraft omvat deze niet. Om Minecraft te spelen, kies je Minecraft in de lijst met games en klik je daarna op SPELEN."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} is een op zichzelf staande game: het bezit van Minecraft omvat deze niet. Om Minecraft te spelen, kies je Minecraft in de lijst met games en klik je daarna op SPELEN.",
+  "A Minecraft build that is not in the list yet": "Een Minecraft-build die nog niet in de lijst staat",
+  "A Minecraft build that is out but not in this list yet": "Een Minecraft-build die al uit is, maar nog niet in deze lijst staat",
+  "Add": "Toevoegen",
+  "Add a version": "Versie toevoegen",
+  "Added by you": "Door jou toegevoegd",
+  "Added from the Microsoft Store: {builds}.": "Toegevoegd uit de Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Microsoft Store vragen",
+  "Asking the Microsoft Store…": "Microsoft Store wordt gevraagd…",
+  "Checking the link with Microsoft's server…": "Link wordt gecontroleerd bij de server van Microsoft…",
+  "DOWNLOAD LINK": "DOWNLOADLINK",
+  "From the Microsoft Store, not in the list yet": "Uit de Microsoft Store, nog niet in de lijst",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Nieuwe Minecraft-versies komen ongeveer een dag na verschijnen in de lijst. De launcher vraagt de Microsoft Store ook om de paar uur naar de nieuwste versie. Wil je er nu meteen een, vraag het de Store dan opnieuw of plak de downloadlink van de versie.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Alleen links naar servers van Microsoft worden geaccepteerd. Je account moet Minecraft nog steeds bezitten: de download vraagt Microsoft om de licentie, zoals bij elke versie.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "De Microsoft Store gaf geen antwoord. Probeer het later opnieuw of plak de downloadlink.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "De Store kan pas worden gevraagd nadat je hebt gespeeld met je Xbox-account aangemeld. Plak in plaats daarvan de downloadlink.",
+  "The list already has the Store's newest versions: {builds}.": "De lijst heeft de nieuwste versies van de Store al: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — links: {count}"
 }

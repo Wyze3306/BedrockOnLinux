@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Stäng spelet innan du återställer en säkerhetskopia.",
   "Close the game before you copy your worlds.": "Stäng spelet innan du kopierar dina världar.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} är ett eget spel: att äga Minecraft inkluderar det inte. Om du vill spela Minecraft väljer du Minecraft i listan över spel och klickar sedan på SPELA."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} är ett eget spel: att äga Minecraft inkluderar det inte. Om du vill spela Minecraft väljer du Minecraft i listan över spel och klickar sedan på SPELA.",
+  "A Minecraft build that is not in the list yet": "Ett Minecraft-bygge som inte finns i listan än",
+  "A Minecraft build that is out but not in this list yet": "Ett Minecraft-bygge som har släppts men inte finns i den här listan än",
+  "Add": "Lägg till",
+  "Add a version": "Lägg till en version",
+  "Added by you": "Tillagd av dig",
+  "Added from the Microsoft Store: {builds}.": "Tillagd från Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Fråga Microsoft Store",
+  "Asking the Microsoft Store…": "Frågar Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Kontrollerar länken hos Microsofts server…",
+  "DOWNLOAD LINK": "NEDLADDNINGSLÄNK",
+  "From the Microsoft Store, not in the list yet": "Från Microsoft Store, finns inte i listan än",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Nya Minecraft-versioner kommer till listan ungefär en dag efter att de släppts. Startprogrammet frågar också Microsoft Store efter dess senaste version med några timmars mellanrum. Vill du ha en direkt, fråga Store igen eller klistra in versionens nedladdningslänk.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Endast länkar till Microsofts servrar godtas. Ditt konto måste fortfarande äga Minecraft: nedladdningen ber Microsoft om licensen, som för alla versioner.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store svarade inte. Försök igen senare eller klistra in nedladdningslänken.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store kan bara tillfrågas när du har spelat med ditt Xbox-konto inloggat. Klistra in nedladdningslänken i stället.",
+  "The list already has the Store's newest versions: {builds}.": "Listan har redan Stores senaste versioner: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — länkar: {count}"
 }

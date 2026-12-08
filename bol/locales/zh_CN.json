@@ -406,5 +406,22 @@
   "Minecraft not owned on this account": "当前账号未拥有 Minecraft",
   "Close the game before you restore a backup.": "恢复备份前请先关闭游戏。",
   "Close the game before you copy your worlds.": "复制世界前请先关闭游戏。",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} 是一款独立的游戏：拥有 Minecraft 并不包含它。要玩 Minecraft，请在游戏列表中选择 Minecraft，然后点击“开始游戏”。"
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} 是一款独立的游戏：拥有 Minecraft 并不包含它。要玩 Minecraft，请在游戏列表中选择 Minecraft，然后点击“开始游戏”。",
+  "A Minecraft build that is not in the list yet": "尚未出现在列表中的 Minecraft 版本",
+  "A Minecraft build that is out but not in this list yet": "已经发布但尚未出现在此列表中的 Minecraft 版本",
+  "Add": "添加",
+  "Add a version": "添加版本",
+  "Added by you": "由你添加",
+  "Added from the Microsoft Store: {builds}.": "已从微软商店添加：{builds}。",
+  "Ask the Microsoft Store": "询问微软商店",
+  "Asking the Microsoft Store…": "正在询问微软商店…",
+  "Checking the link with Microsoft's server…": "正在通过微软服务器检查链接…",
+  "DOWNLOAD LINK": "下载链接",
+  "From the Microsoft Store, not in the list yet": "来自微软商店，尚未出现在列表中",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "新的 Minecraft 版本大约在发布一天后进入列表。启动器也会每隔几小时向微软商店询问其最新版本。若想立即获取，请再次询问商店，或粘贴该版本的下载链接。",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "只接受指向微软服务器的链接。你的账号仍需拥有 Minecraft：与所有版本一样，下载时会向微软请求许可证。",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "微软商店没有响应。请稍后重试，或粘贴下载链接。",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "只有在登录 Xbox 账号并玩过一次之后才能询问商店。请改为粘贴下载链接。",
+  "The list already has the Store's newest versions: {builds}.": "列表中已有商店的最新版本：{builds}。",
+  "{name} {version} — {count} link(s)": "{name} {version} — {count} 个链接"
 }

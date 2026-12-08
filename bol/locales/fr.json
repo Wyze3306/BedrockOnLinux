@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Fermez le jeu avant de restaurer une sauvegarde.",
   "Close the game before you copy your worlds.": "Fermez le jeu avant de copier vos mondes.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} est un jeu à part entière : posséder Minecraft ne l'inclut pas. Pour jouer à Minecraft, choisissez Minecraft dans la liste des jeux, puis cliquez sur JOUER."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} est un jeu à part entière : posséder Minecraft ne l'inclut pas. Pour jouer à Minecraft, choisissez Minecraft dans la liste des jeux, puis cliquez sur JOUER.",
+  "A Minecraft build that is not in the list yet": "Une version de Minecraft qui n'est pas encore dans la liste",
+  "A Minecraft build that is out but not in this list yet": "Une version de Minecraft déjà sortie mais pas encore dans cette liste",
+  "Add": "Ajouter",
+  "Add a version": "Ajouter une version",
+  "Added by you": "Ajoutée par vous",
+  "Added from the Microsoft Store: {builds}.": "Ajoutée depuis le Microsoft Store : {builds}.",
+  "Ask the Microsoft Store": "Interroger le Microsoft Store",
+  "Asking the Microsoft Store…": "Interrogation du Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Vérification du lien auprès du serveur de Microsoft…",
+  "DOWNLOAD LINK": "LIEN DE TÉLÉCHARGEMENT",
+  "From the Microsoft Store, not in the list yet": "Depuis le Microsoft Store, pas encore dans la liste",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Les nouvelles versions de Minecraft arrivent dans la liste environ un jour après leur sortie. Le lanceur demande aussi au Microsoft Store sa dernière version toutes les quelques heures. Pour en avoir une tout de suite, interrogez à nouveau le Store ou collez le lien de téléchargement de la version.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Seuls les liens vers les serveurs de Microsoft sont acceptés. Votre compte doit toujours posséder Minecraft : le téléchargement demande la licence à Microsoft, comme pour toutes les versions.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Le Microsoft Store n'a pas répondu. Réessayez plus tard ou collez le lien de téléchargement.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Le Store ne peut être interrogé qu'une fois que vous avez joué avec votre compte Xbox connecté. Collez plutôt le lien de téléchargement.",
+  "The list already has the Store's newest versions: {builds}.": "La liste contient déjà les dernières versions du Store : {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — liens : {count}"
 }

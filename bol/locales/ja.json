@@ -406,5 +406,22 @@
   "Minecraft not owned on this account": "このアカウントは Minecraft を所有していません",
   "Close the game before you restore a backup.": "バックアップを復元する前にゲームを終了してください。",
   "Close the game before you copy your worlds.": "ワールドをコピーする前にゲームを終了してください。",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} は別のゲームです。Minecraft を所有していても含まれません。Minecraft をプレイするには、ゲーム一覧で Minecraft を選んでから「プレイ」をクリックしてください。"
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} は別のゲームです。Minecraft を所有していても含まれません。Minecraft をプレイするには、ゲーム一覧で Minecraft を選んでから「プレイ」をクリックしてください。",
+  "A Minecraft build that is not in the list yet": "まだ一覧にない Minecraft ビルド",
+  "A Minecraft build that is out but not in this list yet": "リリース済みだがまだこの一覧にない Minecraft ビルド",
+  "Add": "追加",
+  "Add a version": "バージョンを追加",
+  "Added by you": "自分で追加",
+  "Added from the Microsoft Store: {builds}.": "Microsoft Store から追加しました: {builds}。",
+  "Ask the Microsoft Store": "Microsoft Store に問い合わせる",
+  "Asking the Microsoft Store…": "Microsoft Store に問い合わせ中…",
+  "Checking the link with Microsoft's server…": "Microsoft のサーバーでリンクを確認中…",
+  "DOWNLOAD LINK": "ダウンロードリンク",
+  "From the Microsoft Store, not in the list yet": "Microsoft Store から取得、まだ一覧にありません",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "新しい Minecraft のバージョンは、リリースから約 1 日後に一覧に載ります。ランチャーも数時間ごとに Microsoft Store に最新バージョンを問い合わせます。今すぐ入手するには、もう一度 Store に問い合わせるか、そのバージョンのダウンロードリンクを貼り付けてください。",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Microsoft のサーバーへのリンクのみ使用できます。アカウントは引き続き Minecraft を所有している必要があります。すべてのバージョンと同様に、ダウンロード時に Microsoft にライセンスを要求します。",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store から応答がありませんでした。後でもう一度試すか、ダウンロードリンクを貼り付けてください。",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store への問い合わせは、Xbox アカウントにサインインした状態で一度プレイした後でのみ可能です。代わりにダウンロードリンクを貼り付けてください。",
+  "The list already has the Store's newest versions: {builds}.": "一覧には Store の最新バージョンがすでにあります: {builds}。",
+  "{name} {version} — {count} link(s)": "{name} {version} — リンク {count} 件"
 }

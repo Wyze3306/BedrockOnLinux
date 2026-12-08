@@ -406,5 +406,22 @@
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Lukk spillet før du gjenoppretter en sikkerhetskopi.",
   "Close the game before you copy your worlds.": "Lukk spillet før du kopierer verdenene dine.",
-  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} er et eget spill: å eie Minecraft inkluderer det ikke. For å spille Minecraft, velg Minecraft i listen over spill, og klikk deretter på SPILL."
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} er et eget spill: å eie Minecraft inkluderer det ikke. For å spille Minecraft, velg Minecraft i listen over spill, og klikk deretter på SPILL.",
+  "A Minecraft build that is not in the list yet": "Et Minecraft-bygg som ikke er i listen ennå",
+  "A Minecraft build that is out but not in this list yet": "Et Minecraft-bygg som er kommet ut, men som ikke er i denne listen ennå",
+  "Add": "Legg til",
+  "Add a version": "Legg til en versjon",
+  "Added by you": "Lagt til av deg",
+  "Added from the Microsoft Store: {builds}.": "Lagt til fra Microsoft Store: {builds}.",
+  "Ask the Microsoft Store": "Spør Microsoft Store",
+  "Asking the Microsoft Store…": "Spør Microsoft Store…",
+  "Checking the link with Microsoft's server…": "Sjekker lenken hos Microsofts server…",
+  "DOWNLOAD LINK": "NEDLASTINGSLENKE",
+  "From the Microsoft Store, not in the list yet": "Fra Microsoft Store, ikke i listen ennå",
+  "New Minecraft versions reach the list about a day after they come out. The launcher also asks the Microsoft Store for its newest version every few hours. To get one right now, ask the Store again or paste the version's download link.": "Nye Minecraft-versjoner kommer i listen omtrent én dag etter at de er utgitt. Oppstartsprogrammet spør også Microsoft Store om den nyeste versjonen med noen timers mellomrom. For å få en med en gang, spør Store igjen eller lim inn nedlastingslenken til versjonen.",
+  "Only links to Microsoft's servers are accepted. Your account still has to own Minecraft: the download asks Microsoft for the licence, as for every version.": "Bare lenker til Microsofts servere godtas. Kontoen din må fortsatt eie Minecraft: nedlastingen ber Microsoft om lisensen, som for alle versjoner.",
+  "The Microsoft Store did not answer. Try again later, or paste the download link.": "Microsoft Store svarte ikke. Prøv igjen senere, eller lim inn nedlastingslenken.",
+  "The Store can only be asked once you have played with your Xbox account signed in. Paste the download link instead.": "Store kan bare spørres etter at du har spilt med Xbox-kontoen pålogget. Lim inn nedlastingslenken i stedet.",
+  "The list already has the Store's newest versions: {builds}.": "Listen har allerede de nyeste versjonene fra Store: {builds}.",
+  "{name} {version} — {count} link(s)": "{name} {version} — lenker: {count}"
 }
