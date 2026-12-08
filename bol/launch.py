@@ -61,7 +61,7 @@ from .games import (build_version, edition_title, game_executable, is_bedrock,
                     uses_xbox_live)
 from .gamesetup import (GAME_LOG_TAG, LICENCE_REFUSED,
                         LICENCE_SERVICE_REFUSED, LICENCE_UNREACHABLE,
-                        STORE_SESSION_REFUSED, diagnose)
+                        STORE_SESSION_REFUSED, UWP_ENGINE_LINE, diagnose)
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
     arm_gpu_launch,
@@ -212,7 +212,7 @@ class XboxSigninFailure:
         return signed_out or self.category != "network"
 
 
-def _game_log_preamble(xbox_signin=None):
+def _game_log_preamble(xbox_signin=None, engine=None):
     """The launcher's lines at the top of minecraft.log.
 
     A player attaches minecraft.log, which holds only the game's own output:
@@ -222,6 +222,8 @@ def _game_log_preamble(xbox_signin=None):
     comes with its cause.
     """
     lines = [f"BedrockOnLinux {VERSION}"]
+    if engine:
+        lines.append(engine)
     if xbox_signin:
         lines.append("Xbox Live: " + xbox_signin)
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
@@ -1307,6 +1309,12 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
         lock_fds.share()
     prefix = uwp.prefix_dir()
     glog = open(LOGS / "minecraft.log", "w")
+    # Which launcher and which Wine, before the game's own output: what a
+    # report reads to leave proton.log, another launch's, aside (#423).
+    glog.write(_game_log_preamble(
+        engine=f"{UWP_ENGINE_LINE} {uwp.WINE_UWP_TAG}, {title} "
+               f"{mc_version_str(Path(gd)) or ''}".rstrip()))
+    glog.flush()
     rc = None
     gpu_marker_token = None
     game_returned = False

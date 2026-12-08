@@ -81,7 +81,14 @@ LOG_FILES = (
     ("slr-locales.log", "Container locales log", 8_000, True),
     ("virtual-desktop.log", "Virtual desktop log", 8_000, True),
     ("fullscreen-nudge.log", "Fullscreen helper log", 8_000, True),
+    # The UWP builds' (#387): what wine-uwp's own steps printed. A failed
+    # prefix or install said only its last lines in the error (#419, #422).
+    ("wine-uwp-prefix.log", "UWP prefix log", 16_000, True),
+    ("wine-uwp-install.log", "UWP install log", 16_000, True),
 )
+# wineuwp-install's progress, a line per block written: thousands of lines
+# that would push what it said out of the part of its log a report keeps.
+_PROGRESS_LINE = re.compile(r"^PROGRESS \d+ \d+$")
 _HEAD_LINES = 40
 
 # Launcher settings worth a line in a report. Anything not named here is not
@@ -796,7 +803,9 @@ def read_log(path, limit):
                 raw, skipped = head + b"\n" + handle.read(), True
     except OSError:
         return ""
-    lines = _collapse_repeats(raw.decode("utf-8", "replace").splitlines())
+    lines = _collapse_repeats(
+        [line for line in raw.decode("utf-8", "replace").splitlines()
+         if not _PROGRESS_LINE.match(line)])
     text = "\n".join(lines)
     if len(text) <= limit and not skipped:
         return text
@@ -844,8 +853,15 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
     if activity_log and str(activity_log).strip():
         report.add("activity", "Launcher activity (this session)",
                    _tail(str(activity_log), 48_000), kind="log")
+    from .gamesetup import last_launch_on_wine_uwp
+    on_wine_uwp = last_launch_on_wine_uwp(logs_dir / "minecraft.log")
     for name, title, limit, included in LOG_FILES:
         text = read_log(logs_dir / name, limit)
+        if name == "proton.log" and on_wine_uwp:
+            # The last launch was a UWP build's, on wine-uwp, which writes no
+            # proton.log: this one is an earlier launch's (#423, #424).
+            title = "Engine log (proton.log, from an earlier launch)"
+            included = False
         if text.strip():
             report.add("log:" + name, title, text, kind="log",
                        included=included)

@@ -66,7 +66,12 @@ from .util import _fetch_with_fallback, download, sha256_file
 
 SOURCE = "wine-uwp"
 FAMILY = "Microsoft.MinecraftUWP_8wekyb3d8bbwe"
+# The executable of the builds since 1.0. Not of all of them: Windows 10
+# Edition Beta 0.14.x starts Minecraft.Win10.DX11.exe (#419), so a build's own
+# is read from what wineuwp-install wrote for it (executable()).
 EXE = "Minecraft.Windows.exe"
+_UWP_EXE = re.compile(r"""^\s*(?:export\s+)?UWP_EXE=(['"]?)([^'"\n]*)\1\s*$""",
+                      re.M)
 
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.\d+)?")
 _UPDATE_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
@@ -572,6 +577,84 @@ def prefix_ready(prefix=None):
     return (Path(prefix or prefix_dir()) / ".wine-uwp-ready").is_file()
 
 
+def _resolve_symbols_module():
+    """wine-uwp's resolve_symbols.py, the pinned runtime's own copy, loaded
+    for what it knows (the DLLs, how a PDB is named, the symbol server), or
+    None when the runtime has none that this launcher can read."""
+    import importlib.util
+    path = _share() / "packaging" / "harvest" / "resolve_symbols.py"
+    if not path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "_bol_wine_uwp_resolve_symbols", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    if not all(hasattr(module, name)
+               for name in ("WANTED", "SYMSRV", "pe_info")):
+        return None
+    return module
+
+
+def symbol_cache():
+    """Where resolve_symbols.py keeps the PDBs it fetched: its own default,
+    since new-prefix.sh passes it no --cache."""
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".cache")
+    return Path(cache) / "wine-uwp" / "pdb"
+
+
+# A PDB is fetched whole by resolve_symbols.py, one read of up to two minutes
+# at a time and no second try: windows.ui.xaml's is 354 MB, and one read that
+# timed out on a slow link failed the whole prefix (#422). The launcher fetches
+# them first, into the cache the script reads, resuming each try where the
+# last one stopped; the script then finds them there and fetches nothing.
+_SYMBOL_ATTEMPTS = 10
+
+
+def prefetch_symbols(progress=None):
+    """The PDBs new-prefix.sh's symbol step needs, in its cache beforehand.
+
+    A failure leaves what was fetched (a ``.part`` file the next try resumes)
+    and says the symbol server could not be reached; the prefix is not
+    started, so its first minutes are not spent again for nothing.
+    """
+    module = _resolve_symbols_module()
+    system32 = windows_dir() / "Windows" / "System32"
+    if module is None or not system32.is_dir():
+        return
+    listing = {path.name.lower(): path for path in system32.iterdir()}
+    cache = symbol_cache()
+    for dll in module.WANTED:
+        found = listing.get(dll.lower())
+        if found is None:
+            continue
+        try:
+            rsds = module.pe_info(str(found))[3]
+        except Exception:
+            continue
+        if not rsds:
+            continue
+        name, signature = rsds
+        target = cache / f"{signature}-{name}"
+        if target.is_file():
+            continue
+        info(f"Fetching the debug symbols of {dll} from Microsoft's symbol "
+             "server …")
+        try:
+            download(f"{module.SYMSRV}/{name}/{signature}/{name}", target,
+                     f"Symbols for {dll}", progress,
+                     attempts=_SYMBOL_ATTEMPTS)
+        except BolError as exc:
+            raise UwpError(
+                f"The debug symbols of {dll}, which wine-uwp needs, could not "
+                "be fetched from Microsoft's symbol server; what was fetched "
+                "is kept, and the next try goes on from there. Check the "
+                f"network connection, then try again.\n{exc}") from exc
+
+
 def ensure_prefix(progress=None):
     """The profile's wine-uwp prefix, built from the Windows files by
     wine-uwp's new-prefix.sh the first time."""
@@ -584,6 +667,7 @@ def ensure_prefix(progress=None):
                        "Minecraft, then try again.")
     shutil.rmtree(prefix, ignore_errors=True)
     LOGS.mkdir(parents=True, exist_ok=True)
+    prefetch_symbols(progress)
     info("Building the Wine prefix for the UWP builds (a few minutes, once "
          "per profile) …")
     env = environment(prefix)
@@ -703,6 +787,25 @@ def install(edition, entry, dest, progress=None):
     return dest
 
 
+def executable(folder):
+    """The executable of the build in ``folder``, relative to it: the one
+    wineuwp-install wrote into its identity.env (UWP_EXE, what
+    wineuwp-launch starts), else the one its manifest declares, else
+    Minecraft.Windows.exe."""
+    folder = Path(folder)
+    try:
+        text = (folder / "identity.env").read_text(errors="ignore")
+    except OSError:
+        text = ""
+    match = _UWP_EXE.search(text)
+    named = match.group(2).strip().replace("\\", "/").lstrip("/") \
+        if match else ""
+    if not named or ".." in named.split("/"):
+        from .xodus import declared_executable
+        named = declared_executable(folder) or EXE
+    return named
+
+
 def _install_package(edition, package, version, dest, progress=None):
     """wineuwp-install ``package`` (a file it only reads), then move the
     build it makes into ``dest``, once it is seen to be Minecraft."""
@@ -718,7 +821,7 @@ def _install_package(edition, package, version, dest, progress=None):
              log=LOGS / "wine-uwp-install.log", timeout=40 * 60)
         identity = _manifest_identity(stage) or {}
         if identity.get("Name") != FAMILY.split("_")[0] \
-                or not (stage / EXE).is_file():
+                or not (stage / executable(stage)).is_file():
             raise UwpError(f"wineuwp-install did not install Minecraft "
                            f"{version}.")
         stage_text = (stage / "identity.env").read_text(errors="ignore")
@@ -993,7 +1096,7 @@ def link_d3d_runtime(game_dir, progress=None):
     if not missing:
         return
     try:
-        with open(game_dir / EXE, "rb") as handle:
+        with open(game_dir / executable(game_dir), "rb") as handle:
             if not re.search(rb"(?i)d3d11\.dll", handle.read()):
                 return
     except OSError:

@@ -471,6 +471,23 @@ _DIAG_RULES = [
 # own.
 GAME_LOG_TAG = "[BedrockOnLinux]"
 _GAME_LOG_TAG_LINES = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + r" .*$")
+# The launcher's line for a build it started on wine-uwp (a UWP build, #387).
+# proton.log is then another launch's, an earlier one through GDK-Proton:
+# #423 and #424 came with one, and it was read as the UWP build's.
+UWP_ENGINE_LINE = "Engine: wine-uwp"
+_UWP_ENGINE = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + " "
+                         + re.escape(UWP_ENGINE_LINE) + r"\b")
+
+
+def last_launch_on_wine_uwp(path=None):
+    """Whether minecraft.log is that of a build started on wine-uwp."""
+    path = Path(LOGS / "minecraft.log" if path is None else path)
+    try:
+        with path.open("rb") as stream:
+            head = stream.read(4096).decode("utf-8", "ignore")
+    except OSError:
+        return False
+    return bool(_UWP_ENGINE.search(head))
 
 
 def diagnose(quiet=False):
@@ -480,8 +497,12 @@ def diagnose(quiet=False):
     (bol.report) that carries them rather than shows them.
     """
     blobs = []
-    for p in (LOGS / "proton.log", LOGS / "minecraft.log",
-              LOGS / "winegdk-build.log"):
+    # A UWP build's launch writes minecraft.log alone: the engine logs are an
+    # earlier launch's, whose causes are not this one's.
+    logs = ((LOGS / "minecraft.log",) if last_launch_on_wine_uwp() else
+            (LOGS / "proton.log", LOGS / "minecraft.log",
+             LOGS / "winegdk-build.log"))
+    for p in logs:
         if p.exists():
             try:
                 # Initialisation proof is near the beginning of Proton's log,

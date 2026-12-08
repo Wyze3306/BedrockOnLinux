@@ -10,6 +10,7 @@ import os
 import shlex
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -388,10 +389,12 @@ def http_post_form(url, fields):
             raise
 
 
-# Retry and resume large downloads after transient network failures.
+# Retry and resume large downloads after transient network failures. A TLS
+# connection that drops mid-body raises ssl.SSLError from the read, outside
+# urlopen's URLError (#422).
 _RETRYABLE = (urllib.error.URLError, TimeoutError, socket.timeout,
               ConnectionError, http.client.IncompleteRead,
-              http.client.HTTPException)
+              http.client.HTTPException, ssl.SSLError)
 
 
 class AssetMissing(BolError):

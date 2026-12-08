@@ -197,3 +197,51 @@ class LauncherCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DownloadResumeTests(unittest.TestCase):
+    """A TLS connection that drops in the middle of a body raises
+    ssl.SSLError from the read, not URLError: it is a dropped connection
+    like any other, retried from where it stopped (#422)."""
+
+    def test_a_tls_read_that_fails_is_resumed_not_fatal(self):
+        import ssl
+        body = b"0123456789" * 100
+        ranges = []
+
+        class Response(io.BytesIO):
+            def __init__(self, data, status, headers):
+                super().__init__(data)
+                self.status = status
+                self.headers = headers
+                self.fail = status == 200
+
+            def read(self, size=-1):
+                if self.fail and self.tell() >= 400:
+                    raise ssl.SSLError("The read operation timed out")
+                return super().read(min(size, 100) if size > 0 else size)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def urlopen(req, timeout=None):
+            wanted = req.get_header("Range")
+            ranges.append(wanted)
+            if wanted:
+                start = int(wanted.split("=")[1].rstrip("-"))
+                return Response(body[start:], 206, {
+                    "Content-Range": f"bytes {start}-{len(body) - 1}/"
+                                     f"{len(body)}"})
+            return Response(body, 200, {"Content-Length": str(len(body))})
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(util.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(util.time, "sleep"), \
+                mock.patch.object(util, "warn"):
+            dest = Path(td) / "twinapi.appcore.pdb"
+            util.download("https://example.invalid/pdb", dest, attempts=3)
+            self.assertEqual(dest.read_bytes(), body)
+        self.assertEqual(ranges, [None, "bytes=400-"])
