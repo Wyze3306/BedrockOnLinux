@@ -87,7 +87,13 @@ def setup_or_join(edition, version, progress=None, busy=None,
     ``profile_problem`` says why this profile's own lock cannot be had (see
     :func:`bol.prefix.profile_session_problem`), None when it can.
     """
-    from .prefix import profile_session_problem, shared_assets_holder
+    from .prefix import (
+        end_orphaned_sessions,
+        profile_session_problem,
+        shared_assets_holder,
+        shared_holder_message,
+        shared_lock_path,
+    )
     name = (edition or {}).get("name") or "Minecraft"
     # This profile's own installation, update or game comes first: joining
     # it is impossible (the profile lock is its alone), and calling it
@@ -99,6 +105,14 @@ def setup_or_join(edition, version, progress=None, busy=None,
         f"start {name} {version or ''}".replace("  ", " ").strip())
     if problem:
         raise BolError(problem)
+    if busy is None:
+        # Another profile's session that only its game's leftovers still
+        # hold read as games running, and an installation was refused for
+        # them (#430). Ended here, as this profile's own is above.
+        try:
+            end_orphaned_sessions(shared_lock_path())
+        except Exception:  # noqa: BLE001 - the probe below still answers
+            pass
     holder = (busy or shared_assets_holder)()
     if holder is True:
         holder = "games"
@@ -119,6 +133,10 @@ def setup_or_join(edition, version, progress=None, busy=None,
                  "lets them go.")
         return use_game_dir(folder)
     if holder == "update":
+        if busy is None:
+            raise BolError(shared_holder_message(
+                f"install {name} {version or ''}".replace("  ", " ")
+                .strip()))
         raise BolError(
             f"{name} {version or ''} is not installed yet, and another "
             "profile is installing or updating the shared game files right "

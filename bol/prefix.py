@@ -178,10 +178,27 @@ _HELD_LOCK = threading.Lock()
 
 
 def held_here(path=None):
-    """Whether this process holds the profile lock at ``path``."""
+    """Whether this process holds the lock at ``path`` (this profile's
+    launch lock by default)."""
     path = Path(path) if path is not None else DATA / ".launch.lock"
     with _HELD_LOCK:
         return _HELD.get(path, 0) > 0
+
+
+@contextmanager
+def _counted(path):
+    with _HELD_LOCK:
+        _HELD[path] = _HELD.get(path, 0) + 1
+    try:
+        yield
+    finally:
+        with _HELD_LOCK:
+            _HELD[path] -= 1
+
+
+def shared_lock_path():
+    """The lock every profile takes on the shared game and engine files."""
+    return GAMES.resolve(strict=False).parent / ".shared-assets.lock"
 
 
 @contextmanager
@@ -211,13 +228,8 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise BolError(problem or busy_message(operation)) from exc
-        with _HELD_LOCK:
-            _HELD[path] = _HELD.get(path, 0) + 1
-        try:
+        with _counted(path):
             yield fd
-        finally:
-            with _HELD_LOCK:
-                _HELD[path] -= 1
     finally:
         # Closing releases the lock when this is the last reference. PLAY
         # passes the descriptor to UMU, so an unexpected launcher exit does
@@ -243,11 +255,19 @@ def shared_assets_lock(operation, exclusive):
         try:
             fcntl.flock(fd, mode | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise BolError(
-                f"Cannot {operation}: shared Minecraft files are in use by "
-                "another BedrockOnLinux profile or are being updated."
-            ) from exc
-        yield fd
+            try:
+                ended = end_orphaned_sessions(path)
+            except Exception:  # noqa: BLE001 - the refusal must still come
+                ended = False
+            try:
+                if not ended:
+                    raise BlockingIOError
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise BolError(shared_holder_message(operation, path)) \
+                    from exc
+        with _counted(path):
+            yield fd
     finally:
         # Do not issue LOCK_UN: an inherited descriptor held by the game
         # wrapper must keep this shared-assets lock alive if Python crashes.
@@ -267,8 +287,7 @@ def shared_assets_holder():
     :func:`launch_lock`, which settles any race with the real locks.
     """
     try:
-        path = GAMES.resolve(strict=False).parent / ".shared-assets.lock"
-        fd = os.open(path, os.O_RDWR)
+        fd = os.open(shared_lock_path(), os.O_RDWR)
     except OSError:
         return None
     try:
@@ -374,18 +393,29 @@ _NOT_A_GAME = frozenset({
 })
 
 
-def _process_image(pid, proc=Path("/proc")):
-    """Lower-case file name of a process's argv[0], Windows paths included."""
+def _process_path(pid, proc=Path("/proc")):
+    """A process's argv[0], lower-case, with Windows separators."""
     try:
         argv0 = (Path(proc) / str(pid) / "cmdline").read_bytes().split(
             b"\0", 1)[0]
     except OSError:
         return ""
-    name = argv0.decode("utf-8", "replace").replace("/", "\\")
-    return name.rsplit("\\", 1)[-1].strip().lower()
+    return argv0.decode("utf-8", "replace").replace("/", "\\").strip() \
+        .lower()
 
 
-def _game_images(pids, image=_process_image):
+def _process_image(pid, proc=Path("/proc")):
+    """Lower-case file name of a process's argv[0], Windows paths included."""
+    return _process_path(pid, proc).rsplit("\\", 1)[-1]
+
+
+# Wine starts the programs of its own Windows directory from there: they
+# are Wine's (or, in wine-uwp's prefix, the Windows files it borrows), never
+# a game, whatever they are called.
+_SYSTEM_DIR = "c:\\windows\\"
+
+
+def _game_images(pids, image=_process_image, path=_process_path):
     """The game programs among ``pids``, by the program each one is.
 
     By argv[0], never by the whole command line: the umu-run wrapper names
@@ -395,8 +425,11 @@ def _game_images(pids, image=_process_image):
     games = []
     for pid in pids:
         name = image(pid)
-        if name.endswith(".exe") and name not in _NOT_A_GAME:
-            games.append(name)
+        if not name.endswith(".exe") or name in _NOT_A_GAME:
+            continue
+        if path(pid).startswith(_SYSTEM_DIR):
+            continue
+        games.append(name)
     return games
 
 
@@ -407,53 +440,219 @@ def _session_prefixes():
     return prefixes
 
 
-def profile_lock_holder(path=None, holders=None, scan=None, image=None,
-                        mine=None):
-    """Who holds this profile's launch lock: (kind, pids, prefixes).
+def _environ_prefix(pid, proc=Path("/proc")):
+    """The WINEPREFIX a process was started with, or None."""
+    try:
+        environ = (Path(proc) / str(pid) / "environ").read_bytes()
+    except OSError:
+        return None
+    for entry in environ.split(b"\0"):
+        if entry.startswith(b"WINEPREFIX="):
+            value = os.fsdecode(entry[len(b"WINEPREFIX="):]).rstrip("/")
+            return Path(value) if value else None
+    return None
+
+
+def _managed_prefix(pfx):
+    """Whether ``pfx`` is a prefix a BedrockOnLinux profile runs games in:
+    this profile's, or another profile's <data>/compatdata/pfx or
+    <data>/wine-uwp-prefix beside that profile's own launch lock."""
+    pfx = Path(pfx)
+    if any(_same_path(pfx, mine) for mine in _session_prefixes()):
+        return True
+    if pfx.name == "pfx" and pfx.parent.name == "compatdata":
+        data = pfx.parent.parent
+    elif pfx.name == "wine-uwp-prefix":
+        data = pfx.parent
+    else:
+        return False
+    return (data / ".launch.lock").is_file()
+
+
+def _wrapper_like(pid, proc=Path("/proc")):
+    """Whether a process is the game's wrapper or part of its Wine session,
+    never a launcher: umu-run, Gamescope, the runtime's container, Wine
+    and its Windows programs. A launcher started where WINEPREFIX happens
+    to be exported must not read as a session to end."""
+    try:
+        argv = (Path(proc) / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return False
+    if any(mark in argv for mark in (b"umu-run", b"umu_run", b"gamescope",
+                                     b"pressure-vessel", b"proton")):
+        return True
+    image = _process_image(pid, proc)
+    return image.endswith(".exe") or image.startswith("wine")
+
+
+def lock_holder(path, mine=None, holders=None, scan=None, image=None,
+                prefix_of=None, wrapper=None):
+    """Who holds the lock file at ``path``: (kind, pids, prefixes).
 
     ``kind`` is one of
 
     - "self": this launcher, installing, repairing or playing;
-    - "launcher": another BedrockOnLinux process of this profile (a second
-      window, a shortcut's ``bol play``, a ``bol setup``);
+    - "launcher": another BedrockOnLinux process (a second window, a
+      shortcut's ``bol play``, a ``bol setup``, another profile's launcher);
     - "game": a game's wrapper whose launcher has gone, the game still up;
     - "leftover": that wrapper with the game gone. Proton's wrapper waits
       for every process in the prefix, and the WebView2 updater the game
       leaves behind never exits under Wine; the launcher closes it
       (bol.leftovers), but a launcher that crashed or was closed while the
-      game ran is not there to. The lock then stayed held until a reboot,
-      with nothing on screen (#412, #421, #428);
+      game ran is not there to. Both locks then stayed held until a reboot,
+      with nothing on screen (#412, #421, #428, #430, #432, #435);
     - "unknown": nothing could be seen holding it.
 
-    ``pids`` are the processes concerned; ``prefixes`` the Wine prefixes a
-    leftover session is in.
+    ``pids`` are the processes concerned; ``prefixes`` the Wine prefixes
+    the wrappers run in. A wrapper is told by the prefix it was started
+    with, which has to be one a BedrockOnLinux profile runs games in.
     """
-    path = Path(path) if path is not None else DATA / ".launch.lock"
+    path = Path(path)
     if (held_here(path) if mine is None else mine):
         return ("self", [os.getpid()], [])
     holders = lock_holders(path) if holders is None else list(holders)
     # This process has the file open to ask, which is no hold.
     holders = [pid for pid in holders if pid != os.getpid()]
+    if not holders:
+        return ("unknown", [], [])
     scan = scan or prefix_processes
     image = image or _process_image
-    in_prefix = {}
-    for pfx in _session_prefixes():
-        try:
-            for pid in scan(pfx):
-                in_prefix.setdefault(pid, pfx)
-        except Exception:
-            continue
-    games = _game_images(in_prefix, image)
-    others = [pid for pid in holders if pid not in in_prefix]
+    prefix_of = prefix_of or _environ_prefix
+    wrapper = wrapper or _wrapper_like
+    wrappers = {}
+    for pid in holders:
+        pfx = prefix_of(pid)
+        if pfx is not None and _managed_prefix(pfx) and wrapper(pid):
+            wrappers[pid] = pfx
+    others = [pid for pid in holders if pid not in wrappers]
     if others:
         return ("launcher", others, [])
-    wrappers = [pid for pid in holders if pid in in_prefix]
-    if not wrappers:
-        return ("unknown", [], [])
-    if games:
-        return ("game", wrappers, [])
-    prefixes = list(dict.fromkeys(in_prefix[pid] for pid in wrappers))
-    return ("leftover", wrappers, prefixes)
+    prefixes = list(dict.fromkeys(wrappers.values()))
+    in_prefixes = []
+    for pfx in prefixes:
+        try:
+            in_prefixes += scan(pfx)
+        except Exception:
+            # What cannot be looked at may be a game: never end it.
+            return ("game", list(wrappers), prefixes)
+    if _game_images(in_prefixes, image):
+        return ("game", list(wrappers), prefixes)
+    return ("leftover", list(wrappers), prefixes)
+
+
+def profile_lock_holder(path=None, **probes):
+    """Who holds this profile's launch lock (see :func:`lock_holder`)."""
+    path = Path(path) if path is not None else DATA / ".launch.lock"
+    return lock_holder(path, **probes)
+
+
+def end_leftover_session(prefixes, stop=None):
+    """Stop a session nothing is left of but what its game left in Wine,
+    as 'Force stop Minecraft' would. None once done, else why not."""
+    names = set()
+    for pfx in prefixes:
+        try:
+            names.update(_process_image(pid) for pid in
+                         prefix_processes(pfx))
+        except Exception:
+            continue
+    names = sorted(name for name in names if name.endswith(".exe")) \
+        or ["the game's wrapper"]
+    try:
+        for pfx in prefixes:
+            (stop or stop_prefix_procs)(pfx)
+    except BolError as exc:
+        return str(exc)
+    warn("Minecraft had closed, but what it left running in Wine "
+         f"({', '.join(names[:6])}) still held its session: the "
+         "launcher that started it stopped while it ran, and was not "
+         "there to close them. Stopped them, so this can go ahead.")
+    return None
+
+
+def _parent(pid, proc=Path("/proc")):
+    try:
+        line = (Path(proc) / str(pid) / "stat").read_text(errors="replace")
+        return int(line.rpartition(")")[2].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def end_orphaned_sessions(path, holders=None, scan=None, image=None,
+                          prefix_of=None, wrapper=None, parent=None,
+                          stop=None):
+    """End every session holding ``path`` that nothing is left of but
+    what its game left in Wine, whichever profile it was. True if any was.
+
+    The shared files' lock is held by every profile's session, so a
+    wrapper whose launcher crashed or was closed while the game ran kept
+    them held for every profile: an installation was refused as if games
+    were running (#430), and a launch joining them could be refused on
+    the profile's own lock (#432, #435). A wrapper is an orphan when no
+    launcher holding the lock is among its parents; a prefix with a game
+    program in it is never touched.
+    """
+    path = Path(path)
+    holders = lock_holders(path) if holders is None else list(holders)
+    holders = [pid for pid in holders if pid != os.getpid()]
+    scan = scan or prefix_processes
+    image = image or _process_image
+    prefix_of = prefix_of or _environ_prefix
+    wrapper = wrapper or _wrapper_like
+    parent = parent or _parent
+    wrappers = {}
+    for pid in holders:
+        pfx = prefix_of(pid)
+        if pfx is not None and _managed_prefix(pfx) and wrapper(pid):
+            wrappers[pid] = pfx
+    launchers = {pid for pid in holders if pid not in wrappers}
+    live = set()
+    for pid in wrappers:
+        seen, up = 0, parent(pid)
+        while up and up > 1 and seen < 32:
+            if up in launchers:
+                live.add(wrappers[pid])
+                break
+            up, seen = parent(up), seen + 1
+    ended = False
+    for pfx in dict.fromkeys(wrappers.values()):
+        if pfx in live:
+            continue
+        try:
+            if _game_images(scan(pfx), image):
+                continue
+        except Exception:
+            continue
+        if end_leftover_session([pfx], stop) is None:
+            ended = True
+    return ended
+
+
+def shared_holder_message(operation, path=None):
+    """Why the shared game files cannot be had, with who holds them."""
+    path = Path(path) if path is not None else shared_lock_path()
+    generic = (f"Cannot {operation}: shared Minecraft files are in use by "
+               "another BedrockOnLinux profile or are being updated.")
+    try:
+        kind, pids, _prefixes = lock_holder(path)
+    except Exception:  # noqa: BLE001 - say what is known
+        return generic
+    who = ", ".join(str(pid) for pid in pids)
+    if kind == "self":
+        return (f"Cannot {operation}: shared Minecraft files are in use by "
+                "a game, an installation or an update of this launcher. "
+                "Wait for it to finish, or close the game, then try again.")
+    if kind == "launcher":
+        return (f"Cannot {operation}: shared Minecraft files are in use by "
+                f"another BedrockOnLinux window or command (PID {who}), "
+                "which is installing, updating or playing Minecraft. Wait "
+                "for it to finish, or close it, then try again.")
+    if kind == "game":
+        return (f"Cannot {operation}: shared Minecraft files are in use by "
+                "a Minecraft still running from a launcher that has since "
+                "closed. Close the game, or use 'Force stop Minecraft', then "
+                "try again.")
+    return generic
 
 
 def _game_running_in_prefixes(scan=None, image=None):
@@ -481,27 +680,12 @@ def profile_session_problem(operation="start Minecraft", path=None,
         return None
     kind, pids, prefixes = (holder or profile_lock_holder)(path)
     if kind == "leftover":
-        names = set()
-        for pfx in prefixes:
-            try:
-                names.update(_process_image(pid) for pid in
-                             prefix_processes(pfx))
-            except Exception:
-                continue
-        names = sorted(name for name in names if name.endswith(".exe")) \
-            or ["the game's wrapper"]
-        try:
-            for pfx in prefixes:
-                (stop or stop_prefix_procs)(pfx)
-        except BolError as exc:
+        failed = end_leftover_session(prefixes, stop)
+        if failed:
             return (f"Cannot {operation}: Minecraft has closed, but what it "
                     "left running in Wine still holds its session and could "
-                    f"not be stopped ({exc}). Use 'Force stop Minecraft', "
+                    f"not be stopped ({failed}). Use 'Force stop Minecraft', "
                     "then try again.")
-        warn("Minecraft had closed, but what it left running in Wine "
-             f"({', '.join(names[:6])}) still held its session: the "
-             "launcher that started it stopped while it ran, and was not "
-             "there to close them. Stopped them, so this can go ahead.")
         return None
     game = (running or _game_running_in_prefixes)()
     if kind == "self":
@@ -579,6 +763,7 @@ def _joinable_shared_assets_lock(operation, wait=SHARED_FILES_WAIT_S):
         os.chmod(path, 0o600)
         deadline = clock() + max(0.0, wait)
         announced = False
+        looked = False
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -591,18 +776,25 @@ def _joinable_shared_assets_lock(operation, wait=SHARED_FILES_WAIT_S):
                 sole = False
                 break
             except BlockingIOError as exc:
+                if not looked:
+                    # A session whose launcher is gone is not "another
+                    # profile preparing the files", and is not waited for.
+                    looked = True
+                    try:
+                        if end_orphaned_sessions(path):
+                            continue
+                    except Exception:  # noqa: BLE001 - wait as before
+                        pass
                 if clock() >= deadline:
                     raise BolError(
-                        f"Cannot {operation}: shared Minecraft files are in "
-                        "use by another BedrockOnLinux profile or are being "
-                        "updated."
-                    ) from exc
+                        shared_holder_message(operation, path)) from exc
             if not announced:
                 announced = True
                 info("Another profile is preparing the shared game files; "
                      "waiting for it …")
             sleep(0.25)
-        yield fd, sole
+        with _counted(path):
+            yield fd, sole
     finally:
         # As in shared_assets_lock: never LOCK_UN, the wrapper may hold it.
         os.close(fd)
