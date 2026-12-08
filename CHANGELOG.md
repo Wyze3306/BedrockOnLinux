@@ -64,6 +64,12 @@
 
 ### Fixed
 
+- **The UWP builds take typed text, and keep their pointer after the Import
+  dialog (#417).** They now run on wine-uwp v2026.11.17 with the launcher's
+  own patches, built and attested by CI: chat, signs and every text box
+  receive what is typed, and the pointer no longer stays hidden once a
+  file dialog closes.
+
 - **Going to another game and back keeps the Minecraft build you chose
   (#434).** Picking Dungeons, Legends, Preview or any other game and then
   coming back selected the newest build of that game, even one never

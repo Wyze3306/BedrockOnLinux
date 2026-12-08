@@ -81,11 +81,11 @@ WINE_UWP_PREFIX = DATA / "wine-uwp-prefix"
 # then an asset of the launcher's file store, named after its own SHA-256.
 WINE_UWP_UPSTREAM_TAG = "v2026.11.17"
 WINE_UWP_SOURCE_COMMIT = "a55a17f354506a36e3f6d0d516def865e894c495"
-WINE_UWP_TAG = "v2026.11.17"
-WINE_UWP_URL = ("https://github.com/designgears/wine-uwp/releases/download/"
-                "v2026.11.17/wine-uwp-x86_64.tar.xz")
+WINE_UWP_TAG = "v2026.11.17-p6"
+WINE_UWP_URL = ("https://github.com/Wyze3306/BedrockOnLinux/releases/download/"
+                "files/wine-uwp-v2026.11.17-p6-229c030a02b9-x86_64.tar.xz")
 WINE_UWP_SHA256 = \
-    "f5db6bebff3c89f63a965b1374368c3ee9253a84aedea8840f777c409d964567"
+    "229c030a02b9a9b0a6f25b0626514cd87b22ffdfb71186f264f03e859af4449c"
 # Microsoft's Windows 11 Enterprise evaluation ISO, which wine-uwp's own setup
 # downloads: only the 2,700 files its manifest names are read out of it, by
 # HTTP ranges (bol.wim). The size is the image wine-uwp was tested with.
