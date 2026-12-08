@@ -1563,7 +1563,10 @@ def btn(text, cmd=None, kind="ghost", w=None, h=32, tip=None, parent=None) -> QP
     if cmd:
         b.clicked.connect(cmd)
     if w:
-        b.setFixedWidth(w)
+        # A floor, not a cap: a translated label longer than the English one
+        # widens the button instead of being cut off.
+        b.setMinimumWidth(w)
+        b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
     b.setFixedHeight(h)
     b.setCursor(Qt.PointingHandCursor)
     if tip:
