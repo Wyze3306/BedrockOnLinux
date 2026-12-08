@@ -22,6 +22,14 @@
 
 ### Fixed
 
+- **Going to another game and back keeps the Minecraft build you chose
+  (#434).** Picking Dungeons, Legends, Preview or any other game and then
+  coming back selected the newest build of that game, even one never
+  downloaded, so PLAY downloaded it. Each game now remembers its own build
+  (`edition_versions` in the settings) and comes back to it; a game with
+  nothing chosen yet still opens on its newest, and "Keep Minecraft up to
+  date" still moves Release and Preview to theirs.
+
 - **The UWP prefix no longer fails on one slow read from Microsoft's symbol
   server (#422).** Building the prefix for the UWP builds fetches the debug
   symbols of two Windows DLLs, one of them 354 MB, and wine-uwp's script

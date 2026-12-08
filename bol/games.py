@@ -511,6 +511,12 @@ def use_game_dir(folder):
     if len(parts) >= 2 and xodus.edition(parts[0]):
         s["mc_edition"] = parts[0]
         s["mc_version"] = parts[1]
+        # The launcher comes back to this build when this edition is picked
+        # again after another game (#434).
+        picks = s.get("edition_versions")
+        picks = dict(picks) if isinstance(picks, dict) else {}
+        picks[parts[0]] = parts[1]
+        s["edition_versions"] = picks
     else:
         # An imported copy still reports its build, for display and bug reports.
         version = mc_version_str(folder)

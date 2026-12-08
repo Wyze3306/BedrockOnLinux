@@ -3316,6 +3316,12 @@ class LaunchWorker(QThread):
 _VERSION_LIST_ERRORS = {}
 
 
+# Settings key: the build last chosen in each edition, by edition id (#434).
+# ``mc_version`` stays the one build PLAY starts; this only lets coming back
+# to an edition find its own choice again.
+_EDITION_VERSIONS_KEY = "edition_versions"
+
+
 def _version_edition_id(v):
     """The edition id of one picker entry, whatever shape it was given in."""
     edition = (v or {}).get("edition")
@@ -3711,6 +3717,13 @@ class MainWindow(QMainWindow):
             for key in ("show_betas", "ui_edition", "ui_is_beta", "mc_version"):
                 if key in self.settings:
                     on_disk[key] = self.settings[key]
+            # Merged, not replaced: a build played meanwhile is recorded on
+            # disk by the setup (games.activate) for its own edition.
+            picks = self.settings.get(_EDITION_VERSIONS_KEY)
+            if isinstance(picks, dict):
+                merged = dict(on_disk.get(_EDITION_VERSIONS_KEY) or {})
+                merged.update(picks)
+                on_disk[_EDITION_VERSIONS_KEY] = merged
             save_settings(on_disk)
         except Exception:
             pass
@@ -5233,8 +5246,14 @@ class MainWindow(QMainWindow):
                                       self.ui_state.get("versions") or [])
                    if self._edition_matches(v, eid)]
         if matches:
-            if self.ver_label.text() != matches[0]:
-                self.set_version(matches[0])
+            # The build chosen in this edition, not its newest: going to
+            # Dungeons and back used to land on the newest Minecraft, which
+            # PLAY then downloaded (#434).
+            wanted = self._edition_pick_label(
+                eid, self.ui_state.get("labels") or [],
+                self.ui_state.get("versions") or []) or matches[0]
+            if self.ver_label.text() != wanted:
+                self.set_version(wanted)
             else:
                 self._update_selected_chip()
         else:
@@ -5295,6 +5314,13 @@ class MainWindow(QMainWindow):
         if picked and self.settings.get("ui_edition") != edition_id:
             self.settings["ui_edition"] = edition_id
             changed = True
+        if picked:
+            picks = self.settings.get(_EDITION_VERSIONS_KEY)
+            picks = dict(picks) if isinstance(picks, dict) else {}
+            if picks.get(edition_id) != picked["tag"]:
+                picks[edition_id] = picked["tag"]
+                self.settings[_EDITION_VERSIONS_KEY] = picks
+                changed = True
         if changed:
             self._schedule_save_settings()
         suffix = ("  ·  BETA" if is_beta
@@ -5326,6 +5352,28 @@ class MainWindow(QMainWindow):
             return versions[idx]
         except ValueError:
             return None
+
+    def _edition_pick_label(self, edition_id, labels, versions):
+        """The label of the build last chosen in ``edition_id``, if listed.
+
+        ``mc_version`` holds one build for the whole launcher, so choosing
+        another game overwrote it; each edition's own choice is kept in
+        ``edition_versions`` (edition id -> build tag) and found again here
+        (#434). None when that edition has no choice on record, or when
+        "Keep Minecraft up to date" moves it to its newest anyway.
+        """
+        settings = self.settings
+        if keeps_up_to_date(edition_id, settings):
+            return None
+        picks = settings.get(_EDITION_VERSIONS_KEY)
+        tag = picks.get(edition_id) if isinstance(picks, dict) else None
+        if not tag:
+            return None
+        for label, version in zip(labels, versions):
+            if _version_edition_id(version) == edition_id \
+                    and version.get("tag") == tag:
+                return label
+        return None
 
     @staticmethod
     def _fetch_edition_versions(ed, ignore_cache=False):
@@ -5520,7 +5568,9 @@ class MainWindow(QMainWindow):
         if merge:
             if not ed_matches:
                 return      # see below: another title is no stand-in
-            self.ver_label.setText(ed_matches[0])
+            self.ver_label.setText(
+                self._edition_pick_label(cur_eid, labels, versions)
+                or ed_matches[0])
         else:
             saved = self._saved_version_index(versions)
             saved_eid = _version_edition_id(versions[saved])
@@ -5529,7 +5579,9 @@ class MainWindow(QMainWindow):
                 # The build last chosen, in the edition it was chosen in.
                 self.ver_label.setText(labels[saved])
             elif ed_matches:
-                self.ver_label.setText(ed_matches[0])
+                self.ver_label.setText(
+                    self._edition_pick_label(cur_eid, labels, versions)
+                    or ed_matches[0])
             else:
                 # No build of the edition the player chose is listed -- its
                 # list could not be read. Another title's build is no
