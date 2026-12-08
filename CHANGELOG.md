@@ -41,6 +41,17 @@
   session held, waiting on the WebView2 updater only the launcher closes,
   and every PLAY was refused until a reboot or 'Force stop Minecraft'. A
   game that is still running is never stopped.
+- **The shared game files are no longer held by another profile's
+  leftovers (#430, #432, #435).** Every profile's session holds them, so a
+  session whose launcher had gone kept them held for all profiles: an
+  installation was refused because "the games already running" used them.
+  Such a session is ended the same way, whichever profile it was, unless
+  its launcher is still running or a game is still up in it. A refusal on
+  the shared files, including one after the 90-second wait for another
+  profile to prepare them, names who holds them (#431). A UWP build
+  hands its session to wine-uwp's Wine itself, whose wineserver and services
+  keep it after the game has gone; they are ended likewise, and Wine's own
+  programs are never taken for a game.
 - **Cancel on the Installations page stops every download (#421).** It used
   to reach the Store download alone: the engine, wine-uwp, the Windows files
   read from Microsoft's ISO and Windows Update packages went on, holding the

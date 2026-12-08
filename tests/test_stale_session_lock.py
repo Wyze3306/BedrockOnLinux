@@ -8,6 +8,7 @@ the launcher has to find it on a player's machine.
 
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -42,9 +43,15 @@ class _Profile:
         tmp = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.data = tmp / "data"
         self.data.mkdir()
-        self.pfx = tmp / "compatdata"
-        self.pfx.mkdir()
+        # Where a profile's prefix is: <data>/compatdata/pfx.
+        self.pfx = self.data / "compatdata" / "pfx"
+        self.pfx.mkdir(parents=True)
         self.lock = self.data / ".launch.lock"
+        self.tmp = tmp
+        # Every profile's games, and the lock on them, in one place.
+        self.shared = tmp / "shared" / ".shared-assets.lock"
+        self.stack.enter_context(mock.patch.object(
+            prefix, "GAMES", tmp / "shared" / "games"))
         self.stack.enter_context(mock.patch.object(prefix, "DATA",
                                                    self.data))
         self.stack.enter_context(mock.patch.object(
@@ -61,13 +68,17 @@ class _Profile:
             proc.wait()
         self.stack.close()
 
-    def spawn(self, argv0, in_prefix=True, lock_fd=None, code=_WAIT):
+    def spawn(self, argv0, in_prefix=True, lock_fd=None, code=_WAIT,
+              wrapper=False):
         """A process whose program is ``argv0``, in this prefix or not,
         holding ``lock_fd`` the way the game wrapper inherits it."""
         env = dict(os.environ)
         env.pop("WINEPREFIX", None)
-        if in_prefix:
-            # What Proton gives Wine and the game: <compatdata>/pfx/.
+        if wrapper:
+            # umu-run is started with the prefix the launcher names.
+            env["WINEPREFIX"] = str(self.pfx)
+        elif in_prefix:
+            # Proton gives Wine and the game <prefix>/pfx/.
             env["WINEPREFIX"] = f"{self.pfx}/pfx/"
         options = {"env": env, "executable": sys.executable,
                    "stdin": subprocess.DEVNULL}
@@ -106,7 +117,7 @@ def _orphan_session(profile, game=False):
     gone with it."""
     fd = profile.open_lock()
     fcntl.flock(fd, fcntl.LOCK_EX)
-    wrapper = profile.spawn("umu-run", lock_fd=fd)
+    wrapper = profile.spawn("umu-run", lock_fd=fd, wrapper=True)
     updater = profile.spawn(
         r"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe")
     started = [wrapper, updater]
@@ -116,6 +127,213 @@ def _orphan_session(profile, game=False):
     os.close(fd)
     profile.wait_for_prefix(*started)
     return started
+
+
+def _other_profile(profile, name="two"):
+    """Another profile beside ``profile``: its data folder, with the launch
+    lock its launcher made, and the prefix its games run in."""
+    data = profile.tmp / "profiles" / name
+    pfx = data / "compatdata" / "pfx"
+    pfx.mkdir(parents=True)
+    (data / ".launch.lock").touch()
+    return pfx
+
+
+def _spawn_in(profile, pfx, argv0, lock_fd=None, wrapper=False):
+    env = dict(os.environ)
+    env["WINEPREFIX"] = str(pfx) if wrapper else f"{pfx}/pfx/"
+    options = {"env": env, "executable": sys.executable,
+               "stdin": subprocess.DEVNULL}
+    if lock_fd is not None:
+        options["pass_fds"] = (lock_fd,)
+    proc = subprocess.Popen([argv0, "-c", _WAIT], **options)
+    profile.procs.append(proc)
+    return proc
+
+
+def _wait_until(test, check):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.02)
+    test.fail("never happened")
+
+
+def _other_profiles_orphan(profile, mode=fcntl.LOCK_SH, game=False):
+    """Another profile's session whose launcher went while its game ran:
+    its wrapper holds the shared files (shared once the game started), and
+    waits on the WebView2 updater."""
+    pfx = _other_profile(profile)
+    profile.shared.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(profile.shared, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, mode)
+    started = [_spawn_in(profile, pfx, "umu-run", lock_fd=fd, wrapper=True),
+               _spawn_in(profile, pfx, "MicrosoftEdgeUpdate.exe")]
+    if game:
+        started.append(_spawn_in(profile, pfx, "Minecraft.Windows.exe"))
+    os.close(fd)
+    _wait_until(profile.test, lambda: set(p.pid for p in started) <= set(
+        prefix.prefix_processes(pfx)))
+    return started
+
+
+class OtherProfilesSessionTests(unittest.TestCase):
+    """The shared files' lock, held by another profile's orphan session."""
+
+    def test_430_an_install_is_no_longer_refused_for_games_not_running(self):
+        profile = _Profile(self)
+        wrapper, updater = _other_profiles_orphan(profile)
+        self.assertEqual(prefix.shared_assets_holder(), "games")
+        with mock.patch.object(gamesetup, "_game_root", return_value=None), \
+                mock.patch.object(prefix, "warn"), \
+                mock.patch.object(gamesetup, "do_setup") as setup:
+            gamesetup.setup_or_join(
+                {"id": "preview", "name": "Minecraft Preview for Windows"},
+                "1.27.0.20")
+        wrapper.wait(timeout=5)
+        updater.wait(timeout=5)
+        setup.assert_called_once()
+
+    def test_a_launch_does_not_wait_on_a_session_nobody_prepares(self):
+        profile = _Profile(self)
+        wrapper, _updater = _other_profiles_orphan(profile, fcntl.LOCK_EX)
+        with mock.patch.object(prefix, "warn"), \
+                mock.patch.object(prefix, "info") as said:
+            with prefix.launch_lock(join=True) as locks:
+                self.assertTrue(locks.sole)
+        said.assert_not_called()  # "Another profile is preparing …"
+        wrapper.wait(timeout=5)
+
+    def test_an_installation_ends_it_too(self):
+        profile = _Profile(self)
+        wrapper, _updater = _other_profiles_orphan(profile)
+        with mock.patch.object(prefix, "warn"):
+            with prefix.shared_assets_lock("install", exclusive=True):
+                pass
+        wrapper.wait(timeout=5)
+
+    def test_its_game_still_running_is_never_stopped(self):
+        profile = _Profile(self)
+        started = _other_profiles_orphan(profile, game=True)
+        with self.assertRaisesRegex(BolError, "still running from a "
+                                    "launcher that has since closed"):
+            with prefix.shared_assets_lock("install", exclusive=True):
+                pass
+        self.assertTrue(all(_alive(proc) for proc in started))
+
+    def test_a_session_its_launcher_still_runs_is_left_alone(self):
+        # Another profile playing, its game just closed: its own launcher
+        # is about to close the updater. Not an orphan.
+        profile = _Profile(self)
+        pfx = _other_profile(profile)
+        profile.shared.parent.mkdir(parents=True, exist_ok=True)
+        launcher = subprocess.Popen([sys.executable, "-c", (
+            "import fcntl, os, subprocess, sys, time\n"
+            f"fd = os.open({str(profile.shared)!r}, os.O_CREAT | os.O_RDWR)\n"
+            "fcntl.flock(fd, fcntl.LOCK_SH)\n"
+            "env = dict(os.environ, WINEPREFIX=sys.argv[1])\n"
+            "w = subprocess.Popen(['umu-run', '-c', 'import time; "
+            "time.sleep(60)'], executable=sys.executable, env=env, "
+            "pass_fds=(fd,))\n"
+            "print(w.pid, flush=True)\n"
+            "time.sleep(60)\n"), str(pfx)], stdout=subprocess.PIPE,
+            text=True)
+        profile.procs.append(launcher)
+        wrapper = int(launcher.stdout.readline())
+        self.addCleanup(launcher.stdout.close)
+        self.addCleanup(lambda: _kill(wrapper))
+        self.assertFalse(prefix.end_orphaned_sessions(profile.shared))
+        with self.assertRaisesRegex(BolError, f"PID .*{launcher.pid}"):
+            with prefix.shared_assets_lock("install", exclusive=True):
+                pass
+        self.assertTrue(os.path.exists(f"/proc/{wrapper}"))
+        self.assertTrue(_alive(launcher))
+
+    def test_a_launcher_with_wineprefix_exported_is_no_wrapper(self):
+        # Only a prefix a profile runs its games in makes a wrapper.
+        profile = _Profile(self)
+        self.assertFalse(prefix._managed_prefix(Path.home() / ".wine"))
+        self.assertTrue(prefix._managed_prefix(profile.pfx))
+        self.assertTrue(prefix._managed_prefix(_other_profile(profile)))
+
+
+class WineUwpSessionTests(unittest.TestCase):
+    """#435: a UWP build runs on wine-uwp, which is started with the launch
+    locks itself, so wineserver and every Wine service inherit them."""
+
+    def _uwp_profile(self):
+        profile = _Profile(self)
+        uwp = profile.data / "wine-uwp-prefix"
+        uwp.mkdir()
+        profile.stack.enter_context(
+            mock.patch.object(prefix, "WINE_UWP_PREFIX", uwp))
+        return profile, uwp
+
+    def _leftovers(self, profile, uwp, *argv0s):
+        fd = profile.open_lock()
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        started = []
+        for argv0 in argv0s:
+            env = dict(os.environ, WINEPREFIX=str(uwp))
+            proc = subprocess.Popen(
+                [argv0, "-c", _WAIT], executable=sys.executable, env=env,
+                stdin=subprocess.DEVNULL, pass_fds=(fd,))
+            profile.procs.append(proc)
+            started.append(proc)
+        os.close(fd)
+        _wait_until(self, lambda: {p.pid for p in started} <= set(
+            prefix.prefix_processes(uwp)))
+        return started
+
+    def test_what_wine_kept_after_the_game_is_ended(self):
+        profile, uwp = self._uwp_profile()
+        started = self._leftovers(
+            profile, uwp, "/usr/lib/wine/wineserver64",
+            r"C:\windows\system32\services.exe",
+            r"C:\windows\system32\dllhost.exe")
+        self.assertEqual(prefix.profile_lock_holder()[0], "leftover")
+        with mock.patch.object(prefix, "warn"):
+            with prefix.prefix_operation_lock("start Minecraft"):
+                pass
+        for proc in started:
+            proc.wait(timeout=5)
+
+    def test_a_uwp_game_still_up_is_left_alone(self):
+        profile, uwp = self._uwp_profile()
+        started = self._leftovers(
+            profile, uwp, "/usr/lib/wine/wineserver64",
+            r"C:\Program Files\WindowsApps\Microsoft.MinecraftUWP"
+            r"\Minecraft.Windows.exe")
+        with self.assertRaisesRegex(BolError, "still running"):
+            with prefix.prefix_operation_lock("start Minecraft"):
+                pass
+        self.assertTrue(all(_alive(proc) for proc in started))
+
+    @unittest.skipUnless(os.environ.get("BOL_TEST_REAL_WINE") == "1"
+                         and shutil.which("wine"),
+                         "set BOL_TEST_REAL_WINE=1 with Wine installed")
+    def test_real_wine_keeps_the_locks_it_was_handed(self):
+        profile, uwp = self._uwp_profile()
+        fd = profile.open_lock()
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        env = dict(os.environ, WINEPREFIX=str(uwp), WINEDEBUG="-all",
+                   WINEDLLOVERRIDES="mscoree,mshtml=")
+        env.pop("DISPLAY", None)
+        env.pop("WAYLAND_DISPLAY", None)
+        wine = subprocess.Popen(
+            ["wine", "cmd", "/c", "exit"], env=env, pass_fds=(fd,),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(fd)
+        self.assertEqual(wine.wait(timeout=240), 0)
+        # The game's process is gone; wineserver and its services are not.
+        holders = prefix.lock_holders(profile.lock)
+        self.assertTrue(holders)
+        self.assertTrue(any(prefix._process_image(pid).startswith(
+            "wineserver") for pid in holders))
+        with mock.patch.object(prefix, "warn"):
+            with prefix.prefix_operation_lock("start Minecraft"):
+                pass
 
 
 class LockHoldersTests(unittest.TestCase):
