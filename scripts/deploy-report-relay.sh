@@ -4,7 +4,7 @@
 #   scripts/deploy-report-relay.sh [--dry-run] user@host
 #   scripts/deploy-report-relay.sh [--dry-run] --local
 #
-# It copies two Python files and a systemd unit, creates the configuration
+# It copies three Python files and a systemd unit, creates the configuration
 # from the example when there is none, and restarts the service. It never
 # touches an existing relay.env, never handles the App's private key (that
 # is copied by hand, see docs/report-relay.md), creates no GitHub App and no
@@ -32,7 +32,8 @@ if [ -z "$target" ]; then
     exit 2
 fi
 
-for file in relay/report_relay.py bol/scrub.py relay/bol-report-relay.service \
+for file in relay/report_relay.py bol/scrub.py bol/reportsig.py \
+        relay/bol-report-relay.service \
         relay/relay.env.example; do
     if [ ! -f "$root/$file" ]; then
         echo "missing $file: run this from a checkout of the repository" >&2
@@ -44,7 +45,7 @@ done
 python3 -c 'import ast, sys
 for path in sys.argv[1:]:
     ast.parse(open(path, encoding="utf-8").read(), path)' \
-    "$root/relay/report_relay.py" "$root/bol/scrub.py"
+    "$root/relay/report_relay.py" "$root/bol/scrub.py" "$root/bol/reportsig.py"
 
 run() {
     if [ "$dry" -eq 1 ]; then
@@ -78,10 +79,12 @@ esac
 
 if [ "$target" = local ]; then
     run cp "$root/relay/report_relay.py" "$root/bol/scrub.py" \
+        "$root/bol/reportsig.py" \
         "$root/relay/bol-report-relay.service" \
         "$root/relay/relay.env.example" "$stage/"
 else
     run scp -q "$root/relay/report_relay.py" "$root/bol/scrub.py" \
+        "$root/bol/reportsig.py" \
         "$root/relay/bol-report-relay.service" \
         "$root/relay/relay.env.example" "$target:$stage/"
 fi
@@ -89,7 +92,7 @@ fi
 remote "set -eu
 sudo install -d -m 0755 /opt/bol-report-relay
 sudo install -d -m 0750 /etc/bol-report-relay
-sudo install -m 0644 $stage/report_relay.py $stage/scrub.py /opt/bol-report-relay/
+sudo install -m 0644 $stage/report_relay.py $stage/scrub.py $stage/reportsig.py /opt/bol-report-relay/
 sudo install -m 0644 $stage/bol-report-relay.service /etc/systemd/system/
 if ! sudo test -e /etc/bol-report-relay/relay.env; then
     sudo install -m 0640 $stage/relay.env.example /etc/bol-report-relay/relay.env

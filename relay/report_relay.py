@@ -13,6 +13,12 @@ all. So before anything is filed it
   HTML is only text,
 * and counts: per sender, and in total per day.
 
+A report that is exactly one already open -- the launcher's own automatic
+error, word for word once what differs between machines is set aside (see
+bol/reportsig.py) -- is not filed again: the answer points at the open issue
+instead, and the new reporter's system summary is added to it as one folded
+comment, a few times a day at most.
+
 It keeps nothing. No report is written to disk, no address is logged, and
 the rate limiter remembers a sender only as a salted hash, in memory, that a
 restart forgets.
@@ -37,6 +43,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -46,9 +53,11 @@ if (_HERE / "scrub.py").is_file():      # deployed: scrub.py sits beside us
     # the script's own folder off the import path.
     sys.path.insert(0, str(_HERE))
     from scrub import Scrubber
+    import reportsig
 else:                                   # run from the repository
     sys.path.insert(0, str(_HERE.parent))
     from bol.scrub import Scrubber
+    from bol import reportsig
 
 PROTOCOL = 1
 MAX_TITLE = 120
@@ -59,6 +68,11 @@ MAX_NAME = 80
 # GitHub refuses a body or a comment past 65536 characters.
 MAX_ISSUE_PART = 60_000
 MAX_COMMENTS = 8
+# How much of a duplicate's system summary goes into its comment.
+MAX_DUPLICATE_SUMMARY = 6000
+# What the relay writes first in every issue it files (compose): how an
+# issue filed before signatures existed is still recognised as one of ours.
+INTRO = "*Sent from the launcher's \"Report a problem\" window"
 _VERSION = re.compile(r"[0-9][0-9A-Za-z.+~-]{0,31}\Z")
 _NAME = re.compile(r"[^\w .()+-]")
 
@@ -106,6 +120,11 @@ class Config:
         self.trust_proxy = env.get("BOL_RELAY_TRUST_PROXY", "1") == "1"
         self.paused = env.get("BOL_RELAY_PAUSED", "") == "1"
         self.dry_run = env.get("BOL_RELAY_DRY_RUN", "") == "1"
+        # Duplicates: "0" files every report, as before signatures.
+        self.dedup = env.get("BOL_RELAY_DEDUP", "1") != "0"
+        self.dedup_cache = number("BOL_RELAY_DEDUP_CACHE_SECONDS", 300)
+        self.duplicate_comments = number(
+            "BOL_RELAY_DUPLICATE_COMMENTS_PER_ISSUE_DAY", 3)
 
     def problems(self):
         if self.dry_run:
@@ -238,8 +257,44 @@ def parse_report(raw):
             cleaned.append((scrubber.text(name, prose=True), text))
     if not (comment.strip() or summary.strip() or cleaned):
         raise Refused(400, "The report is empty.")
+    # Since 3.0.1 a launcher says whether the title and the comment are still
+    # exactly what it wrote itself (True) or the player's (False). Older ones
+    # say nothing (None): bol/reportsig.py then judges by the text alone.
+    auto = data.get("auto")
+    if auto is not None and not isinstance(auto, bool):
+        auto = False
     return {"launcher": launcher, "title": title.strip(), "comment": comment,
-            "summary": summary, "attachments": cleaned}
+            "summary": summary, "attachments": cleaned, "auto": auto}
+
+
+def signature_of(report):
+    """The report's duplicate signature, or None when it is never merged."""
+    if report.get("auto") is False:
+        return None
+    return reportsig.signature(report["launcher"], report["title"],
+                               report["comment"])
+
+
+_LEGACY_LAUNCHER = re.compile(r"\(BedrockOnLinux ([0-9][0-9A-Za-z.+~-]{0,31})\)")
+_LEGACY_COMMENT = re.compile(r"\n### What happened\n\n```text\n(.*?)\n```",
+                             re.DOTALL)
+
+
+def signature_in(title, body):
+    """The signature of an open issue: the one the relay hid at the top of
+    its body, or, for one it filed before it did that, the one its text
+    gives. None for an issue the relay did not file."""
+    body = str(body or "")
+    found = reportsig.found_in(body)
+    if found:
+        return found
+    if not body.startswith(INTRO):
+        return None
+    launcher = _LEGACY_LAUNCHER.search(body.split("\n", 1)[0])
+    comment = _LEGACY_COMMENT.search(body)
+    if not (launcher and comment):
+        return None
+    return reportsig.signature(launcher.group(1), title, comment.group(1))
 
 
 def _fenced(text):
@@ -251,11 +306,12 @@ def _details(name, text):
     return f"<details><summary>{name}</summary>\n\n{_fenced(text)}\n\n</details>"
 
 
-def compose(report):
+def compose(report, signature=None):
     """(issue body, [comments]): the report as Markdown within GitHub's
-    limits, the logs folded, the overflow in follow-up comments."""
+    limits, the logs folded, the overflow in follow-up comments. With a
+    signature, the body begins with it, hidden (reportsig.marker)."""
     body = [
-        f"*Sent from the launcher's \"Report a problem\" window "
+        f"{INTRO} "
         f"(BedrockOnLinux {report['launcher']}). Names, paths, addresses and "
         "tokens were removed before sending and again on arrival.*",
         "", "### What happened", "",
@@ -272,6 +328,9 @@ def compose(report):
                 f"{name} ({index + 1}/{len(chunks)})"
             parts.append(_details(label, chunk))
     pages = ["\n".join(body)]
+    if signature:
+        # First of all, where nothing a sender wrote can be.
+        pages[0] = reportsig.marker(signature) + "\n" + pages[0]
     for part in parts:
         if len(pages[-1]) + len(part) + 2 <= MAX_ISSUE_PART:
             pages[-1] += "\n\n" + part
@@ -281,6 +340,19 @@ def compose(report):
             pages[-1] += "\n\n*(more logs were sent than fit here)*"
             break
     return pages[0], pages[1:]
+
+
+def compose_duplicate(report):
+    """The one comment a duplicate adds to the open issue: who else sees it,
+    folded, without logs."""
+    summary = report["summary"].strip()
+    if len(summary) > MAX_DUPLICATE_SUMMARY:
+        summary = summary[:MAX_DUPLICATE_SUMMARY].rsplit("\n", 1)[0] \
+            + "\n[cut]"
+    return ("*The same error was reported again from the launcher "
+            f"(BedrockOnLinux {report['launcher']}); it was not filed as a "
+            "new issue.*\n\n"
+            + _details("System of this report", summary or "(none sent)"))
 
 
 # ====================================================================
@@ -320,7 +392,7 @@ class GitHub:
             raise Refused(503, "The relay cannot sign in to GitHub.") from exc
         return (signing_input + b"." + _b64url(signed)).decode()
 
-    def _call(self, method, path, token, payload=None):
+    def _call(self, method, path, token, payload=None, limit=1_000_000):
         request = urllib.request.Request(
             self.config.api + path, method=method,
             data=None if payload is None else json.dumps(payload).encode(),
@@ -330,7 +402,7 @@ class GitHub:
                      "Content-Type": "application/json",
                      "User-Agent": "bol-report-relay"})
         with urllib.request.urlopen(request, timeout=30) as response:
-            return json.loads(response.read(1_000_000).decode("utf-8"))
+            return json.loads(response.read(limit).decode("utf-8"))
 
     def installation_token(self):
         with self._lock:
@@ -363,7 +435,79 @@ class GitHub:
                            {"body": comment})
             except (OSError, ValueError, KeyError):
                 break                    # the issue exists; say so anyway
-        return number, f"https://github.com/{self.config.repo}/issues/{number}"
+        return number, self.issue_url(number)
+
+    def issue_url(self, number):
+        return f"https://github.com/{self.config.repo}/issues/{number}"
+
+    def open_reports(self, pages=6):
+        """[(number, title, body)] of the open issues under the relay's
+        first label, newest first."""
+        token = self.installation_token()
+        label = quote(self.config.labels[0]) if self.config.labels else ""
+        found = []
+        for page in range(1, pages + 1):
+            batch = self._call(
+                "GET", f"/repos/{self.config.repo}/issues?state=open"
+                       f"&labels={label}&sort=created&direction=desc"
+                       f"&per_page=50&page={page}", token,
+                # Up to fifty bodies of up to 64 kB each.
+                limit=8_000_000)
+            if not isinstance(batch, list):
+                break
+            for issue in batch:
+                if isinstance(issue, dict) and "pull_request" not in issue:
+                    found.append((int(issue["number"]),
+                                  str(issue.get("title") or ""),
+                                  str(issue.get("body") or "")))
+            if len(batch) < 50:
+                break
+        return found
+
+    def is_open(self, number):
+        issue = self._call("GET", f"/repos/{self.config.repo}/issues/{number}",
+                           self.installation_token(), limit=8_000_000)
+        return issue.get("state") == "open" and "pull_request" not in issue
+
+    def comment(self, number, body):
+        self._call("POST", f"/repos/{self.config.repo}/issues/{number}"
+                           "/comments", self.installation_token(),
+                   {"body": body})
+
+
+class OpenReports:
+    """Which open issue carries which signature, from GitHub's list of open
+    reports, read again every few minutes. An issue the relay has just filed
+    is added at once, so it is found before the list is read again."""
+
+    def __init__(self, github, ttl, clock=time.monotonic):
+        self.github = github
+        self.ttl = ttl
+        self.clock = clock
+        self._by_signature = {}
+        self._read_at = None
+
+    def _refresh(self):
+        table = {}
+        # Oldest first, so the issue a signature names is the first one
+        # filed: the one the rest are duplicates of.
+        for number, title, body in reversed(self.github.open_reports()):
+            sig = signature_in(title, body)
+            if sig and sig not in table:
+                table[sig] = number
+        self._by_signature = table
+        self._read_at = self.clock()
+
+    def find(self, signature):
+        if self._read_at is None or self.clock() - self._read_at > self.ttl:
+            self._refresh()
+        return self._by_signature.get(signature)
+
+    def add(self, signature, number):
+        self._by_signature.setdefault(signature, number)
+
+    def forget(self, signature):
+        self._by_signature.pop(signature, None)
 
 
 # ====================================================================
@@ -379,6 +523,11 @@ class Relay:
                                               flush=True))
         self._recent = {}               # digest of a report -> (time, answer)
         self._lock = threading.Lock()
+        self.open_reports = OpenReports(self.github, self.config.dedup_cache)
+        # One candidate at a time: two copies of one error sent together
+        # must not both miss the other and become two issues.
+        self._dedup_lock = threading.Lock()
+        self._duplicate_comments = {}   # issue number -> deque of times
 
     def _duplicate(self, digest):
         now = time.monotonic()
@@ -390,20 +539,76 @@ class Relay:
             return hit[1] if hit else None
 
     def handle(self, address, raw):
-        """One report in, {"url", "number"} out; Refused otherwise."""
+        """One report in, {"url", "number"} out -- with "duplicate": true
+        when it is one already open, which nothing was filed for; Refused
+        otherwise."""
         if self.config.paused:
             raise Refused(503, "Report sending is paused. Use the browser "
                                "instead.")
         self.limiter.attempt(address)
         report = parse_report(raw)
         digest = hashlib.sha256(json.dumps(
-            [report["title"], report["comment"], report["summary"]]
-        ).encode()).hexdigest()
+            [report["launcher"], report["title"], report["comment"],
+             report["summary"]]).encode()).hexdigest()
         previous = self._duplicate(digest)
         if previous:
             return previous
+        signature = signature_of(report) \
+            if self.config.dedup and not self.config.dry_run else None
+        if signature is None:
+            return self._file(address, raw, report, digest, None)
+        with self._dedup_lock:
+            existing = self._existing(signature)
+            if existing is None:
+                return self._file(address, raw, report, digest, signature)
+            answer = {"url": self.github.issue_url(existing),
+                      "number": existing, "duplicate": True}
+            self._add_duplicate(address, report, existing)
+        with self._lock:
+            self._recent[digest] = (time.monotonic(), answer)
+        self.log(f"duplicate of #{existing} launcher={report['launcher']}")
+        return answer
+
+    def _existing(self, signature):
+        """The open issue `signature` names, or None -- also whenever GitHub
+        cannot say: a report is never lost to a failed lookup."""
+        try:
+            number = self.open_reports.find(signature)
+            if number is None:
+                return None
+            if self.github.is_open(number):
+                return number
+            self.open_reports.forget(signature)
+        except (Refused, OSError, ValueError, KeyError, TypeError) as exc:
+            self.log(f"duplicate lookup failed: {type(exc).__name__}")
+        return None
+
+    def _add_duplicate(self, address, report, number):
+        """One folded comment with this reporter's system, so a pattern
+        (one distribution, one GPU) shows. A few per issue a day, and
+        counted against the sender like a report: past either, nothing is
+        written, and the player is told the same."""
+        now = time.monotonic()
+        with self._lock:
+            stamps = self._duplicate_comments.setdefault(number, deque())
+            while stamps and now - stamps[0] > 86400:
+                stamps.popleft()
+            if len(stamps) >= self.config.duplicate_comments:
+                return
+        try:
+            self.limiter.accept(address)
+        except Refused:
+            return
+        with self._lock:
+            stamps.append(now)
+        try:
+            self.github.comment(number, compose_duplicate(report))
+        except (OSError, ValueError, KeyError) as exc:
+            self.log(f"duplicate comment failed: {type(exc).__name__}")
+
+    def _file(self, address, raw, report, digest, signature):
         self.limiter.accept(address)
-        body, comments = compose(report)
+        body, comments = compose(report, signature)
         if self.config.dry_run:
             answer = {"url": f"https://github.com/{self.config.repo}/issues/0",
                       "number": 0}
@@ -421,6 +626,8 @@ class Relay:
                 raise Refused(502, "GitHub could not be reached. Try again, "
                                    "or use the browser instead.") from exc
             answer = {"url": url, "number": number}
+            if signature:
+                self.open_reports.add(signature, number)
         with self._lock:
             self._recent[digest] = (time.monotonic(), answer)
         self.log(f"filed #{answer['number']} launcher={report['launcher']} "

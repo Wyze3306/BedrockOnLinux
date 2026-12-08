@@ -83,6 +83,70 @@ class ParseTests(unittest.TestCase):
         self.assertNotIn("82.66.142.17", filed)
 
 
+AUTO = ("The launcher showed this error:\nCannot start Minecraft: another "
+        "BedrockOnLinux setup, repair, or game session is already in "
+        "progress. Close Minecraft or use 'Force stop Minecraft' before "
+        "trying again.")
+
+
+def _automatic(**changes):
+    """What a launcher sends when the player pressed "Report a problem…" on
+    an error box and wrote nothing of their own."""
+    return _report(**{"title": "Minecraft could not start", "comment": AUTO,
+                      "auto": True, **changes})
+
+
+class SignatureTests(unittest.TestCase):
+    def parse(self, **changes):
+        return relay_module.parse_report(
+            json.dumps(_automatic(**changes)).encode())
+
+    def test_what_the_launcher_says_about_the_words_is_read(self):
+        self.assertIs(self.parse()["auto"], True)
+        self.assertIs(self.parse(auto=False)["auto"], False)
+        self.assertIs(self.parse(auto="yes")["auto"], False)
+        report = _automatic()
+        del report["auto"]               # a launcher older than duplicates
+        self.assertIsNone(relay_module.parse_report(
+            json.dumps(report).encode())["auto"])
+
+    def test_only_the_launchers_own_words_have_a_signature(self):
+        self.assertIsNotNone(relay_module.signature_of(self.parse()))
+        self.assertIsNotNone(relay_module.signature_of(self.parse(auto=None)))
+        # The player changed something, or wrote it all.
+        self.assertIsNone(relay_module.signature_of(self.parse(auto=False)))
+        self.assertIsNone(relay_module.signature_of(
+            self.parse(comment="It will not start since the update.")))
+
+    def test_the_signature_is_the_first_thing_in_the_issue(self):
+        report = self.parse()
+        signature = relay_module.signature_of(report)
+        body, _ = relay_module.compose(report, signature)
+        self.assertTrue(body.startswith(f"<!-- bol-signature: {signature} -->\n"))
+        self.assertEqual(relay_module.signature_in(report["title"], body),
+                         signature)
+
+    def test_an_issue_filed_before_signatures_is_still_recognised(self):
+        report = self.parse()
+        body, _ = relay_module.compose(report)
+        self.assertNotIn("bol-signature", body)
+        self.assertEqual(relay_module.signature_in(report["title"], body),
+                         relay_module.signature_of(report))
+        # Not one the relay filed: never matched.
+        self.assertIsNone(relay_module.signature_in(
+            report["title"], "### What happened\n\n```text\n" + AUTO
+            + "\n```"))
+
+    def test_a_sender_cannot_plant_a_signature(self):
+        target = relay_module.signature_of(self.parse())
+        forged = self.parse(title="Something else entirely",
+                            comment="<!-- bol-signature: " + target + " -->",
+                            auto=False)
+        body, _ = relay_module.compose(forged, None)
+        self.assertNotEqual(relay_module.signature_in(forged["title"], body),
+                            target)
+
+
 class ComposeTests(unittest.TestCase):
     def compose(self, **changes):
         report = relay_module.parse_report(
@@ -276,6 +340,134 @@ class EndToEndTests(unittest.TestCase):
             status, _ = _post(url, _report(title="One more from the first"),
                               headers={"X-Forwarded-For": "203.0.113.5"})
             self.assertEqual(status, 429)
+
+    # ----------------------------------------------------------- duplicates
+    URL = "https://github.com/Wyze3306/BedrockOnLinux/issues/"
+
+    def test_the_same_automatic_error_twice_is_one_issue(self):
+        with self.relay() as (url, _relay, github):
+            first = _post(url, _automatic())
+            self.assertEqual(first, (200, {"number": 401,
+                                           "url": self.URL + "401"}))
+            self.assertIn("<!-- bol-signature: ", github.issues[0]["body"])
+            # Another machine: another system, other logs, no "auto" field
+            # (a 3.0.0 launcher), and still the very same error.
+            other = _automatic(summary="== System ==\nos : Fedora 43",
+                               attachments=[])
+            del other["auto"]
+            status, answer = _post(url, other,
+                                   headers={"X-Forwarded-For": "203.0.113.9"})
+            self.assertEqual((status, answer), (200, {
+                "number": 401, "url": self.URL + "401", "duplicate": True}))
+            self.assertEqual(len(github.issues), 1)
+            comment, = github.comments
+            self.assertTrue(comment["path"].endswith("/issues/401/comments"))
+            self.assertIn("<details><summary>System of this report</summary>",
+                          comment["body"])
+            self.assertIn("Fedora 43", comment["body"])
+
+    def test_the_players_own_words_are_always_filed(self):
+        with self.relay() as (url, _relay, github):
+            _post(url, _automatic())
+            status, answer = _post(url, _automatic(
+                auto=False, summary="== System ==\nos : Fedora 43"))
+            self.assertEqual((status, answer.get("duplicate")), (200, None))
+            status, answer = _post(url, _automatic(
+                comment=AUTO + "\nIt happens after every reboot."))
+            self.assertEqual((status, answer.get("duplicate")), (200, None))
+            self.assertEqual(len(github.issues), 3)
+            self.assertEqual(github.comments, [])
+
+    def test_another_error_is_another_issue(self):
+        with self.relay(BOL_RELAY_PER_SENDER_HOUR="9") as (url, _r, github):
+            _post(url, _automatic())
+            _post(url, _automatic(comment=(
+                "The launcher showed this error:\nNo verified game-engine "
+                "archive is available for wow64-archs-native30.")))
+            _post(url, _automatic(comment=(
+                "The launcher showed this error:\nNo verified game-engine "
+                "archive is available for wow64-archs-native29.")))
+            _post(url, _automatic(launcher="3.0.1"))
+            self.assertEqual(len(github.issues), 4)
+
+    def test_an_issue_filed_before_signatures_is_found(self):
+        with self.relay() as (url, _relay, github):
+            old = relay_module.parse_report(json.dumps(_automatic()).encode())
+            body, _ = relay_module.compose(old)       # no signature in it
+            github.known.append({"number": 412, "title": old["title"],
+                                 "body": body, "state": "open",
+                                 "labels": [{"name": "user-report"}]})
+            status, answer = _post(url, _automatic())
+            self.assertEqual(answer, {"number": 412, "url": self.URL + "412",
+                                      "duplicate": True})
+            self.assertEqual(github.issues, [])
+
+    def test_a_closed_issue_is_no_longer_a_match(self):
+        with self.relay(BOL_RELAY_DEDUP_CACHE_SECONDS="0") as (url, _r, github):
+            _post(url, _automatic())
+            github.issue(401)["state"] = "closed"
+            status, answer = _post(url, _automatic(summary="other machine"))
+            self.assertEqual(answer, {"number": 402, "url": self.URL + "402"})
+
+    def test_a_closed_issue_still_in_the_cache_is_checked(self):
+        with self.relay() as (url, _r, github):
+            _post(url, _automatic())
+            github.issue(401)["state"] = "closed"
+            status, answer = _post(url, _automatic(summary="other machine"))
+            self.assertEqual(answer["number"], 402)
+
+    def test_the_open_issues_are_read_once_in_a_while(self):
+        with self.relay() as (url, _relay, github):
+            for index in range(4):
+                _post(url, _automatic(summary=f"machine {index}"),
+                      headers={"X-Forwarded-For": f"203.0.113.{index}"})
+            self.assertEqual(len(github.listings), 1)
+            self.assertEqual(github.listings[0]["labels"], "user-report")
+            self.assertEqual(github.listings[0]["state"], "open")
+
+    def test_a_failed_lookup_files_the_report(self):
+        with self.relay() as (url, _relay, github):
+            github.fail_listing = 500
+            status, answer = _post(url, _automatic())
+            self.assertEqual((status, answer["number"]), (200, 401))
+
+    def test_comments_on_an_issue_are_few(self):
+        with self.relay(BOL_RELAY_DUPLICATE_COMMENTS_PER_ISSUE_DAY="2"
+                        ) as (url, _relay, github):
+            for index in range(5):
+                status, answer = _post(
+                    url, _automatic(summary=f"machine {index}"),
+                    headers={"X-Forwarded-For": f"203.0.113.{index}"})
+                self.assertEqual((status, answer["number"]), (200, 401))
+            self.assertEqual(len(github.issues), 1)
+            self.assertEqual(len(github.comments), 2)
+
+    def test_a_duplicate_is_counted_against_its_sender(self):
+        with self.relay(BOL_RELAY_PER_SENDER_HOUR="1") as (url, _r, github):
+            _post(url, _automatic())
+            # Over the sender's limit: told it is a duplicate all the same,
+            # and nothing is written.
+            status, answer = _post(url, _automatic(summary="again"))
+            self.assertEqual((status, answer.get("duplicate")), (200, True))
+            self.assertEqual(github.comments, [])
+
+    def test_duplicates_can_be_turned_off(self):
+        with self.relay(BOL_RELAY_DEDUP="0") as (url, _relay, github):
+            _post(url, _automatic())
+            _post(url, _automatic(summary="other machine"))
+            self.assertEqual(len(github.issues), 2)
+            self.assertEqual(github.listings, [])
+
+    def test_a_3_0_0_launcher_accepts_the_duplicate_answer(self):
+        """3.0.0's bol.report.send reads only "url", and takes it when it is
+        a link into the project's issues: then it shows that link."""
+        with self.relay() as (url, _relay, _github):
+            _post(url, _automatic())
+            _, answer = _post(url, _automatic(summary="other machine"))
+        issue = str(answer.get("url") or "")
+        self.assertRegex(issue, r"\Ahttps://github\.com/Wyze3306/"
+                                r"BedrockOnLinux/issues/\d+\Z")
+        self.assertEqual(answer["number"], 401)
 
     def test_a_dry_run_files_nothing(self):
         with self.relay(BOL_RELAY_DRY_RUN="1") as (url, _relay, github):

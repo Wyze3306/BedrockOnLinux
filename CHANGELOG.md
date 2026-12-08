@@ -20,6 +20,20 @@
   has mods installed. Dungeons, Dungeons II, Legends, Education and the UWP
   builds are left as they are. Off by default.
 
+- **A problem already reported is not filed again.** Pressing "Report a
+  problem…" on an error the launcher showed, and sending it as the launcher
+  wrote it, used to file a new issue each time: #412, #421, #428, #432 and
+  #435 are one error. The report relay now recognises an open issue for
+  exactly the same error (same launcher version, same error once paths,
+  versions, counts and edition names are set aside; a different engine rev,
+  HTTP status, exit status or traceback is a different error), files
+  nothing, adds the reporter's system summary to that issue as one folded
+  comment, a few a day at most, and the window says **Already reported**
+  with a button to open the issue. A report with any words of the player's
+  own is always filed. Needs the relay redeployed with `bol/reportsig.py`
+  beside it (docs/report-relay.md, "Duplicates"); a 3.0.0 launcher is then
+  pointed at the open issue too.
+
 ### Fixed
 
 - **PLAY during an installation no longer says other games are running

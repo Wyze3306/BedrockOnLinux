@@ -91,6 +91,19 @@ class ReportCommandTests(unittest.TestCase):
         self.assertEqual(self.browsed, [])
         self.assertIn("Sent to reports.example", text)
 
+    def test_a_problem_already_reported_is_said_so(self):
+        relay = "https://reports.example/v1/report"
+        filed = report.Filed(ISSUE)
+        filed.duplicate = True
+        with mock.patch.dict("os.environ", {report.RELAY_ENV: relay}), \
+                mock.patch.object(report, "send", return_value=filed):
+            self.run_command(title="It crashes", yes=True)
+        said = " ".join(str(call.args[0]) for call in cli.ok.call_args_list)
+        self.assertIn("already been reported", said)
+        self.assertIn(ISSUE, said)
+        self.assertNotIn("Report filed", said)
+        self.assertEqual(self.browsed, [])
+
     def test_a_relay_failure_falls_back_to_the_browser(self):
         relay = "https://reports.example/v1/report"
         with mock.patch.dict("os.environ", {report.RELAY_ENV: relay}), \

@@ -654,7 +654,12 @@ def _cmd_report(a, ask=input, out=print):
             return
     if relay:
         try:
-            ok("Report filed: " + problem.send(report, relay))
+            filed = problem.send(report, relay)
+            if getattr(filed, "duplicate", False):
+                ok("This problem has already been reported, so no new "
+                   "issue was filed. Follow it here: " + filed)
+            else:
+                ok("Report filed: " + filed)
             return
         except problem.ReportError as exc:
             warn(f"{exc} Falling back to the browser.")

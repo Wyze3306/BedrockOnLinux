@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import threading
+import urllib.parse
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,7 +36,10 @@ def _serve(handler):
 
 
 class FakeGitHub:
-    """The three calls the relay makes, and a record of each."""
+    """The calls the relay makes, and a record of each.
+
+    `known` holds the repository's issues (dicts with number, title, body,
+    state, labels); what the relay files joins them, as on GitHub."""
 
     def __init__(self, public_key=None):
         self.public_key = public_key
@@ -43,6 +47,9 @@ class FakeGitHub:
         self.issues = []
         self.comments = []
         self.fail_issues = None          # an HTTP status to answer with
+        self.fail_listing = None         # the same, for the list of issues
+        self.known = []
+        self.listings = []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -75,11 +82,44 @@ class FakeGitHub:
                     if fake.fail_issues:
                         return self._json(fake.fail_issues, {"message": "no"})
                     fake.issues.append({"path": self.path, **body})
-                    return self._json(201, {"number": 400 + len(fake.issues)})
+                    number = 400 + len(fake.issues)
+                    fake.known.append({
+                        "number": number, "title": body.get("title", ""),
+                        "body": body.get("body", ""), "state": "open",
+                        "labels": [{"name": name} for name
+                                   in body.get("labels", [])]})
+                    return self._json(201, {"number": number})
+                return self._json(404, {})
+
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer ghs_installation":
+                    return self._json(401, {"message": "bad token"})
+                url = urllib.parse.urlsplit(self.path)
+                query = dict(urllib.parse.parse_qsl(url.query))
+                head, _, tail = url.path.rpartition("/issues")
+                if not head.startswith("/repos/"):
+                    return self._json(404, {})
+                if tail == "":
+                    fake.listings.append(query)
+                    if fake.fail_listing:
+                        return self._json(fake.fail_listing, {"message": "no"})
+                    found = [issue for issue in reversed(fake.known)
+                             if issue["state"] == query.get("state", "open")
+                             and (not query.get("labels") or query["labels"] in
+                                  [label["name"] for label in issue["labels"]])]
+                    size = int(query.get("per_page", 30))
+                    page = int(query.get("page", 1))
+                    return self._json(200, found[(page - 1) * size:page * size])
+                for issue in fake.known:
+                    if tail == "/%d" % issue["number"]:
+                        return self._json(200, issue)
                 return self._json(404, {})
 
         self.server, self.thread = _serve(Handler)
         self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
+
+    def issue(self, number):
+        return next(i for i in self.known if i["number"] == number)
 
     def jwt_is_valid(self, token):
         """Checked the way GitHub would: RS256 against the App's public key."""
