@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} liberi pe această unitate",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Închide jocul înainte de a restaura o copie de rezervă.",
-  "Close the game before you copy your worlds.": "Închide jocul înainte de a copia lumile."
+  "Close the game before you copy your worlds.": "Închide jocul înainte de a copia lumile.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} este un joc separat: deținerea Minecraft nu îl include. Pentru a juca Minecraft, alege Minecraft din lista de jocuri, apoi apasă JOACĂ."
 }

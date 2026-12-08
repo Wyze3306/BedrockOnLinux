@@ -405,5 +405,6 @@
   "{size} free on this drive": "ว่าง {size} บนไดรฟ์นี้",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "ปิดเกมก่อนกู้คืนข้อมูลสำรอง",
-  "Close the game before you copy your worlds.": "ปิดเกมก่อนคัดลอกโลกของคุณ"
+  "Close the game before you copy your worlds.": "ปิดเกมก่อนคัดลอกโลกของคุณ",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} เป็นเกมแยกต่างหาก: การเป็นเจ้าของ Minecraft ไม่รวมเกมนี้ หากต้องการเล่น Minecraft ให้เลือก Minecraft ในรายการเกม แล้วคลิก เล่น"
 }

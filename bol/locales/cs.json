@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} volno na této jednotce",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Před obnovením zálohy zavřete hru.",
-  "Close the game before you copy your worlds.": "Před kopírováním světů zavřete hru."
+  "Close the game before you copy your worlds.": "Před kopírováním světů zavřete hru.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} je samostatná hra: vlastnictví Minecraftu ji nezahrnuje. Chcete-li hrát Minecraft, vyberte Minecraft v seznamu her a klikněte na HRÁT."
 }

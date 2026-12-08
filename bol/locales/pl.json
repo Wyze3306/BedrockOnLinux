@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} wolnego miejsca na tym dysku",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Zamknij grę przed przywróceniem kopii zapasowej.",
-  "Close the game before you copy your worlds.": "Zamknij grę przed skopiowaniem światów."
+  "Close the game before you copy your worlds.": "Zamknij grę przed skopiowaniem światów.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} to osobna gra: posiadanie Minecrafta jej nie obejmuje. Aby zagrać w Minecrafta, wybierz Minecrafta z listy gier, a następnie kliknij GRAJ."
 }

@@ -405,5 +405,6 @@
   "{size} free on this drive": "Bu sürücüde {size} boş",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Bir yedeği geri yüklemeden önce oyunu kapat.",
-  "Close the game before you copy your worlds.": "Dünyalarını kopyalamadan önce oyunu kapat."
+  "Close the game before you copy your worlds.": "Dünyalarını kopyalamadan önce oyunu kapat.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} ayrı bir oyundur: Minecraft'a sahip olmak bu oyunu kapsamaz. Minecraft oynamak için oyun listesinden Minecraft'ı seçin, ardından OYNA'ya tıklayın."
 }

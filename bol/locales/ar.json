@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} متاحة على هذا القرص",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "أغلق اللعبة قبل استعادة نسخة احتياطية.",
-  "Close the game before you copy your worlds.": "أغلق اللعبة قبل نسخ عوالمك."
+  "Close the game before you copy your worlds.": "أغلق اللعبة قبل نسخ عوالمك.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} لعبة مستقلة: امتلاك Minecraft لا يشملها. للعب Minecraft، اختر Minecraft في قائمة الألعاب، ثم انقر على «العب»."
 }

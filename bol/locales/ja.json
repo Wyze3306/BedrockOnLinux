@@ -405,5 +405,6 @@
   "Legends": "Legends",
   "Minecraft not owned on this account": "このアカウントは Minecraft を所有していません",
   "Close the game before you restore a backup.": "バックアップを復元する前にゲームを終了してください。",
-  "Close the game before you copy your worlds.": "ワールドをコピーする前にゲームを終了してください。"
+  "Close the game before you copy your worlds.": "ワールドをコピーする前にゲームを終了してください。",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} は別のゲームです。Minecraft を所有していても含まれません。Minecraft をプレイするには、ゲーム一覧で Minecraft を選んでから「プレイ」をクリックしてください。"
 }

@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} ledig på dette drev",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Luk spillet, før du gendanner en sikkerhedskopi.",
-  "Close the game before you copy your worlds.": "Luk spillet, før du kopierer dine verdener."
+  "Close the game before you copy your worlds.": "Luk spillet, før du kopierer dine verdener.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} er et selvstændigt spil: at eje Minecraft omfatter det ikke. Vil du spille Minecraft, så vælg Minecraft på listen over spil, og klik derefter på SPIL."
 }

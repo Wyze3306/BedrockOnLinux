@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} vapaana tällä asemalla",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Sulje peli ennen kuin palautat varmuuskopion.",
-  "Close the game before you copy your worlds.": "Sulje peli ennen kuin kopioit maailmasi."
+  "Close the game before you copy your worlds.": "Sulje peli ennen kuin kopioit maailmasi.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game} on erillinen peli: Minecraftin omistaminen ei sisällä sitä. Pelataksesi Minecraftia valitse pelien luettelosta Minecraft ja napsauta sitten PELAA."
 }

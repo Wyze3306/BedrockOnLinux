@@ -405,5 +405,6 @@
   "{size} free on this drive": "이 드라이브에 {size} 남음",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "백업을 복원하기 전에 게임을 닫으세요.",
-  "Close the game before you copy your worlds.": "세계를 복사하기 전에 게임을 닫으세요."
+  "Close the game before you copy your worlds.": "세계를 복사하기 전에 게임을 닫으세요.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "{game}은(는) 별도의 게임입니다. Minecraft를 소유해도 포함되지 않습니다. Minecraft를 플레이하려면 게임 목록에서 Minecraft를 선택한 다음 플레이를 클릭하세요."
 }

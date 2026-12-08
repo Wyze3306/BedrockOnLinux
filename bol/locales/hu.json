@@ -405,5 +405,6 @@
   "{size} free on this drive": "{size} szabad ezen a meghajtón",
   "≤ 1.21.51": "≤ 1.21.51",
   "Close the game before you restore a backup.": "Biztonsági mentés visszaállítása előtt zárd be a játékot.",
-  "Close the game before you copy your worlds.": "A világaid másolása előtt zárd be a játékot."
+  "Close the game before you copy your worlds.": "A világaid másolása előtt zárd be a játékot.",
+  "{game} is a game of its own: owning Minecraft does not include it. To play Minecraft, choose Minecraft in the list of games, then click PLAY.": "A(z) {game} önálló játék: a Minecraft birtoklása nem tartalmazza. A Minecraft játszásához válaszd ki a Minecraftot a játékok listájában, majd kattints a JÁTÉK gombra."
 }
