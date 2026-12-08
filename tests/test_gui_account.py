@@ -412,6 +412,19 @@ class NotOwnedIsPerGameTests(unittest.TestCase):
             window.select_edition("dungeons")
             self.assertTrue(window._store_not_owned)
 
+    def test_another_title_says_minecraft_does_not_include_it(self):
+        """#429: a Minecraft owner whose PLAY had landed on Dungeons read
+        the refusal as one of their Minecraft."""
+        from bol import xodus
+        with headless_window() as window:
+            for edition_id, told in (("dungeons", True), ("legends", True),
+                                     ("release", False)):
+                window.select_edition(edition_id)
+                _icon, _title, message = self._refuse(
+                    window, xodus.edition(edition_id))
+                self.assertEqual("owning Minecraft does not include it"
+                                 in message, told, edition_id)
+
     def test_a_new_account_forgets_every_refusal(self):
         with headless_window() as window:
             window.select_edition("dungeons")

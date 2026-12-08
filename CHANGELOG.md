@@ -62,6 +62,29 @@
   of those failures read as an engine without WineGDK XUser: the launcher
   told the player to reinstall the engine they already had. It now says that
   the engine refused the game's config, and that reinstalling does not help.
+- **The game engine installs on Ubuntu 22.04, Linux Mint 21 and their
+  relatives again (#426).** Their Python 3.10.12 carries a bug in the
+  safety check of archive extraction (CPython gh-107845, fixed in 3.10.13)
+  that reads a relative link from the top of the archive instead of from
+  its own folder, so the engine's correct `msado15.dll` links looked like
+  they pointed out of it and every download was refused. The launcher now
+  uses a corrected copy of that check on the Pythons that have the bug. The
+  message that followed no longer says "Connect to the network and retry"
+  whatever happened: it says whether the download failed, the disk is
+  full, the file was not the one expected, or the archive could not be
+  unpacked; and an archive refused after its checksum matched is kept, not
+  downloaded again (420 MB) at every PLAY.
+
+- **PLAY no longer installs Minecraft Dungeons when Minecraft's list of
+  builds cannot be read (#429).** Dungeons, Dungeons II and Legends are
+  listed without the network, Minecraft's builds are not: with that list out
+  of reach (raw.githubusercontent.com blocked or resetting), the background
+  load of the other titles selected Dungeons, and PLAY asked a Minecraft
+  owner for "an account that owns" it. The selection now stays on the game
+  chosen, and PLAY says the list could not be read and why. The "not owned"
+  window of Dungeons, Dungeons II and Legends also says that owning
+  Minecraft does not include them, for a player who already landed there.
+
 - **PLAY during an installation no longer says other games are running
   (#412).** A build downloading from the Installations page holds this
   profile's files until it is done, and a PLAY in the meantime answered that
