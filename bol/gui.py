@@ -2192,6 +2192,10 @@ def pick_paths(parent, title, name_filter, on_chosen, multiple=True,
     return dialog
 
 
+# The controller hints under the window: a pad button, then what it does.
+NAV_LEGEND = (("LB/RB", "Tabs"), ("A", "Select"), ("B", "Back"),
+              ("Start", "Play"))
+
 # Where ForceCloseOreUI and other client DLLs keep their settings (#399).
 DLL_SETTINGS_TIP = (
     "Open the folder client DLLs keep their settings in, made if needed: "
@@ -3350,6 +3354,8 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.settings = load_settings()
         i18n.init_language(self.settings, save_fn=save_settings)
+        QApplication.setLayoutDirection(
+            Qt.RightToLeft if i18n.is_rtl() else Qt.LeftToRight)
         init_edition = (
             str(self.settings.get("ui_edition") or "").strip().lower()
             or ("preview" if self.settings.get("ui_is_beta", False) else "release")
@@ -7517,15 +7523,15 @@ class MainWindow(QMainWindow):
         saves.BACKUPS.mkdir(parents=True, exist_ok=True)
         self._open_folder(saves.BACKUPS)
 
-    def _saved_data_blocked(self, action) -> bool:
+    def _saved_data_blocked(self, message) -> bool:
         if self.ui_state.get("launch_active") or _mc_running():
-            self.warn_box(tr("Minecraft is running"),
-                          tr("Close the game before you {action}.").format(action=action))
+            self.warn_box(tr("Minecraft is running"), message)
             return True
         return False
 
     def _restore_backup(self, backup):
-        if self._saved_data_blocked("restore a backup"):
+        if self._saved_data_blocked(
+                tr("Close the game before you restore a backup.")):
             return
         edition = saves.EDITION_NAMES.get(backup.get("edition"), "Minecraft")
         box = self._box(
@@ -7546,7 +7552,8 @@ class MainWindow(QMainWindow):
             title="Restore backup")
 
     def _copy_to_preview(self):
-        if self._saved_data_blocked("copy your worlds"):
+        if self._saved_data_blocked(
+                tr("Close the game before you copy your worlds.")):
             return
         if not self.question_box(
                 "Copy your worlds to Preview?",
@@ -9550,8 +9557,7 @@ class MainWindow(QMainWindow):
             legend.setText("&nbsp;&nbsp;&nbsp;".join(
                 f'<b style="color:{accent};">{key}</b> '
                 f'<span style="color:{fg};">{tr(what)}</span>'
-                for key, what in (("LB/RB", "Tabs"), ("A", "Select"),
-                                  ("B", "Back"), ("Start", "Play"))
+                for key, what in NAV_LEGEND
             ))
             legend.show()
         else:

@@ -31,6 +31,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # The tests about the choice itself clear it.
 os.environ.setdefault("BOL_NETWORK_UPDATES", "off")
 
+# The GUI tests read the English texts back. On a machine whose locale has a
+# catalog (French, German...) the launcher would pick it on its first start,
+# so the suite pins English; the language tests pass their own environment.
+os.environ["BOL_LANG"] = "en"
+
 # Every path the launcher uses (settings, prefix, logs, the Xbox and Store
 # sign-in homes, xodus-cli itself) is derived from its data folder when
 # bol.config is first imported, so the whole suite gets a throwaway one

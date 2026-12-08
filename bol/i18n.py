@@ -1,11 +1,8 @@
 """bol.i18n — Lightweight, extensible localization for BedrockOnLinux.
 
-Supported languages:
-- ``en``    — English (source language & fallback)
-- ``zh_CN`` — 简体中文
-- ``zh_TW`` — 繁體中文
-- ``ru``    — Русский
-- ``ja``    — 日本語
+Supported languages: see ``LANGUAGES``. English is the source language and
+the fallback; every other language has a ``locales/<code>.json`` catalog that
+maps each English text handed to ``tr()`` to its translation.
 
 On first startup (when ``gui_language`` is not yet saved in ``settings.json``),
 the launcher inspects the system locale (``LC_ALL``, ``LC_MESSAGES``,
@@ -25,11 +22,45 @@ from typing import Mapping, Optional
 
 LANGUAGES: tuple[tuple[str, str], ...] = (
     ("en", "English"),
+    ("ar", "العربية"),
+    ("cs", "Čeština"),
+    ("da", "Dansk"),
+    ("de", "Deutsch"),
+    ("el", "Ελληνικά"),
+    ("es", "Español"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("hu", "Magyar"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("nb", "Norsk bokmål"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("pt_BR", "Português (Brasil)"),
+    ("pt_PT", "Português (Portugal)"),
+    ("ro", "Română"),
+    ("ru", "Русский"),
+    ("sv", "Svenska"),
+    ("th", "ไทย"),
+    ("tr", "Türkçe"),
+    ("uk", "Українська"),
+    ("vi", "Tiếng Việt"),
     ("zh_CN", "简体中文"),
     ("zh_TW", "繁體中文"),
-    ("ru", "Русский"),
-    ("ja", "日本語"),
 )
+
+# Languages written right to left: the whole window is mirrored for them.
+RTL_LANGUAGES: frozenset[str] = frozenset({"ar"})
+
+# Locale primary tags that name one of our languages under another code.
+_ALIASES: dict[str, str] = {
+    "jp": "ja",
+    "in": "id",  # the pre-1989 ISO 639 code, still seen in some locales
+    "no": "nb",
+    "nn": "nb",  # Nynorsk readers get the closest written standard
+}
 
 LANGUAGE_CODES: frozenset[str] = frozenset(code for code, _ in LANGUAGES)
 LANGUAGE_NAMES: dict[str, str] = dict(LANGUAGES)
@@ -43,7 +74,7 @@ _CATALOGS: dict[str, dict[str, str]] = {}
 
 def normalize_language_tag(tag: Optional[str]) -> Optional[str]:
     """Map a POSIX/BCP-47 locale tag (e.g. ``zh_CN.UTF-8``, ``zh-Hant-HK``,
-    ``ru_RU``, ``ja_JP``) to one of our supported language codes, or None."""
+    ``pt_BR``, ``fr_CA``) to one of our supported language codes, or None."""
     raw = str(tag or "").strip()
     if not raw:
         return None
@@ -63,12 +94,14 @@ def normalize_language_tag(tag: Optional[str]) -> Optional[str]:
         if rest & {"tw", "hk", "mo", "hant"}:
             return "zh_TW"
         return "zh_CN"
-    if primary == "ru":
-        return "ru"
-    if primary in ("ja", "jp"):
-        return "ja"
-    if primary == "en":
-        return "en"
+    if primary == "pt":
+        # European and African Portuguese follow Portugal's spelling.
+        if rest & {"pt", "ao", "mz", "cv", "gw", "st", "tl"}:
+            return "pt_PT"
+        return "pt_BR"
+    primary = _ALIASES.get(primary, primary)
+    if primary in LANGUAGE_CODES:
+        return primary
     return None
 
 
@@ -126,6 +159,11 @@ def _load_catalog(code: str) -> dict[str, str]:
             data = {}
     _CATALOGS[code] = data
     return data
+
+
+def is_rtl(code: Optional[str] = None) -> bool:
+    """True when ``code`` (default: the active language) reads right to left."""
+    return (code or _CURRENT_LANG) in RTL_LANGUAGES
 
 
 def get_language() -> str:
