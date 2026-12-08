@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 3.0.1 — 2026-12-08
+
+Fixes for the first reports on 3.0.0. PLAY no longer refuses to start
+because of a session, download or install that is not running, and the
+engine installs on Ubuntu 22.04 and Linux Mint 21. A new Minecraft build is
+listed as soon as the Microsoft Store serves it, without waiting a day for
+the version list, and a build can be added by its download link. The
+launcher speaks 24 more languages. The engine (native31) starts Minecraft
+Dungeons from the Store, and the UWP builds run on the launcher's own
+wine-uwp build, where typing and the pointer work. "Report a problem" says
+when a problem was already reported instead of filing it again.
+
 ### Added
 
 - **24 more launcher languages.** Settings › Language now also offers

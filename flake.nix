@@ -24,7 +24,7 @@
     {
       packages.x86_64-linux.default = pkgs.stdenv.mkDerivation {
         pname = "bedrock-on-linux";
-        version = "3.0.0";
+        version = "3.0.1";
 
         src = ./.;
 

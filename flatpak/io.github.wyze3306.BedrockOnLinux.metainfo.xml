@@ -77,6 +77,21 @@
   </supports>
 
   <releases>
+    <release version="3.0.1" date="2026-12-08">
+      <description>
+        <p>Fixes for the first reports on 3.0.0.</p>
+        <ul>
+          <li>PLAY no longer refuses to start over a session that is not
+              running</li>
+          <li>the engine installs on Ubuntu 22.04 and Linux Mint 21</li>
+          <li>a new Minecraft build is listed as soon as the Microsoft Store
+              serves it</li>
+          <li>24 more launcher languages</li>
+          <li>Minecraft Dungeons from the Store starts</li>
+          <li>typing and the pointer work in the UWP builds</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.0" date="2026-12-05">
       <description>
         <p>The next major version.</p>
