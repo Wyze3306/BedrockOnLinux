@@ -1466,7 +1466,8 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
     on transport rather than being rejected, so a missing access token is
     reported as an unreachable service instead of a refused sign-in.
     """
-    import base64, uuid as _uuid
+    import base64
+    import uuid as _uuid
     _clear_xbl_preauth_diagnostic()
     cache = DATA / "winegdk-preauth"
     cache.mkdir(parents=True, exist_ok=True)
