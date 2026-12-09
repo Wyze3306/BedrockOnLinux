@@ -360,7 +360,8 @@ class DungeonsTwoTests(unittest.TestCase):
                 xodus.install(DUNGEONS2["product"], dest, exe=None,
                               title=DUNGEONS2["name"])
         self.assertEqual(run.call_args[0][0][1:],
-                         ["streaming", "9P5786PJB9RP", str(dest)])
+                         ["streaming", "9P5786PJB9RP", str(dest),
+                          "-p", str(xodus._STREAMING_PARALLEL)])
 
     def test_a_refusal_names_dungeons_ii(self):
         with self.assertRaisesRegex(xodus.NotOwned,
@@ -440,7 +441,8 @@ class NotOwnedMessageTests(unittest.TestCase):
                                        title="Minecraft Dungeons")
         self.assertEqual(result, dest)
         self.assertEqual(run.call_args[0][0][1:],
-                         ["streaming", "9P8MK4NC0LJB", str(dest)])
+                         ["streaming", "9P8MK4NC0LJB", str(dest),
+                          "-p", str(xodus._STREAMING_PARALLEL)])
 
     def test_a_refused_download_names_the_title(self):
         with tempfile.TemporaryDirectory() as tmp:
