@@ -738,13 +738,24 @@ class InstallationsPage(QWidget):
             return
         self._start_install_build(ver, label)
 
+    def _set_install_progress_phase(self, phase: str):
+        bar = self.install_progress
+        if bar.property("phase") != phase:
+            bar.setProperty("phase", phase)
+            style = bar.style()
+            if style is not None:
+                style.unpolish(bar)
+                style.polish(bar)
+
     def _start_install_build(self, ver: dict, label: str):
         from .gui import Worker  # noqa: PLC0415
+        from .xodus import download_stage  # noqa: PLC0415
 
         self._installing = True
         cancel = self._install_cancel = threading.Event()
         self.new_install_btn.setEnabled(False)
-        self.install_status.setText(f"Downloading & installing {label}…")
+        self._set_install_progress_phase("")
+        self.install_status.setText(tr("Preparing {label}…").format(label=label))
         self.install_progress.setRange(0, 0)
         self.install_bar.show()
 
@@ -753,26 +764,54 @@ class InstallationsPage(QWidget):
             return label
 
         def on_progress(got, total):
+            stage = download_stage()
+            installing = stage == "installing"
+            self._set_install_progress_phase(
+                "installing" if installing else "downloading")
             if total > 0:
+                got = min(max(int(got), 0), int(total))
+                pct = int(got * 100 // total)
                 self.install_progress.setRange(0, 1000)
-                self.install_progress.setValue(int(got * 1000 / total))
+                self.install_progress.setValue(int(got * 1000 // total))
+                if installing:
+                    self.install_status.setText(
+                        tr("Installing {label}…  {pct}%").format(
+                            label=label, pct=pct))
+                else:
+                    self.install_status.setText(
+                        tr("Downloading {label}…  {pct}%").format(
+                            label=label, pct=pct))
             else:
                 self.install_progress.setRange(0, 0)
+                if installing:
+                    self.install_status.setText(
+                        tr("Installing {label}…").format(label=label))
+                elif stage == "downloading":
+                    self.install_status.setText(
+                        tr("Downloading {label}…").format(label=label))
+                else:
+                    self.install_status.setText(
+                        tr("Preparing {label}…").format(label=label))
 
         def on_done(installed_label):
             self._installing = False
             self.new_install_btn.setEnabled(True)
+            self._set_install_progress_phase("")
             self.install_bar.hide()
             self.win.set_version(installed_label)
             self.win.refresh_builds()
-            self.win.set_status(f"Installed {installed_label} — ready to play.", self.win.theme.green)
+            self.win.set_status(
+                tr("Installed {label} — ready to play.").format(
+                    label=installed_label),
+                self.win.theme.green)
 
         def on_fail(message):
             self._installing = False
             self.new_install_btn.setEnabled(True)
+            self._set_install_progress_phase("")
             self.install_bar.hide()
             if "cancelled" in message.lower():
-                self.win.set_status("Installation cancelled.")
+                self.win.set_status(tr("Installation cancelled."))
                 return
             if "sign in" in message.lower() or "microsoft store" in message.lower():
                 if self.win._offer_store_account_link(message):
@@ -780,7 +819,10 @@ class InstallationsPage(QWidget):
                         then=lambda: self._start_install_build(ver, label)
                     )
                     return
-            OreMessageBox.warning(self.win, f"Could not install {label}", message[:2000])
+            OreMessageBox.warning(
+                self.win,
+                tr("Could not install {label}").format(label=label),
+                message[:2000])
 
         worker = Worker(work)
         worker.progress.connect(on_progress)
@@ -789,13 +831,14 @@ class InstallationsPage(QWidget):
         if not self.win._start_worker("install-build", worker):
             self._installing = False
             self.new_install_btn.setEnabled(True)
+            self._set_install_progress_phase("")
             self.install_bar.hide()
 
     def _cancel_install(self):
         from .xodus import cancel_download  # noqa: PLC0415
         self._install_cancel.set()
         cancel_download()
-        self.install_status.setText("Cancelling download…")
+        self.install_status.setText(tr("Cancelling…"))
 
     def opened(self):
         """Refresh installed builds and world backups when the tab opens."""

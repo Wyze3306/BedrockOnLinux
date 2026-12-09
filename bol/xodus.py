@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import hostarch, webview
+from . import fastdl, hostarch, proxy, webview
 from .archive import safe_extract_tar
 from .config import (
     APP,
@@ -1021,6 +1021,7 @@ def _env(binary=None, base=None):
     env["HOME"] = str(base)
     for name, path in _xdg_dirs(base).items():
         env[name] = str(path)
+    proxy.apply_to_env(env)
     webview.apply(binary if binary is not None else XODUS_BIN, env)
     return env
 
@@ -1069,6 +1070,11 @@ def _protect_keyring(keyring=None):
 # here, so it is read again at every launch as well as by the next delta.
 PACKAGE_CACHE = ".xodus-streaming.msixvc"
 _PACKAGE_CACHE_TMP = ".xodus-streaming-tmp*.msixvc"
+_DOWNLOAD_STAGE = ".xodus-download.msixvc"
+_STREAMING_PARALLEL = 32
+_LOCAL_EXTRACT_PARALLEL = 16
+_UUID_SEGMENT = re.compile(
+    r"/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/", re.I)
 
 
 def _bytes(value, unit):
@@ -1551,6 +1557,116 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
         raise XodusError(loader)
 
 
+def _drop_download_stage(dest):
+    """Remove temporary whole-package download files from ``dest``."""
+    dest = Path(dest)
+    for name in (_DOWNLOAD_STAGE, _DOWNLOAD_STAGE + ".part",
+                 _DOWNLOAD_STAGE + ".part.meta"):
+        try:
+            (dest / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _content_id_for_sources(sources):
+    """Extract the Store ContentId UUID from a Microsoft CDN package URL."""
+    for source in sources:
+        lower = str(source).lower()
+        for entry in MC_PRODUCTS:
+            cid = str(entry.get("content_id") or "").lower()
+            if cid and cid in lower:
+                return entry["content_id"]
+    for source in sources:
+        parsed = urllib.parse.urlsplit(str(source))
+        match = _UUID_SEGMENT.search(parsed.path or "")
+        if match:
+            return match.group(1)
+    return None
+
+
+def _fast_download_candidates(sources):
+    return [
+        str(s) for s in sources
+        if str(s).lower().startswith(("http://", "https://"))
+        and urllib.parse.urlsplit(str(s)).path.lower().endswith(".msixvc")
+    ]
+
+
+def _can_fast_download(sources, package_size, needed, free):
+    """Whether a fresh install should use multi-segment download + local unpack."""
+    if package_size <= 0:
+        return False
+    if str(os.environ.get("BOL_NO_FAST_DOWNLOAD", "")).strip().lower() in {
+            "1", "true", "yes", "on"}:
+        return False
+    http_sources = _fast_download_candidates(sources)
+    if not http_sources or _content_id_for_sources(http_sources) is None:
+        return False
+    if free is None or free < (needed + package_size):
+        return False
+    return True
+
+
+def _install_via_fast_download(binary, dest, http_sources, package_size,
+                               races_left, needed, progress, log,
+                               cancel_event, exe=BEDROCK_EXE, title=None):
+    """Download the full .msixvc with work-stealing segments, then unpack locally.
+
+    Avoids issuing ~14,000 individual HTTP Range requests over high-RTT links:
+    the package downloads at full multi-connection speed and is decrypted/unpacked
+    locally from SSD via ``xodus-cli streaming file://...``.
+    """
+    _set_download_stage("preparing")
+    content_id = _content_id_for_sources(http_sources)
+    if content_id:
+        _note(log, f"== verifying licence for {content_id}")
+        require_licence(content_id, title=title)
+        if _download_cancelled():
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+
+    staged_pkg = dest / _DOWNLOAD_STAGE
+    _set_download_stage("downloading")
+    _note(log, f"== fast multi-segment download ({_human(package_size)}) from "
+               f"{len(http_sources)} mirror(s)")
+    started = time.monotonic()
+
+    try:
+        fastdl.download_segmented(
+            http_sources,
+            staged_pkg,
+            expected_size=package_size,
+            progress=progress,
+            cancel_event=cancel_event,
+        )
+    except Cancelled:
+        _drop_download_stage(dest)
+        raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE) from None
+
+    elapsed = max(0.01, time.monotonic() - started)
+    _note(log, f"-- fast download complete in {elapsed:.1f}s "
+               f"({_human(package_size / elapsed)}/s)")
+
+    _set_download_stage("installing")
+    if progress:
+        progress(0, 0)
+
+    best_extract = [0]
+
+    def extract_progress(done, total):
+        if progress and total > 0:
+            done = max(best_extract[0], min(done, total))
+            best_extract[0] = done
+            progress(done, total)
+
+    try:
+        return _stream_until_installed(
+            binary, dest, [f"file://{staged_pkg}"], races_left, needed,
+            extract_progress, log, exe=exe, title=title,
+            ignore_init_progress=True)
+    finally:
+        _drop_download_stage(dest)
+
+
 def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     """Download + decrypt an edition into ``dest``.
 
@@ -1607,8 +1723,12 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     # that lost its package is not an update -- there is no cache left to
     # delta against, so the entire 2+ GiB comes down again (issue #216).
     needed = 0
-    if game_root(dest, exe) is None or lost_package_cache(dest, exe):
-        needed = _room_needed(_package_size(sources))
+    package_size = 0
+    free = None
+    fresh_install = game_root(dest, exe) is None or lost_package_cache(dest, exe)
+    if fresh_install:
+        package_size = _package_size(sources)
+        needed = _room_needed(package_size)
         free = _free_space(dest)
         if _short_of_room(needed, free):
             raise fixable(XodusError(_no_room_message(dest, needed, free)))
@@ -1618,9 +1738,22 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     plan = list(sources)
     races_left = _CACHE_RACE_RETRIES
     log = _open_download_log(dest)
+    cancel_event = threading.Event()
     with _DOWNLOAD_LOCK:
-        _DOWNLOAD.update(active=True, proc=None, cancelled=False)
+        _DOWNLOAD.update(active=True, proc=None, cancelled=False,
+                         cancel_event=cancel_event, stage="preparing")
     try:
+        if fresh_install and _can_fast_download(
+                sources, package_size, needed, free):
+            http_sources = _fast_download_candidates(sources)
+            try:
+                return _install_via_fast_download(
+                    binary, dest, http_sources, package_size, races_left,
+                    needed, progress, log, cancel_event, exe=exe, title=title)
+            except fastdl.FastDownloadError as exc:
+                _note(log, f"-- fast download fallback: {exc}")
+                warn(f"Fast multi-segment download unavailable ({exc}); "
+                     "falling back to streaming download …")
         return _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)
@@ -1628,13 +1761,15 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
         # What a stopped download leaves cannot be resumed (see _drop_cache),
         # and a build that was not here before it started is not here now:
         # leave no folder the version list could take for one.
+        _drop_download_stage(dest)
         _drop_cache(dest, exe)
         if created and game_root(dest, exe) is None:
             shutil.rmtree(dest, ignore_errors=True)
         raise
     finally:
         with _DOWNLOAD_LOCK:
-            _DOWNLOAD.update(active=False, proc=None, cancelled=False)
+            _DOWNLOAD.update(active=False, proc=None, cancelled=False,
+                             cancel_event=None, stage="")
         if log:
             try:
                 log.close()
@@ -1643,7 +1778,8 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
 
 
 def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
-                            log, exe=BEDROCK_EXE, title=None):
+                            log, exe=BEDROCK_EXE, title=None,
+                            ignore_init_progress=False):
     """Run the mirrors in ``plan`` until one of them installs the build."""
     failure = ""
     attempt = 0
@@ -1654,9 +1790,17 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     while plan:
         source = plan.pop(0)
         attempt += 1
-        cmd = [str(binary), "streaming", source, str(dest)]
+        _set_download_stage("installing" if source.startswith("file://")
+                            else "downloading")
+        parallel = (_LOCAL_EXTRACT_PARALLEL if source.startswith("file://")
+                    else _STREAMING_PARALLEL)
+        cmd = [str(binary), "streaming", source, str(dest), "-p", str(parallel)]
         _note(log, f"\n== attempt {attempt}: {source}")
-        code, tail = _run_streaming(cmd, progress, record)
+        if ignore_init_progress:
+            code, tail = _run_streaming(
+                cmd, progress, record, ignore_init_progress=True)
+        else:
+            code, tail = _run_streaming(cmd, progress, record)
         _note(log, f"-- exit {code}")
         if _download_cancelled():
             _note(log, "-- stopped from the launcher")
@@ -1804,8 +1948,20 @@ _STALL_LIMIT = 600
 # on downloading in front of the player. "active" spans the whole run of
 # mirrors, not just one xodus-cli, so a stop between two attempts holds too.
 DOWNLOAD_CANCELLED_MESSAGE = "The download was stopped."
-_DOWNLOAD = {"active": False, "proc": None, "cancelled": False}
+_DOWNLOAD = {"active": False, "proc": None, "cancelled": False,
+             "cancel_event": None, "stage": ""}
 _DOWNLOAD_LOCK = threading.Lock()
+
+
+def download_stage():
+    """Current transfer stage: 'preparing', 'downloading', 'installing', or ''."""
+    with _DOWNLOAD_LOCK:
+        return _DOWNLOAD.get("stage", "")
+
+
+def _set_download_stage(stage):
+    with _DOWNLOAD_LOCK:
+        _DOWNLOAD["stage"] = stage
 
 
 def cancel_download():
@@ -1815,6 +1971,9 @@ def cancel_download():
             return False
         _DOWNLOAD["cancelled"] = True
         proc = _DOWNLOAD["proc"]
+        cancel_event = _DOWNLOAD.get("cancel_event")
+    if cancel_event is not None:
+        cancel_event.set()
     if proc is not None and proc.poll() is None:
         try:
             proc.kill()
@@ -1850,7 +2009,7 @@ def _write_error_message(dest, error):
             f"download is waiting, not finished. {remedy}")
 
 
-def _run_streaming(cmd, progress=None, record=None):
+def _run_streaming(cmd, progress=None, record=None, ignore_init_progress=False):
     """Run xodus-cli and translate its progress bars into progress(done, total).
 
     indicatif hides its bars entirely when stderr is not a terminal, so the
@@ -1864,7 +2023,7 @@ def _run_streaming(cmd, progress=None, record=None):
     silent for _STALL_LIMIT seconds is stopped; see _STALL_NOTICE.
     """
     tail = []
-    dest = cmd[-1]
+    dest = cmd[3] if len(cmd) > 3 else cmd[-1]
     write_errors = set()
 
     def recorded(line):
@@ -1927,7 +2086,8 @@ def _run_streaming(cmd, progress=None, record=None):
                 parts = re.split(r"[\r\n]", buffer)
                 buffer = parts.pop()
                 for line in parts:
-                    _consume(_ANSI.sub("", line), tail, progress, recorded)
+                    _consume(_ANSI.sub("", line), tail, progress, recorded,
+                             ignore_init_progress=ignore_init_progress)
                 continue
             if exited:
                 break
@@ -1956,7 +2116,8 @@ def _run_streaming(cmd, progress=None, record=None):
         with _DOWNLOAD_LOCK:
             _DOWNLOAD["proc"] = None
     if buffer:
-        _consume(_ANSI.sub("", buffer), tail, progress, recorded)
+        _consume(_ANSI.sub("", buffer), tail, progress, recorded,
+                 ignore_init_progress=ignore_init_progress)
     if stalled:
         line = (f"Nothing reached the download for {_duration(_STALL_LIMIT)}, "
                 "so this attempt was stopped.")
@@ -1965,7 +2126,7 @@ def _run_streaming(cmd, progress=None, record=None):
     return proc.returncode, tail
 
 
-def _consume(line, tail, progress, record=None):
+def _consume(line, tail, progress, record=None, ignore_init_progress=False):
     # NULs are padding rather than output: one redraw measured here carried
     # 16 MiB of them around 438 characters of bars, and they are what a
     # message arriving in the middle of a frame gets buried in.
@@ -1975,11 +2136,14 @@ def _consume(line, tail, progress, record=None):
     match = _PROGRESS.match(line)
     # Only the total bar drives the launcher's progress; the per-file bars
     # would make it jump backwards on every new file.
-    if match and progress and _TOTAL_BAR.match(match.group("msg").strip()):
-        done = _bytes(match.group("done"), match.group("du"))
-        total = _bytes(match.group("total"), match.group("tu"))
-        if total:
-            progress(min(done, total), total)
+    if match and progress:
+        bar_label = match.group("msg").strip()
+        if _TOTAL_BAR.match(bar_label) and not (
+                ignore_init_progress and bar_label.lower() == "initializing"):
+            done = _bytes(match.group("done"), match.group("du"))
+            total = _bytes(match.group("total"), match.group("tu"))
+            if total:
+                progress(min(done, total), total)
     line = _after_bars(line)
     if not line:
         return
