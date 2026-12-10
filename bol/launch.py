@@ -42,6 +42,7 @@ from . import (
     supervision,
     uwp,
     virtual_desktop,
+    vklayers,
     xodus,
 )
 from .branding import apply_branding
@@ -1297,6 +1298,8 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
     apply_custom_env(env, s.get("custom_env") or "")
     _warn_custom_env_overrides(s.get("custom_env") or "")
     mangohud.hide_unreadable_power(env, s)
+    # After the custom environment, where the player can keep such a layer.
+    vklayers.quiet_broken_layers(env, s.get("custom_env") or "")
     # After the custom environment, where a driver list is usually typed: one
     # naming files that are not here gives the game no Vulkan driver (#333).
     _drop_missing_driver_files(env)
@@ -1746,6 +1749,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _warn_custom_env_overrides(s.get("custom_env") or "")
     # After the custom environment, where MANGOHUD=1 is usually set (#395).
     mangohud.hide_unreadable_power(env, s, gamescope=gs_argv)
+    # After the custom environment, where the player can keep such a layer:
+    # a broken implicit Vulkan layer kills the game at start (#461).
+    vklayers.quiet_broken_layers(env, s.get("custom_env") or "")
     # After the custom environment, where a driver list is usually typed: one
     # naming files that are not here gives the game no Vulkan driver (#333).
     _drop_missing_driver_files(env)
