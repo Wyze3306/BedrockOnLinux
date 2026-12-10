@@ -4381,10 +4381,10 @@ class MainWindow(QMainWindow):
             False,
         ),
         "dungeons2": (
-            "A new threat descends… on Linux!",
-            "Minecraft Dungeons II comes straight from the Microsoft Store and runs through WineGDK, "
-            "Direct3D 11 via DXVK (Microsoft Store licence required).",
-            ("Microsoft Store", "Direct3D 11 · DXVK", "WineGDK"),
+            "The Sift isn't the only realm breached!",
+            "Illagers pried open a portal to invade the Sift; meanwhile Linux breached Microsoft's Windows-only wall "
+            "and walked off with Minecraft Dungeons II via WineGDK and DXVK (Microsoft Store licence required).",
+            ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
             False,
         ),
         "legends": (

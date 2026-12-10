@@ -113,9 +113,7 @@ _EDITION_LOGO_FILES = {
     "release": "logo-bedrock.png",
     "preview": "logo-preview.png",
     "dungeons": "logo-dungeons.png",
-    # No transparent "Dungeons II" logo is published; the hero adds a "II"
-    # plaque under Dungeons' (_EDITION_EMBLEMS).
-    "dungeons2": "logo-dungeons.png",
+    "dungeons2": "logo-dungeons2.png",
     "legends": "logo-legends.png",
     "education": "logo-education.png",
     "uwp": "logo-bedrock.png",
@@ -550,6 +548,12 @@ def make_edition_mascot_pixmap(
     return _load_asset_icon(fname, max_w, max_h, smooth=True)
 
 
+_EDITION_ICON_FILES = {
+    "dungeons2": "icon-dungeons2.png",
+    "uwp": "icon-uwp.png",
+}
+
+
 def make_edition_fallback_pixmap(edition_id: str, size: int = 30) -> QPixmap:
     """Crisp edge-to-edge official Minecraft Launcher icon for any edition."""
     eid = str(edition_id or "release").lower()
@@ -557,10 +561,11 @@ def make_edition_fallback_pixmap(edition_id: str, size: int = 30) -> QPixmap:
         return make_block_pixmap(size, preview=False)
     if eid == "preview":
         return make_block_pixmap(size, preview=True)
-    if eid == "uwp":
-        uwp_pm = _load_asset_icon("icon-uwp.png", size, size, smooth=True)
-        if uwp_pm is not None:
-            return uwp_pm
+    icon_file = _EDITION_ICON_FILES.get(eid)
+    if icon_file is not None:
+        asset_pm = _load_asset_icon(icon_file, size, size, smooth=True)
+        if asset_pm is not None:
+            return asset_pm
     mat = _EDITION_FALLBACK_MATRICES.get(eid)
     if mat is not None:
         return _render_8x8_matrix(f"ed_{eid}", mat, size, border=False)
@@ -1686,7 +1691,13 @@ class MinecraftStage(QFrame):
     # Subtle subtitle plaque shown only when an edition shares the Bedrock logo.
     _EDITION_EMBLEMS = {
         "uwp": ("BEDROCK · UWP", "#e4e6ea", "#2a2c30", "#9aa0a8"),
-        "dungeons2": ("II", "#ffd23f", "#1d2a6b", "#5f86ff"),
+    }
+
+    # Optical compensation for logos with an outer glow halo so solid lettering
+    # aligns in width and vertical baseline with glow-free logos:
+    # (width_scale, top_inset_ratio).
+    _LOGO_OPTICAL = {
+        "dungeons2": (900.0 / 862.0, 56.0 / 305.0),
     }
 
     def __init__(self, theme, splash_text: str = "Bedrock on Linux!", parent=None):
@@ -2156,7 +2167,9 @@ class MinecraftStage(QFrame):
             logo = load_logo_pixmap(preview=(eid == "preview"), edition_id=eid)
             logo_rect = QRect(w // 2 - 150, max(16, int(h * 0.08)) + logo_dy, 300, 64)
             if logo is not None:
-                target_w = min(int(w * (0.30 if emblem else 0.33)), 285 if emblem else 315)
+                w_scale, top_inset = self._LOGO_OPTICAL.get(eid, (1.0, 0.0))
+                base_w = min(int(w * (0.30 if emblem else 0.33)), 285 if emblem else 315)
+                target_w = max(1, int(round(base_w * w_scale)))
                 logo_key = (eid, target_w, logo.cacheKey())
                 scaled = self._scaled_logo_cache.get(logo_key)
                 if scaled is None:
@@ -2165,7 +2178,11 @@ class MinecraftStage(QFrame):
                         self._scaled_logo_cache.clear()
                     self._scaled_logo_cache[logo_key] = scaled
                 lx = (w - scaled.width()) // 2
-                ly = max(16, int(h * (0.07 if emblem else 0.08))) + logo_dy
+                ly = (
+                    max(16, int(h * (0.07 if emblem else 0.08)))
+                    - int(round(scaled.height() * top_inset))
+                    + logo_dy
+                )
                 logo_rect = QRect(lx, ly, scaled.width(), scaled.height())
                 p.save()
                 if logo_alpha < 0.999:
