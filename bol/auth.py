@@ -2092,6 +2092,35 @@ def wine_reg_remove_refresh_token():
     return True
 
 
+# The engine ships Microsoft's own Visual C++ 2015-2022 runtime DLLs, of
+# this version, but nothing in the prefix says it is installed. Unreal
+# Engine games check that registration before they start, and offer to run
+# their own redist installer instead, which fails under Wine with "Invalid
+# handle": Minecraft Dungeons II never got past it (#454). What the
+# redist's installer writes, in both registry views.
+_VC_RUNTIME = (14, 50, 35719, 0)
+
+
+def _vc_runtime_registration():
+    major, minor, build, rbuild = _VC_RUNTIME
+    version = f"v{major}.{minor}.{build}.{rbuild:02d}"
+    changes = []
+    for key in (r"Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64",
+                r"Software\Wow6432Node\Microsoft\VisualStudio\14.0\VC"
+                r"\Runtimes\x64",
+                r"Software\Wow6432Node\Microsoft\VisualStudio\14.0\VC"
+                r"\Runtimes\x86"):
+        changes += [
+            reg_dword(key, "Installed", 1),
+            reg_dword(key, "Major", major),
+            reg_dword(key, "Minor", minor),
+            reg_dword(key, "Bld", build),
+            reg_dword(key, "Rbld", rbuild),
+            reg_sz(key, "Version", version),
+        ]
+    return changes
+
+
 def wine_apply_winegdk_prereqs():
     """Registry prereqs: ConsoleMode=8 (console enum → the XSAPI code path;
     1 = Win32 PC would block the Servers tab as a 'dev build'), TLS 1.2
@@ -2128,6 +2157,7 @@ def wine_apply_winegdk_prereqs():
         reg_dword(r"Software\Microsoft\GamingServices",
                   "IgnoreVersionMismatch", 1),
     ]
+    machine.extend(_vc_runtime_registration())
     # Azure rejects Wine GnuTLS' TLS 1.3 handshake (7-byte fatal Alert →
     # 0x80090304); forcing TLS 1.2 via DefaultSecureProtocols lets the
     # SISU/XSTS and PlayFab POSTs through.

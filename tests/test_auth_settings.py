@@ -80,6 +80,32 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
             self.assertEqual((prefix / "user.reg").read_bytes(), user_once)
 
 
+    def test_the_engines_visual_cpp_runtime_is_registered(self):
+        # Unreal Engine games check this registration before they start,
+        # and offer a redist installer that fails under Wine (#454).
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td) / "pfx"
+            prefix.mkdir()
+            (prefix / "system.reg").write_bytes(_UPGRADED_SYSTEM_REG)
+            (prefix / "user.reg").write_bytes(_UPGRADED_USER_REG)
+            with mock.patch.object(auth, "active_prefix",
+                                   return_value=prefix), \
+                    mock.patch.object(auth, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(auth, "ok"), \
+                    mock.patch("bol.prefix.require_prefix_idle"):
+                auth.wine_apply_winegdk_prereqs()
+            system = (prefix / "system.reg").read_text()
+        for key in (r"Software\\Microsoft\\VisualStudio\\14.0\\VC"
+                    r"\\Runtimes\\x64",
+                    r"Software\\Wow6432Node\\Microsoft\\VisualStudio"
+                    r"\\14.0\\VC\\Runtimes\\x86"):
+            with self.subTest(key=key):
+                block = system.split(f"[{key}]", 1)[1].split("\n\n", 1)[0]
+                self.assertIn('"Installed"=dword:00000001', block)
+                self.assertIn('"Major"=dword:0000000e', block)
+                self.assertIn('"Version"="v14.50.35719.00"', block)
+
 _HAND_SET_DESKTOP = (b'[Software\\\\Wine\\\\Explorer] 1\n#time=1\n'
                      b'"Desktop"="Default"\n\n'
                      b'[Software\\\\Wine\\\\Explorer\\\\Desktops] 1\n#time=1\n'
