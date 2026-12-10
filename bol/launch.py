@@ -10,21 +10,6 @@ import subprocess
 import time
 from pathlib import Path
 
-from .auth import (
-    account_epoch_is_current,
-    msa_app_id,
-    msa_refresh,
-    msa_signed_in,
-    msa_signed_out_by_update,
-    msa_save_for_account_epoch,
-    msa_session_snapshot,
-    wine_apply_winegdk_prereqs,
-    wine_reg_remove_refresh_token,
-    wine_reg_set_refresh_token,
-    xbl_preauth,
-    xbl_preauth_diagnostic,
-    xbl_preauth_error_message,
-)
 from . import (
     discord,
     engine_arch,
@@ -35,8 +20,6 @@ from . import (
     mods,
     msal_flights,
     packcache,
-    prefix as prefix_mod,
-    presence as xbl_presence,
     saves,
     slr_locales,
     supervision,
@@ -45,25 +28,57 @@ from . import (
     vklayers,
     xodus,
 )
+from . import (
+    prefix as prefix_mod,
+)
+from . import (
+    presence as xbl_presence,
+)
+from .auth import (
+    account_epoch_is_current,
+    msa_app_id,
+    msa_refresh,
+    msa_save_for_account_epoch,
+    msa_session_snapshot,
+    msa_signed_in,
+    msa_signed_out_by_update,
+    wine_apply_winegdk_prereqs,
+    wine_reg_remove_refresh_token,
+    wine_reg_set_refresh_token,
+    xbl_preauth,
+    xbl_preauth_diagnostic,
+    xbl_preauth_error_message,
+)
 from .branding import apply_branding
 from .config import CONTENT, DATA, HOME, LOGS, VERSION, WINEGDK_BUILD_REV
 from .deps import ensure_login_deps
 from .dgc import dgc_warning_message, intel_dgpus_on_legacy_driver
-from .gpus import (apply_gpu_choice, drop_missing_driver_files,
-                   hybrid_gpu_problem, missing_driver_files_problem)
 from .fixups import (
     _install_cryptbase_in_prefix,
     bump_stack_reserve,
     hide_signin_button,
 )
 from .gameinput import builtin_gameinput_override, install_gameinput
-from .games import (build_version, edition_title, game_executable, is_bedrock,
-                    mc_version_str, selected_edition, uses_gameinput,
-                    uses_xbox_live)
-from .gamesetup import (GAME_LOG_TAG, LICENCE_REFUSED,
-                        LICENCE_SERVICE_REFUSED, LICENCE_UNREACHABLE,
-                        STORE_SESSION_REFUSED, ENGINE_LINE,
-                        UWP_ENGINE_LINE, diagnose)
+from .games import (
+    build_version,
+    edition_title,
+    game_executable,
+    is_bedrock,
+    mc_version_str,
+    selected_edition,
+    uses_gameinput,
+    uses_xbox_live,
+)
+from .gamesetup import (
+    ENGINE_LINE,
+    GAME_LOG_TAG,
+    LICENCE_REFUSED,
+    LICENCE_SERVICE_REFUSED,
+    LICENCE_UNREACHABLE,
+    STORE_SESSION_REFUSED,
+    UWP_ENGINE_LINE,
+    diagnose,
+)
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
     arm_gpu_launch,
@@ -73,8 +88,13 @@ from .gpu_safety import (
     require_safe_graphics_session,
     retire_idle_current_boot_marker,
 )
-from .hidraw import (keep_non_controllers_off_hidraw,
-                     playstation_pads_through_sdl)
+from .gpus import (
+    apply_gpu_choice,
+    drop_missing_driver_files,
+    hybrid_gpu_problem,
+    missing_driver_files_problem,
+)
+from .hidraw import keep_non_controllers_off_hidraw, playstation_pads_through_sdl
 from .inject import start_auto_inject
 from .leftovers import LeftoverReaper
 from .log import BolError, die, info, ok, warn
@@ -106,13 +126,13 @@ from .profiles import current_profile_info
 from .proton import custom_proton, patch_proton, proton_path
 from .swapguard import guard_game_command
 from .util import (
+    LAUNCHER_OWNED_ENV,
+    LAUNCHER_OWNED_ENV_ALTERNATIVE,
     _screen_refresh_hz,
     _screen_wh,
     apply_custom_env,
     custom_env_map,
     env_flag,
-    LAUNCHER_OWNED_ENV,
-    LAUNCHER_OWNED_ENV_ALTERNATIVE,
     launcher_owned_overrides,
     load_settings,
     save_settings,
@@ -123,7 +143,6 @@ from .waylanddrv import engine_wayland_driver_problem
 from .wine_registry import reg_delete, reg_sz, update_prefix_registry
 from .winegdk import ensure_winegdk
 from .x11 import tag_steam_game_windows
-
 
 # Completes both "Minecraft starts in …" sentences below. Keep the wording in
 # one place: it is the answer to "why can I not play without signing in?".

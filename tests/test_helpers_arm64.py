@@ -6,6 +6,7 @@ Everything here runs on a fake aarch64 computer: bol.hostarch.machine() says
 # SPDX-License-Identifier: MIT
 
 import contextlib
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -176,7 +177,6 @@ class ArmWebviewTests(unittest.TestCase):
     def test_installs_the_aarch64_runtime(self):
         archive = self.base / "sibling" / "xodus-webview-trixie-9-aarch64.tar.xz"
         _bundle_archive(archive, exec_dir=ARM_EXEC_DIR)
-        import hashlib
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         with self._patches(digest), \
                 mock.patch.object(webview.sys, "argv",

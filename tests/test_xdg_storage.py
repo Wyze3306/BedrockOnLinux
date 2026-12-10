@@ -13,7 +13,6 @@ import pytest
 from bol import xdg_migration
 from bol.xdg_migration import migrate_legacy_flatpak_data
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

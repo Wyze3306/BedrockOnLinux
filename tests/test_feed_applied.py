@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import mock
 
 from bol import feed, fixups, xodus
-
 from tests.feedharness import manifest, sandbox, serve, signed
 from tests.test_xodus import _cli_archive
 

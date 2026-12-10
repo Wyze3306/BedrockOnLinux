@@ -42,8 +42,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .log import info
-from .wine_registry import (
-    RegistryChange, reg_delete, reg_dword, update_prefix_registry)
+from .wine_registry import RegistryChange, reg_delete, reg_dword, update_prefix_registry
 
 SYSFS_HIDRAW = Path("/sys/class/hidraw")
 DEV = Path("/dev")

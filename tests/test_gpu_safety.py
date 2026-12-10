@@ -1,6 +1,7 @@
 """Tests for the no-GPU-open launch safety gate."""
 # SPDX-License-Identifier: MIT
 
+import ctypes
 import json
 import os
 import stat
@@ -324,7 +325,6 @@ class GraphicsSafetyTests(unittest.TestCase):
 
     def _root_atoms_with(self, names):
         """_gamescope_root_atoms against a root window holding ``names``."""
-        import ctypes
 
         names = [name.encode() for name in names]
         buffers = [ctypes.create_string_buffer(name) for name in names]

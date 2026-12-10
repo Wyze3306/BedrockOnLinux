@@ -8,6 +8,7 @@ the Vulkan probe uses:  C <t_ns> <changed> <points> <pts_ns>
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -15,16 +16,14 @@ import time
 import gi
 
 gi.require_version("Gst", "1.0")
-from gi.repository import GLib, Gst  # noqa: E402
-
 import numpy as np  # noqa: E402
+from gi.repository import GLib, Gst  # noqa: E402
 
 GX, GY = 24, 14
 gs_log, out_path, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
 
 
 def find_node():
-    import re
     for _ in range(100):
         m = re.search(r"stream available on node ID: (\d+)", open(gs_log, errors="replace").read())
         if m:

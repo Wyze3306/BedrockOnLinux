@@ -15,8 +15,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
-from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QPushButton)
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from bol import gui, gui_report, report  # noqa: E402
 from tests.guiharness import headless_window, qt_app  # noqa: E402

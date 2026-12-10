@@ -8,7 +8,6 @@ from pathlib import Path
 
 from bol import artwork
 
-
 _GAMES_JSON = json.dumps({
     "entries": [
         {

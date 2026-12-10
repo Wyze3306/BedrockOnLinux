@@ -43,8 +43,18 @@ from urllib.parse import quote, urlsplit
 
 from . import reportsig, scrub
 from .config import (
-    APP, DATA, LOGS, OPENSSL_XCURL_REV, PRETTY, SELF_REPO, UMU_VERSION,
-    VERSION, WINEGDK_BUILD_REV, XODUS_DIR, XODUS_REV, XODUS_WEBVIEW_REV,
+    APP,
+    DATA,
+    LOGS,
+    OPENSSL_XCURL_REV,
+    PRETTY,
+    SELF_REPO,
+    UMU_VERSION,
+    VERSION,
+    WINEGDK_BUILD_REV,
+    XODUS_DIR,
+    XODUS_REV,
+    XODUS_WEBVIEW_REV,
 )
 
 # The relay that files reports as issues (docs/report-relay.md). Empty: the
@@ -870,8 +880,7 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
     if activity_log and str(activity_log).strip():
         report.add("activity", "Launcher activity (this session)",
                    _tail(str(activity_log), 48_000), kind="log")
-    from .gamesetup import game_log_engine
-    from .gamesetup import last_launch_on_wine_uwp
+    from .gamesetup import game_log_engine, last_launch_on_wine_uwp
     from .raytracing import engine_log
     on_wine_uwp = last_launch_on_wine_uwp(logs_dir / "minecraft.log")
     for name, title, limit, included in LOG_FILES:

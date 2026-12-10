@@ -5,12 +5,14 @@ GitHub (tests/reportharness.py). No request leaves the machine.
 """
 # SPDX-License-Identifier: MIT
 
+import importlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from bol import report
 from tests import reportharness
@@ -116,7 +118,6 @@ class RunningGameEngineLogTests(unittest.TestCase):
     """
 
     def collect(self, files):
-        import os
         with tempfile.TemporaryDirectory() as td:
             logs = Path(td)
             for name, (text, mtime) in files.items():
@@ -197,7 +198,6 @@ class CollectionTests(CollectionCase):
                           report.issue_url(self.report, attached="r.txt")))
 
     def test_nothing_personal_is_in_anything_that_leaves(self):
-        from urllib.parse import unquote
         outgoing = self.outgoing()
         outgoing = (outgoing + unquote(outgoing)).lower()
         leaked = {what: value for what, value in SECRETS.items()
@@ -438,7 +438,6 @@ class RelayChoiceTests(unittest.TestCase):
 
 class DisclosureTests(unittest.TestCase):
     def test_the_browser_route_is_on_the_list_of_hosts(self):
-        import importlib
         from bol import netpolicy
         try:
             with mock.patch.object(report, "RELAY_URL", ""):
@@ -459,7 +458,6 @@ class DisclosureTests(unittest.TestCase):
         self.assertEqual(hosts, ["github.com", "reports.linesia.net"])
 
     def test_a_deployed_relay_is_listed_the_day_it_is_named(self):
-        import importlib
         from bol import netpolicy
         try:
             with mock.patch.object(report, "RELAY_URL",

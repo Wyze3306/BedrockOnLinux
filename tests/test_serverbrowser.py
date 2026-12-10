@@ -11,16 +11,18 @@ the page's logic run for real.
 # SPDX-License-Identifier: MIT
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 import time
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
-from bol import branding, serverbrowser as sb
+from bol import branding
+from bol import serverbrowser as sb
 
 NODE = shutil.which("node")
 
@@ -299,7 +301,6 @@ class ListCache(unittest.TestCase):
         path = self.dir / "servers.json"
         path.write_text(json.dumps(_entries()))
         old = time.time() - 2 * sb._LIST_TTL
-        import os
         os.utime(path, (old, old))
         got = sb.fetch_list(self.dir, getter=self._getter(fail=True))
         self.assertEqual((len(got), self.calls), (31, 1))

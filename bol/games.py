@@ -13,7 +13,6 @@ from .config import CACHE, CONTENT, GAMES
 from .log import BolError, die, info, ok, warn
 from .util import load_settings, save_settings
 
-
 _INSTALL_METADATA = ".bedrock-on-linux-install.json"
 
 

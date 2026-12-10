@@ -2,16 +2,26 @@
 # SPDX-License-Identifier: MIT
 
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from bol import feed
-
 from tests.feedharness import (
-    KEY, OTHER_KEY, SHA_A, SHA_B, manifest, offline, sandbox, serve, signed,
-    tampered, tool,
+    KEY,
+    OTHER_KEY,
+    SHA_A,
+    SHA_B,
+    manifest,
+    offline,
+    sandbox,
+    serve,
+    signed,
+    tampered,
+    tool,
 )
 
 URL = ("https://github.com/Wyze3306/BedrockOnLinux/releases/download/"
@@ -395,8 +405,6 @@ class ToolTests(unittest.TestCase):
 
     def test_no_private_key_material_is_in_the_repository(self):
         """Nothing tracked looks like a signing key or a PEM private key."""
-        import shutil
-        import subprocess
         root = Path(__file__).resolve().parent.parent
         if not shutil.which("git") or not (root / ".git").exists():
             self.skipTest("needs a git checkout and the git command")

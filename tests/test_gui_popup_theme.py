@@ -18,8 +18,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtWidgets import QApplication, QMenu, QToolTip
 
-from bol import gui
-from bol import gpus
+from bol import gpus, gui
 from tests.guiharness import headless_window, qt_app
 
 _UNPAINTED = QColor(255, 0, 255)

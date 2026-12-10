@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import shutil
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -19,7 +19,6 @@ except ImportError:  # pragma: no cover - matches build script prerequisite
     yaml = None
 
 from bol.config import VERSION, WINEGDK_BUILD_REV
-
 
 ROOT = Path(__file__).resolve().parents[1]
 APPID = "io.github.wyze3306.BedrockOnLinux"

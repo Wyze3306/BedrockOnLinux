@@ -11,7 +11,6 @@ from unittest import mock
 from bol import games
 from bol.log import BolError
 
-
 _CATALOGUE = (
     {"version": "1.26.44.3",
      "urls": ["http://assets1.xboxlive.com/Z/a/"

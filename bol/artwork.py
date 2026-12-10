@@ -29,7 +29,6 @@ from urllib.parse import urlparse
 
 from .config import CACHE, DATA
 
-
 MOJANG_CONTENT_BASE = "https://launchercontent.mojang.com"
 GAMES_URL = f"{MOJANG_CONTENT_BASE}/v2/games.json"
 PATCH_NOTES_URL = f"{MOJANG_CONTENT_BASE}/v2/bedrockPatchNotes.json"

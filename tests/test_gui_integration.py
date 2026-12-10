@@ -1,29 +1,33 @@
 """bol.test_gui_integration — GUI integration tests for PySide6 rewrite."""
 # SPDX-License-Identifier: MIT
 
+import json
 import os
 import socket
 import sys
-import json
 import tempfile
 from pathlib import Path
 from unittest import mock
 
 import pytest
-from PySide6.QtWidgets import QComboBox, QMainWindow, QPushButton, QTabWidget
 from PySide6.QtTest import QSignalSpy
+from PySide6.QtWidgets import QComboBox, QMainWindow, QPushButton, QTabWidget
 
 # Ensure we can import bol modules
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from bol.gui import (
-    MainWindow, Theme, VersionPicker, ProfileMenu, Worker,
-    _resolve_gui_display, _owned_x11_socket_displays,
+    MainWindow,
+    ProfileMenu,
     SwitchRow,
+    Theme,
+    VersionPicker,
+    Worker,
+    _owned_x11_socket_displays,
+    _resolve_gui_display,
 )
 from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
-
 
 
 def _serving_socket(path):
@@ -662,7 +666,7 @@ class TestSettingsPersistence:
     def test_save_and_load_theme_setting(self, main_window, temp_settings_dir):
         """Theme setting persists across saves."""
         main_window.settings["light_theme"] = True
-        from bol.gui import save_settings, load_settings
+        from bol.gui import load_settings, save_settings
         save_settings(main_window.settings)
 
         loaded = load_settings()

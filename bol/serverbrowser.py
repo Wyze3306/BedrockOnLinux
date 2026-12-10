@@ -54,16 +54,18 @@ import json
 import pkgutil
 import re
 import shutil
+import socket
 import struct
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from .config import APP, CACHE, VERSION
 from . import serverbrowser_i18n
+from .config import APP, CACHE, VERSION
 from .log import warn
 
 SETTING = "server_browser"
@@ -464,7 +466,6 @@ def parse_pong(blob):
 
 
 def _resolve(host):
-    import socket
     try:
         infos = socket.getaddrinfo(host, None, socket.AF_INET,
                                    socket.SOCK_DGRAM)
@@ -481,8 +482,6 @@ def ping_servers(targets, timeout=_PING_TIMEOUT, resolve=_resolve,
     per server; names are resolved in parallel first. Never raises: no
     network means an empty answer.
     """
-    import socket
-    from concurrent.futures import ThreadPoolExecutor, wait
     targets = {(_target_key(h, p), str(h).strip().lower(), int(p))
                for h, p in targets}
     if not targets:

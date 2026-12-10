@@ -7,7 +7,9 @@ that line is.
 """
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import fcntl
+import io
 import json
 import os
 import subprocess
@@ -299,7 +301,9 @@ class JoinableLaunchLockTests(unittest.TestCase):
         first.share()
         child = subprocess.Popen(
             [sys.executable, "-c",
-             "import sys,time;sys.stdout.write('ready\\n');"
+             "import sys\n"
+             "import time\n"
+             "sys.stdout.write('ready\\n');"
              "sys.stdout.flush();time.sleep(60)"],
             stdout=subprocess.PIPE, text=True, pass_fds=tuple(first))
         self.addCleanup(child.wait)
@@ -537,8 +541,6 @@ class InstancesCliTests(unittest.TestCase):
         return instances.Instance(**base)
 
     def _run(self, *argv, running=()):
-        import contextlib
-        import io
         output = io.StringIO()
         with mock.patch.object(sys, "argv", ["bedrock-on-linux", *argv]), \
                 mock.patch("bol.util._ensure_xdg_storage"), \

@@ -176,7 +176,9 @@ _A11Y_OPT_IN = "BOL_WEBVIEW_A11Y"
 # XDG_DATA_DIRS to its own inputs, on a real Guix). The TLS answer is printed
 # before that question is asked, so a probe killed by it still has one.
 _TLS_PROBE = (
-    "import ctypes, os, sys\n"
+    "import ctypes\n"
+    "import os\n"
+    "import sys\n"
     "ctypes.CDLL('libwebkit2gtk-4.1.so.0', mode=ctypes.RTLD_GLOBAL)\n"
     "gio = ctypes.CDLL('libgio-2.0.so.0')\n"
     "gio.g_tls_backend_get_default.restype = ctypes.c_void_p\n"
@@ -231,7 +233,8 @@ _PROXY_FALLBACKS = ("libproxy", "environment", "dummy")
 # makes the lookup by name return that same library; where libepoxy is not
 # there to ask, the name is all there is.
 _EGL_PROBE = (
-    "import ctypes, sys\n"
+    "import ctypes\n"
+    "import sys\n"
     "try:\n"
     "    ctypes.CDLL('libwebkit2gtk-4.1.so.0', mode=ctypes.RTLD_GLOBAL)\n"
     "    ctypes.CDLL('libepoxy.so.0').epoxy_has_egl()\n"
@@ -501,7 +504,9 @@ def _host_failure(binary, env=None):
 # The directories are read from /proc/self/maps after loading the library,
 # minus any holding a C library: the loader brings its own.
 _DIRS_PROBE = (
-    "import ctypes, os, sys\n"
+    "import ctypes\n"
+    "import os\n"
+    "import sys\n"
     "def maps():\n"
     "    out = []\n"
     "    with open('/proc/self/maps') as stream:\n"

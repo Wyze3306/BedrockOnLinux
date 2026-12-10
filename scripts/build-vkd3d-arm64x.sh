@@ -157,7 +157,8 @@ for dll in d3d12.dll d3d12core.dll; do
   # ARM64X: an ARM64 header plus the hybrid (CHPE) metadata of its ARM64EC
   # half in the load configuration; plain ARM64 has no such pointer.
   python3 - "$path" <<'PEPY' || die "$dll is not ARM64X"
-import struct, sys
+import struct
+import sys
 d = open(sys.argv[1], "rb").read()
 e = struct.unpack_from("<I", d, 0x3C)[0]
 if struct.unpack_from("<H", d, e + 4)[0] != 0xAA64:

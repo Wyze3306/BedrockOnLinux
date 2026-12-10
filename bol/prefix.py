@@ -1,8 +1,8 @@
 """bol.prefix — Wine prefix and umu lifecycle: boot, kill, reset, options."""
 # SPDX-License-Identifier: MIT
 
-import hashlib
 import fcntl
+import hashlib
 import os
 import re
 import shutil
@@ -31,11 +31,11 @@ from .config import (
     UMU_REPO,
     UMU_RUN_SHA256,
     UMU_VERSION,
+    WINE_UWP_PREFIX,
     WINEGDK_ARM64_BUILD_REV,
     WINEGDK_ARM64_OUT,
     WINEGDK_BUILD_REV,
     WINEGDK_OUT,
-    WINE_UWP_PREFIX,
 )
 from .log import BolError, die, info, ok, warn
 from .perfcheck import find_game_data_dirs, find_options_files

@@ -18,11 +18,12 @@ from unittest import mock
 
 from bol import slr_locales
 
-
 # Stands in for _v2-entry-point running pv-locale-gen in the container:
 # records its call, then behaves as STATUS says.
 _FAKE_ENTRY_POINT = """#!{python}
-import json, os, sys
+import json
+import os
+import sys
 argv = sys.argv[1:]
 assert argv[0] == "--verb=waitforexitandrun" and argv[1] == "--", argv
 assert argv[2].endswith("/pv-locale-gen"), argv

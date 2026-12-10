@@ -21,7 +21,6 @@ from typing import Optional
 
 from . import presence
 
-
 NETWORK_ENDPOINTS = (
     ("Xbox Live", "user.auth.xboxlive.com", 443),
     # PlayFab REST hosts use <titleId>.playfabapi.com.  The distinct
@@ -50,10 +49,12 @@ class NetworkCheck:
 
 
 _RESOLVER_CODE = (
-    "import json,socket,sys;"
-    "r=socket.getaddrinfo(sys.argv[1],int(sys.argv[2]),"
-    "type=socket.SOCK_STREAM);"
-    "print(json.dumps(sorted({x[4][0] for x in r})))"
+    "import json\n"
+    "import socket\n"
+    "import sys\n"
+    "r = socket.getaddrinfo(sys.argv[1], int(sys.argv[2]),"
+    " type=socket.SOCK_STREAM)\n"
+    "print(json.dumps(sorted({x[4][0] for x in r})))\n"
 )
 
 

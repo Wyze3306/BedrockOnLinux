@@ -221,7 +221,9 @@ class LaunchEndsTheSessionTests(unittest.TestCase):
 
 
 _CHILD = textwrap.dedent("""
-    import os, sys, time
+    import os
+    import sys
+    import time
     from pathlib import Path
     sys.path.insert(0, {root!r})
     from bol import supervision

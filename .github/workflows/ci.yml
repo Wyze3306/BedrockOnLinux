@@ -67,8 +67,10 @@ jobs:
           echo "${sha}  actionlint.tar.gz" | sha256sum -c -
           tar -xzf actionlint.tar.gz actionlint
           ./actionlint -color
-      - name: Lint Python (ruff, pyflakes rules)
-        run: pipx run --spec 'ruff==0.14.3' ruff check --select F bol/ tests/
+      # F: pyflakes. E401: one import per line. I: imports sorted and grouped
+      # (standard library, third party, the launcher's own).
+      - name: Lint Python (ruff, pyflakes and import rules)
+        run: pipx run --spec 'ruff==0.14.3' ruff check --select F,E401,I bol/ tests/ tools/ scripts/ relay/
       - name: Audit the workflows (zizmor)
         env:
           GH_TOKEN: ${{ github.token }}

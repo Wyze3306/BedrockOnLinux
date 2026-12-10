@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 import copy
-import http.client
 import fcntl
 import hashlib
+import http.client
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -347,7 +348,6 @@ def use_system_certificates(environ=None):
     Returns the bundle chosen, or None when nothing had to change.
     """
     environ = os.environ if environ is None else environ
-    import ssl
     paths = ssl.get_default_verify_paths()
     cafile = environ.get(paths.openssl_cafile_env) or paths.openssl_cafile
     capath = environ.get(paths.openssl_capath_env) or paths.openssl_capath
@@ -627,7 +627,6 @@ def mc_releases(fetch_all=True, ignore_cache=False):
             raise
         return {"articles": []}
 
-    import re
     def extract_versions(title):
         matches = re.findall(r"(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?", title)
         res = []
@@ -676,7 +675,6 @@ def asset_url(release, predicate):
 
 
 def format_display_version(text, is_beta=False):
-    import re
     def repl(m):
         prefix = m.group(1)
         major = int(m.group(2))

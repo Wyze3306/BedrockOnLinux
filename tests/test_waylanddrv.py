@@ -19,7 +19,6 @@ from unittest import mock
 
 from bol import launch, waylanddrv
 
-
 ROOT = Path(__file__).resolve().parents[1]
 BULLSEYE_SCRIPT = ROOT / "scripts/build-winegdk-bullseye.sh"
 CONTAINER_SCRIPT = ROOT / "scripts/build-winegdk-container.sh"

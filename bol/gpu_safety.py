@@ -26,7 +26,6 @@ from .config import DATA, GAMES, WINEGDK_BUILD_REV
 from .log import BolError, die, warn
 from .util import env_flag, launcher_command, steam_app_id
 
-
 try:
     # ``games`` is shared by isolated profiles. Following that link back to
     # its parent keeps the interlock global to every profile while preserving

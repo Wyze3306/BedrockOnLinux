@@ -10,7 +10,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from bol import cli
 from tests.guiharness import headless_window, qt_app
 
-
 _GNOME_FRACTIONAL_SAMPLE = (
     "(uint32 1, [(('eDP-1', 'BOE', '0x08ee', '0x00000000'), [], {})], "
     "[(0, 0, 1.25, uint32 0, true, [('eDP-1', 'BOE', '0x08ee', '0x00000000')], @a{sv} {})])"

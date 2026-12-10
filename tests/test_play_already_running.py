@@ -400,7 +400,9 @@ _IN_SANDBOX = ["unshare", "--user", "--map-root-user", "--pid", "--fork",
                "--mount-proc"]
 
 _FIRST_WINDOW = """
-import os, sys, threading
+import os
+import sys
+import threading
 sys.path.insert(0, sys.argv[1])
 from bol import launcherwindow
 asked = threading.Event()

@@ -5,6 +5,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 from . import ziparchive
@@ -312,7 +314,6 @@ def _extract_with_tool(src: Path, kind: str, dest: Path):
     Returns False when no tool for it is installed. Links are removed
     afterwards: no world or pack needs one, and one could point outside.
     """
-    import subprocess  # noqa: PLC0415
     tools = [("bsdtar", ["-xf", str(src), "-C", str(dest)])]
     if kind in ("RAR", "7-Zip", "zip"):
         for name in ("7z", "7zz", "7za"):
@@ -463,7 +464,6 @@ def import_content(src, prefix=None, destinations=None):
     receives the folder each item was unpacked into, for a caller that wants
     to take them out again (bol.catalog).
     """
-    import tempfile  # noqa: PLC0415
     src = Path(src).expanduser()
     if not src.exists():
         die(f"File not found: {src}")

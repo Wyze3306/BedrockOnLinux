@@ -11,7 +11,6 @@ from unittest import mock
 from bol import wine_registry
 from bol.log import BolError
 
-
 SYSTEM = b"""WINE REGISTRY Version 2
 ;; All keys relative to REGISTRY\\Machine
 

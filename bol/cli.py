@@ -6,8 +6,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+from . import supervision
 from .auth import NativeAuth, msa_signed_in, msa_signed_out_by_update
 from .config import APP, PRETTY, VERSION
 from .content import cmd_import
@@ -25,7 +27,7 @@ from .launch import (
     direct_launch_readiness,
     launch,
 )
-from .log import BolError, IS_TTY, desktop_notify, die, err, info, ok, warn
+from .log import IS_TTY, BolError, desktop_notify, die, err, info, ok, warn
 from .network import diagnose_network
 from .playguard import AlreadyRunning
 from .prefix import reset_prefix
@@ -41,7 +43,6 @@ from .profiles import (
 )
 from .update import check_for_update, self_update, update_kind
 from .util import load_settings, save_settings
-from . import supervision
 
 
 def _run_network_diagnostics(host_ip=None):
@@ -742,7 +743,6 @@ def _cmd_inject(dlls, wait=False, timeout=180.0):
     until the game is up and at its main menu, the moment a player injects by
     hand, so it can follow a ``play`` started in the background.
     """
-    import time
     from .inject import _await_injection_moment, run_injector
     from .prefix import _mc_running
     if wait:
@@ -907,8 +907,8 @@ def main():
         metavar="NAME",
         help="launch an isolated profile instead of the default installation",
     )
-    from . import shortcuts as _shortcuts
-    shortcuts_parser = _shortcuts.add_arguments(sub)
+    from . import shortcuts
+    shortcuts_parser = shortcuts.add_arguments(sub)
     up = sub.add_parser(
         "update", help="check for and install launcher updates and data "
                        "fixes")
@@ -984,7 +984,7 @@ def main():
         # wherever it was started from (#392); one small read when it has
         # not moved.
         try:
-            _shortcuts.refresh()
+            shortcuts.refresh()
         except Exception as exc:  # noqa: BLE001 - never stops a command
             warn(f"The shortcuts could not be updated: {exc}")
         if a.cmd in ("setup", "play") or playing:
@@ -1082,11 +1082,11 @@ def main():
                      "Education comes from Windows Update and asks for a "
                      "school or work account when it starts.")
         elif a.cmd == "store-login":
-            from . import xodus as _xodus
-            if _xodus.signed_in():
+            from . import xodus
+            if xodus.signed_in():
                 ok("A Microsoft account is already linked for the download.")
             else:
-                _xodus.login()
+                xodus.login()
         elif a.cmd == "login":
             na = NativeAuth()
             if na.signed_in():
@@ -1126,7 +1126,7 @@ def main():
         elif a.cmd == "instances":
             _cmd_instances(a, ins)
         elif a.cmd == "shortcuts":
-            _shortcuts.cli(a, shortcuts_parser)
+            shortcuts.cli(a, shortcuts_parser)
         elif a.cmd == "update":
             _cmd_update(a)
         elif a.cmd == "network":
@@ -1148,8 +1148,8 @@ def main():
             betterrtx_cli(a.action, a.target)
         elif a.cmd == "changelog":
             try:
-                from .util import gh_latest
                 from .config import SELF_REPO
+                from .util import gh_latest
                 rel = gh_latest(SELF_REPO)
                 if not rel:
                     print("No release found.")

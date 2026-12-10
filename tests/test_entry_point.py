@@ -8,6 +8,8 @@ installs called bol.cli.main themselves, so both answered
 # SPDX-License-Identifier: MIT
 
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -103,8 +105,6 @@ class BytecodeCacheTests(unittest.TestCase):
     """A read-only install keeps its bytecode in the user's cache."""
 
     def _start(self, writable, extra_env=None):
-        import shutil
-        import stat
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             install = root / "install"

@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 
 from bol.brarchive import (
-    BrArchive,
-    BrArchiveError,
     ENTRY_SIZE,
     HEADER_SIZE,
     MAGIC,
+    BrArchive,
+    BrArchiveError,
 )
 
 

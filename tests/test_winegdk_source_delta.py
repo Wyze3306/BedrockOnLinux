@@ -14,7 +14,6 @@ from bol.config import (
     WINEGDK_SOURCE_MANIFEST_SHA256,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/build-winegdk-bullseye.sh"
 CONTAINER_SCRIPT = ROOT / "scripts/build-winegdk-container.sh"

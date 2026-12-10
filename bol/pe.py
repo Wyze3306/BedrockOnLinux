@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .log import die, info, ok, warn
 
+
 class PE:
     def __init__(self, path: Path):
         self.path = Path(path)

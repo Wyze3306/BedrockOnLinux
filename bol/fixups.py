@@ -1,6 +1,7 @@
 """bol.fixups — in-prefix / in-game fixups (curl SSL, DLLs, OpenSSL XCurl, cryptbase, UI)."""
 # SPDX-License-Identifier: MIT
 
+import glob
 import hashlib
 import os
 import re
@@ -327,7 +328,6 @@ def hbui_signin_patched(data):
 
 
 def _hbui_bundles(game_dir):
-    import glob
 
     return sorted(glob.glob(
         str(Path(game_dir) / "data/gui/dist/hbui/index-*.js")))
@@ -794,9 +794,6 @@ def hide_signin_button(game_dir):
       ui.brarchive using :class:`bol.brarchive.BrArchive`.
 
     Idempotent and never fatal — a cosmetic best-effort."""
-    import os
-    import re
-    import shutil
     try:
         vanilla = Path(game_dir) / "data" / "resource_packs" / "vanilla"
         bra = vanilla / "__brarchive" / "ui.brarchive"

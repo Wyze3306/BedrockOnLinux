@@ -7,6 +7,7 @@ per-user one, still at the old version (#315).
 """
 # SPDX-License-Identifier: MIT
 
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -188,7 +189,6 @@ class PackageUpdateTests(unittest.TestCase):
     (#294), with the file the release's checksum list names."""
 
     def setUp(self):
-        import hashlib
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.cache = Path(holder.name)
@@ -281,7 +281,6 @@ class AppImageUpdateTests(unittest.TestCase):
     """The AppImage replaces itself only with the bytes the release lists."""
 
     def setUp(self):
-        import hashlib
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.dir = Path(holder.name)

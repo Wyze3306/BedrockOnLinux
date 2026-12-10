@@ -1550,7 +1550,9 @@ class WrapEncryptedLaunchTests(unittest.TestCase):
     def _recorder(self, tmp, script):
         path = Path(tmp) / "out.txt"
         return path, [sys.executable, "-c",
-                      f"import os, sys, pathlib; "
+                      "import os\n"
+                      "import pathlib\n"
+                      "import sys\n"
                       f"pathlib.Path({str(path)!r}).write_text({script})",
                       self.EXE]
 

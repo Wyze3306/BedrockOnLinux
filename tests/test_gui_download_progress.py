@@ -14,11 +14,10 @@ or widget that is narrower than the download it carries.
 # SPDX-License-Identifier: MIT
 
 import unittest
+from unittest import mock
 
 from bol import gui
-
 from tests.guiharness import headless_window, qt_app
-
 
 # The 1.26.44.3 package, and roughly where the screenshot in #216 was taken.
 PACKAGE_BYTES = 2469606195
@@ -115,7 +114,6 @@ class KillStopsTheDownloadTests(unittest.TestCase):
     """KILL during PLAY's download stops the download (#202)."""
 
     def test_a_stop_ends_the_download_at_its_next_progress_report(self):
-        from unittest import mock
         from bol.log import Cancelled
         qt_app()
         worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
@@ -130,7 +128,6 @@ class KillStopsTheDownloadTests(unittest.TestCase):
         self.assertEqual(seen, [1])
 
     def test_a_stop_after_setup_never_starts_the_game(self):
-        from unittest import mock
         qt_app()
         worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
         stopped, failed = [], []

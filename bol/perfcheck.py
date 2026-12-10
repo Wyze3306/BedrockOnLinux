@@ -30,6 +30,7 @@ ignore, and then it is worth nothing on the machine that really is starved.
 """
 # SPDX-License-Identifier: MIT
 
+import ctypes
 import os
 import re
 import shutil
@@ -399,7 +400,6 @@ def locale_available(name, _libc=[]):
     newlocale() builds a locale object without touching the process's own
     locale, so asking costs no subprocess and is safe beside other threads.
     """
-    import ctypes
 
     if not _libc:
         try:

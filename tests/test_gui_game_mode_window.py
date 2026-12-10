@@ -10,8 +10,8 @@ import types
 import unittest
 from unittest import mock
 
-from tests.guiharness import qt_app  # noqa: F401  (sets the offscreen platform)
 from bol import gui
+from tests.guiharness import qt_app  # noqa: F401  (sets the offscreen platform)
 
 
 class _Size:

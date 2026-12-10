@@ -219,7 +219,8 @@ GDK_SUMS="$STAGE/gdk-x64-SHA256SUMS"
 for f in "${GDK_X64_FILES[@]}"; do
   source="$GDK_EXTRACT/$GDK_NAME/files/lib/wine/x86_64-windows/$f"
   python3 - "$source" <<'PY' || die "$f is not an x64 PE file"
-import struct, sys
+import struct
+import sys
 d = open(sys.argv[1], "rb").read()
 e = struct.unpack_from("<I", d, 0x3C)[0]
 sys.exit(0 if d[:2] == b"MZ" and struct.unpack_from("<H", d, e + 4)[0] == 0x8664 else 1)

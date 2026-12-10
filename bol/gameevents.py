@@ -38,6 +38,8 @@ import random
 import re
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from .config import LOGS
@@ -191,8 +193,6 @@ def envelope(record, title, sequence, epoch, ticket_id):
 
 def _post(url, body, headers, timeout=TIMEOUT_SECONDS):
     """POST once; returns (status, text) or (None, reason)."""
-    import urllib.error
-    import urllib.request
 
     request = urllib.request.Request(url, data=body, headers=headers,
                                      method="POST")

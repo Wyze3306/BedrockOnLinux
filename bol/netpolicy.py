@@ -20,6 +20,8 @@ usage, and no request carries an identifier of the install or the machine.
 
 import os
 from collections import namedtuple
+from html import escape
+from urllib.parse import urlsplit
 
 from .config import APP, PRETTY
 from .report import ISSUE_REPO, RELAY_URL
@@ -193,10 +195,9 @@ ENDPOINTS += (
 )
 if RELAY_URL:
     # Named the day a relay is deployed and RELAY_URL is set (bol.report).
-    from urllib.parse import urlsplit as _urlsplit
     ENDPOINTS += (
         Endpoint(
-            "report", (_urlsplit(RELAY_URL).hostname,),
+            "report", (urlsplit(RELAY_URL).hostname,),
             _REPORT_SENDS,
             f"The {PRETTY} report relay, which files your report as a "
             f"public issue on github.com/{ISSUE_REPO}. It keeps no copy "
@@ -288,7 +289,6 @@ def disclosure_text():
 
 def disclosure_html():
     """The same list as the rich text a QLabel shows."""
-    from html import escape
     parts = []
     for title, endpoints in by_group():
         parts.append(f"<p><b>{escape(title)}</b></p><ul>")

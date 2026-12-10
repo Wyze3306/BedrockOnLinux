@@ -4,6 +4,7 @@
 import json
 import os
 import zipfile
+from unittest import mock
 
 import pytest
 
@@ -187,7 +188,6 @@ def test_the_account_that_played_last_gets_the_import(tmp_path):
 
 
 def test_preview_imports_into_its_own_shared_folder(tmp_path):
-    from unittest import mock
 
     from bol import perfcheck
     with mock.patch.object(perfcheck, "_launched_edition",

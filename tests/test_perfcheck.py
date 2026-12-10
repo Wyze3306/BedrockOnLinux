@@ -10,6 +10,8 @@ worth nothing when it finally matters.
 """
 # SPDX-License-Identifier: MIT
 
+import inspect
+import locale
 import os
 import tempfile
 import unittest
@@ -18,7 +20,6 @@ from pathlib import Path
 from unittest import mock
 
 from bol import launch, perfcheck
-
 
 _Usage = namedtuple("_Usage", "total used free")
 # Kept before setUpModule replaces it for the rest of the module.
@@ -1003,7 +1004,6 @@ class FrameRateDeliveryTests(unittest.TestCase):
     def test_the_launch_delivers_after_the_custom_environment(self):
         # A rate with decimals typed into the Advanced field is applied by
         # apply_custom_env, and must still be moved past Proton.
-        import inspect
         # The GDK launch: a UWP build runs on wine-uwp, without Proton.
         source = inspect.getsource(launch._launch_once)
         custom = source.index("apply_custom_env(env, s.get(")
@@ -1097,7 +1097,6 @@ class ContainerLocaleTests(unittest.TestCase):
             kept_state="failed"))
 
     def test_glibc_is_asked_without_changing_this_process(self):
-        import locale
         before = locale.setlocale(locale.LC_CTYPE)
         self.assertIn(_real_locale_available("C.UTF-8"), (True, None))
         self.assertIn(_real_locale_available("xx_NOWHERE.UTF-8"),

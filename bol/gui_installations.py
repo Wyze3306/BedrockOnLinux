@@ -7,23 +7,40 @@ their own top-level Installations destination (no box-in-box, strict Ore UI).
 
 from __future__ import annotations
 
+import threading
+
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton,
-    QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QButtonGroup,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QVBoxLayout,
+    QWidget,
 )
-
-import threading
 
 from .gamesetup import setup_or_join
 from .i18n import tr
 from .mc_style import (
-    OreMessageBox, OreScrollArea, OreSkeletonRow, enable_smooth_scroll,
-    make_block_pixmap, make_instant_press, wrap_ore_dialog,
+    OreMessageBox,
+    OreScrollArea,
+    OreSkeletonRow,
+    enable_smooth_scroll,
+    make_block_pixmap,
+    make_instant_press,
+    wrap_ore_dialog,
 )
-
 
 INSTALL_CANCELLED = "Installation cancelled."
 

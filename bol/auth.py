@@ -1,7 +1,10 @@
 """bol.auth — Microsoft / Xbox Live native login (MSA + pre-auth chain)."""
 # SPDX-License-Identifier: MIT
 
+import base64
+import calendar
 import concurrent.futures
+import fcntl
 import inspect
 import json
 import os
@@ -11,8 +14,13 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
+import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .config import (
     DATA,
@@ -208,7 +216,6 @@ def fetch_xbl_avatar(force=False, timeout=10):
     ``mint_xsts_from_preauth("http://xboxlive.com")`` when needed). Never
     raises; returns the local cache Path on success or None on failure.
     """
-    import urllib.request
 
     if not msa_signed_in():
         return None
@@ -739,7 +746,6 @@ def _xbox_signature(priv, method, path, body_bytes, now=None):
     and SHA-256 of that is what gets signed (matches Wine-side
     DeviceAuth_SignRequest in dlls/xgameruntime/.../DeviceAuth.c).
     """
-    import base64
 
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -773,9 +779,6 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
     Returns ``{"token", "uhs", "expiry_epoch"}``, or None when the cache
     cannot serve the request or Xbox Live refused it. Never raises.
     """
-    import base64
-    import calendar
-    import urllib.request
 
     try:
         from cryptography.hazmat.primitives import serialization
@@ -1143,7 +1146,6 @@ def _parse_xbox_expiry(raw):
     three or six.  Discarding precision below one microsecond is harmless for
     expiry checks and keeps the portable zipapp compatible with Python 3.9.
     """
-    from datetime import datetime
 
     return datetime.fromisoformat(_normalize_xbox_expiry(raw))
 
@@ -1217,7 +1219,6 @@ def _xbl_gamertag_claims(claims):
 
 def _validated_achievements_fields(payload, now=None, min_ttl=60):
     """Return a complete, canonical optional Achievements credential block."""
-    from datetime import timezone
 
     if not isinstance(payload, dict):
         return {}
@@ -1271,7 +1272,6 @@ def _with_winegdk_expiry_epochs(payload):
     validation.  WineGDK cannot parse those timestamps directly, so its
     pre-auth loader consumes these derived string fields instead.
     """
-    from datetime import timezone
 
     if not isinstance(payload, dict):
         return payload
@@ -1299,7 +1299,6 @@ _BEDROCK_ONLY_PREAUTH_FIELDS = frozenset({"sisu_token", "realms_token"})
 def _online_preauth_problems(payload, now=None, min_ttl=60,
                              require_bedrock_audiences=True):
     """Describe missing or expired fields in an online pre-auth payload."""
-    from datetime import timezone
 
     if not isinstance(payload, dict):
         return ["invalid JSON object"]
@@ -1338,7 +1337,6 @@ def _load_online_preauth(path):
 @contextmanager
 def _account_cache_lock(cache):
     """Serialize account-token stores and logout purges."""
-    import fcntl
 
     cache.mkdir(parents=True, exist_ok=True)
     lock_path = cache / ".account-cache.lock"
@@ -1516,7 +1514,6 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
     on transport rather than being rejected, so a missing access token is
     reported as an unreachable service instead of a refused sign-in.
     """
-    import base64, uuid as _uuid
     _clear_xbl_preauth_diagnostic()
     cache = DATA / "winegdk-preauth"
     cache.mkdir(parents=True, exist_ok=True)
@@ -1604,8 +1601,8 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
                          "microsoft-token",
                          "network" if refresh_unreachable else "signin")
     try:
-        from cryptography.hazmat.primitives.asymmetric import ec
         from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
     except ImportError:
         return _fallback("xbl_preauth: a required Python dependency is "
                          "missing; cannot refresh online tokens.",
@@ -1623,7 +1620,7 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         priv = None; device_id = None
     if priv is None:
         priv = ec.generate_private_key(ec.SECP256R1())
-        device_id = "{" + str(_uuid.uuid4()) + "}"
+        device_id = "{" + str(uuid.uuid4()) + "}"
         with open(key_path, "wb") as f:
             f.write(priv.private_bytes(serialization.Encoding.PEM,
                                        serialization.PrivateFormat.PKCS8,
@@ -1641,9 +1638,6 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
     def _sign_header(method, path, body_bytes):
         return _xbox_signature(priv, method, path, body_bytes)
     def _xbl_post(url, body_dict):
-        import urllib.error
-        import urllib.request
-        from urllib.parse import urlparse
         body_bytes = json.dumps(body_dict, separators=(",", ":")).encode()
         path = urlparse(url).path
         req = urllib.request.Request(url, data=body_bytes, method="POST",

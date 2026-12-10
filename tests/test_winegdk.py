@@ -1,7 +1,8 @@
 """Regression tests for managed WineGDK engine installation and updates."""
 
-import io
+import errno
 import hashlib
+import io
 import os
 import shutil
 import sys
@@ -853,7 +854,6 @@ class WineGDKInstallTests(unittest.TestCase):
             (self.cache / f"GDK-Proton-xuser-{self.REV}.tar.gz").exists())
 
     def test_a_full_disk_says_so(self):
-        import errno
 
         def full(_url, _dest, _label, **_kwargs):
             raise OSError(errno.ENOSPC, "No space left on device")
@@ -863,7 +863,6 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertTrue(exc.player_fixable)
 
     def test_a_full_disk_while_unpacking_says_so(self):
-        import errno
         archive = self._archive(marker="good")
         with mock.patch.object(
                 winegdk, "_extract_archive",

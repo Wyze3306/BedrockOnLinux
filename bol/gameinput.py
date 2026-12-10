@@ -9,6 +9,7 @@ from .log import BolError, info, ok, warn
 from .prefix import prefix_ready, require_prefix_idle
 from .wine_registry import reg_dword, reg_sz, update_prefix_registry
 
+
 def gameinput_redist_ok(prefix: Path):
     """True when the NATIVE Microsoft GameInput redist is fully installed.
     Testing system32/gameinput.dll proves nothing: wineboot pre-seeds every

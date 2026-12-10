@@ -22,10 +22,12 @@
 # 
 
 from __future__ import annotations
-import collections, itertools, re
+
+import collections
+import itertools
+import re
 from collections.abc import Sequence
 from typing import Optional, Union
-
 
 # ---- QR Code symbol class ----
 

@@ -1,15 +1,19 @@
 """bol.deps — runtime bootstrap of the non-stdlib Python deps login needs."""
 # SPDX-License-Identifier: MIT
+import ctypes
 import hashlib
 import importlib
 import importlib.util
+import io
 import os
+import platform
 import re
 import shutil
 import site
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
@@ -174,7 +178,6 @@ def xcb_plugin_missing_library():
     plugin = Path(locations[0]) / "Qt" / "plugins" / "platforms" / "libqxcb.so"
     if not plugin.is_file():
         return None
-    import ctypes
     try:
         ctypes.CDLL(str(plugin))
     except OSError as exc:
@@ -488,9 +491,7 @@ QT_GAP_LIBRARIES = {
 def _deb_member(deb, member):
     """The bytes of ``member`` (a path such as "./usr/lib/...") inside the
     data archive of the Debian package ``deb``."""
-    import io
     import lzma
-    import tarfile
 
     raw = Path(deb).read_bytes()
     if raw[:8] != b"!<arch>\n":
@@ -519,7 +520,6 @@ def _deb_member(deb, member):
 
 
 def _host_loads(soname):
-    import ctypes
     try:
         ctypes.CDLL(soname)
     except OSError:
@@ -565,7 +565,6 @@ def fill_qt_library_gaps(base=None, loadable=None):
     installed is left alone: completing it is the user's call, and the
     launcher names the package to install instead. Never raises.
     """
-    import platform
 
     if platform.machine() != "x86_64":
         return []

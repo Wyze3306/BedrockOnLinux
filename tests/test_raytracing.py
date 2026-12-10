@@ -17,7 +17,6 @@ from pathlib import Path
 
 from bol import raytracing
 
-
 # One device creation as the shipped payload logs it, trimmed to the lines
 # this module reads. Wine's debug formatting supplies the timestamp/channel
 # prefix, so keep it: the parser has to survive it.

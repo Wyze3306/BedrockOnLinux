@@ -42,6 +42,8 @@ import json
 import os
 import threading
 import time
+import urllib.error
+import urllib.request
 
 from .config import DATA
 from .log import info, warn
@@ -164,8 +166,6 @@ def load_credentials(path=None):
 def _request(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
              contract="3"):
     """One authenticated call; returns (status, text) or (None, reason)."""
-    import urllib.error
-    import urllib.request
 
     headers = {
         "Authorization": "XBL3.0 x=%s;%s" % (credentials.uhs,

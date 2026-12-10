@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import dataclasses
+import errno
 import os
 import posixpath
 import re
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from . import engine_arch
 from .config import (
     CACHE,
+    FILES_TAG,
     PROTON_DIR,
     WINEGDK_ARCHIVE_SHA256,
     WINEGDK_ARM64_ARCHIVE_SHA256,
@@ -23,7 +25,6 @@ from .config import (
     WINEGDK_OUT,
     WINEGDK_PREBUILT_REPO,
 )
-from .config import FILES_TAG
 from .engine_arch import Engine
 from .engine_lock import managed_engine_lock
 from .log import die, info, ok, warn
@@ -40,6 +41,7 @@ from .util import (
     save_settings,
     sha256_file,
 )
+
 
 def _data_filter_misreads_links():
     """Whether this Python's tarfile ``data`` filter checks a symlink's
@@ -433,7 +435,6 @@ _INSTALL_FAILURES = {}
 
 def _failure_kind(exc, default):
     """"disk" for a full disk or quota, else ``default``."""
-    import errno
     seen = set()
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))

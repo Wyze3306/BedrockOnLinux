@@ -3,9 +3,9 @@
 
 import ast
 import os
-import tempfile
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -1643,7 +1643,8 @@ class PrefixOperationLockTests(unittest.TestCase):
                         sys.executable,
                         "-c",
                         (
-                            "import sys,time;"
+                            "import sys\n"
+                            "import time\n"
                             "sys.stdout.write('ready\\n');sys.stdout.flush();"
                             "time.sleep(10)"
                         ),

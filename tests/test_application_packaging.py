@@ -10,7 +10,6 @@ from pathlib import Path
 
 from bol import deps
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

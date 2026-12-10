@@ -21,16 +21,37 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QSizeGrip, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget,
+    QButtonGroup,
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSizeGrip,
+    QSizePolicy,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import catalog
 from .i18n import tr
 from .mc_style import (
-    OreAsyncImage, OreDialogTitleBar, OreMessageBox,
-    OreScrollArea, OreSkeletonCard, OreSkeletonRow, OreSkeletonText,
-    OreTabWidget, enable_smooth_scroll, fade_in_widget, make_block_pixmap,
+    OreAsyncImage,
+    OreDialogTitleBar,
+    OreMessageBox,
+    OreScrollArea,
+    OreSkeletonCard,
+    OreSkeletonRow,
+    OreSkeletonText,
+    OreTabWidget,
+    enable_smooth_scroll,
+    fade_in_widget,
+    make_block_pixmap,
     make_instant_press,
 )
 

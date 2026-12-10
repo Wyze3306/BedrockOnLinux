@@ -4,9 +4,8 @@
 import unittest
 from unittest import mock
 
-from tests.guiharness import headless_window, qt_app
-
 from bol import config, gui, winegdk
+from tests.guiharness import headless_window, qt_app
 
 PINNED = config.WINEGDK_BUILD_REV
 ENGINES = [

@@ -10,8 +10,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from bol.config import APP, FLATPAK_APP_ID, PRETTY
 from bol import gui
+from bol.config import APP, FLATPAK_APP_ID, PRETTY
 
 
 class DesktopIdentityTests(unittest.TestCase):

@@ -29,6 +29,7 @@ from .util import (
     save_settings,
 )
 
+
 def proton_path():
     p = load_settings().get("proton")
     return Path(p) if p else None

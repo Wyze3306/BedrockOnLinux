@@ -11,6 +11,7 @@ moving the picture to the client area the bridge reports.
 # SPDX-License-Identifier: MIT
 
 import io
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -84,7 +85,6 @@ class FollowTests(unittest.TestCase):
         return bridge.stdin.getvalue(), iconify, looked
 
     def setUp(self):
-        import tempfile
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.tmp = holder.name
@@ -128,7 +128,6 @@ class ClientAreaTests(unittest.TestCase):
     GAME = 0x1200001
 
     def setUp(self):
-        import tempfile
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.tmp = holder.name

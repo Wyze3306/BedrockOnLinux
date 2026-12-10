@@ -19,8 +19,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from bol import config, engine_arch, hostarch, prefix, vkd3d, winegdk
-from bol import wine_registry
+from bol import config, engine_arch, hostarch, prefix, vkd3d, wine_registry, winegdk
 from bol.log import BolError
 
 ARM_REV = "arm64ec-native1"

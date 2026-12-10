@@ -12,6 +12,7 @@ game directory. BedrockOnLinux never redistributes NVIDIA NGX binaries.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -508,7 +509,6 @@ def bootstrap(environ=None) -> None:
 
 
 def cli_main(argv=None) -> int:
-    import argparse
 
     parser = argparse.ArgumentParser(
         prog="bedrock-on-linux optiscaler",

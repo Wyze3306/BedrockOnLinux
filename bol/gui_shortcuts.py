@@ -27,19 +27,38 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import icons, shortcuts
-from .i18n import tr
-from .mc_style import (
-    OreScrollArea, make_block_pixmap, popup_ore_menu, wrap_ore_dialog,
-)
 from .gui_profiles import (
-    COMPACT_BELOW, ElidedLabel, _Card, action_button, badge,
+    COMPACT_BELOW,
+    ElidedLabel,
+    _Card,
+    action_button,
+    badge,
 )
+from .i18n import tr
 from .log import BolError
+from .mc_style import (
+    OreScrollArea,
+    make_block_pixmap,
+    popup_ore_menu,
+    wrap_ore_dialog,
+)
 from .profiles import current_profile_info, list_profiles
 
 ICON = 48

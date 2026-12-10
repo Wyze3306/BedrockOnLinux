@@ -22,7 +22,6 @@ from .engine_lock import managed_engine_lock
 from .log import BolError
 from .util import sha256_file
 
-
 EXT_DGC = "ext-dgc"
 NV_DGC = "nv-dgc"
 VARIANTS = (EXT_DGC, NV_DGC)

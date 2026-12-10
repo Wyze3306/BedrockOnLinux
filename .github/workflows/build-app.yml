@@ -279,7 +279,8 @@ jobs:
           section="$ver"; required=1
           if [ "$channel" = "nightly" ]; then section="Unreleased"; required=0; fi
           python3 - "$section" "$required" CHANGELOG.md release-notes.md <<'PY'
-          import re, sys
+          import re
+          import sys
 
           section, required, changelog, out = sys.argv[1:]
           with open(changelog, encoding="utf-8") as stream:

@@ -10,28 +10,59 @@ from __future__ import annotations
 
 import html
 import math
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRect, QSize,
-    Qt, QTimer, QVariantAnimation, Signal,
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontDatabase, QFontMetrics, QImage, QImageReader,
+    QColor,
+    QFont,
+    QFontDatabase,
+    QFontMetrics,
+    QImage,
+    QImageReader,
     QInputDevice,
-    QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QPixmap,
+    QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox, QDialog, QFrame,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QScrollArea, QSizePolicy, QTabBar, QTabWidget,
-    QToolTip, QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QAbstractScrollArea,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTabBar,
+    QTabWidget,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .i18n import tr
-
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 _MC_FONT_FAMILY: Optional[str] = None

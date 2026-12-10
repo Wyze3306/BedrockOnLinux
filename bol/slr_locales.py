@@ -208,7 +208,8 @@ def _host_loads(directory, names):
     launcher-side processes (umu, pressure-vessel's wrapper, xodus-cli) as
     well as the container."""
     check = (
-        "import ctypes, sys\n"
+        "import ctypes\n"
+        "import sys\n"
         "libc = ctypes.CDLL(None)\n"
         "libc.newlocale.restype = ctypes.c_void_p\n"
         "libc.newlocale.argtypes = [ctypes.c_int, ctypes.c_char_p, "

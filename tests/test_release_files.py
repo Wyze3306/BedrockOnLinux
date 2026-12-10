@@ -117,7 +117,12 @@ class DownloadFirstTests(unittest.TestCase):
 # A stand-in for the gh CLI, over a directory of releases: <root>/<tag>/
 # holds a release's assets, <root>/<tag>.json its creation arguments.
 _FAKE_GH = textwrap.dedent('''\
-    import hashlib, json, os, re, shutil, sys
+    import hashlib
+    import json
+    import os
+    import re
+    import shutil
+    import sys
     from pathlib import Path
 
     root = Path(os.environ["FAKE_GH_ROOT"])

@@ -43,6 +43,7 @@ agree on.
 # SPDX-License-Identifier: MIT
 
 import errno
+import fcntl
 import math
 import os
 import re
@@ -162,7 +163,6 @@ def _EVIOCGABS(axis):
 
 def _ioctl_bytes(fd, request, length):
     """Run a reading ioctl into a fresh buffer, or return None on failure."""
-    import fcntl
     buf = bytearray(length)
     try:
         fcntl.ioctl(fd, request, buf)

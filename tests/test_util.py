@@ -4,6 +4,7 @@
 import contextlib
 import io
 import json
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
@@ -205,7 +206,6 @@ class DownloadResumeTests(unittest.TestCase):
     like any other, retried from where it stopped (#422)."""
 
     def test_a_tls_read_that_fails_is_resumed_not_fatal(self):
-        import ssl
         body = b"0123456789" * 100
         ranges = []
 

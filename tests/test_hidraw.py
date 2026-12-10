@@ -9,7 +9,6 @@ from unittest import mock
 from bol import hidraw
 from tests.test_wine_registry import SYSTEM, USER
 
-
 # An NZXT 1e71:1714 fan/RGB controller, verbatim from sysfs. It declares a
 # 21-byte input report and sends 64, which crashed winedevice.exe -- and the
 # whole HID stack with it -- on every start.

@@ -7,7 +7,7 @@ from pathlib import Path
 from . import hostarch, selinux, uwp
 from . import prefix as prefix_mod
 from .auth import msa_signed_in
-from .config import DATA, LOGS
+from .config import DATA, GAMES, LOGS
 from .deps import ensure_login_deps
 from .fixups import (
     fix_curl_ssl,
@@ -16,7 +16,6 @@ from .fixups import (
     install_gdk_xbox_dlls,
 )
 from .gameinput import install_gameinput
-from .config import GAMES
 from .games import (
     _auto_selection,
     _game_root,
@@ -26,9 +25,9 @@ from .games import (
     install_game,
     is_bedrock,
     list_versions,
-    selected_edition,
     prune_legacy_game_archives,
     remove_replaced_builds,
+    selected_edition,
     use_game_dir,
     uses_gameinput,
     uses_xbox_live,
@@ -46,6 +45,7 @@ from .prefix import (
 from .proton import ensure_proton
 from .util import launcher_owned_overrides, load_settings, mkdirs
 from .winegdk import ensure_winegdk
+
 
 def do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
              force=False, progress=None):

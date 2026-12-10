@@ -1,6 +1,7 @@
 """The Mods page: what it shows for a build, and what its buttons do."""
 # SPDX-License-Identifier: MIT
 
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -77,7 +78,6 @@ class ModsPageTests(unittest.TestCase):
     def test_dll_settings_opens_the_prefix_folder_injected_dlls_write(self):
         # #399: ForceCloseOreUI's config.json is not under the build's mods
         # folder but in %APPDATA% of the game's prefix; the page says where.
-        import tempfile  # noqa: PLC0415
         from bol import inject  # noqa: PLC0415
         with tempfile.TemporaryDirectory() as tmp:
             prefix = Path(tmp)
@@ -97,7 +97,6 @@ class ModsPageTests(unittest.TestCase):
                 opened.assert_called_with(folder / "ForceCloseOreUI")
 
     def test_dll_settings_before_the_first_launch_says_to_play_first(self):
-        import tempfile  # noqa: PLC0415
         from bol import inject  # noqa: PLC0415
         with tempfile.TemporaryDirectory() as tmp, \
                 headless_window() as window, \

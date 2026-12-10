@@ -16,7 +16,7 @@ import sys
 if hasattr(sys, "set_lazy_imports_filter"):
     sys.set_lazy_imports_filter(lambda *_: False)
 
-from .config import VERSION
 from . import relocation as relocation
+from .config import VERSION
 
 __version__ = VERSION

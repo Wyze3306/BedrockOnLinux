@@ -47,7 +47,8 @@ _PROBE_TIMEOUT = 10
 # PCI address) or for every NVIDIA card, space separated. Exits 2 when NVML
 # cannot be loaded or started.
 _PROBE = r"""
-import ctypes, sys
+import ctypes
+import sys
 try:
     nvml = ctypes.CDLL("libnvidia-ml.so.1")
     if nvml.nvmlInit_v2() != 0:

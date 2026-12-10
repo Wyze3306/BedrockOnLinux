@@ -6,6 +6,7 @@ import re
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 from bol import netpolicy
 
@@ -69,7 +70,6 @@ class DisclosureTests(unittest.TestCase):
                 self.assertIn(host, page, f"docs/network.md does not name {host}")
 
     def test_the_feed_only_uses_declared_update_hosts(self):
-        from urllib.parse import urlsplit
         from bol import feed
         update_hosts = [pattern for endpoint in netpolicy.ENDPOINTS
                         if endpoint.group == "updates"

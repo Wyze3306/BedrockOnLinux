@@ -15,18 +15,44 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QImage, QPainter, QPalette, QPixmap, QTextDocument)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QPainter,
+    QPalette,
+    QPixmap,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QProgressBar, QPushButton, QSizeGrip, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget,
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSizeGrip,
+    QSizePolicy,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import mods
 from .games import installed_builds
 from .i18n import tr
 from .mc_style import (
-    OreDialogTitleBar, OreMessageBox, OreScrollArea, OreSkeletonRow,
-    OreSkeletonText, OreTabWidget, enable_smooth_scroll, fade_in_widget,
+    OreDialogTitleBar,
+    OreMessageBox,
+    OreScrollArea,
+    OreSkeletonRow,
+    OreSkeletonText,
+    OreTabWidget,
+    enable_smooth_scroll,
+    fade_in_widget,
     make_levilamina_pixmap,
 )
 

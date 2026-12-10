@@ -54,7 +54,8 @@ if [[ "$MODE" == "release" ]]; then
   python3 -c 'import yaml' 2>/dev/null || {
     echo "needs PyYAML (e.g. sudo apt install python3-yaml)" >&2; exit 1; }
   python3 - "$MANIFEST" "$VER" <<'PY'
-import sys, yaml
+import sys
+import yaml
 
 manifest, version = sys.argv[1:]
 with open(manifest, encoding="utf-8") as source:

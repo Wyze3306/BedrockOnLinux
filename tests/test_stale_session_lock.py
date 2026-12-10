@@ -229,7 +229,11 @@ class OtherProfilesSessionTests(unittest.TestCase):
         pfx = _other_profile(profile)
         profile.shared.parent.mkdir(parents=True, exist_ok=True)
         launcher = subprocess.Popen([sys.executable, "-c", (
-            "import fcntl, os, subprocess, sys, time\n"
+            "import fcntl\n"
+            "import os\n"
+            "import subprocess\n"
+            "import sys\n"
+            "import time\n"
             f"fd = os.open({str(profile.shared)!r}, os.O_CREAT | os.O_RDWR)\n"
             "fcntl.flock(fd, fcntl.LOCK_SH)\n"
             "env = dict(os.environ, WINEPREFIX=sys.argv[1])\n"
@@ -441,7 +445,10 @@ class WhoHoldsItTests(unittest.TestCase):
     def test_another_launcher_process_is_named_by_its_pid(self):
         profile = _Profile(self)
         holder = profile.spawn("bol", in_prefix=False, code=(
-            "import fcntl, os, sys, time\n"
+            "import fcntl\n"
+            "import os\n"
+            "import sys\n"
+            "import time\n"
             f"fd = os.open({str(profile.lock)!r}, os.O_CREAT | os.O_RDWR)\n"
             "fcntl.flock(fd, fcntl.LOCK_EX)\n"
             "time.sleep(60)\n"))
@@ -473,7 +480,9 @@ class CrashedInstallTests(unittest.TestCase):
         # not inherit the lock, so the next launcher finds it free.
         profile = _Profile(self)
         code = (
-            "import subprocess, sys, time\n"
+            "import subprocess\n"
+            "import sys\n"
+            "import time\n"
             f"sys.path.insert(0, {str(Path(__file__).parent.parent)!r})\n"
             "from pathlib import Path\n"
             "from bol import prefix\n"

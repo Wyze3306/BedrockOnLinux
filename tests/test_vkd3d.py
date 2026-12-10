@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol.log import BolError
 from bol import vkd3d
+from bol.log import BolError
 
 
 def _digest(data):

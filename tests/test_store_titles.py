@@ -14,10 +14,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import cli, gamesetup, games, launch, prefix, xodus
+from bol import cli, games, gamesetup, launch, prefix, xodus
 from bol.log import BolError
 from tests.test_launch import ReadyLaunchHarness
-
 
 DUNGEONS = xodus.edition("dungeons")
 LEGENDS = xodus.edition("legends")

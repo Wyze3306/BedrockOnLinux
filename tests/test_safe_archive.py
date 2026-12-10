@@ -1,7 +1,7 @@
 """Security tests for shared untrusted TAR extraction."""
 
-import io
 import hashlib
+import io
 import os
 import tarfile
 import tempfile
@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 from bol import fixups, prefix
+from bol.archive import safe_extract_tar
 from bol.log import BolError
 from bol.util import AssetMissing
-from bol.archive import safe_extract_tar
 
 
 class SafeTarExtractionTests(unittest.TestCase):

@@ -4,9 +4,8 @@
 import unittest
 from unittest import mock
 
-from tests.guiharness import headless_window, qt_app
-
 from bol import engine_arch, gui
+from tests.guiharness import headless_window, qt_app
 
 
 class EngineSwitchTests(unittest.TestCase):

@@ -10,10 +10,9 @@ shaped the way the walk assumes, which no fake would reproduce.
 import unittest
 from unittest import mock
 
-from PySide6.QtWidgets import (QApplication, QMessageBox, QPushButton,
-                               QScrollBar)
 from PySide6.QtCore import QPoint, QRect, QTimer
 from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QScrollBar
 
 from bol import gui
 from bol.i18n import tr

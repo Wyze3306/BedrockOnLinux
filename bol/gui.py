@@ -6,7 +6,6 @@ from __future__ import annotations
 import ctypes
 import gc
 import html
-from html.parser import HTMLParser
 import inspect
 import math
 import os
@@ -21,77 +20,195 @@ import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import (
-    QEasingCurve, QObject, QPoint, QPointF, QRect, QSize, QSocketNotifier, Qt,
-    QThread, QTimer, QVariantAnimation, Signal, Slot, qInstallMessageHandler,
+    QEasingCurve,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QSize,
+    QSocketNotifier,
+    Qt,
+    QThread,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+    Slot,
+    qInstallMessageHandler,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QPainter,
-    QPainterPath, QPen, QPixmap, QTextCursor,
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QTextCursor,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
-    QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
-    QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit,
-    QVBoxLayout, QWidget,
+    QAbstractButton,
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QTextBrowser,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
 )
 
-from .auth import (
-    NativeAuth, cached_xbl_avatar, fetch_xbl_avatar, msa_gamertag, msa_logout,
-    msa_signed_in, msa_signed_out_by_update, msa_xuid,
+from . import (
+    artwork,
+    betterrtx,
+    discord,
+    engine_arch,
+    feed,
+    gpus,
+    i18n,
+    icons,
+    launcherwindow,
+    log,
+    netpolicy,
+    proxy,
+    rollback,
+    saves,
+    supervision,
 )
+from .auth import (
+    NativeAuth,
+    cached_xbl_avatar,
+    fetch_xbl_avatar,
+    msa_gamertag,
+    msa_logout,
+    msa_signed_in,
+    msa_signed_out_by_update,
+    msa_xuid,
+)
+from .branding import LINUX_SPLASHES, launcher_splashes
 from .config import (
-    APP, FLATPAK_APP_ID, GAMES, LOGS, PRETTY, VERSION, WINEGDK_BUILD_REV,
-    get_install_location, clear_install_location, default_install_location,
+    APP,
+    FLATPAK_APP_ID,
+    GAMES,
+    LOGS,
+    PRETTY,
+    VERSION,
+    WINEGDK_BUILD_REV,
+    clear_install_location,
+    default_install_location,
+    get_install_location,
     is_relocation_allowed,
 )
-from .relocation import migrate_data, paths_overlap, DIRS_TO_MOVE, FILES_TO_MOVE
 from .content import game_content_dir, import_content
 from .doctor import acknowledge_gpu_crash, gpu_crash_acknowledgement_status
-from .games import (installed_builds, installed_versions, keeps_up_to_date,
-                    list_editions, list_versions, remove_build)
+from .games import (
+    installed_builds,
+    installed_versions,
+    keeps_up_to_date,
+    list_editions,
+    list_versions,
+    remove_build,
+)
 from .gamesetup import setup_or_join
-from . import artwork, betterrtx, discord, engine_arch, gpus, i18n
-from .i18n import tr
-from .branding import LINUX_SPLASHES, launcher_splashes
-from .inject import dll_settings_dir, run_injector
-from . import icons
 from .gui_installations import InstallationsPage
 from .gui_profiles import ProfilesPage
-from .launch import (direct_launch_readiness, launch, session_notice_title,
-                     single_window_session)
-from . import saves
+from .i18n import tr
+from .inject import dll_settings_dir, run_injector
+from .launch import (
+    direct_launch_readiness,
+    launch,
+    session_notice_title,
+    single_window_session,
+)
+from .log import _LEVELS, BolError, Cancelled, desktop_notify, is_fixable, warn
 from .mc_style import (
-    McAvatarBadge, McChevron, McClickableBox, McHeaderTab, McIconToggleButton,
-    McPlayButton, McRailActionButton, McRailEditionButton, MinecraftStage,
-    OreHelpBadge, OreInputDialog, OreMessageBox, OreScrollArea, OreTabWidget,
-    _HoverAnimMixin, _lerp_color, enable_smooth_scroll, fade_in_widget,
-    load_minecraft_font, make_block_pixmap, make_chest_pixmap,
-    make_edition_fallback_pixmap, make_edition_mascot_pixmap,
-    make_instant_press, make_news_pixmap, make_settings_pixmap, ui_font,
+    McAvatarBadge,
+    McChevron,
+    McClickableBox,
+    McHeaderTab,
+    McIconToggleButton,
+    McPlayButton,
+    McRailActionButton,
+    McRailEditionButton,
+    MinecraftStage,
+    OreHelpBadge,
+    OreInputDialog,
+    OreMessageBox,
+    OreScrollArea,
+    OreTabWidget,
+    _HoverAnimMixin,
+    _lerp_color,
+    enable_smooth_scroll,
+    fade_in_widget,
+    load_minecraft_font,
+    make_block_pixmap,
+    make_chest_pixmap,
+    make_edition_fallback_pixmap,
+    make_edition_mascot_pixmap,
+    make_instant_press,
+    make_news_pixmap,
+    make_settings_pixmap,
+    ui_font,
     wrap_ore_dialog,
 )
 from .navigation import ControllerNav
-from . import launcherwindow, log, supervision
-from .log import BolError, Cancelled, _LEVELS, desktop_notify, is_fixable, warn
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
-    create_profile, current_profile_info, current_profile_name, delete_profile,
-    list_profiles, play_launch_command, profile_launch_command,
-    profile_shortcuts_supported, relaunch_with_profile, open_profile_window,
-    rename_profile, require_profile_shortcuts_supported,
-    require_shortcuts_supported, write_play_shortcut, write_profile_shortcut,
+    create_profile,
+    current_profile_info,
+    current_profile_name,
+    delete_profile,
+    list_profiles,
+    open_profile_window,
+    play_launch_command,
+    profile_launch_command,
+    profile_shortcuts_supported,
+    relaunch_with_profile,
+    rename_profile,
+    require_profile_shortcuts_supported,
+    require_shortcuts_supported,
+    write_play_shortcut,
+    write_profile_shortcut,
 )
-from . import feed, netpolicy, proxy, rollback
+from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import check_for_update, describe_install, self_update
-from .util import load_settings, save_settings, format_display_version, mc_releases, gh_releases
+from .util import (
+    format_display_version,
+    gh_releases,
+    load_settings,
+    mc_releases,
+    save_settings,
+)
 
 try:
     import shiboken6
@@ -5445,7 +5562,6 @@ class MainWindow(QMainWindow):
         (Education) or versiondb (UWP). Remaining editions are fetched in
         parallel in the background and merged silently.
         """
-        from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
 
         editions = list_editions(include_beta=True)
         active_eid = self._checked_edition_id()
@@ -6523,9 +6639,14 @@ class MainWindow(QMainWindow):
 
         def work():
             from .auth import (
-                account_epoch_is_current, msa_app_id, msa_refresh_result,
-                msa_save_for_account_epoch, msa_session_snapshot, xbl_preauth,
-                xbl_preauth_diagnostic)
+                account_epoch_is_current,
+                msa_app_id,
+                msa_refresh_result,
+                msa_save_for_account_epoch,
+                msa_session_snapshot,
+                xbl_preauth,
+                xbl_preauth_diagnostic,
+            )
             epoch = None
             try:
                 token, epoch = msa_session_snapshot()
@@ -7405,7 +7526,11 @@ class MainWindow(QMainWindow):
             reset_btn.setEnabled(False)
 
     def _replace_cover(self, edition_key: str):
-        from .gui_cover import CoverCropDialog, IMAGE_FILE_FILTER, save_cover_image  # noqa: PLC0415
+        from .gui_cover import (  # noqa: PLC0415
+            IMAGE_FILE_FILTER,
+            CoverCropDialog,
+            save_cover_image,
+        )
 
         label = "Minecraft: Preview" if edition_key == "preview" else "Minecraft: Bedrock Edition"
 

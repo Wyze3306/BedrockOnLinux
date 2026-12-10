@@ -14,7 +14,6 @@ import pytest
 from bol import inject
 from bol.log import BolError
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

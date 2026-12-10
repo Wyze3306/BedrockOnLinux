@@ -15,6 +15,7 @@ import io
 import os
 import re
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -181,7 +182,6 @@ class FetchTests(unittest.TestCase):
 def _deb(files):
     """A Debian package -- an ar archive with a data.tar.xz -- of ``files``."""
     import lzma
-    import tarfile
 
     tar = io.BytesIO()
     with tarfile.open(fileobj=tar, mode="w") as archive:

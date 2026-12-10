@@ -19,7 +19,6 @@ from unittest import mock
 from bol import launch, ntsync
 from bol.util import LAUNCHER_OWNED_ENV, custom_env_map
 
-
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "third_party/linux-uapi/ntsync.h"
 BULLSEYE_SCRIPT = ROOT / "scripts/build-winegdk-bullseye.sh"

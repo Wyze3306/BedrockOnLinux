@@ -5,14 +5,15 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from .config import APP, DATA, FLATPAK_APP_ID, PRETTY, XDG_DATA_HOME
 from .log import BolError
-
 
 _PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
 # Big, account-independent payloads: the game builds, the engine, the runtimes
@@ -469,7 +470,6 @@ def _desktop_command(argument, profile_dir=None, executable=None):
 
 def _shell_command(argument, profile_dir=None, executable=None):
     """Shell-display form of the same command, for Steam's target field."""
-    import shlex
     prefix = (f"BOL_HOME={shlex.quote(str(Path(profile_dir).resolve()))} "
               if profile_dir is not None else "")
     return (prefix + shlex.quote(launcher_executable(executable))
@@ -612,7 +612,6 @@ def relaunch_with_profile(profile_path=None, base_data=None, executable=None):
 
 def open_profile_window(profile_path=None, base_data=None, executable=None):
     """Spawn a new launcher GUI window for the target profile."""
-    import subprocess
     from .config import DEFAULT_DATA
     base_root = _profile_base(base_data)
     env = dict(os.environ)
@@ -667,7 +666,6 @@ def start_profile_game(profile_path=None, hidden=False, base_data=None,
     hidden, shown and closed. A launch that fails says so in a desktop
     notification, like a launcher-free shortcut.
     """
-    import subprocess
     arguments = ["play"] + (["--hidden"] if hidden else [])
     return subprocess.Popen(
         _launcher_argv(launcher_executable(explicit=executable), *arguments),

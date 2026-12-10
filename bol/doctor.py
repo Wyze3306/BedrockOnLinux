@@ -4,14 +4,23 @@
 import shutil
 import sys
 
-from . import (deps, discord, engine_arch, fixups, gamepad, hostarch,
-               presence, selinux, webview)
+from . import (
+    deps,
+    discord,
+    engine_arch,
+    fixups,
+    gamepad,
+    hostarch,
+    presence,
+    selinux,
+    webview,
+)
 from .config import DATA, PRETTY, VERSION
 from .gpu_safety import (
     GpuSafetyAcknowledgementStatus,
     acknowledge_gpu_safety_incident,
-    graphics_safety_problem,
     gpu_safety_acknowledgement_status,
+    graphics_safety_problem,
 )
 from .hidraw import summary as hidraw_summary
 from .log import BolError, info, ok, warn
@@ -186,8 +195,7 @@ def doctor(acknowledge_gpu_crash=False):
     # keeps the game executable as ciphertext and the only copy of the plain
     # one is made, at every launch, out of the package file beside it -- so a
     # game directory that lost it is unplayable while looking complete.
-    from .games import edition_exe, game_executable, is_bedrock, \
-        selected_edition
+    from .games import edition_exe, game_executable, is_bedrock, selected_edition
 
     settings = load_settings()
     game_dir = (settings.get("game_dir") or "").strip()

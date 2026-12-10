@@ -46,8 +46,15 @@ import tempfile
 import time
 from pathlib import Path
 
-from .config import APP, DATA, FLATPAK_APP_ID, HOME, PRETTY, XDG_CONFIG_HOME, \
-    XDG_DATA_HOME
+from .config import (
+    APP,
+    DATA,
+    FLATPAK_APP_ID,
+    HOME,
+    PRETTY,
+    XDG_CONFIG_HOME,
+    XDG_DATA_HOME,
+)
 from .log import BolError, info, warn
 
 #: The version of a shortcut that follows the newest build installed.
@@ -612,6 +619,7 @@ def _edition_block_image(edition_id, size=_ICON_SIZE):
     _qt_gui()
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage, QPainter
+
     from .mc_style import _BE_GRASS_8X8, _BE_PREVIEW_8X8
 
     matrix = _BE_PREVIEW_8X8 if edition_id == "preview" else _BE_GRASS_8X8
@@ -769,8 +777,8 @@ def set_custom_icon(shortcut, picture, base_data=None):
         raise BolError("That picture is too large for an icon "
                        f"({size // (1 << 20)} MiB).")
     _qt_gui()
-    from PySide6.QtGui import QImage
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
     image = QImage(str(source))
     if image.isNull():
         raise BolError(f"{source.name} is not a picture this launcher can "
@@ -1207,8 +1215,7 @@ def play(shortcut, launch=None, update=None):
 def _restore_selection(previous, selected):
     """Put the profile's own choice back, unless it was changed meanwhile
     or another session holds the profile now."""
-    from .games import _game_root, edition_exe, edition_for_dir, \
-        use_game_dir
+    from .games import _game_root, edition_exe, edition_for_dir, use_game_dir
     from .prefix import prefix_operation_lock
     from .util import load_settings
     if not previous or _same_dir(previous, selected):

@@ -27,6 +27,8 @@ same product) before a build is installed, and again before each start
 
 import base64
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import platform
@@ -443,7 +445,6 @@ def ensure_store_engagement(progress=None):
 
 
 def _bytes_file(data):
-    import io
     return io.BytesIO(data)
 
 
@@ -581,7 +582,6 @@ def _resolve_symbols_module():
     """wine-uwp's resolve_symbols.py, the pinned runtime's own copy, loaded
     for what it knows (the DLLs, how a PDB is named, the symbol server), or
     None when the runtime has none that this launcher can read."""
-    import importlib.util
     path = _share() / "packaging" / "harvest" / "resolve_symbols.py"
     if not path.is_file():
         return None

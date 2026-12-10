@@ -43,21 +43,21 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 _HERE = Path(__file__).resolve().parent
 if (_HERE / "scrub.py").is_file():      # deployed: scrub.py sits beside us
     # Named explicitly: the service runs Python isolated (-I), which leaves
     # the script's own folder off the import path.
     sys.path.insert(0, str(_HERE))
-    from scrub import Scrubber
     import reportsig
+    from scrub import Scrubber
 else:                                   # run from the repository
     sys.path.insert(0, str(_HERE.parent))
-    from bol.scrub import Scrubber
     from bol import reportsig
+    from bol.scrub import Scrubber
 
 PROTOCOL = 1
 MAX_TITLE = 120

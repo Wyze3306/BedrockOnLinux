@@ -6,8 +6,11 @@ that Minecraft was still running.
 """
 # SPDX-License-Identifier: MIT
 
+import os
 import signal
+import tempfile
 import unittest
+from unittest import mock
 
 from bol import leftovers
 
@@ -111,9 +114,6 @@ class Reaper(unittest.TestCase):
 class Image(unittest.TestCase):
 
     def test_windows_argv0_is_read_and_linux_wrappers_are_not_the_game(self):
-        import os
-        import tempfile
-        from unittest import mock
 
         cases = {
             b"C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\"

@@ -1,9 +1,9 @@
 # tests/test_relocation.py
 # SPDX-License-Identifier: MIT
 """Tests for the data directory relocation feature."""
+import errno
 import json
 import os
-import errno
 import shutil
 import sys
 from pathlib import Path
@@ -15,9 +15,8 @@ if str(_project_root) not in sys.path:
 
 import pytest
 
-from bol import config
-from bol import relocation
-from bol.relocation import migrate_data, paths_overlap, RelocationError
+from bol import config, relocation
+from bol.relocation import RelocationError, migrate_data, paths_overlap
 
 
 @pytest.fixture(autouse=True)

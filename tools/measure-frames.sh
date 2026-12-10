@@ -135,7 +135,9 @@ trap - INT TERM
 echo
 echo "== Game closed. Building the report."
 WARMUP_SECONDS="$WARMUP_SECONDS" OUT="$OUT" python3 - <<'PY'
-import csv, os, statistics
+import csv
+import os
+import statistics
 
 out = os.environ["OUT"]
 warmup = float(os.environ["WARMUP_SECONDS"])

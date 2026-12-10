@@ -11,7 +11,6 @@ from pathlib import Path
 from .config import APP, DATA, DEFAULT_DATA, HOME, LEGACY_DATA, UMU_DIR
 from .log import info, warn
 
-
 _STAGING_INFIX = ".xdg-migration-"
 
 

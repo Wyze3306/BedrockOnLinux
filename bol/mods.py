@@ -30,6 +30,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import pkgutil
 import re
 import shutil
 import struct
@@ -1901,7 +1902,6 @@ def _unpack_mod_zip(source, staging):
 # ---------------------------------------------------------------- loader
 
 def loader_bytes():
-    import pkgutil  # noqa: PLC0415
     blob = pkgutil.get_data("bol", "levi-loader.dll")
     if not blob:
         raise ModError("The mod loader (levi-loader.dll) is missing from "

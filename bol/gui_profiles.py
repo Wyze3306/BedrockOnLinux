@@ -23,17 +23,30 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QBoxLayout, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton,
-    QSizePolicy, QVBoxLayout, QWidget,
+    QBoxLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import icons, instances
+from .gui_mods import _initials_pixmap
 from .i18n import tr
 from .mc_style import OreScrollArea, popup_ore_menu
-from .gui_mods import _initials_pixmap
 from .profiles import (
-    current_profile_info, list_profiles, open_profile_window,
-    profile_account, profile_build, profile_home, start_profile_game,
+    current_profile_info,
+    list_profiles,
+    open_profile_window,
+    profile_account,
+    profile_build,
+    profile_home,
+    start_profile_game,
 )
 
 #: Under this width a card puts its actions below its text.

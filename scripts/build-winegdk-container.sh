@@ -592,7 +592,8 @@ if [ "$TARGET" = aarch64 ]; then
     dll="$PREFIX/lib/wine/aarch64-windows/$module.dll"
     [ -f "$dll" ] || { echo "!! $module.dll was not built for aarch64" >&2; exit 1; }
     python3 - "$dll" <<'PEPY' || { echo "!! $module.dll is not ARM64X" >&2; exit 1; }
-import struct, sys
+import struct
+import sys
 d = open(sys.argv[1], "rb").read()
 e = struct.unpack_from("<I", d, 0x3C)[0]
 opt = e + 24

@@ -4,14 +4,14 @@
 import json
 import stat
 import tempfile
+import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from bol import auth
-from bol import xodus
-
+from bol import auth, xodus
 
 _UPGRADED_SYSTEM_REG = b"""WINE REGISTRY Version 2
 ;; All keys relative to REGISTRY\\Machine
@@ -723,7 +723,6 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
             update.assert_not_called()
 
     def test_fallback_rechecks_cache_expiry_after_failed_post(self):
-        from datetime import datetime, timezone
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -773,7 +772,6 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
     def test_cache_inside_reuse_margin_still_refreshes(self):
         """A cache that clears the 60s floor but not the reuse margin still
         drives a real refresh, so a session doesn't sign off mid-play."""
-        from datetime import datetime, timezone
 
         epoch = "c" * 32
         soon = datetime.fromtimestamp(
@@ -1016,7 +1014,6 @@ class SisuRefusalFallbackTests(unittest.TestCase):
                 "DisplayClaims": {"xui": [xui]}}
 
     def test_the_six_tokens_are_asked_for_together(self):
-        import threading
 
         gate = threading.Barrier(6, timeout=10)
         together = []

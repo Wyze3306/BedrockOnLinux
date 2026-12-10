@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import tempfile
 import unittest
+from unittest import mock
 
 from bol import gamepad
 from bol.gamepad import (
+    _EVENT,
     ABS_HAT0X,
     ABS_HAT0Y,
     ABS_RY,
@@ -19,7 +22,6 @@ from bol.gamepad import (
     EV_KEY,
     GamepadReader,
     _Device,
-    _EVENT,
     axis_direction,
     looks_like_gamepad,
     normalize_axis,
@@ -209,7 +211,6 @@ B: EV=17
 
 class JoystickNodeTests(unittest.TestCase):
     def _proc(self, text=PROC_SAMPLE):
-        import tempfile
         handle = tempfile.NamedTemporaryFile("w", suffix=".devices",
                                              delete=False)
         handle.write(text)
@@ -227,7 +228,6 @@ class JoystickNodeTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
     def _tree(self, proc_text):
-        import tempfile
         tmp = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         node = os.path.join(tmp, "event20")
@@ -256,7 +256,6 @@ class SummaryTests(unittest.TestCase):
 
 class DiscoveryTests(unittest.TestCase):
     def test_only_event_nodes_are_probed(self):
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("event0", "event12", "mouse0", "js0", "by-id"):
                 open(os.path.join(tmp, name), "w").close()
@@ -268,7 +267,6 @@ class DiscoveryTests(unittest.TestCase):
     def test_a_node_that_is_not_a_pad_is_only_examined_once(self):
         # Opening an input device can wake the hardware behind it, so the
         # two-second rescan must not keep reopening the keyboard.
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("event0", "event1"):
                 open(os.path.join(tmp, name), "w").close()
@@ -289,7 +287,6 @@ class DiscoveryTests(unittest.TestCase):
     def test_an_unreadable_node_is_examined_again_next_time(self):
         # udev applies the ACL a moment after creating the node; a pad plugged
         # in right now is briefly unreadable and must not be written off.
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             open(os.path.join(tmp, "event0"), "w").close()
             reader = GamepadReader(lambda action: None, input_dir=tmp)
@@ -343,7 +340,6 @@ class SteamInputFilterTests(unittest.TestCase):
         self.assertTrue(only.skips(DS4))
 
     def test_the_list_can_come_from_a_file(self):
-        import tempfile
         with tempfile.NamedTemporaryFile("w", delete=False) as handle:
             handle.write("0x054c/0x09cc\n")
         self.addCleanup(os.unlink, handle.name)
@@ -360,8 +356,6 @@ class SteamInputFilterTests(unittest.TestCase):
         self.assertFalse(junk.skips(DS4))
 
     def _probe_as(self, usb_id, environ):
-        import tempfile
-        from unittest import mock
         tmp = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         node = os.path.join(tmp, "event5")
@@ -385,8 +379,6 @@ class SteamInputFilterTests(unittest.TestCase):
         self.assertIsInstance(self._probe_as(DS4, {}), _Device)
 
     def test_the_controller_status_lists_what_the_reader_uses(self):
-        import tempfile
-        from unittest import mock
         ids = {"event3": DS4, "event7": STEAM_VIRTUAL_PAD}
         nodes = {}
         real_open = os.open

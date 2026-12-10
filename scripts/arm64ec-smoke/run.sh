@@ -46,7 +46,8 @@ timeout 120 "$ENGINE/files/bin-arm64/wineserver" -w
 echo "== x86-64 probe through FEX"
 x86_64-w64-mingw32-clang -O2 -o "$WORK/probe.exe" "$HERE/probe.c"
 python3 - "$WORK/probe.exe" <<'PY'
-import struct, sys
+import struct
+import sys
 d = open(sys.argv[1], "rb").read()
 e = struct.unpack_from("<I", d, 0x3C)[0]
 assert struct.unpack_from("<H", d, e + 4)[0] == 0x8664, "probe is not x86-64"

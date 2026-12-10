@@ -35,7 +35,8 @@ class DeadConsoleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             record = Path(tmp) / "child-status"
             status = self._run_on_dead_pipe(
-                "import subprocess, sys\n"
+                "import subprocess\n"
+                "import sys\n"
                 "from bol import log\n"
                 "log.info('first line')\n"
                 "log.warn('second line')\n"

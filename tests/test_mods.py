@@ -3,6 +3,7 @@
 
 import io
 import json
+import struct
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -767,7 +768,6 @@ def test_a_failed_install_leaves_no_files_behind(tmp_path, registry):
 
 def _pe(exports=(), imports=None):
     """A minimal PE32+ image with an export and an import table."""
-    import struct
     imports = imports or {}
     sect_rva, sect_raw = 0x1000, 0x400
     body = bytearray(0x3000)

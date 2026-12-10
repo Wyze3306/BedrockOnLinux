@@ -25,7 +25,6 @@ from bol.config import (
     WINEGDK_SOURCE_COMMIT,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "scripts/verify-release-candidate.sh"
 BUILD_RELEASE = ROOT / "scripts/build-release.sh"

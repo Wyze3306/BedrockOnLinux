@@ -9,7 +9,6 @@ from pathlib import Path
 
 from bol.profiles import create_profile
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
