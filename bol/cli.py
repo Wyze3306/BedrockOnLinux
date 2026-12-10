@@ -27,6 +27,7 @@ from .launch import (
 )
 from .log import BolError, IS_TTY, desktop_notify, die, err, info, ok, warn
 from .network import diagnose_network
+from .playguard import AlreadyRunning
 from .prefix import reset_prefix
 from .profiles import (
     create_profile,
@@ -1029,7 +1030,12 @@ def main():
             update_game_before_play(always=a.update)
             # Passed only when asked for: a visible launch is the call it
             # has always been.
-            launch(editor=a.editor, **({"hidden": True} if a.hidden else {}))
+            try:
+                launch(editor=a.editor,
+                       **({"hidden": True} if a.hidden else {}))
+            except AlreadyRunning:
+                # Its window is in front now, which is what was asked for.
+                return
         elif a.cmd == "shortcut":
             require_shortcuts_supported()
             profile = create_profile(a.profile) if a.profile else None

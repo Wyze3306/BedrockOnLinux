@@ -85,6 +85,7 @@ from .perfcheck import (
     read_game_options,
     vsync_is_on,
 )
+from .playguard import play_problem
 from .prefix import (
     active_prefix,
     boot_failure_message,
@@ -2133,6 +2134,11 @@ def launch(on_started=None, notices=None, editor=False, hidden=False):
     and its own lock, and the shared game files are held together.
     """
     try:
+        # This profile's game, already running, is brought forward or ended
+        # here rather than refused below with a launcher's PID (#453).
+        problem = play_problem()
+        if problem:
+            raise BolError(problem)
         with launch_lock(join=True) as lock_fds:
             return _launch_once(lock_fds, on_started=on_started,
                                 notices=notices, editor=editor,

@@ -666,14 +666,30 @@ def _game_running_in_prefixes(scan=None, image=None):
     return bool(_game_images(pids, image or _process_image))
 
 
+def _other_window_shown(ask=None):
+    """Whether a launcher window open for this profile, in another process,
+    was asked to come to the front and did."""
+    if ask is None:
+        from .launcherwindow import ask_to_show
+        ask = ask_to_show
+    try:
+        return ask() == "shown"
+    except Exception:  # noqa: BLE001 - only a better message is lost
+        return False
+
+
 def profile_session_problem(operation="start Minecraft", path=None,
-                            holder=None, stop=None, running=None):
+                            holder=None, stop=None, running=None,
+                            show_window=None):
     """Why this profile cannot be locked now, or None when it can.
 
     A session that has ended but is still held by what its game left behind
     is ended here, as 'Force stop Minecraft' would, and None is returned:
     nothing of the game is running, and no launcher is waiting on it. Every
-    other holder is named, with the way out that fits it.
+    other holder is named, with the way out that fits it. A launcher window
+    of this profile that is busy with it is brought to the front, where
+    the player sees what it is doing: in a Flatpak it is the only way to
+    find it, as each sandbox sees no other's processes (#440).
     """
     path = Path(path) if path is not None else DATA / ".launch.lock"
     if not _lock_busy(path):
@@ -697,6 +713,12 @@ def profile_session_problem(operation="start Minecraft", path=None,
                 "updating, repairing or starting Minecraft (a download on "
                 "the Installations page counts). Wait for it to finish, or "
                 "cancel it, then try again.")
+    if kind in ("launcher", "unknown") and not game and \
+            _other_window_shown(show_window):
+        return (f"Cannot {operation}: BedrockOnLinux is open for this "
+                "profile in another window, which is installing, updating or "
+                "repairing Minecraft right now. That window was brought to "
+                "the front: follow it there, and PLAY once it is done.")
     if kind == "launcher":
         who = ", ".join(str(pid) for pid in pids)
         if game:

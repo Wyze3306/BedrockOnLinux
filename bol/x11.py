@@ -662,6 +662,16 @@ HIDDEN_PROPERTY = "_BOL_HIDDEN"
 _ANY_PROPERTY_TYPE = 0          # X.h, AnyPropertyType
 _CLIENT_MESSAGE = 33            # X.h
 _NO_EVENT_MASK = 0
+# X.h: what a client message to the root window has to select for the
+# window manager to receive it (EWMH, "Root Window Messages").
+_SUBSTRUCTURE_NOTIFY_MASK = 1 << 19
+_SUBSTRUCTURE_REDIRECT_MASK = 1 << 20
+# ICCCM 4.1.3.1, WM_STATE: what the window manager made of a window.
+_NORMAL_STATE = 1
+_ICONIC_STATE = 3
+# EWMH _NET_ACTIVE_WINDOW source indication: a pager, or another tool acting
+# for the user, which window managers do not hold back as focus stealing.
+_SOURCE_PAGER = 2
 
 
 class _XClientMessage(ctypes.Structure):
@@ -780,6 +790,34 @@ class _XlibWindowControl(_XlibWindows):
         event.data[1] = 0           # CurrentTime
         return bool(self._lib.XSendEvent(
             self._display, ctypes.c_ulong(window), False, _NO_EVENT_MASK,
+            ctypes.byref(event)))
+
+    def is_on_desktop(self, window):
+        """Whether `window` is one the desktop shows the player: on screen,
+        or minimized or on another workspace, where the window manager
+        keeps it unmapped but still manages it."""
+        if self.is_presentable(window):
+            return True
+        return self.cardinal(window, "WM_STATE") in (
+            _NORMAL_STATE, _ICONIC_STATE)
+
+    def activate(self, window):
+        """Ask the window manager to raise and focus `window`, bringing
+        it back from minimized or from another workspace (EWMH)."""
+        active = self._atom("_NET_ACTIVE_WINDOW")
+        if not active:
+            return False
+        event = _XClientMessage()
+        event.type = _CLIENT_MESSAGE
+        event.send_event = 1
+        event.window = window
+        event.message_type = active
+        event.format = 32
+        event.data[0] = _SOURCE_PAGER
+        event.data[1] = 0           # CurrentTime
+        return bool(self._lib.XSendEvent(
+            self._display, ctypes.c_ulong(self.root()), False,
+            _SUBSTRUCTURE_NOTIFY_MASK | _SUBSTRUCTURE_REDIRECT_MASK,
             ctypes.byref(event)))
 
 
@@ -915,5 +953,25 @@ def close_instance_windows(wm_class, pids=None, display=None, windows=None):
                 asked += 1
         opened.flush()
         return asked
+
+    return _with_window_control(display, windows, action)
+
+
+def bring_instance_windows_forward(wm_class, pids=None, display=None,
+                                   windows=None):
+    """Raise and focus one game's windows; how many it has on the desktop.
+
+    Zero when it has none -- only the windows Wine keeps unmapped for
+    itself, or none at all -- and when the display or libX11 is not there.
+    """
+    def action(opened):
+        shown = 0
+        for window in _instance_windows(opened, wm_class, pids):
+            if not opened.is_on_desktop(window):
+                continue
+            opened.activate(window)
+            shown += 1
+        opened.flush()
+        return shown
 
     return _with_window_control(display, windows, action)

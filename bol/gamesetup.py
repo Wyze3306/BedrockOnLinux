@@ -71,7 +71,7 @@ def import_uwp_package(path, progress=None, replace=False):
 
 
 def setup_or_join(edition, version, progress=None, busy=None,
-                  profile_problem=None):
+                  profile_problem=None, play=False):
     """Prepare the build PLAY asked for, with other games possibly running.
 
     With no other game, this is :func:`do_setup`. While other profiles play,
@@ -86,6 +86,8 @@ def setup_or_join(edition, version, progress=None, busy=None,
     :func:`bol.prefix.shared_assets_holder`; True counts as "games").
     ``profile_problem`` says why this profile's own lock cannot be had (see
     :func:`bol.prefix.profile_session_problem`), None when it can.
+    ``play`` is PLAY asking: this profile's own game, when it is already
+    running, is brought forward or ended first (:mod:`bol.playguard`).
     """
     from .prefix import (
         end_orphaned_sessions,
@@ -101,6 +103,9 @@ def setup_or_join(edition, version, progress=None, busy=None,
     # (#412, #421, #428). A session that ended but is still held by what the
     # game left in Wine is ended there, before the shared files are asked
     # about: the same wrapper holds those too.
+    if profile_problem is None and play:
+        from .playguard import play_problem
+        profile_problem = play_problem
     problem = (profile_problem or profile_session_problem)(
         f"start {name} {version or ''}".replace("  ", " ").strip())
     if problem:
