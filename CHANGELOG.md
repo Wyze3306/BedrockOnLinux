@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixed
+
+- **The account card shows the gamertag Minecraft shows (#463).** It showed
+  the classic gamertag, the 15-character form kept for old titles, which
+  for an account that chose a modern gamertag ("Name#1234") is one Xbox
+  generated: the launcher looked signed in to someone else. The account
+  card, the account menu and the profiles list now show the modern
+  gamertag, and the classic one only for an account that has no other.
+
+- **A Microsoft sign-in that ends without an account says why (#459).**
+  xodus-cli exits as if it had succeeded when the window is closed or
+  Microsoft refuses the sign-in, and the Xbox Live sign-in then blamed
+  Xbox Live ("did not hand out its tickets (invalid_grant)"). It now says
+  the window was closed, or that Microsoft took the password but did not let
+  the sign-in finish. A sign-in that Microsoft's account site
+  (account.live.com) sends back to its first page, which only loops, is
+  closed there, for Xbox Live and for the download alike, with a message
+  to settle the account in a web browser first. Tickets missing right
+  after a sign-in are asked for once more before giving up.
+
 ## 3.0.1 — 2026-12-08
 
 Fixes for the first reports on 3.0.0. PLAY no longer refuses to start

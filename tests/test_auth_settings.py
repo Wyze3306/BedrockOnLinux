@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import auth
+from bol import xodus
 
 
 _UPGRADED_SYSTEM_REG = b"""WINE REGISTRY Version 2
@@ -1275,7 +1276,8 @@ class NativeAuthCancellationTests(unittest.TestCase):
 
             self.assertFalse((msa / "token.json").exists())
 
-    def _closed_window(self, root, returncode=1, output="Didn't log in\n"):
+    def _closed_window(self, root, returncode=1, output="Didn't log in\n",
+                       tickets=None):
         """Run _flow against a sign-in window that ends with ``returncode``."""
         msa = root / "msa"
         cache = root / "winegdk-preauth"
@@ -1300,8 +1302,11 @@ class NativeAuthCancellationTests(unittest.TestCase):
                 mock.patch.object(auth.subprocess, "Popen",
                                   return_value=fake_proc) as popen, \
                 mock.patch.object(auth, "_xodus_xbl_tickets",
-                                  return_value=({"user_token": "ut",
-                                                 "device_rps": "dr"}, None)), \
+                                  side_effect=tickets or [
+                                      ({"user_token": "ut",
+                                        "device_rps": "dr"}, None)]
+                                  ) as self.asked_tickets, \
+                mock.patch.object(auth.time, "sleep"), \
                 mock.patch.object(auth, "_copy_xodus_keyring"), \
                 mock.patch("bol.xodus.signed_in", return_value=True), \
                 mock.patch("bol.log._LOG_SINK", None, create=True), \
@@ -1337,6 +1342,84 @@ class NativeAuthCancellationTests(unittest.TestCase):
         failed.assert_not_called()
         online.assert_called_once()
         self.assertEqual(token["refresh_token"], auth.XODUS_XBL_TOKEN)
+
+    def _failure_text(self, failed):
+        failed.assert_called_once()
+        return " ".join(str(a) for a in failed.call_args.args)
+
+    def test_a_window_closed_with_exit_0_is_not_an_xbox_refusal(self):
+        # #459: xodus-cli exits 0 after "Didn't log in"; the launcher asked
+        # for tickets anyway and blamed Xbox Live ("invalid_grant").
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _popen, _window, failed, online, msa = self._closed_window(
+                root, returncode=0)
+            log = (root / "logs" / auth.XBL_LOGIN_LOG_NAME).read_text()
+        online.assert_not_called()
+        self.assertFalse((msa / "token.json").exists())
+        self.asked_tickets.assert_not_called()
+        self.assertIn("closed before sign-in finished",
+                      self._failure_text(failed))
+        self.assertIn("not linked (exit 0)", log)
+
+    def test_a_refused_exchange_says_so(self):
+        with tempfile.TemporaryDirectory() as td:
+            _popen, _window, failed, online, _msa = self._closed_window(
+                Path(td), returncode=0,
+                output="User token exchange returned a fault without "
+                       "inline auth\nDidn't log in\n")
+        online.assert_not_called()
+        self.assertIn(xodus.LOGIN_REFUSED_MESSAGE, self._failure_text(failed))
+
+    def test_a_sign_in_sent_back_by_the_account_site_says_so(self):
+        output = "\n".join((
+            "Sign-in page loaded: https://login.live.com/ppsecure/"
+            "InlineLogin.srf",
+            "Sign-in page loaded: https://login.live.com/ppsecure/post.srf",
+            "Sign-in page loaded: https://account.live.com/ar/cancel",
+            "Sign-in page loaded: https://login.live.com/ppsecure/"
+            "InlineLogin.srf", "Didn't log in", ""))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.object(auth, "warn"):
+                _popen, _window, failed, online, _msa = self._closed_window(
+                    root, returncode=0, output=output)
+            log = (root / "logs" / auth.XBL_LOGIN_LOG_NAME).read_text()
+        online.assert_not_called()
+        self.assertIn(xodus.ACCOUNT_SITE_MESSAGE, self._failure_text(failed))
+        self.assertIn("sent back to the start by account.live.com", log)
+
+    def test_tickets_missing_right_after_sign_in_are_asked_again(self):
+        with tempfile.TemporaryDirectory() as td:
+            _popen, _window, failed, online, msa = self._closed_window(
+                Path(td), returncode=0, output="", tickets=[
+                    (None, "invalid_grant"),
+                    ({"user_token": "ut", "device_rps": "dr"}, None)])
+            token = json.loads((msa / "token.json").read_text())
+        failed.assert_not_called()
+        online.assert_called_once()
+        self.assertEqual(self.asked_tickets.call_count, 2)
+        self.assertEqual(token["access_token"], "ut")
+
+    def test_the_gamertag_shown_is_the_modern_one(self):
+        # #463: the classic tag of an account with a modern gamertag is one
+        # Xbox made up; the launcher showed it, the game the modern one.
+        shown = auth.shown_gamertag
+        self.assertEqual(shown({
+            "xbl_gamertag": "ClassicPlay4821",
+            "xbl_modern_gamertag": "ModernPlayer",
+            "xbl_modern_gamertag_suffix": "4821",
+            "xbl_unique_modern_gamertag": "ModernPlayer#4821"}),
+            "ModernPlayer#4821")
+        self.assertEqual(shown({
+            "xbl_gamertag": "Classic", "xbl_modern_gamertag": "Modern",
+            "xbl_modern_gamertag_suffix": "12"}), "Modern#12")
+        self.assertEqual(shown({
+            "xbl_gamertag": "Classic", "xbl_modern_gamertag": "Modern",
+            "xbl_modern_gamertag_suffix": ""}), "Modern")
+        self.assertEqual(shown({"xbl_gamertag": "OldCache"}), "OldCache")
+        self.assertIsNone(shown({}))
+        self.assertIsNone(shown(None))
 
     def test_a_legacy_android_token_is_no_account(self):
         # Before #386 token.json held a device-code refresh token for the

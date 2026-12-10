@@ -1771,6 +1771,60 @@ class StoreSignInTests(unittest.TestCase):
                       str(caught.exception))
         self.assertNotIsInstance(caught.exception, xodus.LoginCancelled)
 
+    def test_a_refused_sign_in_is_not_called_a_closed_window(self):
+        # #459: Microsoft took the password, then refused the exchange
+        # without a next page; xodus-cli says "Didn't log in" and exits 0.
+        script = ("echo 'User token exchange returned a fault without "
+                  "inline auth'; echo \"Didn't log in\"; exit 0\n")
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, script):
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+
+        self.assertEqual(str(caught.exception), xodus.LOGIN_REFUSED_MESSAGE)
+        self.assertTrue(caught.exception.player_fixable)
+
+    def test_a_sign_in_sent_back_by_the_account_site_is_closed(self):
+        # #459: after the password, an account.live.com page cancelled
+        # itself and the window went back to the first page, again and
+        # again; the player saw a sign-in that never ended.
+        script = (
+            "echo 'Sign-in page loaded: https://login.live.com/ppsecure/"
+            "InlineLogin.srf'\n"
+            "echo 'Sign-in page loaded: https://login.live.com/ppsecure/"
+            "post.srf'\n"
+            "echo 'Sign-in page loaded: https://account.live.com/ar/cancel'\n"
+            "echo 'Sign-in page loaded: https://login.live.com/ppsecure/"
+            "InlineLogin.srf'\n"
+            "sleep 30\n")
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, script) as log, \
+                mock.patch.object(xodus, "warn") as warned:
+            started = time.monotonic()
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+            recorded = log.read_text()
+
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(str(caught.exception), xodus.ACCOUNT_SITE_MESSAGE)
+        self.assertTrue(caught.exception.player_fixable)
+        self.assertIn("sent back to the start by account.live.com", recorded)
+        self.assertTrue(warned.called)
+        self.assertFalse(xodus.login_running())
+
+    def test_an_account_site_page_that_goes_on_is_not_a_bounce(self):
+        watch = xodus.SignInBounced()
+        for line in (
+                "Sign-in page loaded: https://login.live.com/ppsecure/"
+                "InlineLogin.srf",
+                "Sign-in page loaded: https://account.live.com/proofs/Add",
+                "Sign-in page loaded: https://login.live.com/ppsecure/"
+                "post.srf"):
+            self.assertFalse(watch.feed(line))
+        self.assertTrue(watch.feed(
+            "Sign-in page loaded: https://login.live.com/ppsecure/"
+            "InlineLogin.srf?id=80604"))
+
     def test_a_page_process_that_gives_up_on_egl_closes_the_window(self):
         # What WebKitGTK 2.52's web process printed before it aborted; the
         # window itself stayed open, blank, for as long as anyone let it.
