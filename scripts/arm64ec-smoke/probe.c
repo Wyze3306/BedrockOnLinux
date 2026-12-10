@@ -8,6 +8,13 @@
 typedef BOOL (WINAPI *wow64proc2)(HANDLE, USHORT *, USHORT *);
 typedef HRESULT (WINAPI *create_device)(IUnknown *, int, REFIID, void **);
 
+static DWORD WINAPI idle_thread(void *arg)
+{
+    (void)arg;
+    Sleep(INFINITE);
+    return 0;
+}
+
 static const GUID iid_device = {0x189819f1, 0x1db6, 0x4b57,
                                 {0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7}};
 
@@ -46,6 +53,13 @@ int main(void)
          * error. Either is an answer; a crash is not. */
         printf("probe: D3D12CreateDevice -> %#lx%s\n", (unsigned long)hr,
                device ? " (device created)" : "");
+    }
+
+    /* Still running when the process ends: FEX then stops it through
+     * ntdll.RtlWow64SuspendThread, which a Wine without it aborts on (#455). */
+    if (!CreateThread(NULL, 0, idle_thread, NULL, 0, NULL)) {
+        printf("probe: FAIL CreateThread: error %lu\n", GetLastError());
+        failures++;
     }
 
     printf("probe: %s\n", failures ? "FAILED" : "OK");

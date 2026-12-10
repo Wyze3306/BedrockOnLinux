@@ -51,8 +51,15 @@ d = open(sys.argv[1], "rb").read()
 e = struct.unpack_from("<I", d, 0x3C)[0]
 assert struct.unpack_from("<H", d, e + 4)[0] == 0x8664, "probe is not x86-64"
 PY
-out="$(timeout 600 "$WINE" "$WORK/probe.exe" 2>&1 | tr -d '\r')" || true
+status=0
+out="$(timeout 600 "$WINE" "$WORK/probe.exe" 2>&1 | tr -d '\r')" || status=$?
 echo "$out"
 grep -qx "probe: OK" <<< "$out" || { echo "!! the x86-64 probe failed" >&2; exit 1; }
+# The probe ends with a second thread alive, which FEX stops through ntdll
+# (#455): a missing export aborts the process after "probe: OK".
+if grep -q "unimplemented function" <<< "$out" || [ "$status" -ne 0 ]; then
+  echo "!! the x86-64 probe did not exit cleanly (status $status)" >&2
+  exit 1
+fi
 timeout 120 "$ENGINE/files/bin-arm64/wineserver" -k || true
 echo "== ARM64EC engine smoke test passed"

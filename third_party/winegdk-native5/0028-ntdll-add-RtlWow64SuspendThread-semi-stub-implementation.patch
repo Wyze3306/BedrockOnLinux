@@ -1,0 +1,66 @@
+From 775ac064a3a282d21e9b1df903cc297535dbb4ce Mon Sep 17 00:00:00 2001
+From: Billy Laws <blaws05@gmail.com>
+Date: Mon, 27 Jul 2026 22:02:06 +0200
+Subject: [PATCH] ntdll: Add RtlWow64SuspendThread semi-stub implementation.
+
+(cherry picked from commit d53a9ba0cd5ee46852b00e4a106e2eb679b5aa3d)
+
+Taken as is from Valve's Wine (proton_11.0, 775ac064a3a2). FEX-Emu's
+libarm64ecfex.dll and libwow64fex.dll import RtlWow64SuspendThread and
+call it when a process ends, to stop every other emulated thread. Wine
+11.1 does not export it, so on the ARM64EC engine the first emulated
+process to end with a second thread aborted on "unimplemented function
+ntdll.dll.RtlWow64SuspendThread": wineboot never finished the prefix
+(BedrockOnLinux issue #455).
+
+---
+ dlls/ntdll/ntdll.spec |  1 +
+ dlls/ntdll/process.c  | 10 ++++++++++
+ include/winternl.h    |  1 +
+ 3 files changed, 12 insertions(+)
+
+diff --git a/dlls/ntdll/ntdll.spec b/dlls/ntdll/ntdll.spec
+index 9d65aaa9818d..32b1d5e3d6c2 100644
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -1141,6 +1141,7 @@
+ @ stdcall -arch=win64 RtlWow64PushCrossProcessWorkOntoWorkList(ptr ptr ptr)
+ @ stdcall -arch=win64 RtlWow64RequestCrossProcessHeavyFlush(ptr)
+ @ stdcall -arch=win64 RtlWow64SetThreadContext(long ptr)
++@ stdcall -arch=win64 RtlWow64SuspendThread(long ptr)
+ @ stub RtlWriteMemoryStream
+ @ stdcall RtlWriteRegistryValue(long ptr wstr long ptr long)
+ @ stub RtlZeroHeap
+diff --git a/dlls/ntdll/process.c b/dlls/ntdll/process.c
+index bff471dea17e..38ead602a856 100644
+--- a/dlls/ntdll/process.c
++++ b/dlls/ntdll/process.c
+@@ -464,6 +464,16 @@ BOOLEAN WINAPI RtlWow64RequestCrossProcessHeavyFlush( CROSS_PROCESS_WORK_HDR *li
+     return TRUE;
+ }
+ 
++
++/***********************************************************************
++ *              RtlWow64SuspendThread (NTDLL.@)
++ */
++NTSTATUS WINAPI RtlWow64SuspendThread( HANDLE thread, ULONG *count )
++{
++    /* FIXME: Use Wow64SuspendLocalThread when available */
++    return NtSuspendThread( thread, count );
++}
++
+ #endif /* _WIN64 */
+ 
+ /**********************************************************************
+diff --git a/include/winternl.h b/include/winternl.h
+index cdd125acbda4..ee6eb7d80918 100644
+--- a/include/winternl.h
++++ b/include/winternl.h
+@@ -5327,6 +5327,7 @@ NTSYSAPI USHORT    WINAPI RtlWow64GetCurrentMachine(void);
+ NTSYSAPI NTSTATUS  WINAPI RtlWow64GetProcessMachines(HANDLE,USHORT*,USHORT*);
+ NTSYSAPI NTSTATUS  WINAPI RtlWow64GetSharedInfoProcess(HANDLE,BOOLEAN*,WOW64INFO*);
+ NTSYSAPI NTSTATUS  WINAPI RtlWow64IsWowGuestMachineSupported(USHORT,BOOLEAN*);
++NTSYSAPI NTSTATUS  WINAPI RtlWow64SuspendThread(HANDLE,ULONG*);
+ NTSYSAPI NTSTATUS  WINAPI RtlWriteRegistryValue(ULONG,PCWSTR,PCWSTR,ULONG,PVOID,ULONG);
+ NTSYSAPI NTSTATUS  WINAPI RtlZombifyActivationContext(struct _ACTIVATION_CONTEXT *);
+ NTSYSAPI NTSTATUS  WINAPI RtlpNtCreateKey(PHANDLE,ACCESS_MASK,const OBJECT_ATTRIBUTES*,ULONG,const UNICODE_STRING*,ULONG,PULONG);

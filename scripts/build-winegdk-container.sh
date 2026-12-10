@@ -98,6 +98,8 @@ readonly VENDORED_APP_SAVE_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-nativ
 readonly VENDORED_APP_SAVE_PICKER_PATCH_SHA256="8a1963e28361edb0e1366e8f1a37391f9cc034dfa54921afabc8e57f7d882410"
 readonly VENDORED_GAME_CONFIG_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch"
 readonly VENDORED_GAME_CONFIG_PATCH_SHA256="1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd"
+readonly VENDORED_WOW64_SUSPEND_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
+readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -456,6 +458,15 @@ echo "== Applying the MicrosoftGame.config without an MSAAppId"
 git -C "$SRC" apply --check "$VENDORED_GAME_CONFIG_PATCH" \
   || { echo "!! MicrosoftGame.config MSAAppId patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_GAME_CONFIG_PATCH"
+echo "== Applying RtlWow64SuspendThread for FEX-Emu"
+[ -f "$VENDORED_WOW64_SUSPEND_PATCH" ] \
+  || { echo "!! missing RtlWow64SuspendThread patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_WOW64_SUSPEND_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_WOW64_SUSPEND_PATCH_SHA256" ] \
+  || { echo "!! RtlWow64SuspendThread patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_WOW64_SUSPEND_PATCH" \
+  || { echo "!! RtlWow64SuspendThread patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_WOW64_SUSPEND_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

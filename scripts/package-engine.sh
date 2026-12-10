@@ -372,6 +372,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0025-winevulkan-name-the-device-a-program-creates.patch
   0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
   0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch
+  0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch
 )
 
 verify_sha256() {
@@ -427,7 +428,7 @@ verify_winegdk_source_provenance() {
     "d1fb0115d24cc73364d3aa8bd1a5b04c885f24e5502c036f1ab0ef86250cb1ad" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "bc26476365d60f9c99ac5a6abb7503b19d5ea0596f3f401afb7c1253b6c0a382" \
+    "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -537,6 +538,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch" \
     "1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd" \
     "WineGDK MicrosoftGame.config MSAAppId"
+  verify_sha256 \
+    "$native_root/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch" \
+    "bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111" \
+    "WineGDK RtlWow64SuspendThread"
 }
 
 has_marker() {
@@ -870,6 +875,14 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK MicrosoftGame.config without an MSAAppId (0027) missing for $arch" >&2
     exit 1
   }
+  # FEX-Emu stops a process's other threads through it when the process ends
+  # (0028, #455); a 64-bit export only.
+  if [[ "$arch" == x86_64-windows ]]; then
+    has_text "$STAGED_ENGINE/files/lib/wine/$arch/ntdll.dll" RtlWow64SuspendThread || {
+      echo "!! WineGDK ntdll.RtlWow64SuspendThread (0028) missing for $arch" >&2
+      exit 1
+    }
+  fi
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1068,6 +1081,7 @@ for relative_root, names in (
         "native5/0025-winevulkan-name-the-device-a-program-creates.patch",
         "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
         "native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch",
+        "native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

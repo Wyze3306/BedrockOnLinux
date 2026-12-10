@@ -110,13 +110,17 @@ APP_SAVE_PICKER_PATCH = (
 GAME_CONFIG_PATCH = (
     DELTA / "0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch"
 )
+WOW64_SUSPEND_PATCH = (
+    DELTA / "0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 GAME_EVENT_PATCH, INTL_PATCH, CALL_FLAGS_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
-                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH)
+                DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
+                WOW64_SUSPEND_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -134,6 +138,8 @@ CHANGED_FILES = {
     "dlls/jscript/string.c",
     "dlls/kernelbase/debug.c",
     "dlls/ntdll/Makefile.in",
+    "dlls/ntdll/ntdll.spec",
+    "dlls/ntdll/process.c",
     "dlls/ntdll/unix/file.c",
     "dlls/ntdll/unix/fsync.c",
     "dlls/ntdll/unix/fsync.h",
@@ -186,6 +192,7 @@ CHANGED_FILES = {
     "include/objidlbase.idl",
     "include/psapi.h",
     "include/windows.storage.pickers.idl",
+    "include/winternl.h",
     "include/xgame.idl",
     "include/xgameerr.h",
     "include/wine/server_protocol.h",
@@ -1201,6 +1208,27 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn('has_text "$xgdk" "is not sixteen hexadecimal digits, '
                       'leaving it out"', PACKAGER.read_text())
+
+    def test_fex_finds_the_suspend_call_it_imports(self):
+        # #455: FEX-Emu's ARM64EC and WoW64 modules import
+        # ntdll.RtlWow64SuspendThread and call it when a process ends. Wine
+        # 11.1 has no such export, so the first emulated process to end
+        # with a second thread aborted and wineboot left no prefix.
+        text = WOW64_SUSPEND_PATCH.read_text()
+        self.assertIn("From: Billy Laws", text)
+        self.assertIn("+@ stdcall -arch=win64 RtlWow64SuspendThread(long ptr)",
+                      text)
+        self.assertEqual(self._changed_files(WOW64_SUSPEND_PATCH),
+                         {"dlls/ntdll/ntdll.spec", "dlls/ntdll/process.c",
+                          "include/winternl.h"})
+        digest = hashlib.sha256(WOW64_SUSPEND_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn("RtlWow64SuspendThread || {", PACKAGER.read_text())
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("cc"),
                          "needs git and a C compiler")
