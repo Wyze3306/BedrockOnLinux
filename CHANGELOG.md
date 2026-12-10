@@ -38,9 +38,11 @@
 - **ARM machines: the report names the GPU and the engine stops warning for
   nothing (#442, #455).** A GPU on no PCI bus (Apple silicon, Raspberry Pi)
   was reported as "none found"; the ARM64EC engine no longer tries the x86-64
-  DLL patches it does not use. The engine itself now exports
-  RtlWow64SuspendThread, which FEX-Emu calls when a process ends; this
-  reaches players with the next ARM64EC engine build.
+  DLL patches it does not use. The ARM64EC engine, now arm64ec-native2,
+  exports RtlWow64SuspendThread, which FEX-Emu calls when a process ends:
+  without it wineboot aborted and no prefix was made (engine patch `0028`).
+  The x86-64 engine is rebuilt from the same source as native32, which
+  changes nothing else for it.
 - **Opening the launcher twice no longer blocks PLAY (#440, #453).** A
   second start of the launcher for the same profile now brings the window
   already open to the front instead of opening another one, which then

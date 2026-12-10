@@ -60,8 +60,9 @@ REQUIRED_COMPONENTS = {
 # as it was. native25 only adds jscript's Intl object, native26 a jscript
 # call fix, native27 an ieframe fix, native28 an XUser fix, native29
 # fixes in xgameruntime, ntdll, winex11 and winevulkan, native30 a
-# windows.storage save picker, and native31 an xgameruntime config fix.
-REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native31"
+# windows.storage save picker, native31 an xgameruntime config fix, and
+# native32 an ntdll export for FEX-Emu.
+REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native32"
 REQUIRED_ENGINE_GLIBC_MAX = "2.31"
 REQUIRED_VKD3D_BASE_COMMIT = "3b10bd7a7ec6a7347e616cf8bea59333afec2255"
 REQUIRED_VKD3D_REVERT = "76c11d2e2b90b0a46dc894508e67e2aaacc2c04d"
@@ -175,7 +176,7 @@ REQUIRED_VARIANT_HASHES = {
 # _incomplete_expectations), so a revision pinned without them cannot be
 # accepted by accident.
 ARM64_ARCHES = ("aarch64-windows", "x86_64-windows", "i386-windows")
-REQUIRED_VARIANT_HASHES_ARM64_BUILD_REV = "arm64ec-native1"
+REQUIRED_VARIANT_HASHES_ARM64_BUILD_REV = "arm64ec-native2"
 REQUIRED_ARM64_ENGINE_GLIBC_MAX = "2.41"
 # The DXVK of the base (GE's aarch64 build) and our two vkd3d slot pairs.
 REQUIRED_ARM64_COMPONENTS = {

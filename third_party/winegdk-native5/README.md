@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0027`. The Bullseye builder applies
+native5 delta and its follow-ups through `0028`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0027`, then verifies the complete resulting
+always applies `0002` through `0028`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -377,3 +377,11 @@ sixteen hexadecimal digits (the schema also allows a GUID) is left out with a
 warning; XML the parser cannot read is still refused. The packager refuses an
 `xgameruntime.dll` without that warning's text. native31 is the first engine
 built with it.
+
+`0028` is Valve's `RtlWow64SuspendThread` (proton_11.0, 775ac064a3a2), taken
+as is. FEX-Emu's `libarm64ecfex.dll` and `libwow64fex.dll` import it and call
+it when a process ends, to stop every other emulated thread; Wine 11.1 has no
+such export, so on the ARM64EC engine the first emulated process to end with a
+second thread aborted, and wineboot left no prefix (issue #455). It is a
+64-bit export only, and the packager refuses an x86-64 `ntdll.dll` without it.
+native32 and arm64ec-native2 are the first engines built with it.
