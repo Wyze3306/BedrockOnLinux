@@ -672,6 +672,13 @@ def ensure_winegdk(force=False, progress=None):
     if not eng.reviewed:
         info(f"Game engine chosen in Settings: {eng.build_rev} (instead of "
              f"{WINEGDK_BUILD_REV}).")
+        if engine_arch.predates_xbox_signin(eng.build_rev):
+            warn(f"{eng.build_rev} is older than "
+                 f"{engine_arch.XBOX_SIGNIN_REV}, the first engine that "
+                 "signs Minecraft in with the Xbox Live session this "
+                 "launcher prepares: the game starts signed out, without "
+                 "Realms, friends or online servers. Choose Automatic in "
+                 "Settings ▸ Advanced ▸ Game engine to play signed in.")
         wired = _ensure_engine(eng, force, progress, required=False)
         if wired is not None:
             return wired

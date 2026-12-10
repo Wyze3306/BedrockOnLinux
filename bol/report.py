@@ -867,11 +867,21 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
     if activity_log and str(activity_log).strip():
         report.add("activity", "Launcher activity (this session)",
                    _tail(str(activity_log), 48_000), kind="log")
+    from .gamesetup import game_log_engine
     from .gamesetup import last_launch_on_wine_uwp
     from .raytracing import engine_log
     on_wine_uwp = last_launch_on_wine_uwp(logs_dir / "minecraft.log")
     for name, title, limit, included in LOG_FILES:
         path = logs_dir / name
+        if name == "minecraft.log.prev":
+            previous = game_log_engine(path)
+            if previous and previous != game_log_engine(
+                    logs_dir / "minecraft.log"):
+                # The launch before ran on another engine: a player who
+                # switched engines after a failed launch reports from the
+                # one that worked, and the failure is in this log (#447).
+                title = f"Previous game log (engine {previous})"
+                included = True
         if name == "proton.log":
             if on_wine_uwp:
                 # The last launch was a UWP build's, on wine-uwp, which writes

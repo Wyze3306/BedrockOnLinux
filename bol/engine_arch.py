@@ -249,6 +249,21 @@ def chosen_rev(settings=None, environ=None, pinned=None):
     return value if value and value != pinned else None
 
 
+# The first x86-64 engine whose XUser signs Minecraft in with the Xbox Live
+# session the launcher prepares through Xodus (patch 0021, #386). Since 3.0.0
+# there is no OAuth refresh token for an older engine to trade, so on one the
+# game starts but stays signed out (#447).
+XBOX_SIGNIN_REV = "wow64-archs-native28"
+_NATIVE_REV_RE = re.compile(r"wow64-archs-native(\d+)")
+
+
+def predates_xbox_signin(rev):
+    """Whether ``rev`` is an x86-64 engine older than XBOX_SIGNIN_REV."""
+    match = _NATIVE_REV_RE.fullmatch(rev or "")
+    first = _NATIVE_REV_RE.fullmatch(XBOX_SIGNIN_REV)
+    return bool(match) and int(match.group(1)) < int(first.group(1))
+
+
 def x86_engine(pinned_rev, archive_sha256, out, settings=None, environ=None):
     """The x86-64 engine at ``out``: the pinned revision, or the one the
     player chose instead (chosen_rev)."""

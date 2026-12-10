@@ -510,9 +510,29 @@ _GAME_LOG_TAG_LINES = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + r" .*$")
 # The launcher's line for a build it started on wine-uwp (a UWP build, #387).
 # proton.log is then another launch's, an earlier one through GDK-Proton:
 # #423 and #424 came with one, and it was read as the UWP build's.
-UWP_ENGINE_LINE = "Engine: wine-uwp"
+# The launcher's line naming the engine of any launch: "Engine: <revision>",
+# with ", chosen in Settings" for one the player chose over the pin.
+ENGINE_LINE = "Engine:"
+UWP_ENGINE_LINE = ENGINE_LINE + " wine-uwp"
 _UWP_ENGINE = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + " "
                          + re.escape(UWP_ENGINE_LINE) + r"\b")
+_ENGINE = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + " "
+                     + re.escape(ENGINE_LINE) + r" *([^\r\n]*)$")
+
+
+def game_log_engine(path):
+    """The engine a game log's launch ran on, as its preamble names it.
+
+    None for a log without the line: none written yet, or one from a
+    launcher that did not write it.
+    """
+    try:
+        with Path(path).open("rb") as stream:
+            head = stream.read(4096).decode("utf-8", "ignore")
+    except OSError:
+        return None
+    match = _ENGINE.search(head)
+    return match.group(1).strip() if match else None
 
 
 def last_launch_on_wine_uwp(path=None):
