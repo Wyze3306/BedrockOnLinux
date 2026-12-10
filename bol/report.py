@@ -528,6 +528,9 @@ def _collect_graphics(settings, logs_dir=None):
                             f"kernel driver {card.driver or 'none'}"
                             + (f" ({', '.join(marks)})" if marks else "")))
     if not rows:
+        rows.extend(("gpu", f"{entry}, not on PCI")
+                    for entry in gpus.platform_gpus())
+    if not rows:
         rows.append(("gpu", "none found in sysfs"))
     if chosen is None:
         rows.append(("gpu choice", "left to the system"))

@@ -170,6 +170,44 @@ def list_gpus(drm_root=None, pci_ids=None):
     return sorted(found.values(), key=lambda g: (not g.boot_vga, g.slot))
 
 
+# Display-only drivers and boot framebuffers: a card node, but nothing the
+# game could render on.
+_NOT_RENDERERS = {"simpledrm", "simple-framebuffer", "efifb", "vc4-drm",
+                  "apple-drm", "apple_dcp"}
+
+
+def platform_gpus(drm_root=None):
+    """The GPUs on no PCI bus (Apple silicon, a Raspberry Pi), for reports.
+
+    list_gpus() leaves them out because a card is chosen by PCI address,
+    but a report that says "none found" on such a machine is wrong: each
+    one is named by the device tree's compatible string and its driver,
+    e.g. "apple,agx-g15c (kernel driver asahi)".
+    """
+    root = Path(drm_root) if drm_root is not None else DRM
+    try:
+        cards = sorted(root.glob("card[0-9]*"))
+    except OSError:
+        return []
+    found = []
+    for card in cards:
+        device = card / "device"
+        if "-" in card.name or _read(device / "vendor"):
+            continue                     # a connector, or a PCI card
+        try:
+            driver = os.path.basename(os.path.realpath(device / "driver"))
+        except OSError:
+            continue
+        if not (device / "driver").exists() or driver in _NOT_RENDERERS:
+            continue
+        compatible = _read(device / "of_node" / "compatible").split("\0")[0]
+        entry = (f"{compatible} (kernel driver {driver})" if compatible
+                 else f"kernel driver {driver}")
+        if entry not in found:
+            found.append(entry)
+    return found
+
+
 def chosen_gpu(settings, gpus):
     """The card the settings pick, or None for the system's own choice."""
     slot = str((settings or {}).get(SETTING) or AUTO).strip()

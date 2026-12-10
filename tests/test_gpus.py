@@ -106,6 +106,25 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(gpus.list_gpus("/nonexistent/drm"), [])
 
 
+    def test_a_gpu_on_no_pci_bus_is_named_for_reports(self):
+        # Apple silicon under Asahi: the GPU and the display controller are
+        # platform devices, so list_gpus() has nothing to choose from.
+        with tempfile.TemporaryDirectory() as td:
+            drm = Path(td) / "drm"
+            for card, driver, compatible in (
+                    ("card0", "apple-drm", "apple,display-subsystem"),
+                    ("card1", "asahi", "apple,agx-g15c\0apple,agx-g15")):
+                device = Path(td) / "platform" / card
+                (device / "of_node").mkdir(parents=True)
+                (device / "of_node" / "compatible").write_text(compatible)
+                (Path(td) / "drivers" / driver).mkdir(parents=True)
+                os.symlink(Path(td) / "drivers" / driver, device / "driver")
+                (drm / card).mkdir(parents=True)
+                os.symlink(device, drm / card / "device")
+            self.assertEqual(gpus.list_gpus(drm), [])
+            self.assertEqual(gpus.platform_gpus(drm),
+                             ["apple,agx-g15c (kernel driver asahi)"])
+
 class EnvironmentTests(unittest.TestCase):
     def _cards(self, cards):
         with tempfile.TemporaryDirectory() as td:
