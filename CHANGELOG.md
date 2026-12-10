@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 3.0.2 — 2026-12-10
+
+Fixes for reports on 3.0.1. Game downloads are faster, go through the
+network's proxy when there is one, and survive a dropped connection. An AMD
+GPU reset that succeeded and the lsfg-vk frame generation layer no longer
+stop the game, and opening the launcher twice no longer blocks PLAY.
+Minecraft Dungeons II has its own logo and icon. The ARM64EC engine
+(arm64ec-native2) no longer aborts when a program ends, which kept it from
+making its prefix; the x86-64 engine is rebuilt from the same source
+(native32).
+
 ### Added
 
 - **Faster game downloads, through the network's proxy when there is one

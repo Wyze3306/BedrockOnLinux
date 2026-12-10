@@ -77,6 +77,22 @@
   </supports>
 
   <releases>
+    <release version="3.0.2" date="2026-12-10">
+      <description>
+        <p>Fixes for reports on 3.0.1.</p>
+        <ul>
+          <li>faster game downloads, through the network's proxy when there
+              is one</li>
+          <li>a dropped connection no longer ends a game download</li>
+          <li>an AMD GPU reset no longer blocks PLAY until a reboot</li>
+          <li>the lsfg-vk frame generation layer no longer crashes the
+              game</li>
+          <li>opening the launcher twice no longer blocks PLAY</li>
+          <li>Minecraft Dungeons II has its own logo and icon</li>
+          <li>the ARM64EC engine no longer aborts when a program ends</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.1" date="2026-12-08">
       <description>
         <p>Fixes for the first reports on 3.0.0.</p>
