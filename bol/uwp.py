@@ -1016,6 +1016,16 @@ _D3DCOMPILER_IN_IMAGE = "Windows/System32/" + _D3DCOMPILER
 _D3DCOMPILER_OVERRIDE = "WINEDLLOVERRIDES+=d3dcompiler_47=n"
 
 
+# The XAML builds (0.14 up to at least 1.2.3) draw into a Windows.UI.Xaml SwapChainPanel,
+# which takes a composition swap chain. DXVK has none
+# (CreateSwapChainForComposition: Not implemented): 1.1.5 showed only its blue
+# splash and closed (#445). Wine's own dxgi makes one through wine-uwp's
+# composition code, and 1.1.5 then reaches its title screen. The class name is
+# in the executable, in UTF-16; the CoreWindow builds (1.2.10 on) lack it.
+_XAML_SWAP_CHAIN = "Windows.UI.Xaml.Controls.SwapChainPanel".encode("utf-16-le")
+_WINED3D_OVERRIDE = "WINEDLLOVERRIDES+=dxgi=b;d3d11=b"
+
+
 def _extra_windows_dir():
     """Windows files the launcher takes out of the image besides wine-uwp's
     list; apart from it, so neither harvest touches the other's record."""
@@ -1074,15 +1084,46 @@ def _use_d3dcompiler(game_dir, present, progress=None):
         _link(present.get(_D3DCOMPILER.lower(), game_dir / _D3DCOMPILER),
               compiler)
     if _D3DCOMPILER_OVERRIDE not in lines:
-        local.write_text("".join(line + "\n" for line in
-                                 lines + [_D3DCOMPILER_OVERRIDE]),
-                         encoding="utf-8")
+        _add_local_env_line(game_dir, _D3DCOMPILER_OVERRIDE)
+
+
+def _add_local_env_line(game_dir, line):
+    """One line at the end of the build's local.env, unless it is there;
+    whether it was added."""
+    local = Path(game_dir) / "local.env"
+    try:
+        lines = local.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    if line in lines:
+        return False
+    local.write_text("".join(each + "\n" for each in lines + [line]),
+                     encoding="utf-8")
+    return True
+
+
+def _use_wined3d(game_dir):
+    """Wine's own dxgi and d3d11 for a build that draws through a XAML
+    SwapChainPanel: its local.env is read after the profile, and the later
+    override wins."""
+    try:
+        added = _add_local_env_line(game_dir, _WINED3D_OVERRIDE)
+    except OSError as exc:
+        warn(f"Could not switch Minecraft {game_dir.name} to Wine's own "
+             f"Direct3D 11 ({exc}). Its window will likely stay blue.")
+        return
+    if added:
+        info(f"Minecraft {game_dir.name} draws through a XAML swap chain "
+             f"panel, which DXVK cannot give it: this build now runs on "
+             f"Wine's own Direct3D 11 (its local.env).")
 
 
 def link_d3d_runtime(game_dir, progress=None):
     """What a build draws with, beside it, unless it is there: DXVK's
     dxgi.dll and d3d11.dll for one whose executable names d3d11.dll, and
-    Microsoft's shader compiler for one that compiles HLSL. Before each start,
+    Microsoft's shader compiler for one that compiles HLSL; Wine's own
+    Direct3D 11 instead of DXVK for one that draws into a XAML swap chain
+    panel. Before each start,
     so a build installed before this existed gets them too, and a link the
     Direct3D runtime's update left dangling is made again."""
     game_dir = Path(game_dir)
@@ -1091,15 +1132,17 @@ def link_d3d_runtime(game_dir, progress=None):
     except OSError:
         return
     _use_d3dcompiler(game_dir, present, progress)
-    missing = [dll for dll in _D3D11_DLLS
-               if dll not in present or not present[dll].exists()]
-    if not missing:
-        return
     try:
         with open(game_dir / executable(game_dir), "rb") as handle:
-            if not re.search(rb"(?i)d3d11\.dll", handle.read()):
-                return
+            image = handle.read()
     except OSError:
+        return
+    if _XAML_SWAP_CHAIN in image:
+        _use_wined3d(game_dir)
+        return
+    missing = [dll for dll in _D3D11_DLLS
+               if dll not in present or not present[dll].exists()]
+    if not missing or not re.search(rb"(?i)d3d11\.dll", image):
         return
     runtime = d3d_runtime_dir()
     if not all((runtime / dll).exists() for dll in missing):
@@ -1114,6 +1157,35 @@ def before_launch(env, progress=None):
     _run(["bash", str(_share() / "install-overrides.sh")], env,
          "Checking the UWP prefix", progress,
          log=LOGS / "wine-uwp-prefix.log", timeout=15 * 60)
+
+
+# What Wine prints when the game's own code faults and nothing catches it:
+# the process ends there. 0.14, 0.16, 1.0 and 1.2.3 do so a few seconds after
+# they start, past their swap chain (#441), in code the launcher cannot
+# change.
+_GAME_FAULT = re.compile(rb"Unhandled exception code c0000005|"
+                         rb"wine: Unhandled page fault")
+_FAULT_TAIL = 2 * 1024 * 1024
+
+
+def game_faulted(log_path):
+    """Whether the game's log ends on a fault of its own code."""
+    try:
+        with open(log_path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - _FAULT_TAIL))
+            return bool(_GAME_FAULT.search(handle.read()))
+    except OSError:
+        return False
+
+
+def start_crash_notice(version):
+    """What the player is told when a build crashed as it started."""
+    name = f"Minecraft {version}" if version else "This Minecraft version"
+    return (f"{name} crashed while starting: its own code faulted on "
+            f"wine-uwp, and the launcher has nothing it can repair for it. "
+            f"This build does not run on wine-uwp yet; choose another "
+            f"version (1.1.5 and the recent UWP builds start).")
 
 
 def check_ready():

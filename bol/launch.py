@@ -1259,8 +1259,12 @@ def _open_instance(proc, env, exe, game_dir, edition_entry, title, hidden,
     return _InstanceSession(record, keeper)
 
 
+# How long after its start a UWP build's crash counts as one at start.
+_UWP_START_CRASH_S = 60
+
+
 def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
-                hidden=False, editor=False):
+                hidden=False, editor=False, notices=None):
     """A UWP build (#387): wine-uwp's own launcher, in the profile's
     wine-uwp prefix.
 
@@ -1316,6 +1320,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
                f"{mc_version_str(Path(gd)) or ''}".rstrip()))
     glog.flush()
     rc = None
+    started = None
     gpu_marker_token = None
     game_returned = False
     instance = _InstanceSession()
@@ -1411,6 +1416,15 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
                      "after checking the driver.")
         glog.close()
     ok(f"Game closed (exit {rc}).")
+    # Gone within its first minute on a fault of its own (#441): nothing else
+    # tells the player why the window never showed.
+    if (game_returned and rc and started is not None
+            and time.time() - started < _UWP_START_CRASH_S
+            and uwp.game_faulted(LOGS / "minecraft.log")):
+        notice = uwp.start_crash_notice(mc_version_str(Path(gd)))
+        warn(notice)
+        if notices is not None:
+            notices.append(notice)
     return rc
 
 
@@ -1423,7 +1437,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if uwp.is_uwp(edition_entry):
         return _launch_uwp(lock_fds, edition_entry, gd, game_exe,
                            on_started=on_started, hidden=hidden,
-                           editor=editor)
+                           editor=editor, notices=notices)
     # Everything the launcher does to Minecraft itself -- its options.txt,
     # its HBUI, LeviLamina, the Editor, the server list, world backups, the
     # PlayFab pre-auth, Xbox presence under Minecraft's title -- is Bedrock's.
