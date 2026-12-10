@@ -2,8 +2,45 @@
 
 ## Unreleased
 
+### Added
+
+- **Faster game downloads, through the network's proxy when there is one
+  (#448).** The game is fetched in parallel segments first, then installed;
+  the progress bar says which of the two it is doing. A proxy set in the
+  environment, in GNOME's or KDE's settings, or running on this computer is
+  used and named in the log; Settings ▸ Network turns that off. A download
+  that falls back to the old path leaves no part file behind.
+- **Minecraft Dungeons II has its own logo and icon (#446).**
+
 ### Fixed
 
+- **A dropped connection no longer ends a game download (#443).** When
+  every Microsoft mirror fails on a timeout or a reset connection, the
+  launcher waits 15 seconds and goes through them once more, and says so.
+- **An AMD GPU reset that succeeded no longer blocks PLAY until a reboot
+  (#456).** The kernel log is read in order: a hang the driver recovered
+  from is a note, a failed reset still stops PLAY, and the refusal quotes
+  the kernel line it is about.
+- **The lsfg-vk frame generation layer no longer crashes the game at start
+  (#461).** Its implicit Vulkan layer breaks Vulkan under Wine, so the
+  launcher turns it off for the game, and says so. Setting any LSFG
+  variable in Settings ▸ Custom environment keeps it on.
+- **Minecraft Dungeons II no longer asks for the Visual C++ redistributable
+  (#454).** The engine ships that runtime, but nothing in the prefix said
+  so: the game offered its own installer, which fails under Wine with
+  "Invalid handle". The prefix now registers the runtime the engine ships.
+- **A crash that left no engine log gets one next time (#444, #449,
+  #462).** After an unhandled page fault on a launch without diagnostics,
+  the next launch records proton.log once, so the report shows where the
+  game crashed.
+- **The relay tests skip only where the openssl command is missing
+  (#457).**
+- **ARM machines: the report names the GPU and the engine stops warning for
+  nothing (#442, #455).** A GPU on no PCI bus (Apple silicon, Raspberry Pi)
+  was reported as "none found"; the ARM64EC engine no longer tries the x86-64
+  DLL patches it does not use. The engine itself now exports
+  RtlWow64SuspendThread, which FEX-Emu calls when a process ends; this
+  reaches players with the next ARM64EC engine build.
 - **Opening the launcher twice no longer blocks PLAY (#440, #453).** A
   second start of the launcher for the same profile now brings the window
   already open to the front instead of opening another one, which then
