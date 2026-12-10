@@ -749,19 +749,87 @@ def _record_login_output(lines, outcome):
 # window is on screen from then on.
 SIGN_IN_PAGE_LOADED = re.compile(r"^Sign-in page loaded:")
 
+# What xodus-cli prints when Microsoft took the password and then answered
+# the token exchange with a refusal that names no next page. It goes on to
+# print "Didn't log in" and to exit 0, like a window closed by hand.
+_LOGIN_REFUSED = re.compile(
+    r"token exchange returned a fault without inline auth", re.I)
 
-def read_sign_in(proc, on_page):
+# A page of Microsoft's account site (account.live.com) that sent the
+# sign-in back to its first page (#459): the account has something to
+# settle there -- a security check, a recovery step, an agreement -- that a
+# hosted sign-in window is not allowed to show, so the page cancels itself
+# and every new try ends the same way.
+_ACCOUNT_SITE_PAGE = re.compile(
+    r"^Sign-in page loaded: https://account\.live\.com/", re.I)
+_FIRST_SIGN_IN_PAGE = re.compile(
+    r"^Sign-in page loaded: https://login\.live\.com/ppsecure/"
+    r"InlineLogin\.srf", re.I)
+
+ACCOUNT_SITE_MESSAGE = (
+    "Microsoft stopped this sign-in on a page of its account site "
+    "(account.live.com) and sent it back to the start. That page asks "
+    "something of the account itself, such as a security check or a "
+    "recovery step, which a sign-in window inside an application is not "
+    "allowed to show, so signing in here again ends the same way.\n\n"
+    "Sign in once at https://account.microsoft.com in your web browser with "
+    "the same account and do what it asks there, then click Sign in here "
+    "again.")
+
+LOGIN_REFUSED_MESSAGE = (
+    "Microsoft accepted the password but did not let this sign-in finish, "
+    "and named no further step. Sign in once at "
+    "https://account.microsoft.com in your web browser to see whether the "
+    "account has something to settle, then click Sign in here again.")
+
+
+class SignInBounced:
+    """Watches the pages a sign-in loads for the account-site bounce."""
+
+    def __init__(self):
+        self.seen_account_site = False
+        self.bounced = False
+
+    def feed(self, line):
+        """Whether ``line`` completes the bounce: an account.live.com page,
+        then the sign-in's first page again."""
+        line = _ANSI.sub("", line).strip()
+        if _ACCOUNT_SITE_PAGE.search(line):
+            self.seen_account_site = True
+        elif self.seen_account_site and _FIRST_SIGN_IN_PAGE.search(line):
+            self.bounced = True
+        return self.bounced
+
+
+def sign_in_ended_without_account(output):
+    """Why a sign-in that exited without an account did, as a message, or
+    None when its output does not say. xodus-cli exits 0 either way, so the
+    exit code cannot tell."""
+    if _LOGIN_REFUSED.search(output or ""):
+        return LOGIN_REFUSED_MESSAGE
+    return None
+
+
+def read_sign_in(proc, on_page, bounce=None):
     """Everything a sign-in process prints, calling ``on_page`` once, when
-    its window has loaded its first page (#413)."""
+    its window has loaded its first page (#413).
+
+    With ``bounce`` (a SignInBounced), a sign-in that Microsoft's account
+    site sends back to its first page is closed there: it would only loop.
+    """
     lines, told = [], False
     for raw in proc.stdout:
         lines.append(raw)
         if not told and SIGN_IN_PAGE_LOADED.search(_ANSI.sub("", raw)):
             told = True
             try:
-                on_page()
+                if on_page:
+                    on_page()
             except Exception:  # noqa: BLE001 - only a courtesy to the caller
                 pass
+        if bounce is not None and bounce.feed(raw):
+            _end_process_group(proc, 5)
+            break
     proc.wait()
     return "".join(lines)
 
@@ -812,6 +880,7 @@ def login(on_line=None, on_page=None):
         _LOGIN["proc"] = proc
     tail = []
     blank = None
+    bounce = SignInBounced()
     try:
         for raw in proc.stdout:
             line = _ANSI.sub("", raw).rstrip()
@@ -819,6 +888,12 @@ def login(on_line=None, on_page=None):
                 continue
             tail.append(line)
             del tail[:-40]
+            if bounce.feed(line):
+                warn("Microsoft's account site sent the sign-in back to its "
+                     "first page; closed the window instead of letting it "
+                     "loop.")
+                _end_process_group(proc, 5)
+                break
             if on_line:
                 on_line(line)
             if on_page and SIGN_IN_PAGE_LOADED.search(line):
@@ -860,12 +935,18 @@ def login(on_line=None, on_page=None):
     if blank:
         _record_login_output(tail, f"blank window: {blank}")
         raise XodusError(webview.egl_message(blank))
+    if bounce.bounced:
+        _record_login_output(tail, "sent back to the start by account.live.com")
+        raise fixable(XodusError(ACCOUNT_SITE_MESSAGE))
     if code == 0 and signed_in():
         _record_login_output(tail, "linked")
         ok("Microsoft account linked for the Minecraft download.")
         _link_xbox_live_from_store()
         return True
     _record_login_output(tail, f"not linked (exit {code})")
+    refused = sign_in_ended_without_account(output)
+    if refused:
+        raise fixable(XodusError(refused))
     if _LOGIN_ABANDONED.search(output):
         raise XodusError(
             "The Microsoft sign-in window was closed before the account was "

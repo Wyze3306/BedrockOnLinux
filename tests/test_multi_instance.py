@@ -512,6 +512,12 @@ class StartProfileGameTests(unittest.TestCase):
                 '{"xbl_gamertag": "BotOne"}')
             self.assertEqual(profiles.profile_account(home)["gamertag"],
                              "BotOne")
+            # The tag the game shows, not the classic one (#463).
+            (home / "winegdk-preauth/device.json").write_text(json.dumps({
+                "xbl_gamertag": "BotOne4821",
+                "xbl_unique_modern_gamertag": "Bot One#4821"}))
+            self.assertEqual(profiles.profile_account(home)["gamertag"],
+                             "Bot One#4821")
             self.assertIsNone(profiles.profile_build(home))
             build = Path(td) / "games/release/1.26.60.5"
             build.mkdir(parents=True)

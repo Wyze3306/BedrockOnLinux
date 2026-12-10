@@ -117,12 +117,38 @@ def msa_signed_out_by_update():
     return bool(token) and token != XODUS_XBL_TOKEN
 
 
+def shown_gamertag(device):
+    """The gamertag to show for a pre-auth cache: the one Minecraft and
+    the Xbox app show.
+
+    That is the modern gamertag ("Name#1234", or "Name" when it has no
+    suffix). The classic one (the ``gtg`` claim) is the 15-character form
+    kept for old titles; for an account that picked a modern gamertag it is
+    one Xbox generated, so showing it made the launcher look signed in to
+    someone else's account (#463). The classic one stays the fallback for a
+    cache written before the modern claims were kept, or an account
+    without them.
+    """
+    if not isinstance(device, dict):
+        return None
+    unique = device.get("xbl_unique_modern_gamertag")
+    if isinstance(unique, str) and unique.strip():
+        return unique.strip()
+    modern = device.get("xbl_modern_gamertag")
+    if isinstance(modern, str) and modern.strip():
+        suffix = device.get("xbl_modern_gamertag_suffix")
+        suffix = suffix.strip() if isinstance(suffix, str) else ""
+        return f"{modern.strip()}#{suffix}" if suffix else modern.strip()
+    classic = device.get("xbl_gamertag")
+    return str(classic) if classic else None
+
+
 def msa_gamertag():
     if not msa_signed_in():
         return None
     try:
         j = json.loads((DATA / "winegdk-preauth" / "device.json").read_text())
-        return j.get("xbl_gamertag")
+        return shown_gamertag(j)
     except Exception:
         return None
 
@@ -573,24 +599,41 @@ class NativeAuth:
             proc = self._proc
             if on_window:
                 on_window()
+            bounce = xodus.SignInBounced()
             try:
                 if on_page:
-                    from .xodus import read_sign_in
-                    out = read_sign_in(proc, on_page)
+                    out = xodus.read_sign_in(proc, on_page, bounce=bounce)
                 else:
                     out, _ = proc.communicate()
+                    for line in (out or "").splitlines():
+                        bounce.feed(line)
             finally:
                 self._proc = None
             rc = proc.returncode
             tail = [line for line in (out or "").splitlines()
                     if line.strip()][-40:]
-            _record_xbl_login(tail, "linked" if rc == 0 else
-                              "cancelled" if self._stop else
-                              f"not linked (exit {rc})")
+            # xodus-cli exits 0 after "Didn't log in" too: a window closed
+            # by hand, or a refusal, is no account either (#459).
+            no_account = bool(xodus._LOGIN_ABANDONED.search(out or ""))
+            _record_xbl_login(
+                tail,
+                "cancelled" if self._stop else
+                "sent back to the start by account.live.com"
+                if bounce.bounced else
+                f"not linked (exit {rc})" if rc != 0 or no_account else
+                "linked")
             if self._stop:
                 return
-            if rc != 0:
-                if xodus._LOGIN_ABANDONED.search(out or ""):
+            if bounce.bounced:
+                warn("Microsoft's account site sent the sign-in back to its "
+                     "first page; closed the window instead of letting it "
+                     "loop.")
+                die(xodus.ACCOUNT_SITE_MESSAGE, fixable=True)
+            refused = xodus.sign_in_ended_without_account(out)
+            if refused:
+                die(refused, fixable=True)
+            if rc != 0 or no_account:
+                if no_account:
                     from .i18n import tr
                     die(tr("The Microsoft sign-in window was closed before "
                            "sign-in finished. Click 'Sign in' to try again."))
@@ -599,6 +642,13 @@ class NativeAuth:
                     out or "", tail, log_path=LOGS / XBL_LOGIN_LOG_NAME))
             xodus._protect_keyring(_xbl_keyring())
             tickets, error = _xodus_xbl_tickets()
+            if error == "invalid_grant":
+                # The sign-in just wrote the account; one more ask is cheaper
+                # than sending the player through the window again.
+                info("Xbox Live had no tickets for the new sign-in yet; "
+                     "asking once more.")
+                time.sleep(2)
+                tickets, error = _xodus_xbl_tickets()
             if error or not tickets:
                 die("Signed in, but Xbox Live did not hand out its tickets "
                     f"({error}). Click 'Sign in' again.")

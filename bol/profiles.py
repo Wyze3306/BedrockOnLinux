@@ -702,9 +702,8 @@ def profile_account(profile_path=None, base_data=None):
         try:
             device = json.loads((home / "winegdk-preauth" / "device.json")
                                 .read_text(encoding="utf-8"))
-            value = device.get("xbl_gamertag") \
-                if isinstance(device, dict) else None
-            gamertag = str(value) if value else None
+            from .auth import shown_gamertag
+            gamertag = shown_gamertag(device)
         except (OSError, ValueError):
             pass
     return {"signed_in": signed_in, "gamertag": gamertag}
