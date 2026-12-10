@@ -1,0 +1,225 @@
+"""Unit tests for bol.proxy — local network proxy detection and wiring."""
+# SPDX-License-Identifier: MIT
+
+import os
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from bol import proxy
+
+
+def _start_tcp_responder(response: bytes):
+    """Run a one-shot local TCP server on an ephemeral 127.0.0.1 port."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+
+    def _serve():
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _addr = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                try:
+                    conn.settimeout(0.3)
+                    conn.recv(512)
+                    if response:
+                        conn.sendall(response)
+                except OSError:
+                    pass
+        try:
+            srv.close()
+        except OSError:
+            pass
+
+    thread = threading.Thread(target=_serve, daemon=True)
+    thread.start()
+    return port, stop, thread
+
+
+class ProxySettingsTests(unittest.TestCase):
+    def test_enabled_by_default(self):
+        self.assertTrue(proxy.enabled({}, environ={}))
+        self.assertTrue(proxy.enabled({"auto_detect_proxy": None}, environ={}))
+        self.assertFalse(proxy.enabled({"auto_detect_proxy": False}, environ={}))
+
+    def test_env_flag_overrides_settings(self):
+        self.assertFalse(
+            proxy.enabled({"auto_detect_proxy": True},
+                          environ={proxy.ENV: "0"}))
+        self.assertTrue(
+            proxy.enabled({"auto_detect_proxy": False},
+                          environ={proxy.ENV: "1"}))
+
+
+class ProxyDetectionTests(unittest.TestCase):
+    def test_inherited_environment_wins(self):
+        env = {"https_proxy": "http://127.0.0.1:9999", "no_proxy": "localhost"}
+        detected = proxy.detect(env, probe_ports=False)
+        self.assertEqual(detected.source, "environment")
+        self.assertEqual(detected.https, "http://127.0.0.1:9999")
+        self.assertEqual(detected.address, "http://127.0.0.1:9999")
+
+    def test_gnome_manual_proxy_detected_even_when_http_enabled_is_false(self):
+        stdout = "\n".join([
+            "org.gnome.system.proxy mode 'manual'",
+            "org.gnome.system.proxy use-same-proxy true",
+            "org.gnome.system.proxy ignore-hosts ['localhost', '127.0.0.1', '10.0.0.0/8']",
+            "org.gnome.system.proxy.http enabled false",
+            "org.gnome.system.proxy.http host '127.0.0.1'",
+            "org.gnome.system.proxy.http port 7897",
+            "org.gnome.system.proxy.https host '127.0.0.1'",
+            "org.gnome.system.proxy.https port 7897",
+            "org.gnome.system.proxy.socks host '127.0.0.1'",
+            "org.gnome.system.proxy.socks port 7897",
+        ])
+
+        def fake_run(_cmd, **_kw):
+            return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+
+        detected = proxy.detect(
+            {}, probe_ports=False, runner=fake_run,
+            reachable=lambda h, p: (h, p) == ("127.0.0.1", 7897))
+        self.assertEqual(detected.source, "gnome")
+        self.assertEqual(detected.http, "http://127.0.0.1:7897")
+        self.assertEqual(detected.https, "http://127.0.0.1:7897")
+        self.assertIn("10.0.0.0/8", detected.no_proxy)
+        self.assertIn("::1", detected.no_proxy)
+
+    def test_gnome_unreachable_proxy_is_skipped(self):
+        stdout = "\n".join([
+            "org.gnome.system.proxy mode 'manual'",
+            "org.gnome.system.proxy.http host '127.0.0.1'",
+            "org.gnome.system.proxy.http port 7897",
+        ])
+
+        def fake_run(_cmd, **_kw):
+            return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+
+        detected = proxy.detect(
+            {}, probe_ports=False, runner=fake_run,
+            config_home="/nonexistent-bol-test",
+            reachable=lambda _h, _p: False)
+        self.assertFalse(detected.active)
+        self.assertEqual(detected.source, "none")
+
+    def test_kde_kioslaverc_manual_proxy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "kioslaverc").write_text(
+                "[Proxy Settings]\n"
+                "ProxyType=1\n"
+                "httpProxy=127.0.0.1 7890\n"
+                "NoProxyFor=localhost,192.168.0.0/16\n",
+                encoding="utf-8",
+            )
+            no_gnome = lambda _cmd, **_kw: subprocess.CompletedProcess(
+                [], 1, stdout="", stderr="")
+            detected = proxy.detect(
+                {}, probe_ports=False, runner=no_gnome, config_home=tmp,
+                reachable=lambda h, p: (h, p) == ("127.0.0.1", 7890))
+        self.assertEqual(detected.source, "kde")
+        self.assertEqual(detected.http, "http://127.0.0.1:7890")
+        self.assertEqual(detected.https, "http://127.0.0.1:7890")
+        self.assertIn("192.168.0.0/16", detected.no_proxy)
+
+    def test_http_proxy_probe_accepts_proxy_and_rejects_web_server(self):
+        proxy_port, stop1, t1 = _start_tcp_responder(
+            b"HTTP/1.1 200 Connection established\r\n\r\n")
+        web_port, stop2, t2 = _start_tcp_responder(
+            b"HTTP/1.1 405 Method Not Allowed\r\n\r\n")
+        socks_port, stop3, t3 = _start_tcp_responder(b"\x05\xff")
+        try:
+            self.assertTrue(proxy._is_http_proxy("127.0.0.1", proxy_port))
+            self.assertFalse(proxy._is_http_proxy("127.0.0.1", web_port))
+            self.assertFalse(proxy._is_http_proxy("127.0.0.1", socks_port))
+            found = proxy._detect_local_ports(
+                ports=(web_port, socks_port, proxy_port))
+            self.assertIsNotNone(found)
+            self.assertEqual(found.source, "probe")
+            self.assertEqual(found.http, f"http://127.0.0.1:{proxy_port}")
+        finally:
+            stop1.set()
+            stop2.set()
+            stop3.set()
+            t1.join(timeout=1)
+            t2.join(timeout=1)
+            t3.join(timeout=1)
+
+
+class ProxyApplyToggleTests(unittest.TestCase):
+    def setUp(self):
+        proxy._reset_for_tests()
+
+    def tearDown(self):
+        proxy._reset_for_tests()
+
+    def test_apply_on_and_off_toggles_cleanly(self):
+        clean_env = {k: v for k, v in os.environ.items()
+                     if k not in proxy.PROXY_ENV_KEYS and k != proxy.ENV}
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            proxy._reset_for_tests()
+            no_gnome = lambda _cmd, **_kw: subprocess.CompletedProcess(
+                [], 1, stdout="", stderr="")
+            on_state = proxy.apply(
+                settings={"auto_detect_proxy": True},
+                runner=no_gnome,
+                config_home="/nonexistent-bol-test",
+                prober=lambda _h, p: p == 7897,
+            )
+            self.assertEqual(on_state.source, "probe")
+            self.assertEqual(os.environ.get("http_proxy"), "http://127.0.0.1:7897")
+            self.assertEqual(os.environ.get("HTTPS_PROXY"), "http://127.0.0.1:7897")
+
+            off_state = proxy.apply(settings={"auto_detect_proxy": False})
+            self.assertFalse(off_state.active)
+            self.assertNotIn("http_proxy", os.environ)
+            self.assertNotIn("HTTPS_PROXY", os.environ)
+
+    def test_apply_never_overwrites_inherited_proxy(self):
+        base = {k: v for k, v in os.environ.items()
+                if k not in proxy.PROXY_ENV_KEYS and k != proxy.ENV}
+        base["http_proxy"] = "http://127.0.0.1:8888"
+        with mock.patch.dict(os.environ, base, clear=True):
+            proxy._reset_for_tests()
+            state = proxy.apply(
+                settings={"auto_detect_proxy": False},
+                prober=lambda _h, _p: True,
+            )
+            self.assertEqual(state.source, "environment")
+            self.assertEqual(os.environ.get("http_proxy"), "http://127.0.0.1:8888")
+
+    def test_apply_to_env_drops_injected_proxy_when_disabled(self):
+        clean_env = {k: v for k, v in os.environ.items()
+                     if k not in proxy.PROXY_ENV_KEYS and k != proxy.ENV}
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            proxy._reset_for_tests()
+            no_gnome = lambda _cmd, **_kw: subprocess.CompletedProcess(
+                [], 1, stdout="", stderr="")
+            proxy.apply(
+                settings={"auto_detect_proxy": True},
+                runner=no_gnome,
+                config_home="/nonexistent-bol-test",
+                prober=lambda _h, p: p == 7897,
+            )
+            child = dict(os.environ)
+            self.assertEqual(child.get("HTTP_PROXY"), "http://127.0.0.1:7897")
+            res = proxy.apply_to_env(child, settings={"auto_detect_proxy": False})
+            self.assertFalse(res.active)
+            self.assertNotIn("HTTP_PROXY", child)
+            self.assertNotIn("http_proxy", child)
+
+
+if __name__ == "__main__":
+    unittest.main()

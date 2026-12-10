@@ -88,7 +88,7 @@ from .profiles import (
     rename_profile, require_profile_shortcuts_supported,
     require_shortcuts_supported, write_play_shortcut, write_profile_shortcut,
 )
-from . import feed, netpolicy, rollback
+from . import feed, netpolicy, proxy, rollback
 from .update import check_for_update, describe_install, self_update
 from .util import load_settings, save_settings, format_display_version, mc_releases, gh_releases
 
@@ -1349,6 +1349,7 @@ class Theme:
             color: transparent;
         }}
         QProgressBar::chunk {{ background: {self.accent}; border-radius: 0px; }}
+        QProgressBar[phase="installing"]::chunk {{ background: #e3a832; border-radius: 0px; }}
         QTabWidget::pane {{
             border: none;
             border-top: 1px solid {self.border};
@@ -3773,6 +3774,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "progress", None) is not None:
             self.progress.setStyleSheet(
                 f"QProgressBar::chunk {{ background: {self.theme.accent}; border-radius: 0px; }}"
+                'QProgressBar[phase="installing"]::chunk { background: #e3a832; border-radius: 0px; }'
             )
         self._paint_edition_toggle()
         if dark_changed or (self._settings_page is not None
@@ -5102,6 +5104,15 @@ class MainWindow(QMainWindow):
         if diagnostic.get("category") == "signin" and msa_signed_in():
             self._refresh_account_row("refused")
 
+    @staticmethod
+    def _set_progress_phase(bar, phase: str):
+        if bar is not None and bar.property("phase") != phase:
+            bar.setProperty("phase", phase)
+            style = bar.style()
+            if style is not None:
+                style.unpolish(bar)
+                style.polish(bar)
+
     def _show_bar_busy(self):
         self.progress.show()
         self.progress.setRange(0, 0)  # indeterminate
@@ -5117,18 +5128,30 @@ class MainWindow(QMainWindow):
         bar beneath it stayed empty for the whole download, because a value
         outside a QProgressBar's range is not clamped, it is ignored.
         """
+        from .xodus import download_stage  # noqa: PLC0415
+        stage = download_stage()
+        installing = stage == "installing"
+        self._set_progress_phase(
+            self.progress, "installing" if installing else "downloading")
         got, total = int(got), int(total)
         if total <= 0:
             # Nothing to measure against: sweep rather than invent a figure.
             self._show_bar_busy()
+            if installing:
+                self.set_status(tr("Installing Minecraft…"))
             return
         got = min(max(got, 0), total)
         self.progress.show()
         self.progress.setRange(0, BAR_STEPS)
         self.progress.setValue(BAR_STEPS * got // total)
-        self.set_status(f"Downloading Minecraft…  {100 * got // total}%")
+        pct = 100 * got // total
+        if installing:
+            self.set_status(tr("Installing Minecraft…  {pct}%").format(pct=pct))
+        else:
+            self.set_status(tr("Downloading Minecraft…  {pct}%").format(pct=pct))
 
     def end_progress(self):
+        self._set_progress_phase(self.progress, "")
         self.progress.hide()
 
     # ------------------------------------------------------------ version picker
@@ -7787,22 +7810,27 @@ class MainWindow(QMainWindow):
                 tr("Close the game before removing a build."))
             return
         where = str(build["path"])
-        detail = (
-            f"This deletes the {self._fmt_size(build['size'] or 0)} download "
-            f"in\n{where}\n\n"
+        detail = tr(
+            "This deletes the {size} download in\n{path}\n\n"
             "Your worlds, settings, screenshots and packs are kept — they "
-            "are stored with your profile, not with the build.")
+            "are stored with your profile, not with the build."
+        ).format(size=self._fmt_size(build["size"] or 0), path=where)
         if build["in_use"]:
-            detail += ("\n\nThis is the build the launcher currently starts. "
-                       "PLAY will download it again if you pick it.")
-        box = self._box(QMessageBox.Warning,
-                        f"Remove {build['name']} {build['version']}?", detail)
-        remove = box.addButton("Remove", QMessageBox.DestructiveRole)
-        box.addButton("Keep", QMessageBox.RejectRole)
+            detail += "\n\n" + tr(
+                "This is the build the launcher currently starts. "
+                "PLAY will download it again if you pick it.")
+        box = self._box(
+            QMessageBox.Warning,
+            tr("Remove {name} {version}?").format(
+                name=build["name"], version=build["version"]),
+            detail)
+        remove = box.addButton(tr("Remove"), QMessageBox.DestructiveRole)
+        box.addButton(tr("Keep"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is not remove:
             return
-        self.builds_summary.setText(f"Removing {build['version']}…")
+        self.builds_summary.setText(
+            tr("Removing {version}…").format(version=build["version"]))
         worker = Worker(remove_build, build["path"])
         worker.done.connect(
             lambda freed: _alive(self) and self._build_removed(build, freed))
@@ -7815,8 +7843,11 @@ class MainWindow(QMainWindow):
 
     def _build_removed(self, build, freed):
         self.set_status(
-            f"Removed {build['name']} {build['version']} — "
-            f"{self._fmt_size(freed)} freed.", self.theme.green)
+            tr("Removed {name} {version} — {size} freed.").format(
+                name=build["name"],
+                version=build["version"],
+                size=self._fmt_size(freed)),
+            self.theme.green)
         # The main screen marks the builds that are already downloaded, and
         # one of them just stopped being.
         self.refresh_versions()
@@ -7824,7 +7855,7 @@ class MainWindow(QMainWindow):
 
     def _build_removal_failed(self, message):
         self.refresh_builds()
-        self.error_box("Remove build", message[:2000])
+        self.error_box(tr("Remove build"), message[:2000])
 
     def _gpu_choice_row(self):
         """Settings ▸ Advanced ▸ Graphics card (#275)."""
@@ -9262,6 +9293,20 @@ class MainWindow(QMainWindow):
         # Filled when the tab is opened: naming the install kind asks the
         # package database, which is not worth doing for every window.
 
+        proxy_sec = card_section(
+            v, tr("Network proxy"),
+            tr("Automatically detect and use a local network proxy for downloads, sign-in and online requests. Improves access speed in network-restricted regions."))
+        self.auto_proxy_switch = self._switch(
+            tr("Auto-detect and use local network proxy"),
+            proxy.enabled(self.settings),
+            tr("Checks desktop proxy settings (GNOME/KDE) and common local proxy ports when no proxy environment variable is set. Takes effect immediately."))
+        self.auto_proxy_switch.toggled.connect(self._set_auto_detect_proxy)
+        proxy_sec.addWidget(self.auto_proxy_switch)
+        self.proxy_status = QLabel()
+        self.proxy_status.setWordWrap(True)
+        self.proxy_status.setObjectName("Muted")
+        proxy_sec.addWidget(self.proxy_status)
+
         hosts = card_section(
             v, tr("What the launcher connects to"),
             tr("The complete list. Only the first group happens by itself, and only if you allow it above."))
@@ -9273,10 +9318,49 @@ class MainWindow(QMainWindow):
         v.addStretch(1)
         return w
 
+    @staticmethod
+    def _proxy_source_label(source: str) -> str:
+        labels = {
+            "environment": tr("Environment variable"),
+            "gnome": tr("GNOME system proxy"),
+            "kde": tr("KDE system proxy"),
+            "probe": tr("Local port probe"),
+        }
+        return labels.get(source, source)
+
+    def _format_proxy_status(self, state, is_enabled: bool) -> str:
+        if state is not None and state.active:
+            if state.source == "environment" and not is_enabled:
+                return tr("Using proxy from environment: {address}").format(
+                    address=state.address)
+            return tr("Active proxy: {address} ({source})").format(
+                address=state.address,
+                source=self._proxy_source_label(state.source))
+        if not is_enabled:
+            return tr("Auto-detection is off (direct connection).")
+        return tr("No local proxy detected (direct connection).")
+
+    def _set_auto_detect_proxy(self, on: bool):
+        self._save_setting(proxy.SETTING, bool(on))
+        settings_copy = dict(self.settings)
+
+        def _apply_bg():
+            return proxy.apply(settings_copy)
+
+        def _done(state):
+            label = getattr(self, "proxy_status", None)
+            if _alive(self) and _alive(label):
+                label.setText(self._format_proxy_status(state, bool(on)))
+
+        w = Worker(_apply_bg)
+        w.done.connect(_done)
+        self._start_worker("proxy-detect", w)
+
     def _refresh_network_status(self):
         label = getattr(self, "network_status", None)
         if not _alive(label):
             return
+        settings_snapshot = dict(self.settings)
 
         def _collect():
             install_desc = describe_install()
@@ -9284,12 +9368,16 @@ class MainWindow(QMainWindow):
                 state = feed.status()
             except Exception:
                 state = {"in_service": False, "serial": None}
-            return install_desc, state
+            try:
+                proxy_state = proxy.apply(settings_snapshot)
+            except Exception:
+                proxy_state = proxy.current_status()
+            return install_desc, state, proxy_state
 
         def _apply(result):
             if not _alive(self) or not _alive(getattr(self, "network_status", None)):
                 return
-            install_desc, state = result
+            install_desc, state, proxy_state = result
             lines = ["This install: " + install_desc]
             if not state["in_service"]:
                 lines.append("Data file: not in service in this build.")
@@ -9300,6 +9388,10 @@ class MainWindow(QMainWindow):
             else:
                 lines.append("Data file: none fetched yet.")
             self.network_status.setText("\n".join(lines))
+            proxy_label = getattr(self, "proxy_status", None)
+            if _alive(proxy_label):
+                proxy_label.setText(self._format_proxy_status(
+                    proxy_state, proxy.enabled(self.settings)))
 
         w = Worker(_collect)
         w.done.connect(_apply)

@@ -84,6 +84,10 @@ def main():
     # certificates of its own (#249).
     from .util import use_system_certificates
     use_system_certificates()
+    # Actively detect a local network proxy when enabled (default on), before
+    # downloads, update checks or sign-in run.
+    from .proxy import apply as apply_proxy
+    apply_proxy()
     if len(sys.argv) > 1 and sys.argv[1] == "optiscaler":
         from .optiscaler import cli_main
         entry = lambda: cli_main(sys.argv[2:])

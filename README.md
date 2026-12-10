@@ -141,3 +141,5 @@ Thanks to the projects BedrockOnLinux is built on:
 - [GdkLinks](https://github.com/MinecraftBedrockArchiver/GdkLinks) and
   [mc-w10-versiondb](https://github.com/MCMrARM/mc-w10-versiondb) for the
   lists of Minecraft versions.
+- [GaGaDown](https://github.com/shuakami/gagadown) for inspiring the
+  multi-segment work-stealing downloader and local network proxy detection.
