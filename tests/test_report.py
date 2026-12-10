@@ -464,7 +464,6 @@ class BrowserTests(CollectionCase):
             urlsplit(url).query)["body"][0])
 
 
-@unittest.skipUnless(reportharness.HAVE_OPENSSL, "needs the openssl command")
 class _Answer:
     """What urlopen returns, with a JSON body."""
 
@@ -481,12 +480,19 @@ class _Answer:
         return json.dumps(self.payload).encode()
 
 
+# The relay harness signs and checks its keys with the openssl command,
+# which a minimal build environment (Guix, #457) may not have.
+needs_openssl = unittest.skipUnless(reportharness.HAVE_OPENSSL,
+                                    "needs the openssl command")
+
+
 class SendTests(CollectionCase):
     @classmethod
     def setUpClass(cls):
         cls.keys = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.keys.cleanup)
 
+    @needs_openssl
     def test_send_files_one_issue_and_returns_its_link(self):
         with reportharness.running_relay(self.keys.name) as (url, _r, github):
             link = report.send(self.report, url)
@@ -501,6 +507,7 @@ class SendTests(CollectionCase):
             self.assertIn("game log (minecraft.log)", filed)
             self.assertIn("ntsync: up and running.", filed)
 
+    @needs_openssl
     def test_a_filed_report_is_not_a_duplicate(self):
         with reportharness.running_relay(self.keys.name) as (url, _r, _g):
             link = report.send(self.report, url)
@@ -509,6 +516,7 @@ class SendTests(CollectionCase):
         self.assertEqual(link.number, 401)
         self.assertIs(self.report.payload()["auto"], False)
 
+    @needs_openssl
     def test_an_error_already_reported_is_said_to_be(self):
         """The launcher's automatic error, sent from two machines: the second
         is pointed at the first one's issue."""
@@ -537,6 +545,7 @@ class SendTests(CollectionCase):
             self.assertEqual((link, link.duplicate, link.number),
                              (report.ISSUES_URL + "/7", False, 7))
 
+    @needs_openssl
     def test_a_refusal_is_a_sentence_for_the_player(self):
         with reportharness.running_relay(
                 self.keys.name, BOL_RELAY_PER_SENDER_HOUR="0") as (url, _r, _g):
