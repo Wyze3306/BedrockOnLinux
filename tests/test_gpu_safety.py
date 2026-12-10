@@ -494,6 +494,55 @@ class GraphicsSafetyTests(unittest.TestCase):
                 {"XDG_SESSION_TYPE": "wayland"})
         warned.assert_called_once_with(gpu_safety.RECOVERED_HANG_NOTE)
 
+    _AMD_RING_RESET = (
+        "amdgpu 0000:03:00.0: [drm:amdgpu_job_timedout [amdgpu]] *ERROR* ring "
+        "gfx_0.0.0 timeout, signaled seq=4021, emitted seq=4023\n"
+        "amdgpu 0000:03:00.0: [drm:amdgpu_job_timedout [amdgpu]] *ERROR* "
+        "Process information: process Minecraft.Windo pid 7120\n"
+        "amdgpu 0000:03:00.0: amdgpu: Starting gfx_0.0.0 ring reset\n"
+        "amdgpu 0000:03:00.0: amdgpu: Ring gfx_0.0.0 reset succeeded\n")
+    _AMD_FULL_RESET = (
+        "amdgpu 0000:03:00.0: amdgpu: ring sdma0 timeout, signaled seq=1\n"
+        "amdgpu 0000:03:00.0: amdgpu: GPU reset begin!\n"
+        "amdgpu 0000:03:00.0: amdgpu: GPU reset(2) succeeded!\n")
+
+    def test_an_amd_gpu_reset_that_succeeded_warns_instead_of_blocking(self):
+        for log in (self._AMD_RING_RESET, self._AMD_FULL_RESET):
+            with self.subTest(log=log):
+                def journal(args, log=log, **_kwargs):
+                    if args[args.index("-b") + 1] == "0":
+                        return result(log)
+                    return result()
+
+                notes = []
+                self.assertIsNone(gpu_safety.graphics_safety_problem(
+                    {"XDG_SESSION_TYPE": "wayland"}, journal_runner=journal,
+                    notes=notes))
+                self.assertEqual(notes, [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+
+    def test_an_amd_gpu_that_did_not_come_back_still_blocks(self):
+        for tail in (
+                "",
+                "amdgpu 0000:03:00.0: amdgpu: GPU reset begin!\n",
+                "amdgpu 0000:03:00.0: amdgpu: ASIC reset failed with error, -110\n",
+                "amdgpu 0000:03:00.0: amdgpu: GPU reset end with ret = -110\n"):
+            log = ("amdgpu 0000:03:00.0: amdgpu: ring gfx_0.0.0 timeout, "
+                   "signaled seq=1, emitted seq=3\n" + tail)
+            with self.subTest(tail=tail):
+                def journal(*_args, log=log, **_kwargs):
+                    return result(log)
+
+                problem = gpu_safety.graphics_safety_problem(
+                    {"XDG_SESSION_TYPE": "wayland"}, journal_runner=journal)
+                self.assertIn("fatal kernel fault", problem)
+                # The refusal quotes the kernel, so a report says which.
+                self.assertIn("kernel: \"amdgpu", problem)
+
+    def test_a_second_hang_after_a_recovered_one_is_a_fault(self):
+        log = (self._AMD_FULL_RESET
+               + "amdgpu 0000:03:00.0: amdgpu: ring gfx_0.0.0 timeout\n")
+        self.assertTrue(gpu_safety._gpu_fault_in_text(log))
+
     def test_unrelated_kernel_oops_is_not_misattributed_to_gpu(self):
         text = "amdgpu: initialized normally\n" + ("quiet line\n" * 100)
         text += ("BUG: kernel NULL pointer dereference\n"

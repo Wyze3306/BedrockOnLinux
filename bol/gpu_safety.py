@@ -1019,15 +1019,53 @@ def _nvidia_device_with_mesa_glx() -> bool:
     return "mesa-diverted" in target
 
 
+# amdgpu reports a hung ring, then resets that ring or the whole GPU, and
+# says whether the reset worked. Since kernel 6.12 most hangs end in "ring
+# gfx_0.0.0 reset succeeded" or "GPU reset(2) succeeded!", the desktop goes
+# on, and so can the game: only a hang no reset came back from is a fault.
+# Refusing PLAY until a reboot for one that recovered is what #456 reported
+# on RDNA 3 and 4 cards.
+_AMDGPU_TROUBLE = re.compile(
+    r"\bamdgpu\b.*(?:gpu reset begin|ring\s+\S+\s+timeout|"
+    r"asic reset failed|reset failed|failed to reset|gpu recovery failed|"
+    r"reset end with ret\s*=\s*-|gpu fault)")
+_AMDGPU_RECOVERED = re.compile(
+    r"\bamdgpu\b.*(?:gpu reset\(\d+\) succeeded|reset succeeded|"
+    r"recovered through reset)")
+
+
+def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
+    """``("fault", line)``, ``("recovered", line)`` or ``(None, None)``.
+
+    The line is the last trouble the driver reported.
+    """
+    pending = None
+    recovered = None
+    for line in lines:
+        if _AMDGPU_RECOVERED.search(line):
+            if pending is not None:
+                recovered, pending = pending, None
+        elif _AMDGPU_TROUBLE.search(line):
+            pending = line
+    if pending is not None:
+        return "fault", pending
+    if recovered is not None:
+        return "recovered", recovered
+    return None, None
+
+
 def _gpu_fault_in_text(text: str) -> bool:
     """Recognise a kernel GPU failure without conflating unrelated messages."""
+    return _gpu_fault_line(text) is not None
+
+
+def _gpu_fault_line(text: str) -> Optional[str]:
+    """The kernel line that shows a GPU failure, or None."""
 
     lines = text.lower().splitlines()
     direct = (
         re.compile(r"\bnvrm:.*gpu has fallen off the bus"),
         re.compile(r"\bnvrm:.*\bxid\b.*\b(?:79|119|120)\b"),
-        re.compile(r"\bamdgpu\b.*(?:gpu reset begin|ring\s+\S+\s+timeout|"
-                   r"asic reset failed|gpu fault)"),
         # Not a bare "GPU HANG": i915 logs one for every hang, then resets
         # the engine or the whole GPU and carries on. A reset that fails
         # leaves the GPU wedged, and that is the fault; see
@@ -1035,8 +1073,12 @@ def _gpu_fault_in_text(text: str) -> bool:
         re.compile(r"\b(?:i915|xe)\b.*(?:wedged|reset.*failed|"
                    r"failed to reset)"),
     )
-    if any(pattern.search(line) for line in lines for pattern in direct):
-        return True
+    for line in lines:
+        if any(pattern.search(line) for pattern in direct):
+            return line.strip()
+    state, line = _amdgpu_hang_state(lines)
+    if state == "fault":
+        return line.strip()
 
     # Kernel oops/lockup headers and the responsible module are frequently on
     # different stack-trace lines. Correlate them in a small neighbourhood;
@@ -1059,8 +1101,8 @@ def _gpu_fault_in_text(text: str) -> bool:
             continue
         lo, hi = max(0, index - 40), min(len(lines), index + 41)
         if any(vendor.search(candidate) for candidate in lines[lo:hi]):
-            return True
-    return False
+            return line.strip()
+    return None
 
 
 _RECOVERED_INTEL_HANG = re.compile(r"\b(?:i915|xe)\b.*\bgpu hang\b")
@@ -1070,6 +1112,23 @@ RECOVERED_HANG_NOTE = (
     "kernel log). Its driver recovered, so the launch goes ahead. If "
     "Minecraft is what hung it and it happens again, update Mesa, or turn on "
     "Settings ▸ Advanced ▸ Legacy compatibility renderer.")
+
+
+RECOVERED_AMD_HANG_NOTE = (
+    "The AMD GPU hung and was reset during this boot (a ring timeout in the "
+    "kernel log). Its driver recovered, so the launch goes ahead. If "
+    "Minecraft is what hung it and it happens again, update Mesa and the "
+    "kernel.")
+
+
+def _recovered_hang_notes(text: str) -> list:
+    """The notes for GPU hangs of this boot that the driver came back from."""
+    notes = []
+    if _recovered_gpu_hang_in_text(text):
+        notes.append(RECOVERED_HANG_NOTE)
+    if _amdgpu_hang_state(text.lower().splitlines())[0] == "recovered":
+        notes.append(RECOVERED_AMD_HANG_NOTE)
+    return notes
 
 
 def _recovered_gpu_hang_in_text(text: str) -> bool:
@@ -1150,11 +1209,13 @@ def _remember_previous_boot_clean() -> None:
         pass
 
 
-def _kernel_driver_fault_scope(runner=None, notes=None) -> Optional[str]:
+def _kernel_driver_fault_scope(runner=None, notes=None,
+                               evidence=None) -> Optional[str]:
     """Return ``current``/``previous`` for an unacknowledged kernel fault.
 
     A recovered GPU hang during this boot is no fault, but it is worth a
-    word: it goes on ``notes`` when a list is given.
+    word: it goes on ``notes`` when a list is given. The kernel line of a
+    fault goes on ``evidence`` when a list is given.
     """
 
     binary = shutil.which("journalctl")
@@ -1165,17 +1226,22 @@ def _kernel_driver_fault_scope(runner=None, notes=None) -> Optional[str]:
     real_journal = runner is None
     runner = runner or subprocess.run
     current = _kernel_journal_text(binary, runner, 0)
-    if current is not None and _gpu_fault_in_text(current):
+    line = _gpu_fault_line(current) if current is not None else None
+    if line is not None:
+        if evidence is not None:
+            evidence.append(line)
         return "current"
-    if (notes is not None and current is not None
-            and _recovered_gpu_hang_in_text(current)):
-        notes.append(RECOVERED_HANG_NOTE)
+    if notes is not None and current is not None:
+        notes.extend(_recovered_hang_notes(current))
     if _previous_boot_fault_acknowledged():
         return None
     if real_journal and _previous_boot_known_clean():
         return None
     previous = _kernel_journal_text(binary, runner, -1)
-    if previous is not None and _gpu_fault_in_text(previous):
+    line = _gpu_fault_line(previous) if previous is not None else None
+    if line is not None:
+        if evidence is not None:
+            evidence.append(line)
         return "previous"
     if real_journal and previous is not None:
         _remember_previous_boot_clean()
@@ -1278,16 +1344,21 @@ def graphics_safety_problem(
         interrupted = interrupted_launch_problem()
         if interrupted:
             return InterruptedLaunchProblem(interrupted)
-    fault_scope = _kernel_driver_fault_scope(journal_runner, notes)
+    evidence = []
+    fault_scope = _kernel_driver_fault_scope(journal_runner, notes, evidence)
+    # The kernel's own words, so a report says which fault it was.
+    seen = f" (kernel: \"{evidence[0][:160]}\")" if evidence else ""
     if fault_scope == "current":
         return (
             "the graphics driver has already reported a fatal kernel fault "
-            "during this boot; reboot before starting another GPU process"
+            f"during this boot{seen}; reboot before starting another GPU "
+            "process"
         )
     if fault_scope == "previous":
         return (
             "the graphics driver reported a fatal kernel fault before the last "
-            "reboot; after repairing/updating the driver, acknowledge it with "
+            f"reboot{seen}; after repairing/updating the driver, acknowledge "
+            "it with "
             f"'{acknowledge_gpu_crash_command()}'"
         )
     # Inside muvm (Apple silicon under Asahi, #250) DISPLAY is muvm's bridge
