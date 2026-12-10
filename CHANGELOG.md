@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Opening the launcher twice no longer blocks PLAY (#440, #453).** A
+  second start of the launcher for the same profile now brings the window
+  already open to the front instead of opening another one, which then
+  refused PLAY while the first one was installing or playing. In a Flatpak
+  the two could not even see each other, so the refusal named nobody. A
+  window that closed when the game started ("Close the launcher when
+  Minecraft starts") comes back the same way, with its KILL button.
+- **PLAY with Minecraft already running for the profile (#453).** PLAY
+  brings the game's window to the front, even minimized or on another
+  workspace, instead of refusing with a launcher's PID. A game that still
+  has no window two minutes after it started, stuck while starting or with
+  its window lost, is stopped and started again, with a line in the log
+  saying so. A game drawn through Wine's Wayland driver or inside
+  gamescope, whose window no other program can see, is left alone.
+- **A busy launcher window is shown, not just named.** When another
+  launcher window of the same profile is installing, updating or repairing,
+  PLAY brings that window to the front and says so.
+
 ## 3.0.1 — 2026-12-08
 
 Fixes for the first reports on 3.0.0. PLAY no longer refuses to start

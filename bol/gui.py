@@ -78,8 +78,9 @@ from .mc_style import (
     wrap_ore_dialog,
 )
 from .navigation import ControllerNav
-from . import log, supervision
+from . import launcherwindow, log, supervision
 from .log import BolError, Cancelled, _LEVELS, desktop_notify, is_fixable, warn
+from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
     create_profile, current_profile_info, current_profile_name, delete_profile,
@@ -1521,6 +1522,13 @@ class Worker(QThread):
 class LogBridge(QObject):
     """Marshals ``log._LOG_SINK`` calls (any thread) onto the UI thread."""
     line = Signal(str)
+
+
+class WindowCallBridge(QObject):
+    """Marshals a later start of the launcher for this profile, which asks
+    this window to show itself (bol.launcherwindow), onto the UI thread.
+    Carries the shortcut it was opened for, "" for none."""
+    show = Signal(str)
 
 
 class AuthBridge(QObject):
@@ -3243,6 +3251,9 @@ class LaunchWorker(QThread):
     session_notice = Signal(str)
     # The player pressed KILL before the game was started: nothing failed.
     cancelled = Signal(str)
+    # The game was already running for this profile, and its window was
+    # brought to the front (bol.playguard): nothing failed either.
+    already_running = Signal(str)
 
     def __init__(self, ver, editor=False, hidden=False):
         super().__init__()
@@ -3276,7 +3287,7 @@ class LaunchWorker(QThread):
     def run(self):
         try:
             setup_or_join(self._ver["edition"], self._ver["tag"],
-                          progress=self._progress)
+                          progress=self._progress, play=True)
             if self._stop:
                 from .xodus import DOWNLOAD_CANCELLED_MESSAGE
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
@@ -3304,6 +3315,9 @@ class LaunchWorker(QThread):
         except Cancelled as exc:
             self.come_back.emit()
             self.cancelled.emit(str(exc))
+        except AlreadyRunning as exc:
+            self.come_back.emit()
+            self.already_running.emit(str(exc))
         except Exception as exc:
             self.come_back.emit()
             message = str(exc) or type(exc).__name__
@@ -6666,6 +6680,7 @@ class MainWindow(QMainWindow):
         w.come_back.connect(self._come_back_from_game)
         w.session_notice.connect(self._show_session_notice)
         w.cancelled.connect(self._play_cancelled)
+        w.already_running.connect(self._play_already_running)
         self.ui_state["launch_active"] = True
         if not self._start_worker("play", w):
             # The previous launch thread is still on its way out. Leaving the
@@ -6749,6 +6764,34 @@ class MainWindow(QMainWindow):
         self._set_busy(False)
         self._show_refused_sign_in()
         self._offer_pending_restart()
+
+    def _play_already_running(self, message):
+        """PLAY found this profile's game running and brought it forward."""
+        self.ui_state["launch_active"] = False
+        self.ui_state.pop("store_signin_offered", None)
+        self.end_progress()
+        self._set_busy(False)
+        self.set_status(message)
+        self._offer_pending_restart()
+
+    def come_forward(self, start=""):
+        """The launcher was opened again for this profile, and asks for this
+        window instead of opening one more (bol.launcherwindow).
+
+        A window closed when the game started -- "Close the launcher when
+        Minecraft starts" -- comes back too: this process is still the one
+        watching the game, with its KILL button (#453).
+        """
+        if self.ui_state.get("window_gone"):
+            self.ui_state["window_gone"] = False
+            self._force_close = False
+        self.ui_state["stepped_aside"] = False
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        if start:
+            from .gui_shortcuts import start_in_window  # noqa: PLC0415
+            start_in_window(self, start)
 
     def _play_failed_fixable(self, message):
         """A failure the player resolves from the message itself."""
@@ -10033,6 +10076,12 @@ def gui():
     ensure_gui_deps()
     _resolve_gui_display(os.environ)
     _set_process_name(PRETTY)
+    # One window per profile: a second start shows the one already open, in
+    # this sandbox or another (#440, #453).
+    from .shortcuts import START_ENV  # noqa: PLC0415
+    claimed = launcherwindow.claim(os.environ.get(START_ENV) or "")
+    if claimed is None:
+        return
 
     # Set application identity before constructing QApplication so Qt 6's
     # xdg-desktop-portal HostRegistry registers the final app ID once instead
@@ -10063,10 +10112,16 @@ def gui():
         return
 
     window.show()
+    calls = WindowCallBridge()
+    calls.show.connect(window.come_forward)
+    claimed.serve(calls.show.emit)
+    # From the moment it starts quitting, the next start opens its own.
+    app.aboutToQuit.connect(claimed.close)
     # Opened by a shortcut that starts its game from the launcher (#392).
     from .gui_shortcuts import start_pending
     start_pending(window)
     rc = app.exec()
+    claimed.close()
     # Gracefully stop & wait briefly for any parked background QThreads (e.g.
     # ImageLoader or artwork decode) before Python finalizes module globals.
     # If a blocking network QThread (urllib/Windows Update) is still mid-socket
