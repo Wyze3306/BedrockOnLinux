@@ -2174,6 +2174,52 @@ class ContainerLocalesLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self.started_env["PRESSURE_VESSEL_GENERATE_LOCALES"], "0")
 
 
+class GameLogKeptAcrossLaunchesTests(ReadyLaunchHarness, unittest.TestCase):
+    """#447: the log of a launch that failed is still there to report.
+
+    The player's first launch, on the pinned engine, did not start the game;
+    they chose an older engine, played, and reported from there, and the
+    first launch's log had been written over. Each launch now keeps the one
+    before as minecraft.log.prev, and names its engine at the top.
+    """
+
+    def _play(self, root, engine):
+        def popen(_command, **kwargs):
+            os.write(kwargs["stdout"].fileno(), b"INFO: umu-launcher\n")
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with mock.patch.object(launch, "managed_engine",
+                               return_value=engine):
+            rc = self._exercise_ready_launch(
+                root, popen, lambda: "owned-token", lambda _token: True)
+        self.assertEqual(rc, 0)
+        logs = root / "logs"
+        return ((logs / "minecraft.log").read_text(),
+                (logs / "minecraft.log.prev").read_text()
+                if (logs / "minecraft.log.prev").exists() else None)
+
+    def test_the_last_launchs_log_is_kept_and_each_names_its_engine(self):
+        from bol import engine_arch
+        out = Path("/nowhere/GDK-Proton-xuser")
+        pinned = engine_arch.Engine(engine_arch.X86_64, "wow64-archs-native31",
+                                    "a" * 64, out)
+        chosen = engine_arch.Engine(engine_arch.X86_64, "wow64-archs-native27",
+                                    "", out, reviewed=False)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            first, previous = self._play(root, pinned)
+            self.assertIsNone(previous)
+            self.assertIn("[BedrockOnLinux] Engine: wow64-archs-native31\n",
+                          first)
+            second, previous = self._play(root, chosen)
+        self.assertEqual(previous, first)
+        self.assertIn("[BedrockOnLinux] Engine: wow64-archs-native27, chosen "
+                      "in Settings\n", second)
+        self.assertNotIn("native31", second)
+
+
 class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """#375: the game says only "Drowned"; the launcher says why.
 

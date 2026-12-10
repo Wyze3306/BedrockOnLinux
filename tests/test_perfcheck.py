@@ -1008,7 +1008,7 @@ class FrameRateDeliveryTests(unittest.TestCase):
         source = inspect.getsource(launch._launch_once)
         custom = source.index("apply_custom_env(env, s.get(")
         deliver = source.index("_deliver_frame_rate_limit(env)")
-        started = source.index('open(LOGS / "minecraft.log", "w")')
+        started = source.index("glog = _open_game_log()")
         self.assertLess(custom, deliver)
         self.assertLess(deliver, started)
 

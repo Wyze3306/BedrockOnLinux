@@ -68,6 +68,51 @@ class ChosenRevisionTests(unittest.TestCase):
         self.assertIn(PINNED, text)
 
 
+class OlderThanXboxSigninTests(unittest.TestCase):
+    """#447: an engine chosen before native28 starts the game signed out.
+
+    The Xbox Live session is Xodus's since 3.0.0, and only native28's XUser
+    (patch 0021) signs the game in with it. A player who went back to
+    native27 got the game to start and could not sign in, with nothing at
+    launch saying why.
+    """
+
+    def test_which_engines_predate_the_sign_in(self):
+        for rev, older in (("wow64-archs-native27", True),
+                           ("wow64-archs-native9", True),
+                           ("wow64-archs-native28", False),
+                           ("wow64-archs-native31", False),
+                           (PINNED, False),
+                           ("arm64ec-native1", False),
+                           ("", False), (None, False)):
+            with self.subTest(rev=rev):
+                self.assertEqual(engine_arch.predates_xbox_signin(rev),
+                                 older)
+
+    def _ensure(self, rev):
+        engine = engine_arch.Engine(engine_arch.X86_64, rev, "",
+                                    Path("/nowhere/GDK-Proton-xuser"),
+                                    reviewed=False)
+        with mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "active_engine",
+                                  return_value=engine), \
+                mock.patch.object(winegdk, "_ensure_engine",
+                                  return_value=Path("/nowhere")), \
+                mock.patch.object(winegdk, "info"), \
+                mock.patch.object(winegdk, "warn") as warned:
+            winegdk.ensure_winegdk()
+        return " ".join(str(call) for call in warned.call_args_list)
+
+    def test_playing_on_an_older_one_says_the_game_stays_signed_out(self):
+        said = self._ensure("wow64-archs-native27")
+        self.assertIn("signed out", said)
+        self.assertIn("wow64-archs-native28", said)
+        self.assertIn("Automatic", said)
+
+    def test_a_newer_chosen_one_says_nothing_of_it(self):
+        self.assertNotIn("signed out", self._ensure("wow64-archs-native30"))
+
+
 class InstalledTreeTests(unittest.TestCase):
     """The prefix is refreshed for the engine the tree is, whatever the
     setting says at that moment (a profile already playing, a chosen engine

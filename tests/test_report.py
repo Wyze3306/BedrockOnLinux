@@ -148,6 +148,47 @@ class RunningGameEngineLogTests(unittest.TestCase):
         self.assertIn("the last launch", piece.text)
 
 
+class PreviousGameLogTests(unittest.TestCase):
+    """#447: the player switched engines after a launch that failed.
+
+    The report then comes from the launch that worked; the one that failed
+    is minecraft.log.prev, and it is attached unasked when its engine is
+    another one.
+    """
+
+    def collect(self, current, previous):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "minecraft.log").write_text(current, encoding="utf-8")
+            (logs / "minecraft.log.prev").write_text(previous,
+                                                     encoding="utf-8")
+            with mock.patch.object(report, "nvidia_driver_version",
+                                   return_value=None), \
+                    mock.patch.object(report, "mesa_version",
+                                      return_value="26.1.2"):
+                return report.collect(settings={}, logs_dir=logs,
+                                      identity=[]).piece(
+                                          "log:minecraft.log.prev")
+
+    def test_a_launch_on_another_engine_is_attached(self):
+        piece = self.collect(
+            "[BedrockOnLinux] Engine: wow64-archs-native27, chosen in "
+            "Settings\nntsync: up and running.\n",
+            "[BedrockOnLinux] Engine: wow64-archs-native31\n"
+            "wine: the launch that failed\n")
+        self.assertTrue(piece.included)
+        self.assertEqual(piece.title,
+                         "Previous game log (engine wow64-archs-native31)")
+        self.assertIn("the launch that failed", piece.text)
+
+    def test_a_launch_on_the_same_engine_stays_a_choice(self):
+        piece = self.collect(
+            "[BedrockOnLinux] Engine: wow64-archs-native31\nnow\n",
+            "[BedrockOnLinux] Engine: wow64-archs-native31\nbefore\n")
+        self.assertFalse(piece.included)
+        self.assertEqual(piece.title, "Previous game log")
+
+
 class CollectionTests(CollectionCase):
     def outgoing(self):
         """Every form the report can leave in, joined."""

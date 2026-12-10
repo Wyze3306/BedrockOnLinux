@@ -49,6 +49,19 @@
   closed there, for Xbox Live and for the download alike, with a message
   to settle the account in a web browser first. Tickets missing right
   after a sign-in are asked for once more before giving up.
+- **The log of a launch that failed is still there to report (#447).**
+  Each launch wrote `minecraft.log` again from the start, so a player who
+  switched to another engine or build after a launch that failed, and then
+  reported from the one that worked, sent the log of the wrong launch. The
+  launch before is now kept as `minecraft.log.prev`, the top of each game log
+  names the engine it ran on (`Engine: wow64-archs-native31`, with "chosen in
+  Settings" for one picked there), and a problem report attaches the previous
+  game log without being asked when it ran on another engine.
+- **An engine older than native28 says the game stays signed out (#447).**
+  Since 3.0.0 the Xbox Live session is the one Xodus prepares, and only
+  native28 and later sign Minecraft in with it. Choosing an older engine in
+  Settings ▸ Advanced ▸ Game engine started the game, signed out, with
+  nothing to say why; PLAY now says so and points back to Automatic.
 
 ## 3.0.1 — 2026-12-08
 

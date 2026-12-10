@@ -62,7 +62,8 @@ from .games import (build_version, edition_title, game_executable, is_bedrock,
                     uses_xbox_live)
 from .gamesetup import (GAME_LOG_TAG, LICENCE_REFUSED,
                         LICENCE_SERVICE_REFUSED, LICENCE_UNREACHABLE,
-                        STORE_SESSION_REFUSED, UWP_ENGINE_LINE, diagnose)
+                        STORE_SESSION_REFUSED, ENGINE_LINE,
+                        UWP_ENGINE_LINE, diagnose)
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
     arm_gpu_launch,
@@ -230,6 +231,36 @@ def _game_log_preamble(xbox_signin=None, engine=None):
     if xbox_signin:
         lines.append("Xbox Live: " + xbox_signin)
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
+
+
+def _engine_line(eng):
+    """The preamble's line naming the engine a GDK build runs on, or None.
+
+    A player who switches engines after a launch that failed reports from
+    the one that worked: the line tells the two game logs apart (#447).
+    """
+    if eng is None or not getattr(eng, "build_rev", ""):
+        return None
+    return (f"{ENGINE_LINE} {eng.build_rev}"
+            + ("" if getattr(eng, "reviewed", True)
+               else ", chosen in Settings"))
+
+
+def _open_game_log():
+    """minecraft.log for this launch, the last launch's kept beside it.
+
+    Each launch used to start the file again, so the log of a launch that
+    failed was gone by the time a player reported from the next one, often
+    on another engine or build (#447). It is minecraft.log.prev now, which
+    a report can attach.
+    """
+    log = LOGS / "minecraft.log"
+    try:
+        if log.is_file():
+            os.replace(log, LOGS / "minecraft.log.prev")
+    except OSError:
+        pass
+    return open(log, "w")
 
 
 # Minecraft Education's sign-in is the game's own (#351): a Microsoft 365
@@ -1351,7 +1382,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
     if hasattr(lock_fds, "share"):
         lock_fds.share()
     prefix = uwp.prefix_dir()
-    glog = open(LOGS / "minecraft.log", "w")
+    glog = _open_game_log()
     # Which launcher and which Wine, before the game's own output: what a
     # report reads to leave proton.log, another launch's, aside (#423).
     glog.write(_game_log_preamble(
@@ -1839,10 +1870,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # written: other profiles may start beside it from here on.
     if hasattr(lock_fds, "share"):
         lock_fds.share()
-    glog = open(LOGS / "minecraft.log", "w")
+    glog = _open_game_log()
     # Flushed now: the game writes to the same file through its own
     # descriptor, and a buffered preamble would land after its output.
-    glog.write(_game_log_preamble(xbox_signin))
+    glog.write(_game_log_preamble(xbox_signin,
+                                  engine=_engine_line(launch_engine)))
     glog.flush()
     # Everything above that writes a settings file has written it by now, so
     # what is written after this is the game's.
