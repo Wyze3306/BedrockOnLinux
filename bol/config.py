@@ -254,7 +254,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native32"
 # built so that both engines come from one source.
 WINEGDK_ARCHIVE_SHA256 = "80852ba9db9e0b4544435a31d47a96f2e66fc435771550e0e392c932f8495d56"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "f2d4af6f6aae913ba116381195dfa502595085af8a295934a23f15a78ea72f17"
+WINEGDK_PREFIX_SHA256 = "790b8edec17478169e7b749ab339fb88e52ad06b38cdd0827df2ac0687c71f49"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
@@ -271,7 +271,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native2"
 # arm64ec-native2 is built from the same source as native32 (0022 to 0028).
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5"
 WINEGDK_ARM64_ARCHIVE_SHA256 = ""
-WINEGDK_ARM64_PREFIX_SHA256 = ""
+WINEGDK_ARM64_PREFIX_SHA256 = "4303be484cd420f809bc9398e578af3fb4c5eec8e744417cf58baa3c736b4250"
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO
