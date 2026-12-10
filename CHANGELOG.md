@@ -21,6 +21,17 @@
 - **A busy launcher window is shown, not just named.** When another
   launcher window of the same profile is installing, updating or repairing,
   PLAY brings that window to the front and says so.
+- **Minecraft 1.1.5 (UWP) reaches its title screen instead of a blue window
+  (#445).** The XAML builds draw into a SwapChainPanel, which needs a
+  composition swap chain that DXVK does not have. Before each start, the
+  launcher now finds that panel's class in the build's executable and runs
+  such a build on Wine's own Direct3D 11, which has one, through the build's
+  `local.env`; the log says when it does.
+- **A UWP build that crashes as it starts says so (#441).** 0.14, 0.16, 1.0
+  and 1.2.3 still fault in their own code a few seconds in, on either
+  Direct3D. The launcher now tells the player that this build does not run
+  on wine-uwp yet and to choose another version, instead of only
+  "Game closed (exit 5)".
 
 ## 3.0.1 — 2026-12-08
 

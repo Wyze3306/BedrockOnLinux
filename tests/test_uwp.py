@@ -933,6 +933,70 @@ class LaunchTests(unittest.TestCase):
                             log.read_text())
             self.assertIn("1.21.51.1", log.read_text())
 
+    def _run_to_exit(self, output, rc):
+        """_launch_uwp around a game that writes ``output`` and returns
+        ``rc``; the notices it left."""
+        notices = []
+        with tempfile.TemporaryDirectory() as td:
+            build = _write_build(Path(td) / "uwp" / "0.14.2.1")
+            logs = Path(td) / "logs"
+            logs.mkdir()
+
+            def popen(argv, **options):
+                options["stdout"].write(output)
+                options["stdout"].flush()
+                proc = mock.Mock()
+                proc.wait.return_value = rc
+                return proc
+
+            with mock.patch.object(launch, "LOGS", logs), \
+                    mock.patch.object(launch.uwp, "require_ownership"), \
+                    mock.patch.object(launch.uwp, "check_ready",
+                                      return_value=None), \
+                    mock.patch.object(launch.uwp, "before_launch"), \
+                    mock.patch.object(launch.uwp, "link_d3d_runtime"), \
+                    mock.patch.object(launch,
+                                      "retire_idle_current_boot_marker"), \
+                    mock.patch.object(launch, "require_safe_graphics_session"), \
+                    mock.patch.object(launch, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(launch.supervision, "begin_session"), \
+                    mock.patch.object(launch.supervision,
+                                      "stop_requested_for",
+                                      return_value=None), \
+                    mock.patch.object(launch, "arm_gpu_launch",
+                                      return_value="token"), \
+                    mock.patch.object(launch, "mark_gpu_wrapper_returned"), \
+                    mock.patch.object(launch,
+                                      "_prefix_stably_idle_after_wrapper",
+                                      return_value=True), \
+                    mock.patch.object(launch, "disarm_gpu_launch",
+                                      return_value=True), \
+                    mock.patch.object(launch, "_open_instance"), \
+                    mock.patch.object(launch.discord, "start_session"), \
+                    mock.patch.object(launch.subprocess, "Popen",
+                                      side_effect=popen):
+                got = launch._launch_uwp((), UWP, str(build),
+                                         build / "Minecraft.Win10.DX11.exe",
+                                         notices=notices)
+        self.assertEqual(got, rc)
+        return notices
+
+    def test_a_build_that_crashes_as_it_starts_is_named(self):
+        # #441: 0.14.2.1 faults a few seconds in, and the player saw only
+        # nothing at all.
+        notices = self._run_to_exit(
+            "018c:err:seh:NtRaiseException Unhandled exception code "
+            "c0000005 flags 0 addr 0x14062f609\n", 5)
+        self.assertEqual(len(notices), 1)
+        self.assertIn("crashed while starting", notices[0])
+        self.assertIn("does not run on wine-uwp yet", notices[0])
+
+    def test_a_game_closed_normally_says_nothing_more(self):
+        self.assertEqual(self._run_to_exit("all good\n", 0), [])
+        # A non-zero exit with no fault of the game's own is not this.
+        self.assertEqual(self._run_to_exit("all good\n", 1), [])
+
     def test_the_editor_is_not_offered(self):
         with mock.patch.object(launch.uwp, "require_ownership") as owned, \
                 self.assertRaises(BolError):
@@ -1021,6 +1085,31 @@ class D3DRuntimeLinkTests(unittest.TestCase):
             uwp.link_d3d_runtime(folder)
         fetch.assert_called_once()
         self.assertTrue((folder / "d3d11.dll").exists())
+
+    def test_a_xaml_build_runs_on_wines_own_direct3d(self):
+        # 1.1.5 (#445): DXVK has no composition swap chain for its
+        # SwapChainPanel, and only a blue window showed.
+        folder = self._build(b"MZ d3d11.dll dxgi.dll " + "Windows.UI.Xaml."
+                             "Controls.SwapChainPanel".encode("utf-16-le"))
+        (folder / "local.env").write_text("UWP_FOO=1\n", encoding="utf-8")
+        with mock.patch.object(uwp, "info") as said:
+            uwp.link_d3d_runtime(folder)
+            uwp.link_d3d_runtime(folder)
+        self.assertEqual(
+            (folder / "local.env").read_text(encoding="utf-8").splitlines(),
+            ["UWP_FOO=1", "WINEDLLOVERRIDES+=dxgi=b;d3d11=b"])
+        said.assert_called_once()
+        self.assertIn("Direct3D 11", said.call_args.args[0])
+        self.assertFalse((folder / "dxgi.dll").exists())
+
+    def test_a_corewindow_build_keeps_dxvk(self):
+        # The name in plain ASCII is not the class a build draws into.
+        folder = self._build(b"MZ d3d11.dll Windows.UI.Xaml.Controls."
+                             b"SwapChainPanel")
+        uwp.link_d3d_runtime(folder)
+        self.assertNotIn("dxgi=b", (folder / "local.env").read_text(
+            encoding="utf-8") if (folder / "local.env").exists() else "")
+        self.assertTrue((folder / "dxgi.dll").is_symlink())
 
 
 class ShaderCompilerTests(unittest.TestCase):
