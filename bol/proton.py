@@ -347,13 +347,17 @@ def patch_proton(root: Path, strict=True):
             die(m)
         warn(m + " (custom build — continuing)")
 
+    # An ARM64EC engine fills its prefix from aarch64-windows; x86_64-windows,
+    # when its tree has one at all, came from the base Proton and is never
+    # loaded. Patching it only ended in "no stub found — Proton layout
+    # changed" on every launch (#455).
+    if (root / "files/lib/wine/aarch64-windows/ntdll.dll").exists():
+        info("This engine's Wine is built for ARM64; the x86-64 combase and "
+             "ntdll patches do not apply to it.")
+        return
     wine = root / "files/lib/wine/x86_64-windows"
     combase, ntdll = wine / "combase.dll", wine / "ntdll.dll"
     if not combase.exists() or not ntdll.exists():
-        if (root / "files/lib/wine/aarch64-windows/ntdll.dll").exists():
-            warn("This Proton's Wine is built for ARM64; the x86-64 combase "
-                 "and ntdll patches do not apply to it and are skipped.")
-            return
         return fail(f"Wine DLLs missing in {wine}")
     # Both patches write x86-64 instructions. An ARM64EC or ARM64X Wine
     # (#250) keeps the same file names, and relax=True below stubs over any

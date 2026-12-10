@@ -121,11 +121,29 @@ class PatchProtonArchitectureTests(unittest.TestCase):
     def test_arm64_only_proton_is_skipped_not_refused(self):
         self._dlls("aarch64-windows", _pe(machine=ARM64), _pe(machine=ARM64))
         with mock.patch.object(proton, "die") as die, \
+                mock.patch.object(proton, "info") as info, \
                 mock.patch.object(proton, "warn") as warn:
             proton.patch_proton(self.root, strict=True)
 
         die.assert_not_called()
-        self.assertIn("ARM64", str(warn.call_args.args[0]))
+        warn.assert_not_called()
+        self.assertIn("ARM64", str(info.call_args.args[0]))
+
+    def test_an_arm64_engine_leaves_base_x86_64_dlls_alone(self):
+        # The ARM64EC engine's tree also holds the base Proton's x86-64
+        # DLLs, which its prefix never loads: patching them only warned
+        # "no stub found" on every launch (#455).
+        self._dlls("aarch64-windows", _pe(machine=ARM64), _pe(machine=ARM64))
+        wine = self._dlls("x86_64-windows", _pe(), _pe())
+        with mock.patch.object(proton, "apply_patch") as apply, \
+                mock.patch.object(proton, "die") as die, \
+                mock.patch.object(proton, "warn") as warn:
+            proton.patch_proton(self.root, strict=True)
+
+        apply.assert_not_called()
+        die.assert_not_called()
+        warn.assert_not_called()
+        self.assertFalse(list(wine.glob("*.bol-orig")))
 
     def test_proton_without_any_wine_dlls_is_still_refused(self):
         (self.root / "files/lib/wine").mkdir(parents=True)
