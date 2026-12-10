@@ -113,6 +113,7 @@ from .util import (
     LAUNCHER_OWNED_ENV_ALTERNATIVE,
     launcher_owned_overrides,
     load_settings,
+    save_settings,
     steam_app_id,
 )
 from .vkd3d import prepare_universal_vkd3d
@@ -1033,6 +1034,40 @@ def _collect_xcurl_log(game_dir):
         warn(f"Could not move the XCurl request log ({exc}).")
 
 
+# Without diagnostics Wine logs nothing, so a crash comes with minecraft.log
+# alone, which does not say which module faulted: #444, #449 and #462 were
+# three of them, at the same offset of a module no log named. The launch
+# after such a crash records the engine log once, for the next report.
+_ENGINE_LOG_ONCE = "_engine_log_next_launch"
+_CRASH_READING = "Minecraft itself crashed with a memory access violation"
+
+
+def _record_engine_log_after_crash(hits, diagnostics):
+    """Ask the next launch to record proton.log, after an unlogged crash."""
+    if diagnostics or not any(h.startswith(_CRASH_READING) for h in hits):
+        return False
+    settings = load_settings()
+    if settings.get(_ENGINE_LOG_ONCE):
+        return False
+    settings[_ENGINE_LOG_ONCE] = True
+    save_settings(settings)
+    info("The next launch records the engine log (proton.log) once, so that "
+         "'Report a problem' can show where Minecraft crashed.")
+    return True
+
+
+def _engine_log_requested(settings):
+    """Whether this launch records proton.log because the last one crashed."""
+    if not settings.get(_ENGINE_LOG_ONCE):
+        return False
+    fresh = load_settings()
+    fresh.pop(_ENGINE_LOG_ONCE, None)
+    save_settings(fresh)
+    info("Recording the engine log for this launch, after the last one "
+         "crashed.")
+    return True
+
+
 def _clear_previous_proton_logs():
     """Keep post-mortem diagnosis scoped to the launch about to start."""
     for path in (LOGS / "proton.log", *LOGS.glob("steam-*.log")):
@@ -1593,7 +1628,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Required by the menu's indirect root-CBV updates (#27/#29/#30).
     _require_vkd3d_config(env, "force_raw_va_cbv")
     _configure_ray_tracing(env, s)
-    diag = (s.get("diagnostics", False) or os.environ.get("BOL_DIAG") == "1")
+    diag = (s.get("diagnostics", False) or os.environ.get("BOL_DIAG") == "1"
+            or _engine_log_requested(s))
     xlog = os.environ.get("BOL_XCURL_LOG")
     if xlog == "1" or (xlog is None and diag):
         env["XCURL_LOG"] = "1"
@@ -2036,6 +2072,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             if notices is not None:
                 notices.append(session_notice)
         hits = diagnose()
+        _record_engine_log_after_crash(hits, diag)
     # Diagnose only; never reset or relaunch a GPU process automatically.
     broken = any("prefix broken" in h.lower() for h in hits)
     no_display = any("display unavailable" in h.lower() for h in hits)
