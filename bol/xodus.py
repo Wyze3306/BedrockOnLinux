@@ -1557,6 +1557,20 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
         raise XodusError(loader)
 
 
+def _note_proxy(log):
+    """Say which proxy the download goes through, when the launcher found one."""
+    state = proxy.current_status()
+    if state is None or not state.active:
+        return
+    _note(log, f"== network proxy: {state.address} ({state.source})")
+    found = {"gnome": "in GNOME's proxy settings",
+             "kde": "in KDE's proxy settings",
+             "probe": "running on this computer"}.get(state.source)
+    if found:
+        info(f"Downloading through the network proxy {state.address}, found "
+             f"{found} (Settings ▸ Network turns this off).")
+
+
 def _drop_download_stage(dest):
     """Remove temporary whole-package download files from ``dest``."""
     dest = Path(dest)
@@ -1738,6 +1752,7 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     plan = list(sources)
     races_left = _CACHE_RACE_RETRIES
     log = _open_download_log(dest)
+    _note_proxy(log)
     cancel_event = threading.Event()
     with _DOWNLOAD_LOCK:
         _DOWNLOAD.update(active=True, proc=None, cancelled=False,
@@ -1754,6 +1769,10 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                 _note(log, f"-- fast download fallback: {exc}")
                 warn(f"Fast multi-segment download unavailable ({exc}); "
                      "falling back to streaming download …")
+                # The part file is preallocated to the whole package and the
+                # streaming download does not read it: left here it would sit
+                # next to the installed game for good.
+                _drop_download_stage(dest)
         return _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)

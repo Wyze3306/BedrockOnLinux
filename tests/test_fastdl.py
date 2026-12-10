@@ -287,6 +287,39 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             self.assertEqual(stream_cmds[0][2], url)
             self.assertEqual(stream_cmds[0][-2:], ["-p", str(xodus._STREAMING_PARALLEL)])
 
+    def test_a_fallback_leaves_no_part_file_next_to_the_game(self):
+        cid = "7792d9ce-355a-493c-afbd-768f4a77c3b0"
+        url = f"http://assets1.xboxlive.com/14/abc/{cid}/1.26.70.3/pkg.msixvc"
+
+        def half_done(urls, dest, **_kw):
+            # What a failed segmented run leaves: the preallocated part file
+            # and its checkpoint.
+            Path(str(dest) + ".part").write_bytes(b"\0" * 4096)
+            Path(str(dest) + ".part.meta").write_text("{}")
+            raise fastdl.FastDownloadError("mirror went away")
+
+        def fake_stream(cmd, progress=None, record=None):
+            target = Path(cmd[3])
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                    mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_package_size", return_value=2 << 30), \
+                    mock.patch.object(xodus, "_free_space", return_value=20 << 30), \
+                    mock.patch.object(xodus, "require_licence", return_value=True), \
+                    mock.patch.object(fastdl, "download_segmented", side_effect=half_done), \
+                    mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+                xodus.install([url], dest)
+
+            left = sorted(p.name for p in dest.iterdir() if "xodus-download" in p.name)
+            self.assertEqual(left, [])
+
 
 if __name__ == "__main__":
     unittest.main()

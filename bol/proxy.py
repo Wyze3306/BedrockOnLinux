@@ -61,7 +61,9 @@ _ACTIVE_PROXY_KEYS = (
 # Common local HTTP / mixed proxy ports used by Linux proxy clients:
 # Clash Verge / Mihomo Party / FlClash (7897), Clash / Mihomo (7890, 17890),
 # v2rayN / sing-box (10809, 10808), NekoRay / NekoBox (2081, 2080),
-# v2rayA (20171, 20172), Shadowsocks / V2Ray (1081, 1087), Privoxy (8118).
+# v2rayA (20171, 20172), Shadowsocks / V2Ray (1081, 1087). Privoxy's 8118 is
+# left out on purpose: it is usually the front of Tor, and a Microsoft sign-in
+# from a Tor exit is challenged or refused.
 PROBE_PORTS: tuple[int, ...] = (
     7897,
     7890,
@@ -73,7 +75,6 @@ PROBE_PORTS: tuple[int, ...] = (
     20172,
     1081,
     1087,
-    8118,
     17890,
 )
 
