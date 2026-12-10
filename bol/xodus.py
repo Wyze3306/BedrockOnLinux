@@ -193,6 +193,17 @@ _LICENSE_UNREADABLE = re.compile(
 # still tried: they are different names.
 _DNS_FAILURE = re.compile(
     r'ConnectError\("dns error"|failed to lookup address information', re.I)
+# A connection that dropped or never answered: the network, not the
+# mirror or the account. #443 lost a whole install to one such drop on each
+# of the two mirrors, a few seconds apart; a later round usually gets through.
+_NETWORK_HICCUP = re.compile(
+    r"TimedOut|timed out|Connection reset|ConnectionReset|"
+    r"upstream ended before|connection closed before|broken pipe|"
+    r"os error (?:104|110|113)", re.I)
+# How many more rounds through the mirrors such a drop is worth, and the
+# pause before each.
+_NETWORK_ROUNDS = 2
+_NETWORK_PAUSE = 15
 _DNS_HOST = re.compile(r'(?:url: "https?://|Domain\(")([^/":)\s]+)')
 _DNS_REASON = re.compile(r'failed to lookup address information: ([^"}]+)')
 
@@ -1806,6 +1817,8 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     record = _record_to(log)
     unresolved = []
     dns_failed = False
+    mirrors = [source for source in plan if not source.startswith("file://")]
+    network_rounds = _NETWORK_ROUNDS
     while plan:
         source = plan.pop(0)
         attempt += 1
@@ -1876,6 +1889,18 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             warn(f"{failure} Starting it again …")
         elif plan:
             warn(f"{failure} Retrying from another Microsoft mirror …")
+        elif (mirrors and network_rounds and not dns_failed
+              and not _CACHE_SHORT.search(text)
+              and _NETWORK_HICCUP.search(text)):
+            network_rounds -= 1
+            plan.extend(mirrors)
+            warn(f"{failure} The connection dropped; trying the Microsoft "
+                 f"mirrors again in {_NETWORK_PAUSE} seconds …")
+            _note(log, f"-- network dropped; another round in "
+                       f"{_NETWORK_PAUSE}s")
+            _pause_download(_NETWORK_PAUSE)
+            if _download_cancelled():
+                raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
     if dns_failed:
         failure += ". " + _unresolved_advice(unresolved)
     raise XodusError(failure)
@@ -2004,6 +2029,18 @@ def cancel_download():
 def _download_cancelled():
     with _DOWNLOAD_LOCK:
         return _DOWNLOAD["cancelled"]
+
+
+def _pause_download(seconds):
+    """Wait ``seconds``, or less when the download is stopped meanwhile."""
+    with _DOWNLOAD_LOCK:
+        event = _DOWNLOAD.get("cancel_event")
+    if event is not None:
+        event.wait(seconds)
+        return
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not _download_cancelled():
+        time.sleep(0.25)
 _WRITE_ERROR = re.compile(r"Error write file (?P<error>.+?) waiting \d+s")
 
 

@@ -707,6 +707,60 @@ class InstallCacheTests(unittest.TestCase):
             # The good mirror's cache survives; only the bad one's was dropped.
             self.assertTrue((dest / ".xodus-streaming.msixvc").exists())
 
+    _TIMED_OUT = (101, [
+        "thread 'main' panicked at crates/xodus-cli/src/commands/"
+        "streaming.rs:120:10:",
+        'ok: Custom { kind: Other, error: reqwest::Error { kind: Request, '
+        'url: "http://assets2.xboxlive.com/a.msixvc", source: hyper::Error('
+        'Io, Os { code: 110, kind: TimedOut, message: "Connection timed '
+        'out" }) } }'])
+
+    def test_a_dropped_connection_gets_another_round_of_mirrors(self):
+        # #443: one drop on each of the two mirrors, seconds apart, ended
+        # the whole install.
+        mirrors = ["http://assets1.xboxlive.com/a.msixvc",
+                   "http://assets2.xboxlive.com/a.msixvc"]
+
+        def complete(d):
+            _install_build(d)
+            return (0, ["Complete"])
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_NETWORK_PAUSE", 0), \
+                mock.patch.object(xodus, "warn") as warned:
+            dest = Path(tmp) / "1.26.70.3"
+            drop = lambda d: self._TIMED_OUT  # noqa: E731
+            calls, exc = self._install(dest, [drop, drop, complete], mirrors)
+        self.assertIsNone(exc)
+        self.assertEqual(calls, mirrors + mirrors[:1])
+        said = " ".join(call.args[0] for call in warned.call_args_list)
+        self.assertIn("trying the Microsoft mirrors again", said)
+
+    def test_a_network_that_stays_down_gives_up_after_a_few_rounds(self):
+        mirrors = ["http://assets1.xboxlive.com/a.msixvc",
+                   "http://assets2.xboxlive.com/a.msixvc"]
+        rounds = 1 + xodus._NETWORK_ROUNDS
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_NETWORK_PAUSE", 0), \
+                mock.patch.object(xodus, "warn"):
+            dest = Path(tmp) / "1.26.70.3"
+            calls, exc = self._install(
+                dest, [lambda d: self._TIMED_OUT] * (2 * rounds), mirrors)
+        self.assertIsInstance(exc, xodus.XodusError)
+        self.assertEqual(calls, mirrors * rounds)
+
+    def test_a_broken_package_is_not_a_network_drop(self):
+        mirrors = ["http://assets1.xboxlive.com/a.msixvc",
+                   "http://assets2.xboxlive.com/a.msixvc"]
+        broken = lambda d: (101, ["panicked at x:1:2",  # noqa: E731
+                                  "ok: Header(Io(...))"])
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "warn"):
+            dest = Path(tmp) / "1.26.70.3"
+            calls, exc = self._install(dest, [broken, broken], mirrors)
+        self.assertIsInstance(exc, xodus.XodusError)
+        self.assertEqual(calls, mirrors)
+
     def test_a_licence_failure_does_not_try_the_next_mirror(self):
         # Every mirror serves the same package, and the licence comes from the
         # licensing service rather than from any of them.
