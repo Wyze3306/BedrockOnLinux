@@ -611,11 +611,15 @@ class NativeAuth:
                 account_epoch = _account_cache_epoch(
                     DATA / "winegdk-preauth")
             from . import xodus
-            binary = xodus.ensure_cli()
-            env = _xodus_xbl_env()
-            # A sign-in abandoned half-way is resumed into by the next one
-            # and loads for ever (#214): start each from nothing.
-            xodus.reset_webview_state(XBL_XODUS_HOME)
+            try:
+                binary = xodus.ensure_cli()
+                env = _xodus_xbl_env()
+                # A sign-in abandoned half-way is resumed into by the next
+                # one and loads for ever (#214): start each from nothing.
+                xodus.reset_webview_state(XBL_XODUS_HOME)
+            except Exception as exc:
+                xodus.sign_in_never_opened(exc, _record_xbl_login)
+                raise
             info("Sign in to your Microsoft account for Xbox Live …")
             try:
                 self._proc = subprocess.Popen(
@@ -627,7 +631,10 @@ class NativeAuth:
                     # writes with a plain fs::write (#379).
                     start_new_session=True, umask=0o077)
             except OSError as exc:
-                die(f"Could not start the Microsoft sign-in: {exc}")
+                failure = BolError(
+                    f"Could not start the Microsoft sign-in: {exc}")
+                xodus.sign_in_never_opened(failure, _record_xbl_login)
+                raise failure from exc
             proc = self._proc
             if on_window:
                 on_window()
@@ -713,7 +720,8 @@ class NativeAuth:
             failure_message = str(exc)
         except Exception as ex:
             failure_message = str(ex)
-            err(f"Native login error: {ex}")
+            if not getattr(ex, "reported", False):
+                err(f"Native login error: {ex}")
         finally:
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.

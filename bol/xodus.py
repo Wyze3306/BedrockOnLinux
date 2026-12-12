@@ -50,7 +50,7 @@ from .config import (
     XODUS_KEYRING,
     XODUS_REV,
 )
-from .log import BolError, Cancelled, fixable, info, ok, warn
+from .log import BolError, Cancelled, err, fixable, info, ok, warn
 from .util import (
     AssetMissing,
     _fetch_with_fallback,
@@ -784,6 +784,25 @@ def _record_login_output(lines, outcome):
         pass
 
 
+def sign_in_never_opened(exc, record):
+    """Say why a sign-in failed before its window opened, and keep it.
+
+    ``record`` is the sign-in's own log writer (_record_login_output, or
+    the Xbox Live one), called as ``record(lines, outcome)``. The error box
+    was the only place that said it: the activity log showed nothing of
+    the attempt and the sign-in's log was never written, so a report sent
+    once the box was closed carried no trace of a sign-in at all (#481).
+    """
+    message = str(exc).strip() or type(exc).__name__
+    if not getattr(exc, "reported", False):
+        err(f"The Microsoft sign-in window did not open: {message}")
+        try:
+            exc.reported = True
+        except AttributeError:
+            pass
+    record([message], "the window did not open")
+
+
 # What xodus-cli's sign-in window prints once a page has loaded in it: the
 # window is on screen from then on.
 SIGN_IN_PAGE_LOADED = re.compile(r"^Sign-in page loaded:")
@@ -891,9 +910,13 @@ def login(on_line=None, on_page=None):
         raise XodusError(
             "A Microsoft sign-in window is already open. Finish it, or "
             "cancel it, before starting another.")
-    binary = ensure_cli()
-    reset_webview_state()
-    env = _env(binary)
+    try:
+        binary = ensure_cli()
+        reset_webview_state()
+        env = _env(binary)
+    except Exception as exc:
+        sign_in_never_opened(exc, _record_login_output)
+        raise
     info("Sign in to the Microsoft account that owns Minecraft …")
     _announce_device_registration(env)
     with _LOGIN_LOCK:
@@ -913,8 +936,9 @@ def login(on_line=None, on_page=None):
             # inherit the umask and write every file of its own 0600.
             umask=0o077)
     except OSError as exc:
-        raise XodusError(
-            f"Could not start the Microsoft sign-in: {exc}") from exc
+        failure = XodusError(f"Could not start the Microsoft sign-in: {exc}")
+        sign_in_never_opened(failure, _record_login_output)
+        raise failure from exc
     with _LOGIN_LOCK:
         _LOGIN["proc"] = proc
     tail = []

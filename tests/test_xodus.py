@@ -1997,6 +1997,42 @@ class StoreSignInTests(unittest.TestCase):
         except xodus.XodusError:
             pass
 
+    def test_a_sign_in_whose_window_never_opened_says_why(self):
+        # #481: the error box was all; a report sent after it was closed had
+        # no trace of the sign-in, in the activity log or in its own log.
+        missing = xodus.XodusError(
+            "The Xodus downloader 'xodus-cli-x.tar.gz' has not been "
+            "published yet.")
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, "echo never\n") as log, \
+                mock.patch.object(xodus, "ensure_cli", side_effect=missing), \
+                mock.patch("bol.log._LOG_SINK", lines.append):
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+            text = log.read_text()
+        self.assertIs(caught.exception, missing)
+        self.assertTrue(caught.exception.reported)
+        self.assertIn("store sign-in: the window did not open", text)
+        self.assertIn("has not been published yet", text)
+        self.assertEqual(
+            [line for line in lines if line.startswith("xx ")],
+            ["xx The Microsoft sign-in window did not open: " + str(missing)])
+
+    def test_a_sign_in_that_could_not_start_says_why(self):
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, "echo never\n") as log, \
+                mock.patch("bol.log._LOG_SINK", lines.append):
+            (Path(tmp) / "xodus-cli").chmod(0o644)
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+            text = log.read_text()
+        self.assertIn("Could not start the Microsoft sign-in",
+                      str(caught.exception))
+        self.assertIn("store sign-in: the window did not open", text)
+        self.assertEqual(sum(line.startswith("xx ") for line in lines), 1)
+
 
 class WebviewStateTests(unittest.TestCase):
     """The sign-in page's own cache, and where it is allowed to live."""
