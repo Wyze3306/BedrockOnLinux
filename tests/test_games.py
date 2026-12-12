@@ -417,6 +417,21 @@ class ManifestVersionTests(unittest.TestCase):
                     encoding="utf-8")
                 self.assertEqual(games.mc_version_str(root), mojang, appx)
 
+    def test_the_windows_10_beta_numbering_is_read_back(self):
+        # 0.13 to 0.16 packed minor and patch into the second field: the
+        # report said "Minecraft version 0.142.1" for 0.14.2.1 (#441).
+        for appx, mojang in (("0.130.0.0", "0.13.0.0"), ("0.140.1.0", "0.14.0.1"),
+                             ("0.142.1.0", "0.14.2.1"), ("0.154.1.0", "0.15.4.1"),
+                             ("0.1510.0.0", "0.15.10.0"),
+                             ("0.1600.5.0", "0.16.0.5"),
+                             ("0.1601.0.0", "0.16.1.0")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "AppxManifest.xml").write_text(
+                    f'<Package><Identity Version="{appx}" /></Package>',
+                    encoding="utf-8")
+                self.assertEqual(games.mc_version_str(root), mojang, appx)
+
 
 class LegacyArchiveTests(unittest.TestCase):
     """#289: the zips launchers before 2.1 downloaded are not kept forever."""

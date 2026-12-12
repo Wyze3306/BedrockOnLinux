@@ -858,12 +858,16 @@ def is_package_file(path):
 def build_of_package_version(version):
     """The build a package version is: Bedrock packs its patch and build
     into the third field, so 1.18.1201.0 is 1.18.12.1 and 1.18.2.0 is
-    1.18.0.2, as mc-w10-versiondb names them."""
+    1.18.0.2, as mc-w10-versiondb names them. Windows 10 Edition Beta (0.13
+    to 0.16) packed its minor and patch into the second field and left the
+    build in the third: 0.142.1.0 is 0.14.2.1, 0.1510.0.0 is 0.15.10.0."""
     parts = str(version).split(".")
     if len(parts) != 4 or not all(part.isdigit() for part in parts) \
             or parts[3] != "0":
         return str(version)
     major, minor, packed = int(parts[0]), int(parts[1]), int(parts[2])
+    if major == 0 and len(parts[1]) > 2:
+        return f"0.{int(parts[1][:2])}.{int(parts[1][2:])}.{packed}"
     return f"{major}.{minor}.{packed // 100}.{packed % 100}"
 
 

@@ -891,6 +891,13 @@ def mc_version_str(game_dir: Path):
             m = re.search(r'Identity[^>]*Version="(\d+)\.(\d+)\.(\d+)\.\d+"',
                           man.read_text(errors="ignore"))
             if m:
+                if m.group(1) == "0" and len(m.group(2)) > 2:
+                    # Windows 10 Edition Beta (0.13 to 0.16) packed its minor
+                    # and patch into the second field and left the build in
+                    # the third: 0.142.1.0 is 0.14.2.1, not 0.142.1 (#441).
+                    minor = m.group(2)
+                    return (f"0.{int(minor[:2])}.{int(minor[2:])}."
+                            f"{int(m.group(3))}")
                 p = m.group(3)
                 # Bedrock packs "<minor><patch>" into the Appx 3rd field, the
                 # patch always on the last two digits: 2004 -> "20.4", 0301 ->

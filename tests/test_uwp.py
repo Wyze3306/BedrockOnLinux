@@ -702,6 +702,16 @@ class PackageFileTests(unittest.TestCase):
                               ("1.21.5101.0", "1.21.51.1")):
             self.assertEqual(uwp.build_of_package_version(packed), build)
 
+    def test_the_beta_packed_its_minor_and_patch_into_the_second_field(self):
+        # Windows Update's package of each 0.x build mc-w10-versiondb lists
+        # (#441: 0.14.2.1 was named 0.142.0.1 here, 0.142.1 in reports).
+        for packed, build in (("0.130.0.0", "0.13.0.0"), ("0.140.1.0", "0.14.0.1"),
+                             ("0.142.1.0", "0.14.2.1"), ("0.154.1.0", "0.15.4.1"),
+                             ("0.1510.0.0", "0.15.10.0"),
+                             ("0.1600.5.0", "0.16.0.5"),
+                             ("0.1601.0.0", "0.16.1.0")):
+            self.assertEqual(uwp.build_of_package_version(packed), build)
+
     def test_an_x64_package_is_read_from_its_manifest(self):
         found = uwp.read_package(_package(self.dir / "mc.appx"))
         self.assertEqual((found["build"], found["arch"], found["bundle"],
