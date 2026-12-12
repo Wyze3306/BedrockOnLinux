@@ -466,6 +466,80 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             self.assertEqual(stream_cmds[0][-2:], ["-p", str(xodus._LOCAL_EXTRACT_PARALLEL)])
             self.assertFalse((dest / xodus._DOWNLOAD_STAGE).exists())
 
+    def _install_with_unpack_answer(self, answer):
+        """Install one build with the fast download, the local unpack
+        answering ``answer`` (exit code, lines) and the mirrors installing.
+
+        Returns (sources streamed, whether the staged package was there for
+        each, warnings, the exception install raised or None)."""
+        cid = "7792d9ce-355a-493c-afbd-768f4a77c3b0"
+        url = f"http://assets1.xboxlive.com/14/abc/{cid}/1.26.70.3/pkg.msixvc"
+        streamed, staged, warnings = [], [], []
+
+        def fake_dl(urls, dest, **_kw):
+            Path(dest).write_bytes(b"fake-msixvc")
+            return Path(dest)
+
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            target = Path(cmd[3])
+            streamed.append(cmd[2])
+            staged.append((target / xodus._DOWNLOAD_STAGE).exists())
+            if cmd[2].startswith("file://"):
+                return answer
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        raised = None
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                    mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_package_size", return_value=2 << 30), \
+                    mock.patch.object(xodus, "_free_space", return_value=20 << 30), \
+                    mock.patch.object(xodus, "require_licence", return_value=True), \
+                    mock.patch.object(xodus, "warn", side_effect=warnings.append), \
+                    mock.patch.object(fastdl, "download_segmented", side_effect=fake_dl), \
+                    mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+                try:
+                    self.assertEqual(xodus.install([url], dest), dest)
+                except xodus.XodusError as exc:
+                    raised = exc
+            local = f"file://{dest / xodus._DOWNLOAD_STAGE}"
+        return [local if s.startswith("file://") else s for s in streamed], \
+            staged, warnings, raised, local, url
+
+    def test_a_package_that_cannot_be_unpacked_is_downloaded_again(self):
+        # #468: the package came down at its full size, and xodus-cli found
+        # zeros where an NTFS file record belongs. The install used to stop
+        # there; a fresh download is what fixes it.
+        streamed, staged, warnings, raised, local, url = \
+            self._install_with_unpack_answer((101, [
+                "thread 'main' (2104) panicked at "
+                "crates/xodus-cli/src/commands/streaming.rs:280:14:",
+                "ok: InvalidFileSignature { position: NtfsPosition("
+                "Some(23973888)), expected: [70, 73, 76, 69], "
+                "actual: [0, 0, 0, 0] }",
+                "note: run with `RUST_BACKTRACE=1` environment variable to "
+                "display a backtrace"]))
+        self.assertIsNone(raised)
+        self.assertEqual(streamed, [local, url])
+        # Gone before the download starts again, not left beside the game.
+        self.assertEqual(staged, [True, False])
+        self.assertTrue(any(
+            "package could not be unpacked (ok: InvalidFileSignature" in w
+            and "downloaded again" in w for w in warnings), warnings)
+
+    def test_a_refusal_while_unpacking_is_not_downloaded_again(self):
+        # Another copy of the package cannot change Microsoft's answer.
+        streamed, _staged, _warnings, raised, local, _url = \
+            self._install_with_unpack_answer(
+                (0, ["not entitled to this content: <guid>"]))
+        self.assertIsInstance(raised, xodus.NotOwned)
+        self.assertEqual(streamed, [local])
+
     def test_fastdl_failure_falls_back_to_parallel_streaming(self):
         cid = "7792d9ce-355a-493c-afbd-768f4a77c3b0"
         url = f"http://assets1.xboxlive.com/14/abc/{cid}/1.26.70.3/pkg.msixvc"

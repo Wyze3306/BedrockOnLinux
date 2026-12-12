@@ -79,6 +79,19 @@ class LoginCancelled(XodusError):
     """The sign-in was closed from the launcher rather than by Microsoft."""
 
 
+class _AllSourcesFailed(XodusError):
+    """Every source of a download was tried and none installed the build.
+
+    Not one of the refusals _raise_unretryable names -- no licence, no room,
+    no session -- which no other source could change: ``line`` is what the
+    last attempt printed, and another source may still get through.
+    """
+
+    def __init__(self, message, line=""):
+        super().__init__(message)
+        self.line = line
+
+
 # Named, because it is also how the window tells a cancellation from a
 # failure: a worker thread carries the message across and not the exception.
 LOGIN_CANCELLED_MESSAGE = "The Microsoft sign-in was cancelled."
@@ -1875,6 +1888,23 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                 # streaming download does not read it: left here it would sit
                 # next to the installed game for good.
                 _drop_download_stage(dest)
+            except _AllSourcesFailed as exc:
+                # The package came down at its full size and still could
+                # not be installed from: #468 found zeros where NTFS keeps
+                # its file records. The range checks and synced checkpoints
+                # close the causes found in the fast download, not every
+                # cause there can be -- a mirror or proxy that sends wrong
+                # bytes under the right headers looks like a good one -- so
+                # the copy is gone (_install_via_fast_download dropped it)
+                # and the build is streamed from the mirrors, which never
+                # read it, instead of the install stopping on it.
+                label = title or "Minecraft"
+                _note(log, "-- the downloaded package could not be installed "
+                           "from; streaming the build from the mirrors")
+                warn(f"The downloaded {label} package could not be unpacked"
+                     + (f" ({exc.line})" if exc.line else "")
+                     + f". It was deleted, and {label} is downloaded again "
+                       "straight from Microsoft's servers …")
         return _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)
@@ -1902,7 +1932,7 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                             log, exe=BEDROCK_EXE, title=None,
                             ignore_init_progress=False):
     """Run the mirrors in ``plan`` until one of them installs the build."""
-    failure = ""
+    failure = line = ""
     attempt = 0
     label = title or "Minecraft"
     record = _record_to(log)
@@ -1994,7 +2024,7 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
     if dns_failed:
         failure += ". " + _unresolved_advice(unresolved)
-    raise XodusError(failure)
+    raise _AllSourcesFailed(failure, line)
 
 
 def _failure_line(tail):
