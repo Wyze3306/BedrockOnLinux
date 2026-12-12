@@ -257,6 +257,104 @@ class SegmentedDownloadTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), b"abcdef")
             self.assertEqual(good.requests, 2)
 
+    def test_a_checkpoint_is_saved_only_once_its_bytes_are_on_disk(self):
+        # A resume trusts every byte outside the checkpoint's holes, in a
+        # preallocated file: a checkpoint saved before its bytes reached the
+        # disk resumes a crash over zeros and calls the package whole (#468).
+        server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        self.addCleanup(server.close)
+        events = []
+        real_sync = getattr(os, "fdatasync", os.fsync)
+        real_save = fastdl._save_meta
+
+        def sync(fd):
+            events.append("sync")
+            return real_sync(fd)
+
+        def save(meta, size, remaining):
+            events.append(("save", [tuple(hole) for hole in remaining]))
+            return real_save(meta, size, remaining)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0), \
+                mock.patch.object(fastdl.os, "fdatasync", sync, create=True), \
+                mock.patch.object(fastdl, "_save_meta", save):
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+            left = fastdl._load_meta(
+                fastdl._meta_path(Path(tmp) / "game.part"), 6)
+        self.assertEqual(left, [(3, 6)])
+        saves = [i for i, event in enumerate(events) if event != "sync"]
+        # The one written with the preallocation claims nothing yet.
+        self.assertEqual(events[saves[0]], ("save", [(0, 6)]))
+        self.assertGreater(len(saves), 1)
+        for i in saves[1:]:
+            self.assertEqual(events[i - 1], "sync")
+
+    def test_a_checkpoint_that_cannot_be_synced_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = Path(tmp) / "game.part.meta"
+            fastdl._save_meta(meta, 6, [(0, 6)])
+            with mock.patch.object(fastdl.os, "fdatasync", create=True,
+                                   side_effect=OSError(5, "I/O error")):
+                fastdl._checkpoint(0, meta, 6, [(3, 6)])
+            self.assertEqual(fastdl._load_meta(meta, 6), [(0, 6)])
+
+    def test_a_part_file_that_is_a_link_is_replaced_not_written_through(self):
+        payload = b"abcdef"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.write_bytes(b"keep me")
+            dest = Path(tmp) / "game"
+            (Path(tmp) / "game.part").symlink_to(elsewhere)
+            fastdl.download_segmented(server.url, dest)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertFalse(dest.is_symlink())
+            self.assertEqual(elsewhere.read_bytes(), b"keep me")
+
+    def test_a_part_file_that_cannot_be_written_is_a_fast_download_error(self):
+        # The caller falls back to the streaming download on this error
+        # alone; a bare OSError ended the whole install instead.
+        server = _RangeServer(b"abcdef")
+        self.addCleanup(server.close)
+        real_open = os.open
+
+        def refuse(path, flags, *args, **kwargs):
+            if str(path).endswith(".part"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "open", refuse):
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+
+    def test_the_note_says_what_the_download_ran_into(self):
+        bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        good = _RangeServer(b"abcdef")
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = []
+            fastdl.download_segmented([bad.url, good.url], Path(tmp) / "a",
+                                      note=lines.append)
+            self.assertEqual(lines, ["-- fast download: answers cut short: 1"])
+
+            lines.clear()
+            fastdl.download_segmented(good.url, Path(tmp) / "b",
+                                      note=lines.append)
+            self.assertEqual(lines, [])
+
+            part = Path(tmp) / "c.part"
+            part.write_bytes(b"abc\x00\x00\x00")
+            fastdl._save_meta(fastdl._meta_path(part), 6, [(3, 6)])
+            fastdl.download_segmented(good.url, Path(tmp) / "c",
+                                      note=lines.append)
+            self.assertEqual(
+                lines, ["-- fast download: resumed 3 bytes from the last attempt"])
+
     def test_server_without_range_raises_fast_download_error(self):
         payload = b"hello" * 1000
         server = _RangeServer(payload, support_range=False)
@@ -331,6 +429,8 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             Path(dest).write_bytes(b"fake-msixvc")
             if kw.get("progress"):
                 kw["progress"](100, 100)
+            if kw.get("note"):
+                kw["note"]("-- fast download: answers cut short: 2")
             return Path(dest)
 
         def fake_stream(cmd, progress=None, record=None, **_kw):
@@ -355,6 +455,8 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
                 result = xodus.install([url], dest)
 
             self.assertEqual(result, dest)
+            self.assertIn("-- fast download: answers cut short: 2",
+                          (Path(tmp) / "dl.log").read_text())
             self.assertEqual(stages, [("dl", "downloading"), ("stream", "installing")])
             self.assertEqual(xodus.download_stage(), "")
             lic.assert_called_once()

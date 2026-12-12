@@ -50,12 +50,45 @@ STRAGGLER_MIN_MEDIAN = 256 * 1024
 STRAGGLER_MIN_LEFT = 2 * 1024 * 1024
 MAX_REDIRECTS = 10
 MAX_WORKER_RETRIES = 12
+# How often the controller looks at the workers, and how often it records
+# what is left to fetch.
+CONTROLLER_TICK = 1.0
+CHECKPOINT_EVERY = 5.0
 
 _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.I)
 
 
 class FastDownloadError(BolError):
     """Multi-segment download could not complete."""
+
+
+class _WrongRange(FastDownloadError):
+    """A mirror answered with another range than the one asked for."""
+
+
+class _CutShort(OSError):
+    """A mirror closed the connection before the end of the range."""
+
+
+class _BadStatus(OSError):
+    """A mirror answered a range request with something other than 206."""
+
+    def __init__(self, status: int, url: str):
+        super().__init__(f"Mirror returned HTTP {status} for {url}")
+        self.status = status
+
+
+def _trouble_kind(exc: BaseException) -> str:
+    """What a worker's failed request was, as the download log counts it."""
+    if isinstance(exc, _WrongRange):
+        return "answers for the wrong range"
+    if isinstance(exc, _CutShort):
+        return "answers cut short"
+    if isinstance(exc, _BadStatus):
+        return f"HTTP {exc.status} answers"
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return "timeouts"
+    return "connection errors"
 
 
 @dataclass
@@ -405,6 +438,33 @@ def _save_meta(meta: Path, size: int, remaining: Sequence[tuple[int, int]]):
         pass
 
 
+def _checkpoint(fd: int, meta: Path, size: int,
+                remaining: Sequence[tuple[int, int]]):
+    """Record ``remaining`` as what is left to fetch, once every byte it
+    counts as fetched is on the disk.
+
+    A resume trusts the checkpoint for every byte outside its holes, and
+    the part file is preallocated: a byte written but still in the page
+    cache when the computer crashes or loses power reads back as zero after
+    the reboot. A checkpoint saved before that write reached the disk would
+    resume over a block of zeros and call the package whole -- the shape of
+    issue #468, which xodus-cli then refused to unpack. If the sync fails,
+    the previous checkpoint stays, and asks for more than it needs to.
+    """
+    try:
+        getattr(os, "fdatasync", os.fsync)(fd)
+    except OSError:
+        return
+    _save_meta(meta, size, remaining)
+
+
+def _size_text(n: int) -> str:
+    for unit, scale in (("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if n >= scale:
+            return f"{n / scale:.1f} {unit}"
+    return f"{n} bytes"
+
+
 def download_segmented(
     urls: Sequence[str] | str,
     dest: Path,
@@ -414,11 +474,15 @@ def download_segmented(
     progress: Optional[Callable[[int, int], None]] = None,
     cancel_event: Optional[threading.Event] = None,
     keep_part_on_error: bool = True,
+    note: Optional[Callable[[str], None]] = None,
 ) -> Path:
     """Download ``urls`` (equivalent mirrors) to ``dest`` using dynamic segments.
 
     Raises ``Cancelled`` when ``cancel_event`` is triggered, or
-    ``FastDownloadError`` if no mirror can serve the file with Range requests.
+    ``FastDownloadError`` if no mirror can serve the file with Range requests
+    or the part file cannot be written. ``note`` is handed one line saying
+    what the download ran into -- a resume, answers cut short or for the
+    wrong range, stalled connections -- when it ran into anything.
     """
     candidates = [urls] if isinstance(urls, str) else [str(u) for u in urls if u]
     if not candidates:
@@ -458,26 +522,59 @@ def download_segmented(
     worker_count = max(1, min(int(workers), max(1, total_size // min_split)))
 
     resumed_holes = None
-    if part.is_file() and meta.is_file():
-        try:
+    try:
+        # Never written through: a link here is not a download this code
+        # started, and O_NOFOLLOW below would refuse it outright.
+        if part.is_symlink():
+            part.unlink()
+        if part.is_file() and meta.is_file():
             if part.stat().st_size == total_size:
                 resumed_holes = _load_meta(meta, total_size)
-        except OSError:
-            resumed_holes = None
+    except OSError:
+        resumed_holes = None
 
     flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
     if resumed_holes is not None:
         table = SegmentTable.from_remaining(total_size, resumed_holes)
     else:
-        meta.unlink(missing_ok=True)
         flags |= os.O_TRUNC
         table = SegmentTable.fresh(total_size, worker_count, min_split=min_split)
+    resumed_bytes = table.downloaded()
 
-    fd = os.open(str(part), flags, 0o644)
+    try:
+        if resumed_holes is None:
+            # Gone before the part is emptied: a checkpoint left beside a
+            # truncated part would resume over its zeros.
+            meta.unlink(missing_ok=True)
+        fd = os.open(str(part), flags, 0o644)
+    except OSError as exc:
+        raise FastDownloadError(f"Could not write {part}: {exc}") from exc
     lock = threading.Lock()
     stop_event = threading.Event()
     fatal_error: list[Exception] = []
     last_progress_at = [0.0]
+    trouble: dict[str, int] = {}
+
+    def count(kind: str):
+        with lock:
+            trouble[kind] = trouble.get(kind, 0) + 1
+
+    def tell():
+        if not note:
+            return
+        parts = []
+        if resumed_bytes:
+            parts.append(f"resumed {_size_text(resumed_bytes)} from the last "
+                         "attempt")
+        with lock:
+            counted = sorted(trouble.items(), key=lambda item: -item[1])
+        if counted:
+            parts.append(", ".join(f"{kind}: {n}" for kind, n in counted))
+        if parts:
+            try:
+                note("-- fast download: " + "; ".join(parts))
+            except Exception:
+                pass
 
     def report_progress(force: bool = False):
         if not progress:
@@ -544,17 +641,13 @@ def download_segmented(
                             resp = conn.getresponse()
 
                             if resp.status != 206:
-                                status = resp.status
-                                if status in (403, 404, 410):
-                                    raise FastDownloadError(
-                                        f"Mirror returned HTTP {status} for {url}")
-                                raise OSError(f"unexpected HTTP {status}")
+                                raise _BadStatus(resp.status, url)
 
                             cr = resp.getheader("Content-Range") or ""
                             match = _CONTENT_RANGE_RE.fullmatch(cr.strip())
                             if not match or match.groups() != (
                                     str(req_start), str(req_end), str(total_size)):
-                                raise FastDownloadError(f"Unexpected Content-Range: {cr!r}")
+                                raise _WrongRange(f"Unexpected Content-Range: {cr!r}")
 
                             write_off = req_start
                             buf = bytearray()
@@ -576,7 +669,7 @@ def download_segmented(
                                 if seg_complete or aborted:
                                     break
                                 if not raw:
-                                    raise OSError("Mirror closed before the end of the range")
+                                    raise _CutShort("Mirror closed before the end of the range")
 
                             # A stolen tail can leave megabytes unread on the socket.
                             if resp.will_close or not resp.isclosed():
@@ -597,6 +690,7 @@ def download_segmented(
                                 table.release(idx)
                             if cancel.is_set() or stop_event.is_set():
                                 return
+                            count(_trouble_kind(exc))
                             retries += 1
                             mirror_idx += 1
                             if retries > MAX_WORKER_RETRIES:
@@ -613,7 +707,7 @@ def download_segmented(
             def controller_fn():
                 last_tick = time.monotonic()
                 last_meta = last_tick
-                while not stop_event.wait(1.0):
+                while not stop_event.wait(CONTROLLER_TICK):
                     if cancel.is_set():
                         stop_event.set()
                         return
@@ -636,6 +730,8 @@ def download_segmented(
                             idle_for = now - seg.last_data_at
                             if idle_for >= STALL_TIMEOUT:
                                 seg.abort = True
+                                trouble["stalled connections"] = (
+                                    trouble.get("stalled connections", 0) + 1)
                                 continue
                             if (
                                 median >= STRAGGLER_MIN_MEDIAN
@@ -644,10 +740,13 @@ def download_segmented(
                                 and seg.speed < median * STRAGGLER_RATIO
                             ):
                                 seg.abort = True
-                        snapshot = table.remaining() if (now - last_meta) >= 2.0 else None
+                                trouble["slow connections"] = (
+                                    trouble.get("slow connections", 0) + 1)
+                        due = (now - last_meta) >= CHECKPOINT_EVERY
+                        snapshot = table.remaining() if due else None
                     if snapshot is not None:
                         last_meta = now
-                        _save_meta(meta, total_size, snapshot)
+                        _checkpoint(fd, meta, total_size, snapshot)
                     report_progress()
 
             ctrl = threading.Thread(target=controller_fn, name="bol-fastdl-ctrl", daemon=True)
@@ -667,11 +766,12 @@ def download_segmented(
             report_progress(force=True)
         if cancel.is_set():
             raise Cancelled("Download cancelled.")
+        tell()
         if fatal_error:
-            _save_meta(meta, total_size, table.remaining())
+            _checkpoint(fd, meta, total_size, table.remaining())
             raise FastDownloadError(f"Segmented download failed: {fatal_error[0]}") from fatal_error[0]
         if not table.complete():
-            _save_meta(meta, total_size, table.remaining())
+            _checkpoint(fd, meta, total_size, table.remaining())
             raise FastDownloadError("Segmented download ended before all segments completed.")
 
         os.fsync(fd)
@@ -684,7 +784,7 @@ def download_segmented(
         part.unlink(missing_ok=True)
         meta.unlink(missing_ok=True)
         raise
-    except Exception:
+    except Exception as exc:
         try:
             os.close(fd)
             fd = -1
@@ -693,6 +793,11 @@ def download_segmented(
         if not keep_part_on_error:
             part.unlink(missing_ok=True)
             meta.unlink(missing_ok=True)
+        # The part file could not be grown, written or synced: the
+        # streaming download is still worth a try, and says what the disk
+        # is short of in its own words.
+        if isinstance(exc, OSError):
+            raise FastDownloadError(f"Segmented download failed: {exc}") from exc
         raise
     finally:
         if fd >= 0:
@@ -701,10 +806,13 @@ def download_segmented(
             except OSError:
                 pass
 
-    if part.stat().st_size != total_size:
-        raise FastDownloadError(
-            f"Downloaded size mismatch (expected {total_size}, got {part.stat().st_size})."
-        )
-    part.replace(dest)
+    try:
+        size = part.stat().st_size
+        if size != total_size:
+            raise FastDownloadError(
+                f"Downloaded size mismatch (expected {total_size}, got {size}).")
+        part.replace(dest)
+    except OSError as exc:
+        raise FastDownloadError(f"Segmented download failed: {exc}") from exc
     meta.unlink(missing_ok=True)
     return dest

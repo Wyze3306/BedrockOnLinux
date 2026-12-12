@@ -1749,6 +1749,10 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
             expected_size=package_size,
             progress=progress,
             cancel_event=cancel_event,
+            # What it met on the way: a package that downloads whole by its
+            # size and still cannot be unpacked (#468) is otherwise a log
+            # with nothing between "started" and "complete".
+            note=lambda line: _note(log, line),
         )
     except Cancelled:
         _drop_download_stage(dest)
