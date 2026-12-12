@@ -540,6 +540,75 @@ def lock_holder(path, mine=None, holders=None, scan=None, image=None,
     return ("leftover", list(wrappers), prefixes)
 
 
+def _process_started(pid, proc=Path("/proc")):
+    """When a process started, in seconds since the epoch, or None."""
+    try:
+        stat = (Path(proc) / str(pid) / "stat").read_text()
+        # The command name may hold spaces and parentheses itself.
+        ticks = int(stat.rsplit(")", 1)[1].split()[19])
+        for line in (Path(proc) / "stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return int(line.split()[1]) + ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _launcher_description(pid, proc=Path("/proc")):
+    """What another launcher process was started from, and when.
+
+    A PID alone did not let the player of #478 and #479 find the launcher
+    holding the locks: an older BedrockOnLinux, it seems, still downloading
+    Minecraft hours later, which the window hand-over of newer ones cannot
+    reach. "" when /proc shows nothing of it.
+    """
+    base = Path(proc) / str(pid)
+    said = []
+    try:
+        environ = (base / "environ").read_bytes().split(b"\0")
+    except OSError:
+        environ = []
+    appimage = next((entry[len(b"APPIMAGE="):] for entry in environ
+                     if entry.startswith(b"APPIMAGE=")), b"")
+    if appimage:
+        said.append(os.fsdecode(appimage).rstrip("/").rsplit("/", 1)[-1])
+    else:
+        try:
+            argv = (base / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            argv = []
+        words = [os.fsdecode(arg).rsplit("/", 1)[-1] for arg in argv if arg]
+        if words and words[0].startswith("python"):
+            words = [word for word in words[1:] if not word.startswith("-")]
+        if words:
+            said.append(" ".join(words[:2])[:80])
+    started = _process_started(pid, proc)
+    if started is not None:
+        when = time.localtime(started)
+        if when[:3] == time.localtime()[:3]:
+            said.append(time.strftime("started at %H:%M", when))
+        else:
+            said.append(time.strftime("started on %Y-%m-%d at %H:%M", when))
+    return ", ".join(said)
+
+
+def _launcher_label(pids):
+    """The holder as the player can find it, as in
+    PID 5878: BedrockOnLinux-2.3.1-x86_64.AppImage, started at 13:46
+    """
+    who = ", ".join(str(pid) for pid in pids)
+    if len(pids) == 1:
+        described = _launcher_description(pids[0])
+        if described:
+            return f"PID {who}: {described}"
+    return f"PID {who}"
+
+
+def _end_it_advice(pids):
+    return ("If none of its windows is open, end it with 'kill "
+            f"{' '.join(str(pid) for pid in pids)}' in a terminal.")
+
+
 def profile_lock_holder(path=None, **probes):
     """Who holds this profile's launch lock (see :func:`lock_holder`)."""
     path = Path(path) if path is not None else DATA / ".launch.lock"
@@ -637,16 +706,16 @@ def shared_holder_message(operation, path=None):
         kind, pids, _prefixes = lock_holder(path)
     except Exception:  # noqa: BLE001 - say what is known
         return generic
-    who = ", ".join(str(pid) for pid in pids)
     if kind == "self":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
                 "a game, an installation or an update of this launcher. "
                 "Wait for it to finish, or close the game, then try again.")
     if kind == "launcher":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
-                f"another BedrockOnLinux window or command (PID {who}), "
-                "which is installing, updating or playing Minecraft. Wait "
-                "for it to finish, or close it, then try again.")
+                f"another BedrockOnLinux window or command "
+                f"({_launcher_label(pids)}), which is installing, updating or "
+                "playing Minecraft. Wait for it to finish, or close it, then "
+                f"try again. {_end_it_advice(pids)}")
     if kind == "game":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
                 "a Minecraft still running from a launcher that has since "
@@ -720,16 +789,16 @@ def profile_session_problem(operation="start Minecraft", path=None,
                 "repairing Minecraft right now. That window was brought to "
                 "the front: follow it there, and PLAY once it is done.")
     if kind == "launcher":
-        who = ", ".join(str(pid) for pid in pids)
+        label = _launcher_label(pids)
         if game:
             return (f"Cannot {operation}: Minecraft is running, started by "
-                    f"another BedrockOnLinux window or command (PID {who}). "
+                    f"another BedrockOnLinux window or command ({label}). "
                     "Close it, or use 'Force stop Minecraft', then try "
                     "again.")
         return (f"Cannot {operation}: another BedrockOnLinux window or "
-                f"command (PID {who}) is installing, updating or repairing "
+                f"command ({label}) is installing, updating or repairing "
                 "Minecraft for this profile. Wait for it to finish, or "
-                "close it, then try again.")
+                f"close it, then try again. {_end_it_advice(pids)}")
     if kind == "game":
         return (f"Cannot {operation}: Minecraft is still running, from a "
                 "launcher that has since closed. Close the game, or use "

@@ -463,6 +463,30 @@ class WhoHoldsItTests(unittest.TestCase):
         self.assertIn(f"PID {holder.pid}", said)
         self.assertTrue(_alive(holder))
 
+    def test_another_launcher_says_what_it_was_started_from_and_when(self):
+        # #478, #479: a PID alone did not let the player find the launcher
+        # holding the locks, an older one still downloading hours later.
+        profile = _Profile(self)
+        appimage = "/home/u/Downloads/BedrockOnLinux-2.3.1-x86_64.AppImage"
+        with mock.patch.dict(os.environ, {"APPIMAGE": appimage}):
+            holder = profile.spawn("bol", in_prefix=False, code=(
+                "import fcntl\n"
+                "import os\n"
+                "import time\n"
+                f"fd = os.open({str(profile.lock)!r}, os.O_CREAT | os.O_RDWR)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+                "time.sleep(60)\n"))
+        deadline = time.monotonic() + 5
+        while not prefix.profile_busy() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        said = prefix.profile_session_problem(
+            "start Minecraft", show_window=lambda: "no window")
+        self.assertRegex(
+            said, rf"\(PID {holder.pid}: BedrockOnLinux-2\.3\.1-x86_64"
+                  rf"\.AppImage, started at \d\d:\d\d\)")
+        self.assertIn(f"end it with 'kill {holder.pid}' in a terminal", said)
+        self.assertTrue(_alive(holder))
+
     def test_a_lock_let_go_meanwhile_is_simply_taken(self):
         _Profile(self)
         # The holder left between the refusal and the look at who it was.
@@ -553,3 +577,47 @@ class InstallationsCancelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LauncherDescriptionTests(unittest.TestCase):
+    """What /proc tells of another launcher, read from a made-up /proc."""
+
+    def _proc(self, root, pid, cmdline, environ=b"", comm="python3",
+              ticks=360000):
+        base = Path(root) / str(pid)
+        base.mkdir(parents=True)
+        (base / "cmdline").write_bytes(cmdline)
+        (base / "environ").write_bytes(environ)
+        # A command name with a space and a parenthesis of its own.
+        fields = ["S", "1"] + ["0"] * 17 + [str(ticks)] + ["0"] * 10
+        (base / "stat").write_text(f"{pid} ({comm}) {' '.join(fields)}\n")
+
+    def test_the_command_and_start_time_of_a_packaged_launcher(self):
+        with tempfile.TemporaryDirectory() as td:
+            boot = int(time.time()) - 7200
+            Path(td, "stat").write_text(f"cpu 1 2 3\nbtime {boot}\n")
+            ticks = 3600 * os.sysconf("SC_CLK_TCK")
+            self._proc(td, 5878, b"/usr/bin/python3\0-I\0"
+                       b"/usr/bin/bedrockonlinux\0gui\0",
+                       comm="python3 (x) y", ticks=ticks)
+            when = time.localtime(boot + 3600)
+            started = time.strftime(
+                "started at %H:%M" if when[:3] == time.localtime()[:3]
+                else "started on %Y-%m-%d at %H:%M", when)
+            self.assertEqual(
+                prefix._launcher_description(5878, proc=Path(td)),
+                f"bedrockonlinux gui, {started}")
+
+    def test_an_appimage_is_named_by_its_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._proc(td, 42, b"/tmp/.mount_Bedroc/usr/bin/python3\0x\0",
+                       environ=b"HOME=/h\0APPIMAGE=/h/BedrockOnLinux-2.3.1-"
+                               b"x86_64.AppImage\0")
+            # No /proc/stat here: no start time, the rest still said.
+            self.assertEqual(prefix._launcher_description(42, proc=Path(td)),
+                             "BedrockOnLinux-2.3.1-x86_64.AppImage")
+
+    def test_a_process_gone_meanwhile_is_described_as_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(prefix._launcher_description(7, proc=Path(td)),
+                             "")
