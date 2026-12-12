@@ -84,7 +84,6 @@ class SegmentTable:
     def __init__(self, size: int, segs: list[Segment]):
         self.size = int(size)
         self.segs = segs
-        self.splits = 0
 
     @classmethod
     def fresh(cls, size: int, parts: int, min_split: int = MIN_SPLIT_LARGE) -> "SegmentTable":
@@ -142,11 +141,6 @@ class SegmentTable:
     def complete(self) -> bool:
         return all(s.finished() for s in self.segs)
 
-    def has_work(self, min_split: int) -> bool:
-        return any(s.worker is None and not s.finished() for s in self.segs) or any(
-            s.worker is not None and s.left() >= 2 * min_split for s in self.segs
-        )
-
     def claim(self, worker_id: int, min_split: int, now: Optional[float] = None) -> Optional[int]:
         now = time.monotonic() if now is None else now
         idle_idx = None
@@ -199,7 +193,6 @@ class SegmentTable:
             last_data_at=now,
         )
         self.segs.append(stolen)
-        self.splits += 1
         return len(self.segs) - 1
 
     def reserve(self, idx: int, length: int, now: Optional[float] = None) -> tuple[int, bool, bool]:
@@ -226,7 +219,7 @@ class SegmentTable:
         seg.speed = 0.0
 
 
-def _pwrite_all(fd: int, data: bytes, offset: int):
+def _pwrite_all(fd: int, data: bytearray, offset: int):
     view = memoryview(data)
     written = 0
     total = len(view)
@@ -514,18 +507,16 @@ def download_segmented(
             def worker_fn(worker_id: int):
                 mirror_idx = worker_id % len(resolved_urls)
                 conn: Optional[http.client.HTTPConnection] = None
-                conn_url = ""
                 retries = 0
 
                 def close_conn():
-                    nonlocal conn, conn_url
+                    nonlocal conn
                     if conn is not None:
                         try:
                             conn.close()
                         except OSError:
                             pass
                         conn = None
-                        conn_url = ""
 
                 try:
                     while not stop_event.is_set() and not cancel.is_set():
@@ -537,30 +528,10 @@ def download_segmented(
                             req_start = seg.done
                             req_end = seg.end - 1
 
-                        if req_start > req_end:
-                            with lock:
-                                table.release(idx)
-                            continue
-
-                        url = resolved_urls[mirror_idx % len(resolved_urls)]
                         try:
-                            if conn is None or conn_url != url:
-                                close_conn()
+                            if conn is None:
+                                url = resolved_urls[mirror_idx % len(resolved_urls)]
                                 conn, target, extra = _open_connection(url, timeout=SOCKET_TIMEOUT)
-                                conn_url = url
-                            else:
-                                parsed = urllib.parse.urlsplit(url)
-                                proxy_url = _proxy_for_url(url)
-                                extra = {}
-                                if proxy_url and parsed.scheme.lower() == "http":
-                                    target = url
-                                    auth = _proxy_auth_header(proxy_url)
-                                    if auth:
-                                        extra["Proxy-Authorization"] = auth
-                                else:
-                                    target = parsed.path or "/"
-                                    if parsed.query:
-                                        target = f"{target}?{parsed.query}"
 
                             headers = {
                                 "User-Agent": APP,
@@ -575,7 +546,6 @@ def download_segmented(
 
                             if resp.status != 206:
                                 status = resp.status
-                                close_conn()
                                 if status in (403, 404, 410):
                                     raise FastDownloadError(
                                         f"Mirror returned HTTP {status} for {url}")
@@ -589,50 +559,28 @@ def download_segmented(
 
                             write_off = req_start
                             buf = bytearray()
-                            truncated = False
-
-                            seg_complete = False
                             while not stop_event.is_set() and not cancel.is_set():
                                 raw = resp.read(READ_CHUNK)
-                                if not raw:
-                                    break
                                 with lock:
                                     take, seg_complete, aborted = table.reserve(idx, len(raw))
-                                if take > 0:
-                                    buf.extend(raw[:take])
-                                    if len(buf) >= FLUSH_AT or seg_complete or aborted:
-                                        chunk = bytes(buf)
-                                        buf.clear()
-                                        _pwrite_all(fd, chunk, write_off)
-                                        write_off += len(chunk)
-                                        with lock:
-                                            table.commit(idx, len(chunk))
-                                        retries = 0
-                                        report_progress()
-                                if seg_complete:
-                                    # If another worker stole our tail, the server still
-                                    # has bytes queued on this response; drop the socket
-                                    # cleanly instead of draining megabytes.
-                                    if take < len(raw) or write_off <= req_end:
-                                        truncated = True
+                                buf.extend(raw[:take])
+                                if raw and not seg_complete and not aborted and len(buf) < FLUSH_AT:
+                                    continue
+                                if buf:
+                                    _pwrite_all(fd, buf, write_off)
+                                    write_off += len(buf)
+                                    with lock:
+                                        table.commit(idx, len(buf))
+                                    buf.clear()
+                                    retries = 0
+                                    report_progress()
+                                if seg_complete or aborted:
                                     break
-                                if aborted:
-                                    truncated = True
-                                    break
+                                if not raw:
+                                    raise OSError("Mirror closed before the end of the range")
 
-                            if buf:
-                                chunk = bytes(buf)
-                                buf.clear()
-                                _pwrite_all(fd, chunk, write_off)
-                                write_off += len(chunk)
-                                with lock:
-                                    table.commit(idx, len(chunk))
-                                retries = 0
-                                report_progress()
-
-                            if not seg_complete and not truncated:
-                                raise OSError("Mirror closed before the end of the range")
-                            if truncated or resp.will_close:
+                            # A stolen tail can leave megabytes unread on the socket.
+                            if resp.will_close or not resp.isclosed():
                                 close_conn()
                             with lock:
                                 table.release(idx)

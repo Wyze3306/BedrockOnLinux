@@ -25,6 +25,7 @@ class _RangeServer:
         self.support_range = support_range
         self.fail_status = fail_status
         self.requests = 0
+        self.clients = set()
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -35,6 +36,7 @@ class _RangeServer:
 
             def do_GET(self):
                 outer.requests += 1
+                outer.clients.add(self.client_address)
                 if outer.fail_status:
                     self.send_response(outer.fail_status)
                     self.send_header("Content-Length", "0")
@@ -91,7 +93,6 @@ class SegmentTableTests(unittest.TestCase):
         c = table.claim(2, 256 * 1024)
         self.assertIsNotNone(c)
         self.assertEqual(len(table.segs), 3)
-        self.assertEqual(table.splits, 1)
 
         ranges = sorted((s.start, s.end) for s in table.segs)
         self.assertEqual(ranges[0][0], 0)
@@ -161,6 +162,26 @@ class SegmentedDownloadTests(unittest.TestCase):
                                       progress=lambda done, total: progress.append(done))
             self.assertEqual(progress[0], half)
             self.assertEqual(dest.read_bytes(), payload)
+
+    def test_one_connection_can_fill_several_holes_with_short_writes(self):
+        payload = b"abcdefghij"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        pwrite = os.pwrite
+
+        def short_write(fd, data, offset):
+            return pwrite(fd, data[:2], offset)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            part.write_bytes(b"....efg...")
+            fastdl._save_meta(fastdl._meta_path(part), len(payload), [(0, 4), (7, 10)])
+            with mock.patch.object(os, "pwrite", short_write):
+                fastdl.download_segmented(server.url, dest, workers=1)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertEqual(server.requests, 3)
+            self.assertEqual(len(server.clients), 2)  # Probe and one keep-alive connection.
 
     def test_a_bad_checkpoint_restarts_the_whole_download(self):
         payload = b"abcdef"
