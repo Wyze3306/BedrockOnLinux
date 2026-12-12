@@ -212,7 +212,21 @@ _DNS_FAILURE = re.compile(
 _NETWORK_HICCUP = re.compile(
     r"TimedOut|timed out|Connection reset|ConnectionReset|"
     r"upstream ended before|connection closed before|broken pipe|"
-    r"os error (?:104|110|113)", re.I)
+    r"Network is (?:unreachable|down)|os error (?:100|101|104|110|113)\b",
+    re.I)
+# No route to the server at all: the connection was refused before a packet
+# left (ENETUNREACH, ENETDOWN, EHOSTUNREACH), as reqwest reports it:
+#   ConnectError("tcp connect error", <ip>:80, Os { code: 101,
+#     kind: NetworkUnreachable, message: "Network is unreachable" })
+# By then reqwest has tried every address of the name, IPv6 and IPv4 alike
+# (hyper-util's happy eyeballs report the last one to fail), and #475 got
+# the same answer from github.com, which has no IPv6 address at all: the
+# computer was offline, not short of one address family.
+_NO_ROUTE = re.compile(
+    r"Network is (?:unreachable|down)|No route to host|NetworkUnreachable|"
+    r"NetworkDown|HostUnreachable|os error (?:100|101|113)\b", re.I)
+_NO_ROUTE_REASON = re.compile(
+    r'message: "((?:Network is|No route)[^"]*)"', re.I)
 # How many more rounds through the mirrors such a drop is worth, and the
 # pause before each.
 _NETWORK_ROUNDS = 2
@@ -1504,15 +1518,32 @@ def _cache_short_clause(dest, needed, free):
     return f"{short}, which is what a disk with no room left does ({room})"
 
 
+def _host_names(hosts):
+    """``hosts`` as a sentence names them: "a, b or c"."""
+    if len(hosts) > 1:
+        return ", ".join(hosts[:-1]) + " or " + hosts[-1]
+    return "".join(hosts) or "Microsoft's download server"
+
+
 def _unresolved_clause(text, hosts):
     """The download server names that did not resolve, and why, briefly."""
     reason = _DNS_REASON.search(text)
-    if len(hosts) > 1:
-        names = ", ".join(hosts[:-1]) + " or " + hosts[-1]
-    else:
-        names = "".join(hosts) or "Microsoft's download server"
-    return (f"this computer could not look up {names}"
+    return (f"this computer could not look up {_host_names(hosts)}"
             + (f" ({reason.group(1).strip()})" if reason else ""))
+
+
+def _no_route_clause(text, hosts):
+    """The download servers this computer had no route to, briefly."""
+    reason = _NO_ROUTE_REASON.search(text)
+    return (f"this computer could not reach {_host_names(hosts)}"
+            + (f" ({reason.group(1).strip()})" if reason else ""))
+
+
+_NO_ROUTE_ADVICE = (
+    "This computer had no route to the internet at that moment: the "
+    "connection was down, a VPN dropped, or a firewall is in the way. "
+    "Nothing is wrong with the account or the game. Once this computer is "
+    "online again, click PLAY again.")
 
 
 def _unresolved_advice(hosts):
@@ -1937,7 +1968,8 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     label = title or "Minecraft"
     record = _record_to(log)
     unresolved = []
-    dns_failed = False
+    unreachable = []
+    dns_failed = no_route = False
     mirrors = [source for source in plan if not source.startswith("file://")]
     network_rounds = _NETWORK_ROUNDS
     while plan:
@@ -1978,6 +2010,16 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             if name and name not in unresolved:
                 unresolved.append(name)
             line = _unresolved_clause(text, unresolved)
+        # Offline rather than refused: said as such instead of reqwest's
+        # Debug dump (#475), and still worth the rounds below.
+        no_route = not dns_failed and bool(_NO_ROUTE.search(text))
+        if no_route:
+            host = _DNS_HOST.search(text)
+            name = (host.group(1) if host
+                    else urllib.parse.urlsplit(source).hostname)
+            if name and name not in unreachable:
+                unreachable.append(name)
+            line = _no_route_clause(text, unreachable)
         raced = False
         if _CACHE_SHORT.search(text):
             free = _free_space(dest)
@@ -2024,6 +2066,8 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
     if dns_failed:
         failure += ". " + _unresolved_advice(unresolved)
+    elif no_route:
+        failure += ". " + _NO_ROUTE_ADVICE
     raise _AllSourcesFailed(failure, line)
 
 

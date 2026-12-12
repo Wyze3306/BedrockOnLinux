@@ -749,6 +749,44 @@ class InstallCacheTests(unittest.TestCase):
         self.assertIsInstance(exc, xodus.XodusError)
         self.assertEqual(calls, mirrors * rounds)
 
+    def test_an_unreachable_network_is_waited_for_then_said_plainly(self):
+        # #475: no route to either mirror. The install gave up after one
+        # try of each and showed reqwest's Debug dump; github.com, which
+        # has no IPv6 address, said the same in that session, so it was
+        # the computer being offline, not one address family.
+        mirrors = ["http://assets1.xboxlive.com/14/a.msixvc",
+                   "http://assets2.xboxlive.com/14/a.msixvc"]
+
+        def unreachable(host):
+            return lambda d: (101, [
+                "thread 'main' (100751) panicked at crates/xodus-cli/src/"
+                "commands/streaming.rs:132:10:",
+                "ok: Custom { kind: Other, error: reqwest::Error { kind: "
+                f'Request, url: "http://{host}/14/a.msixvc", source: '
+                "hyper_util::client::legacy::Error(Connect, ConnectError("
+                '"tcp connect error", 192.0.2.10:80, Os { code: 101, kind: '
+                'NetworkUnreachable, message: "Network is unreachable" })) } }',
+                "note: run with `RUST_BACKTRACE=1` environment variable to "
+                "display a backtrace"])
+
+        rounds = 1 + xodus._NETWORK_ROUNDS
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_NETWORK_PAUSE", 0), \
+                mock.patch.object(xodus, "warn") as warned:
+            dest = Path(tmp) / "1.26.70.3"
+            calls, exc = self._install(
+                dest, [unreachable("assets1.xboxlive.com"),
+                       unreachable("assets2.xboxlive.com")] * rounds, mirrors)
+        self.assertEqual(calls, mirrors * rounds)
+        said = " ".join(call.args[0] for call in warned.call_args_list)
+        self.assertIn("trying the Microsoft mirrors again", said)
+        message = str(exc)
+        self.assertIn(
+            "could not reach assets1.xboxlive.com or assets2.xboxlive.com "
+            "(Network is unreachable)", message)
+        self.assertIn("no route to the internet", message)
+        self.assertNotIn("reqwest", message)
+
     def test_a_broken_package_is_not_a_network_drop(self):
         mirrors = ["http://assets1.xboxlive.com/a.msixvc",
                    "http://assets2.xboxlive.com/a.msixvc"]
