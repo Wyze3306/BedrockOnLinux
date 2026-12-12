@@ -279,6 +279,24 @@ class SegmentedDownloadTests(unittest.TestCase):
                 fastdl.download_segmented(server.url, dest, cancel_event=cancel)
             self.assertFalse(dest.exists())
 
+    def test_cancelling_during_the_last_probe_skips_preallocation_and_fallback(self):
+        cancel = threading.Event()
+
+        def probe(url):
+            cancel.set()
+            return url, 1024, supports_range
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "_probe_url", probe), \
+                mock.patch.object(fastdl, "_preallocate") as allocate:
+            dest = Path(tmp) / "game"
+            for supports_range in (True, False):
+                cancel.clear()
+                with self.subTest(supports_range=supports_range), self.assertRaises(Cancelled):
+                    fastdl.download_segmented("http://mirror.invalid/pkg", dest,
+                                              cancel_event=cancel)
+            allocate.assert_not_called()
+
     def test_cancelled_raised_inside_progress_callback_stops_without_thread_crash(self):
         payload = os.urandom(2 * 1024 * 1024)
         server = _RangeServer(payload)

@@ -425,15 +425,12 @@ def download_segmented(
         raise FastDownloadError("No download URL provided.")
 
     cancel = cancel_event or threading.Event()
-    if cancel.is_set():
-        raise Cancelled("Download cancelled.")
-
     resolved_urls: list[str] = []
     total_size = int(expected_size or 0)
     last_probe_err: Optional[Exception] = None
     for candidate in candidates:
         if cancel.is_set():
-            raise Cancelled("Download cancelled.")
+            break
         try:
             final_url, probed_size, supports_range = _probe_url(candidate)
         except Exception as exc:
@@ -445,6 +442,8 @@ def download_segmented(
             if probed_size == total_size:
                 resolved_urls.append(final_url)
 
+    if cancel.is_set():
+        raise Cancelled("Download cancelled.")
     if not resolved_urls or total_size <= 0:
         raise FastDownloadError(
             f"Range download unavailable ({last_probe_err or 'no mirror supports byte ranges'})."
