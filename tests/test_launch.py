@@ -2090,6 +2090,11 @@ class InjectionOnWineD3DTests(unittest.TestCase):
                            "renderer": "legacy"})
         self.assertIn("Turn Legacy off in Settings", said)
         self.assertNotIn("PROTON_USE_WINED3D", said)
+        # Both at once: both have to go.
+        said = self._said({"injector_auto_enable": True, "renderer": "legacy",
+                           "custom_env": "PROTON_USE_WINED3D=1"})
+        self.assertIn("Turn Legacy off in Settings and remove "
+                      "PROTON_USE_WINED3D", said)
 
 
 class ParallelMsaRefreshTests(unittest.TestCase):
