@@ -3494,6 +3494,24 @@ def _version_label(v):
     return label
 
 
+def _play_bar_choices(edition_labels, installed):
+    """The builds the PLAY bar's version list offers for one edition.
+
+    Every build on disk, plus the edition's newest whether it is on disk or
+    not: the official launcher's "Latest release", which PLAY downloads when
+    it is picked. ``edition_labels`` is newest first, as the catalogue is.
+    Listing only the builds on disk hid every new release from a player who
+    had not turned on "Keep Minecraft up to date": one still on 1.26.65 saw
+    nothing newer anywhere near PLAY, while a Realm already on 1.26.70
+    refused that build with "Terracotta" (#474).
+    """
+    if not edition_labels:
+        return []
+    newest = edition_labels[0]
+    return [label for label in edition_labels
+            if label == newest or label in installed]
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -5329,11 +5347,9 @@ class MainWindow(QMainWindow):
         if not all_labels:
             return
         installed = self._installed_labels()
-        # Show ONLY already-installed versions in the Play bar selector;
-        # new versions are installed from the Installations page.
-        shown = [l for l in all_labels if l in installed]
-        if not shown:
-            shown = [all_labels[0]]
+        # The builds on disk and the newest one (#474); older builds that
+        # are not installed are installed from the Installations page.
+        shown = _play_bar_choices(all_labels, installed)
         self.version_popup.set_labels(
             shown, self.ver_label.text(), installed, latest_label=all_labels[0]
         )
@@ -5710,9 +5726,7 @@ class MainWindow(QMainWindow):
             open_labels = [l for l, v in zip(labels, versions)
                            if self._edition_matches(v)]
             installed = self._installed_labels()
-            shown = [l for l in open_labels if l in installed]
-            if not shown and open_labels:
-                shown = [open_labels[0]]
+            shown = _play_bar_choices(open_labels, installed)
             self.version_popup.set_labels(
                 shown, current_label, installed,
                 latest_label=open_labels[0] if open_labels else None,
