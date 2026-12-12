@@ -153,7 +153,35 @@ class SegmentedDownloadTests(unittest.TestCase):
             part.write_bytes(payload[:half] + b"\x00" * (len(payload) - half))
             fastdl._save_meta(meta, len(payload), [(half, len(payload))])
 
-            fastdl.download_segmented(server.url, dest, workers=4)
+            progress = []
+            fastdl.download_segmented(server.url, dest, workers=4,
+                                      progress=lambda done, total: progress.append(done))
+            self.assertEqual(progress[0], half)
+            self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_bad_checkpoint_restarts_the_whole_download(self):
+        payload = b"abcdef"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            for bad in ([2, 7], [2], [2, None], [2, "six"], [2, 5.5], [False, 6]):
+                with self.subTest(bad=bad):
+                    part.write_bytes(bytes(len(payload)))
+                    fastdl._save_meta(fastdl._meta_path(part), len(payload),
+                                      [(0, 2), bad])
+                    fastdl.download_segmented(server.url, dest)
+                    self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_larger_part_file_does_not_leave_a_tail(self):
+        payload = b"new"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            (Path(tmp) / "game.part").write_bytes(b"old package")
+            fastdl.download_segmented(server.url, dest)
             self.assertEqual(dest.read_bytes(), payload)
 
     def test_mirror_failover_uses_healthy_mirror(self):

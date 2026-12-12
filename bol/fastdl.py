@@ -388,10 +388,13 @@ def _load_meta(meta: Path, expected_size: int) -> Optional[list[tuple[int, int]]
         return None
     holes: list[tuple[int, int]] = []
     for pair in raw:
-        if isinstance(pair, (list, tuple)) and len(pair) == 2:
-            a, b = int(pair[0]), int(pair[1])
-            if 0 <= a < b <= expected_size:
-                holes.append((a, b))
+        # Skipping a bad range would mark those bytes as downloaded.
+        if not isinstance(pair, list) or len(pair) != 2:
+            return None
+        a, b = pair
+        if type(a) is not int or type(b) is not int or not 0 <= a < b <= expected_size:
+            return None
+        holes.append((a, b))
     return holes
 
 
@@ -470,12 +473,14 @@ def download_segmented(
         except OSError:
             resumed_holes = None
 
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
     if resumed_holes is not None:
         table = SegmentTable.from_remaining(total_size, resumed_holes)
     else:
+        meta.unlink(missing_ok=True)
+        flags |= os.O_TRUNC
         table = SegmentTable.fresh(total_size, worker_count, min_split=min_split)
 
-    flags = os.O_CREAT | os.O_RDWR
     fd = os.open(str(part), flags, 0o644)
     lock = threading.Lock()
     stop_event = threading.Event()
