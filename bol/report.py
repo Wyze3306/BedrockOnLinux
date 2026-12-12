@@ -708,6 +708,27 @@ def _graphics_safety_line():
     return graphics_safety_problem() or "OK (no unsafe state found)"
 
 
+def _accounts_line():
+    """The Microsoft accounts signed in, and whether the game plays as the
+    one that downloads it: a player linked the account that owns Minecraft
+    for the download alone and played as the other one (#463)."""
+    from . import xodus
+    from .auth import download_account_differs, msa_signed_in
+    xbox, download = msa_signed_in(), xodus.signed_in()
+    if not xbox and not download:
+        return "signed out"
+    if not xbox:
+        return "download only (Xbox Live signed out)"
+    if not download:
+        return "Xbox Live only (download signed out)"
+    differs = download_account_differs()
+    if differs is None:
+        return "Xbox Live and download (accounts not comparable)"
+    return ("Xbox Live and download on different Microsoft accounts"
+            if differs else
+            "Xbox Live and download on the same Microsoft account")
+
+
 def _collect_checks(settings):
     """What `doctor` prints, as a report reads it: the summaries only."""
     from . import discord, hidraw, perfcheck, presence, raytracing, webview
@@ -732,6 +753,7 @@ def _collect_checks(settings):
         ("ray tracing problem", _safely(raytracing.ray_tracing_problem)),
         ("performance", _safely(perfcheck.performance_summary, prefix, DATA)),
         ("sign-in webview", _safely(lambda: webview.status()[0])),
+        ("accounts", _safely(_accounts_line)),
         ("discord", _safely(discord.presence_summary, settings)),
         ("xbox presence", _safely(presence.presence_summary, settings)),
     ]

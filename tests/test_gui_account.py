@@ -434,6 +434,146 @@ class NotOwnedIsPerGameTests(unittest.TestCase):
             self.assertFalse(window._store_not_owned)
 
 
+class NotOwnedSaysWhoPlaysTests(unittest.TestCase):
+    """#463: "Use another account" linked the account that owns Minecraft
+    for the download alone, and the game went on playing as the Xbox Live
+    account that owns nothing, without the other one's Realms or friends."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def _refuse(self, window, click=None, differs=False, xbox=True):
+        buttons = {}
+
+        def add(label, _role):
+            buttons[label] = mock.Mock(name=label)
+            return buttons[label]
+
+        box = mock.MagicMock()
+        box.addButton.side_effect = add
+        box.clickedButton.side_effect = lambda: buttons.get(click)
+        window._launched_edition = xodus.edition("release")
+        with mock.patch.object(window, "_box", return_value=box) as made, \
+                mock.patch.object(gui.log, "_LOG_SINK"), \
+                mock.patch.object(gui, "msa_signed_in", return_value=xbox), \
+                mock.patch.object(gui, "msa_gamertag",
+                                  return_value="Steve#1234"), \
+                mock.patch.object(gui, "download_account_differs",
+                                  return_value=differs if xbox else None), \
+                mock.patch.object(window, "_switch_play_account") as switch, \
+                mock.patch.object(window, "_link_shared_store_account") as link, \
+                mock.patch.object(window, "_offer_pending_restart"):
+            window._play_not_owned("not owned")
+        default = box.setDefaultButton.call_args.args[0]
+        return SimpleNamespace(
+            message=made.call_args.args[2], buttons=buttons,
+            default=next(label for label, button in buttons.items()
+                         if button is default),
+            switch=switch, link=link)
+
+    def test_the_player_is_told_who_plays_and_offered_to_switch(self):
+        with headless_window() as window:
+            seen = self._refuse(window, click="Switch account")
+        self.assertIn("Xbox Live as Steve#1234", seen.message)
+        self.assertEqual(seen.default, "Switch account")
+        self.assertIn("Download only", seen.buttons)
+        seen.switch.assert_called_once_with()
+        self.assertFalse(seen.link.called)
+
+    def test_download_only_keeps_the_xbox_live_account(self):
+        with headless_window() as window:
+            seen = self._refuse(window, click="Download only")
+            seen.link.assert_called_once_with(then=window.do_play)
+        self.assertFalse(seen.switch.called)
+
+    def test_a_download_already_on_another_account_is_not_asked_again(self):
+        # The download is already another account's: that account does not
+        # own the game either, and replacing it is all that is left.
+        with headless_window() as window:
+            seen = self._refuse(window, click="Use another account",
+                                differs=True)
+            seen.link.assert_called_once_with(then=window.do_play)
+        self.assertNotIn("Switch account", seen.buttons)
+        self.assertNotIn("Steve#1234", seen.message)
+
+    def test_without_xbox_live_there_is_no_account_to_switch(self):
+        with headless_window() as window:
+            seen = self._refuse(window, xbox=False)
+        self.assertEqual(seen.default, "Use another account")
+        self.assertNotIn("Switch account", seen.buttons)
+
+
+class SwitchPlayAccountTests(unittest.TestCase):
+    """#463: switching signs out of both sign-ins, then opens the Xbox Live
+    one, whose account the download then shares, and PLAY resumes."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    @contextmanager
+    def _switching(self, window, logout_error=None):
+        calls = []
+
+        def logout_xbox():
+            calls.append("xbox")
+            if logout_error:
+                raise gui.BolError(logout_error)
+
+        def run_now(_slot, worker):
+            worker.run()
+            return True
+
+        with mock.patch.object(gui, "msa_logout", side_effect=logout_xbox), \
+                mock.patch.object(xodus, "logout",
+                                  side_effect=lambda: calls.append("store")), \
+                mock.patch.object(window, "_start_worker",
+                                  side_effect=run_now), \
+                mock.patch.object(window, "error_box") as error_box, \
+                mock.patch.object(gui.threading, "Thread") as thread:
+            thread.side_effect = lambda target, daemon=None: mock.Mock(
+                start=target)
+            yield SimpleNamespace(calls=calls, error_box=error_box)
+
+    def test_both_sign_ins_end_and_the_xbox_live_one_opens(self):
+        with headless_window(store_signed_in=True) as window, \
+                self._switching(window) as seen:
+            window._refresh_account_row("in")
+            window._store_not_owned = True
+            window._switch_play_account()
+            self.assertEqual(seen.calls, ["xbox", "store"])
+            self.assertTrue(window.na.start.called)
+            self.assertTrue(window.ui_state["play_after_signin"])
+            self.assertEqual(window._acct_mode, "loading")
+            self.assertFalse(window._store_not_owned)
+            self.assertFalse(seen.error_box.called)
+
+    def test_a_sign_out_that_fails_says_so_and_opens_nothing(self):
+        with headless_window(store_signed_in=True) as window, \
+                self._switching(window, "Could not remove the token") as seen:
+            window._refresh_account_row("in")
+            window._switch_play_account()
+            self.assertTrue(seen.error_box.called)
+            self.assertIn("Could not remove the token",
+                          seen.error_box.call_args.args[1])
+            self.assertFalse(window.na.start.called)
+            self.assertNotIn("play_after_signin", window.ui_state)
+            self.assertEqual(window._acct_mode, "in")
+
+    def test_the_download_row_says_when_it_is_another_account(self):
+        with headless_window(store_signed_in=True) as window, \
+                mock.patch.object(gui, "msa_signed_in", return_value=True):
+            window._refresh_account_row("in")
+            for differs, told in (
+                    (True, "Another Microsoft account · Ready to download"),
+                    (False, "Signed in · Ready to download"),
+                    (None, "Signed in · Ready to download")):
+                with mock.patch.object(gui, "download_account_differs",
+                                       return_value=differs):
+                    self.assertEqual(window._store_state()[1], told)
+
+
 class SignInWindowIsNotLeftBehindTests(unittest.TestCase):
     """#413: KWin kept the sign-in window under the launcher."""
 

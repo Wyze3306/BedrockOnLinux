@@ -107,6 +107,7 @@ from . import (
 from .auth import (
     NativeAuth,
     cached_xbl_avatar,
+    download_account_differs,
     fetch_xbl_avatar,
     msa_gamertag,
     msa_logout,
@@ -5954,10 +5955,15 @@ class MainWindow(QMainWindow):
             return (self.theme.gold, tr("Not owned on this account"),
                     tr("Use another account"), None)
         if linked:
-            return (self.theme.green,
-                    tr("Signed in · Ready to download") if online_in
-                    else tr("Owned · Ready to download"),
-                    None, None)
+            if online_in and download_account_differs():
+                # The game plays as the Xbox Live account above; this one
+                # only downloads it and fetches its licence (#463).
+                status = tr("Another Microsoft account · Ready to download")
+            elif online_in:
+                status = tr("Signed in · Ready to download")
+            else:
+                status = tr("Owned · Ready to download")
+            return self.theme.green, status, None, None
         if online_in:
             return (self.theme.gold, tr("Not owned (Store not verified)"),
                     tr("Verify"), None)
@@ -6961,10 +6967,28 @@ class MainWindow(QMainWindow):
         self._not_owned_status = tr("{game} is not owned on this account.").format(game=game)
         self.set_status(self._not_owned_status, self.theme.gold)
 
-        text = tr("Your current Microsoft account does not own {game}.\n\n"
-                  "You can keep playing with your current Xbox Live account and sign in "
-                  "with another Microsoft account that owns {game} to download and "
-                  "verify the game.").format(game=game)
+        # The game plays as the Xbox Live account whatever the download is
+        # linked to. While both are the same account, "use another account"
+        # has two meanings, and the one it used to take -- another account
+        # for the download alone -- left the player in game as the account
+        # that owns nothing, without the Realms and friends of the one that
+        # does (#463). Name who is playing and ask which is meant.
+        gamertag = msa_gamertag() if msa_signed_in() else None
+        switch_offered = bool(gamertag) and download_account_differs() is False
+        if switch_offered:
+            text = tr("You are signed in to Xbox Live as {gamertag}, and this "
+                      "Microsoft account does not own {game}.\n\n"
+                      "• Switch account: sign in with the account that "
+                      "owns {game}. You then play as that account, with its "
+                      "gamertag, Realms and friends.\n"
+                      "• Download only: keep playing as {gamertag}, and "
+                      "use the account that owns {game} only to download and "
+                      "verify the game.", game=game, gamertag=gamertag)
+        else:
+            text = tr("Your current Microsoft account does not own {game}.\n\n"
+                      "You can keep playing with your current Xbox Live account and sign in "
+                      "with another Microsoft account that owns {game} to download and "
+                      "verify the game.").format(game=game)
         if edition.get("title") in ("dungeons", "dungeons2", "legends"):
             # A Minecraft owner who landed on another title by mistake read
             # "not owned" as a refusal of their Minecraft (#429).
@@ -6978,13 +7002,70 @@ class MainWindow(QMainWindow):
             text,
         )
         box.addButton(tr("Close"), QMessageBox.RejectRole)
-        other_btn = box.addButton(tr("Use another account"), QMessageBox.AcceptRole)
-        box.setDefaultButton(other_btn)
+        switch_btn = None
+        if switch_offered:
+            other_btn = box.addButton(tr("Download only"),
+                                      QMessageBox.ActionRole)
+            switch_btn = box.addButton(tr("Switch account"),
+                                       QMessageBox.AcceptRole)
+            box.setDefaultButton(switch_btn)
+        else:
+            other_btn = box.addButton(tr("Use another account"),
+                                      QMessageBox.AcceptRole)
+            box.setDefaultButton(other_btn)
         box.exec()
-        if box.clickedButton() is other_btn:
+        clicked = box.clickedButton()
+        if switch_btn is not None and clicked is switch_btn:
+            self._switch_play_account()
+        elif clicked is other_btn:
             self._link_shared_store_account(then=self.do_play)
         else:
             self._offer_pending_restart()
+
+    def _switch_play_account(self):
+        """Sign out of Xbox Live and the download, then sign in again.
+
+        The first sign-in links both (bol.auth), so whichever account the
+        player picks next is the one the game plays as and the one that
+        downloads it. PLAY resumes once that sign-in is through, as it does
+        for any sign-in PLAY asked for. Both sign-outs run xodus-cli, which
+        loads WebKit, so they stay off the UI thread.
+        """
+        if self.ui_state.get("store_login_active"):
+            self._store_login_already_open()
+            return
+        self.na.stop()
+        self._acct_health = "unknown"
+        self._acct_health_error = ""
+        self._acct_confirm = False
+        self._store_not_owned = False
+        self._acct_mode = "loading"
+        self._refresh_accounts()
+
+        def sign_out():
+            from . import xodus
+            msa_logout()
+            if xodus.signed_in():
+                xodus.logout()
+
+        def signed_out(_result):
+            if not _alive(self):
+                return
+            self._refresh_account_row("out")
+            self.ui_state["play_after_signin"] = True
+            self.acct_click()
+
+        def failed(message):
+            if not _alive(self):
+                return
+            self._refresh_account_row("in" if msa_signed_in() else "out")
+            self.error_box(tr("Microsoft sign-in failed"), message[:2000])
+
+        w = Worker(sign_out)
+        w.done.connect(signed_out)
+        w.failed.connect(failed)
+        if not self._start_worker("store-account", w):
+            self._refresh_account_row("in" if msa_signed_in() else "out")
 
     def _kill_clicked(self):
         """KILL: stop the download PLAY is still on, or else the game (#202)."""

@@ -373,6 +373,31 @@ def _xbl_keyring():
     return XBL_XODUS_HOME / ".xodus-keyring.ron"
 
 
+def download_account_differs():
+    """Whether the download is linked to another account than Xbox Live.
+
+    True when the download's sign-in holds another Microsoft account than
+    the Xbox Live one, False when both hold the same, None when either is
+    signed out or cannot be read. The game always plays as the Xbox Live
+    account; the download's only fetches the game and its licence. A player
+    who linked the account that owns Minecraft for the download alone went
+    on playing as the other one, without its Realms or friends (#463).
+    """
+    if not msa_signed_in():
+        return None
+    from . import xodus
+    play = xodus.keyring_account(_xbl_keyring())
+    download = xodus.keyring_account()
+    if not play or not download:
+        return None
+    for key in ("puid", "username"):
+        mine = play.get(key, "").strip().casefold()
+        other = download.get(key, "").strip().casefold()
+        if mine and other:
+            return mine != other
+    return None
+
+
 # What the Xbox Live sign-in printed last, for a bug report.
 XBL_LOGIN_LOG_NAME = "xbox-login.log"
 

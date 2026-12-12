@@ -2283,6 +2283,17 @@ class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertNotIn("Drowned", log)
         self.assertEqual(notices, [])
 
+    def test_a_licence_from_another_account_is_said(self):
+        # #463: the game played as the Xbox Live account while the account
+        # that owns Minecraft was linked for the download alone.
+        with mock.patch.object(launch, "download_account_differs",
+                               return_value=True):
+            log, _notices = self._play()
+        self.assertIn("[BedrockOnLinux] Xbox Live: session prepared for the "
+                      "linked Microsoft account. The game's licence comes "
+                      "from another Microsoft account, linked for the "
+                      "download only.\n", log)
+
     def test_no_linked_account_is_told_apart_from_a_refused_one(self):
         log, notices = self._play(account={}, signed_out=True)
         self.assertIn("[BedrockOnLinux] Xbox Live: no Microsoft account is "

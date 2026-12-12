@@ -1517,5 +1517,51 @@ class NativeAuthCancellationTests(unittest.TestCase):
             self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
 
 
+class DownloadAccountTests(unittest.TestCase):
+    """#463: the game plays as the Xbox Live account whatever the download
+    is linked to, and a player who linked the account that owns Minecraft
+    for the download alone played as the other one."""
+
+    def _compare(self, xbl=None, store=None, xbox_signed_in=True):
+        from tests.test_xodus import account_keyring
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            homes = {"xbl": (root / "xbl", xbl), "store": (root / "store", store)}
+            for home, puid in homes.values():
+                home.mkdir()
+                if puid is not None:
+                    keyring = account_keyring(*puid) if isinstance(
+                        puid, tuple) else account_keyring(puid)
+                    (home / ".xodus-keyring.ron").write_bytes(keyring)
+            store_home = root / "store"
+            with mock.patch.object(auth, "msa_signed_in",
+                                   return_value=xbox_signed_in), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
+                    mock.patch.object(xodus, "XODUS_HOME", store_home), \
+                    mock.patch.object(xodus, "XODUS_KEYRING",
+                                      store_home / ".xodus-keyring.ron"), \
+                    mock.patch.object(xodus, "LEGACY_XODUS_KEYRING",
+                                      root / "home" / ".xodus-keyring.ron"):
+                return auth.download_account_differs()
+
+    def test_the_first_sign_in_links_one_account_for_both(self):
+        self.assertIs(self._compare(xbl="11", store="11"), False)
+
+    def test_another_account_for_the_download_is_told_apart(self):
+        self.assertIs(self._compare(xbl="11", store="22"), True)
+
+    def test_the_account_id_decides_before_the_sign_in_name(self):
+        self.assertIs(self._compare(xbl=("11", "Steve@Example.com"),
+                                    store=("11", "steve@example.com")), False)
+        self.assertIs(self._compare(xbl=("", "steve@example.com"),
+                                    store=("", "alex@example.com")), True)
+
+    def test_nothing_is_said_while_either_is_signed_out(self):
+        self.assertIsNone(self._compare(xbl="11", store=None))
+        self.assertIsNone(self._compare(xbl=None, store="11"))
+        self.assertIsNone(self._compare(xbl="11", store="22",
+                                        xbox_signed_in=False))
+
+
 if __name__ == "__main__":
     unittest.main()

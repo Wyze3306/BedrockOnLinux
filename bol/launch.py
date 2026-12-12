@@ -36,6 +36,7 @@ from . import (
 )
 from .auth import (
     account_epoch_is_current,
+    download_account_differs,
     msa_app_id,
     msa_refresh,
     msa_save_for_account_epoch,
@@ -250,6 +251,21 @@ def _game_log_preamble(xbox_signin=None, engine=None):
     if xbox_signin:
         lines.append("Xbox Live: " + xbox_signin)
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
+
+
+def _prepared_session_line():
+    """minecraft.log's Xbox Live line for a session the launcher prepared.
+
+    The game plays as the Xbox Live account and takes its licence from the
+    download's. A player who linked the account that owns Minecraft for the
+    download alone played as the other one, without its Realms or friends,
+    and nothing in the log said the two differed (#463).
+    """
+    line = "session prepared for the linked Microsoft account."
+    if download_account_differs():
+        line += (" The game's licence comes from another Microsoft account, "
+                 "linked for the download only.")
+    return line
 
 
 def _engine_line(eng):
@@ -1656,7 +1672,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                              device_rps=(fresh or {}).get("device_rps"),
                              client_id=app_id)
         if online:
-            xbox_signin = "session prepared for the linked Microsoft account."
+            xbox_signin = _prepared_session_line()
         else:
             xbox_failure = XboxSigninFailure.current()
             xbox_signin = (
