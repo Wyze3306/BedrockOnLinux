@@ -20,11 +20,12 @@ class _RangeServer:
     """In-process threaded HTTP Range server for offline fastdl tests."""
 
     def __init__(self, payload: bytes, *, support_range: bool = True,
-                 fail_status: int = 0):
+                 fail_status: int = 0, first_segment=None):
         self.payload = payload
         self.support_range = support_range
         self.fail_status = fail_status
         self.requests = 0
+        self.clients = set()
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -35,6 +36,7 @@ class _RangeServer:
 
             def do_GET(self):
                 outer.requests += 1
+                outer.clients.add(self.client_address)
                 if outer.fail_status:
                     self.send_response(outer.fail_status)
                     self.send_header("Content-Length", "0")
@@ -49,9 +51,12 @@ class _RangeServer:
                         end = int(match.group(2)) if match.group(2) else total - 1
                         end = min(end, total - 1)
                         chunk = outer.payload[start:end + 1]
+                        content_range = f"bytes {start}-{end}/{total}"
+                        if first_segment is not None and outer.requests == 2:
+                            content_range, chunk = first_segment
                         self.send_response(206)
                         self.send_header("Accept-Ranges", "bytes")
-                        self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                        self.send_header("Content-Range", content_range)
                         self.send_header("Content-Length", str(len(chunk)))
                         self.end_headers()
                         self.wfile.write(chunk)
@@ -88,7 +93,6 @@ class SegmentTableTests(unittest.TestCase):
         c = table.claim(2, 256 * 1024)
         self.assertIsNotNone(c)
         self.assertEqual(len(table.segs), 3)
-        self.assertEqual(table.splits, 1)
 
         ranges = sorted((s.start, s.end) for s in table.segs)
         self.assertEqual(ranges[0][0], 0)
@@ -153,7 +157,55 @@ class SegmentedDownloadTests(unittest.TestCase):
             part.write_bytes(payload[:half] + b"\x00" * (len(payload) - half))
             fastdl._save_meta(meta, len(payload), [(half, len(payload))])
 
-            fastdl.download_segmented(server.url, dest, workers=4)
+            progress = []
+            fastdl.download_segmented(server.url, dest, workers=4,
+                                      progress=lambda done, total: progress.append(done))
+            self.assertEqual(progress[0], half)
+            self.assertEqual(dest.read_bytes(), payload)
+
+    def test_one_connection_can_fill_several_holes_with_short_writes(self):
+        payload = b"abcdefghij"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        pwrite = os.pwrite
+
+        def short_write(fd, data, offset):
+            return pwrite(fd, data[:2], offset)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            part.write_bytes(b"....efg...")
+            fastdl._save_meta(fastdl._meta_path(part), len(payload), [(0, 4), (7, 10)])
+            with mock.patch.object(os, "pwrite", short_write):
+                fastdl.download_segmented(server.url, dest, workers=1)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertEqual(server.requests, 3)
+            self.assertEqual(len(server.clients), 2)  # Probe and one keep-alive connection.
+
+    def test_a_bad_checkpoint_restarts_the_whole_download(self):
+        payload = b"abcdef"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            for bad in ([2, 7], [2], [2, None], [2, "six"], [2, 5.5], [False, 6]):
+                with self.subTest(bad=bad):
+                    part.write_bytes(bytes(len(payload)))
+                    fastdl._save_meta(fastdl._meta_path(part), len(payload),
+                                      [(0, 2), bad])
+                    fastdl.download_segmented(server.url, dest)
+                    self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_larger_part_file_does_not_leave_a_tail(self):
+        payload = b"new"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            (Path(tmp) / "game.part").write_bytes(b"old package")
+            fastdl.download_segmented(server.url, dest)
             self.assertEqual(dest.read_bytes(), payload)
 
     def test_mirror_failover_uses_healthy_mirror(self):
@@ -167,6 +219,43 @@ class SegmentedDownloadTests(unittest.TestCase):
             dest = Path(tmp) / "mirror.msixvc"
             fastdl.download_segmented([bad.url, good.url], dest, workers=4)
             self.assertEqual(dest.read_bytes(), payload)
+
+    def test_an_empty_segment_counts_against_the_retry_limit(self):
+        server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b""))
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+            dest = Path(tmp) / "game"
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, dest)
+            self.assertFalse(dest.exists())
+            self.assertEqual(server.requests, 2)
+
+    def test_a_mirror_sending_the_wrong_range_is_skipped_on_resume(self):
+        payload = b"abcdef"
+        bad = _RangeServer(payload, first_segment=("bytes 0-2/6", b"abc"))
+        good = _RangeServer(payload)
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            part.write_bytes(b"abc\x00\x00\x00")
+            fastdl._save_meta(fastdl._meta_path(part), len(payload), [(3, 6)])
+            fastdl.download_segmented([bad.url, good.url], dest)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertEqual(good.requests, 2)
+
+    def test_a_short_read_keeps_the_prefix_and_switches_mirrors(self):
+        bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        good = _RangeServer(b"XYZdef")
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented([bad.url, good.url], dest)
+            self.assertEqual(dest.read_bytes(), b"abcdef")
+            self.assertEqual(good.requests, 2)
 
     def test_server_without_range_raises_fast_download_error(self):
         payload = b"hello" * 1000
@@ -189,6 +278,24 @@ class SegmentedDownloadTests(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 fastdl.download_segmented(server.url, dest, cancel_event=cancel)
             self.assertFalse(dest.exists())
+
+    def test_cancelling_during_the_last_probe_skips_preallocation_and_fallback(self):
+        cancel = threading.Event()
+
+        def probe(url):
+            cancel.set()
+            return url, 1024, supports_range
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "_probe_url", probe), \
+                mock.patch.object(fastdl, "_preallocate") as allocate:
+            dest = Path(tmp) / "game"
+            for supports_range in (True, False):
+                cancel.clear()
+                with self.subTest(supports_range=supports_range), self.assertRaises(Cancelled):
+                    fastdl.download_segmented("http://mirror.invalid/pkg", dest,
+                                              cancel_event=cancel)
+            allocate.assert_not_called()
 
     def test_cancelled_raised_inside_progress_callback_stops_without_thread_crash(self):
         payload = os.urandom(2 * 1024 * 1024)
