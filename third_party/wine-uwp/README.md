@@ -3,10 +3,11 @@
 Upstream: https://github.com/designgears/wine-uwp (LGPL-2.1-or-later)
 Pinned commit: `a55a17f354506a36e3f6d0d516def865e894c495` (tag `v2026.11.17`)
 
-`bol.uwp` runs the UWP releases of Minecraft for Windows (0.13 to 1.21.51)
-on wine-uwp: Wine 11.20 with Windows' UWP app model. Upstream's own release
-starts 1.21.51 but none of the builds before it. The patches here are what
-those builds need, found by starting them (1.2.10, 1.10.7, 1.16.2):
+`bol.uwp` runs the UWP releases of Minecraft for Windows (0.13 to 1.21.114;
+1.21.60 and later not tried yet) on wine-uwp: Wine 11.20 with Windows' UWP
+app model. Upstream's own release starts 1.21.51 but none of the builds
+before it. The patches here are what those builds need, found by starting
+them (1.2.10, 1.10.7, 1.16.2):
 
 | Patch | What stopped the game |
 |---|---|

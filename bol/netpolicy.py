@@ -91,8 +91,8 @@ ENDPOINTS = (
         "install", ("raw.githubusercontent.com",),
         _PLAIN_GET,
         "The index of Minecraft builds (MinecraftBedrockArchiver/GdkLinks, "
-        "and MCMrARM/mc-w10-versiondb for the UWP builds) the version "
-        "picker lists."),
+        "and MCMrARM/mc-w10-versiondb with ddf8196's fork of it for the UWP "
+        "builds) the version picker lists."),
     Endpoint(
         "install", ("mirror.msys2.org", "curl.se"),
         _PLAIN_GET,
@@ -125,7 +125,7 @@ ENDPOINTS = (
                     "*.gallerycdn.vsassets.io"),
         _PLAIN_GET + " Microsoft's symbol server is asked for the debug "
         "symbols of Windows DLLs by their names and build identifiers.",
-        "Only for the UWP builds of Minecraft (up to 1.21.51), once: the "
+        "Only for the UWP builds of Minecraft (up to 1.21.114), once: the "
         "Windows files wine-uwp runs on, read out of Microsoft's Windows 11 "
         "evaluation image, the debug symbols it needs for them, and the "
         "Store Engagement framework the game uses."),

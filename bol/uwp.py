@@ -1,7 +1,7 @@
-"""bol.uwp — Minecraft for Windows as it shipped up to 1.21.51 (#387).
+"""bol.uwp — Minecraft for Windows as it shipped up to 1.21.114 (#387).
 
 Before 1.21.120 the game was a UWP package, and Windows Update still serves
-every release of it, 0.13 to 1.21.51, to anyone who asks. Wine cannot run a
+every release of it, 0.13 to 1.21.114, to anyone who asks. Wine cannot run a
 UWP app; designgears' wine-uwp can: Wine 11 with the UWP app model
 (CoreWindow, CoreMessaging, the package graph), running on Windows' own
 system DLLs. This module brings the pieces together as wine-uwp's own
@@ -50,6 +50,7 @@ from .config import (
     CACHE,
     GAMES,
     LOGS,
+    MC_UWP_VERSIONDB_FORK_URL,
     MC_UWP_VERSIONDB_URL,
     STORE_ENGAGEMENT_APPX_SHA256,
     STORE_SERVICES_SDK_SHA256,
@@ -170,34 +171,53 @@ def _bin():
 # ------------------------------------------------------------- catalogue
 
 
+# Where the list of UWP builds comes from: mc-w10-versiondb, which stops at
+# 1.21.51, then the fork that carries it on to 1.21.114 (#472). The first
+# one's word wins a version both list, and either one alone still gives the
+# builds it knows.
+_VERSIONDBS = (("mc-w10-versiondb.json", MC_UWP_VERSIONDB_URL),
+               ("mc-w10-versiondb-fork.json", MC_UWP_VERSIONDB_FORK_URL))
+
+
 def version_catalogue(edition, ignore_cache=False):
     """The UWP releases, newest first: ``{"version", "urls", "update_id"}``.
 
-    From mc-w10-versiondb, which only says where each build is: the package
-    itself comes from Windows Update, over TLS pinned to Microsoft's root,
-    and is checked against the digest it gives (install). Betas and Previews
-    are left out: Windows Update serves them to Xbox Insiders only.
+    From mc-w10-versiondb and its fork (_VERSIONDBS), which only say where
+    each build is: the package itself comes from Windows Update, over TLS
+    pinned to Microsoft's root, and is checked against the digest it gives
+    (install). Betas and Previews are left out: Windows Update serves them
+    to Xbox Insiders only.
     """
-    try:
-        rows = _fetch_with_fallback(
-            "mc-w10-versiondb.json", MC_UWP_VERSIONDB_URL,
-            ttl=0 if ignore_cache else _CATALOGUE_TTL)
-    except Exception as exc:
-        raise UwpError(
-            f"Could not read the list of UWP builds of Minecraft ({exc}).") \
-            from exc
-    if not isinstance(rows, list):
-        raise UwpError("The list of UWP builds of Minecraft is unreadable.")
+    lists, failures = [], []
+    for cache_file, url in _VERSIONDBS:
+        try:
+            rows = _fetch_with_fallback(
+                cache_file, url, ttl=0 if ignore_cache else _CATALOGUE_TTL)
+        except Exception as exc:
+            failures.append((
+                f"Could not read the list of UWP builds of Minecraft ({exc}).",
+                exc))
+            continue
+        if isinstance(rows, list):
+            lists.append(rows)
+        else:
+            failures.append((
+                "The list of UWP builds of Minecraft is unreadable.", None))
+    if not lists:
+        message, cause = failures[0]
+        raise UwpError(message) from cause
     builds = {}
-    for row in rows:
-        if not (isinstance(row, list) and len(row) >= 3):
-            continue
-        version, update_id, kind = str(row[0]), str(row[1]), row[2]
-        if kind != 0 or not _VERSION.fullmatch(version) \
-                or not _UPDATE_ID.fullmatch(update_id):
-            continue
-        # A version listed twice is the later row's, as wine-uwp reads it.
-        builds[version] = update_id.lower()
+    # The first list is read last, so that its rows win; within one list a
+    # version listed twice is the later row's, as wine-uwp reads it.
+    for rows in reversed(lists):
+        for row in rows:
+            if not (isinstance(row, list) and len(row) >= 3):
+                continue
+            version, update_id, kind = str(row[0]), str(row[1]), row[2]
+            if kind != 0 or not _VERSION.fullmatch(version) \
+                    or not _UPDATE_ID.fullmatch(update_id):
+                continue
+            builds[version] = update_id.lower()
     out = [{"version": version, "urls": [], "update_id": update_id}
            for version, update_id in builds.items()]
     out.sort(key=lambda entry: _version_key(entry["version"]), reverse=True)

@@ -4555,9 +4555,9 @@ class MainWindow(QMainWindow):
         ),
         "uwp": (
             "Back when Bedrock was UWP!",
-            "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux "
+            "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.114) on Linux "
             "inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.",
-            ("wine-uwp", "≤ 1.21.51", "Isolated prefix"),
+            ("wine-uwp", "≤ 1.21.114", "Isolated prefix"),
             True,
         ),
     }
@@ -5044,7 +5044,7 @@ class MainWindow(QMainWindow):
     _HERO_NAMES = {
         "release": ("Minecraft Bedrock", "Bedrock Edition for Linux"),
         "preview": ("Minecraft Preview", "Bedrock's beta builds, on Linux"),
-        "uwp": ("Minecraft Bedrock UWP", "Every release up to 1.21.51, on "
+        "uwp": ("Minecraft Bedrock UWP", "Every release up to 1.21.114, on "
                 "wine-uwp"),
     }
 
