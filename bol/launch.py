@@ -79,6 +79,7 @@ from .gamesetup import (
     STORE_SESSION_REFUSED,
     UWP_ENGINE_LINE,
     diagnose,
+    licence_blocked_message,
 )
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
@@ -2221,13 +2222,54 @@ def launch(on_started=None, notices=None, editor=False, hidden=False):
         if problem:
             raise BolError(problem)
         with launch_lock(join=True) as lock_fds:
-            return _launch_once(lock_fds, on_started=on_started,
-                                notices=notices, editor=editor,
-                                hidden=hidden)
+            return _retry_licence_once(lambda: _launch_once(
+                lock_fds, on_started=on_started, notices=notices,
+                editor=editor, hidden=hidden))
     finally:
         # The session's teardown is over and its locks are released: a stop
         # signal it held for the game ends the process now.
         supervision.end_session()
+
+
+# The first host xodus-cli's licence request goes to, at every start.
+_LICENCE_HOST = "login.live.com"
+
+
+def _reaches_microsoft():
+    """Whether this computer reaches the licence's first host right now."""
+    from .network import reaches  # noqa: PLC0415 - asked only after a failure
+    return reaches(_LICENCE_HOST)
+
+
+def _retry_licence_once(attempt, reaches_microsoft=None):
+    """Run ``attempt``, and once more if its licence request lost the network.
+
+    xodus-cli fetches the licence at every start and gives up on the first
+    request that gets no answer. One DNS lookup that failed at the wrong
+    moment, minutes after the same account had downloaded the game, ended
+    the launch on "no connection to Microsoft" (#491). When the launcher
+    reaches Microsoft right after, the connection is back, and starting
+    again is what the player would have done next. When the second request
+    fails too while the launcher still gets through, the connection is not
+    what is missing, and the message says what stops that one program.
+    """
+    reaches_microsoft = reaches_microsoft or _reaches_microsoft
+    try:
+        return attempt()
+    except BolError as exc:
+        if (str(exc) != LICENCE_UNREACHABLE
+                or supervision.stop_requested_for() is not None
+                or not reaches_microsoft()):
+            raise
+    info("Minecraft's licence request did not reach Microsoft, but this "
+         "computer reaches it now, so the connection dropped for a moment. "
+         "Starting the game once more …")
+    try:
+        return attempt()
+    except BolError as exc:
+        if str(exc) != LICENCE_UNREACHABLE or not reaches_microsoft():
+            raise
+        raise BolError(licence_blocked_message(xodus.XODUS_BIN)) from exc
 
 
 def direct_launch_readiness():

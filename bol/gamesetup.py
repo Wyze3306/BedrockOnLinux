@@ -300,6 +300,26 @@ LICENCE_UNREACHABLE = (
     "stays encrypted on disk, and Microsoft hands out the key that decrypts "
     "it each time it starts, so it needs an internet connection to start, "
     "single-player included. Connect to the internet and click PLAY again.")
+
+
+def licence_blocked_message(program):
+    """The licence request found no network twice while the launcher did.
+
+    The launcher starts the game once more when its licence request got no
+    answer but Microsoft answers the launcher right after (#491). When the
+    second request fails as well, the connection is not what is missing:
+    something on this computer stops the one program that fetches the
+    licence, and "connect to the internet" sends the player the wrong way.
+    """
+    return (
+        "Minecraft could not start because its licence could not be "
+        f"fetched: {program}, the program that fetches it, could not reach "
+        "Microsoft twice in a row, though the launcher reaches it. Something "
+        "on this computer stops that program alone: a firewall that allows "
+        "programs one by one (OpenSnitch, Portmaster), a VPN or proxy only "
+        "some programs go through, or a DNS filter. Allow it to reach "
+        "login.live.com and licensing.mp.microsoft.com, then click PLAY "
+        "again.")
 # From 64d39eb87a56-p9 on, the exchange that needs the network first reports
 # it instead of panicking:
 #   could not exchange this device's Microsoft session: Error making a request

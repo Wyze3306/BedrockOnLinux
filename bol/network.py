@@ -186,6 +186,23 @@ def _endpoint_checks(label, host, port, timeout, deadline, resolver, tls_probe):
     return dns, tls
 
 
+def reaches(host, port=443, timeout=4.0):
+    """Whether this computer resolves ``host`` and completes a verified TLS
+    handshake with it within ``timeout`` seconds.
+
+    The same two checks as diagnose_network(), for a question asked in
+    passing: the answer is a plain bool, and nothing raises.
+    """
+    timeout = max(0.05, float(timeout))
+    deadline = time.monotonic() + timeout
+    try:
+        dns, tls = _endpoint_checks(host, host, int(port), timeout, deadline,
+                                    _resolved_addresses, _tls_version)
+    except Exception:  # noqa: BLE001 - a probe never fails its caller
+        return False
+    return bool(dns.ok and tls.ok)
+
+
 def _run_read_only(runner, argv, timeout):
     """Run one fixed, argument-vector command without a shell."""
 

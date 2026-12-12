@@ -454,6 +454,29 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ReachesTests(unittest.TestCase):
+    """#491: the launch asks, after a licence request found no network,
+    whether this computer reaches Microsoft now."""
+
+    def test_a_lookup_and_a_handshake_is_reaching(self):
+        with mock.patch.object(network, "_resolved_addresses",
+                               return_value=("192.0.2.1",)), \
+                mock.patch.object(network, "_tls_version",
+                                  return_value="TLSv1.3"):
+            self.assertTrue(network.reaches("login.live.com"))
+
+    def test_a_failed_lookup_or_handshake_is_not(self):
+        with mock.patch.object(network, "_resolved_addresses",
+                               side_effect=socket.gaierror(
+                                   "Temporary failure in name resolution")):
+            self.assertFalse(network.reaches("login.live.com"))
+        with mock.patch.object(network, "_resolved_addresses",
+                               return_value=("192.0.2.1",)), \
+                mock.patch.object(network, "_tls_version",
+                                  side_effect=OSError("Connection refused")):
+            self.assertFalse(network.reaches("login.live.com"))
+
+
 class XboxSocialLineTests(unittest.TestCase):
     """The three answers behind "I can't join my friend's world" (#243/#244).
 
