@@ -67,17 +67,6 @@ def _last_written(folder):
     return latest
 
 
-def _size(folder):
-    total = 0
-    for path in folder.rglob("*"):
-        try:
-            if path.is_file() and not path.is_symlink():
-                total += path.stat().st_size
-        except OSError:
-            pass
-    return total
-
-
 def stale_versions(cache, now=None):
     """The folders in ``cache`` that a newer version of their pack replaced
     more than STALE_AFTER ago. Unreadable folders are never among them."""
@@ -110,10 +99,12 @@ def prune(prefix, now=None):
 
     Only call it with the game closed: the game reads these folders.
     """
+    from .games import _dir_size
+
     removed = freed = 0
     for cache in cache_dirs(prefix):
         for folder in stale_versions(cache, now):
-            size = _size(folder)
+            size = _dir_size(folder)
             shutil.rmtree(folder, ignore_errors=True)
             if not folder.exists():
                 removed += 1
