@@ -525,6 +525,19 @@ class InstalledBuildTests(unittest.TestCase):
         # is the difference between "remove this" and "download it again".
         self.assertFalse(builds[0]["playable"])
 
+    def test_a_nested_build_uses_the_package_beside_its_executable(self):
+        with self._tree() as (_base, games_dir, settings):
+            folder = games_dir / "release" / "1.26.44.3"
+            root = _write_store_game(folder / "game", package=False)
+            settings["game_dir"] = str(root)
+            (folder / games.xodus.PACKAGE_CACHE).write_bytes(b"misplaced")
+            builds = games.installed_builds(with_size=False)
+            self.assertEqual([b["path"] for b in builds], [folder])
+            self.assertTrue(builds[0]["in_use"])
+            self.assertFalse(builds[0]["playable"])
+            _write_store_game(root)
+            self.assertTrue(games.installed_builds(with_size=False)[0]["playable"])
+
     def test_the_build_the_launcher_would_start_is_marked(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

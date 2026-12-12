@@ -1215,6 +1215,15 @@ def declared_executable(folder):
     return None
 
 
+def _manifest_folders(dest):
+    # Most packages put the manifest at the top, above the entire content tree.
+    if any((dest / name).is_file() for name in _MANIFESTS):
+        yield dest
+    nested = (path.parent for name in _MANIFESTS for path in dest.rglob(name)
+              if path.parent != dest)
+    yield from sorted(nested, key=lambda folder: len(folder.parts))
+
+
 def game_root(dest, exe=BEDROCK_EXE):
     """Folder of a complete build under ``dest``, else None.
 
@@ -1232,10 +1241,7 @@ def game_root(dest, exe=BEDROCK_EXE):
     if not dest.exists():
         return None
     if exe is None:
-        for manifest in sorted(
-                (path for name in _MANIFESTS for path in dest.rglob(name)),
-                key=lambda path: len(path.parts)):
-            folder = manifest.parent
+        for folder in _manifest_folders(dest):
             declared = declared_executable(folder)
             if declared and (folder / declared).is_file():
                 return folder
