@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import gamesetup
+from bol import crashdump, gamesetup
+from tests.test_crashdump import read as read_crash
 
 
 class FreezeDiagnosisTests(unittest.TestCase):
@@ -53,10 +54,12 @@ class FreezeDiagnosisTests(unittest.TestCase):
 
 
 class GameCrashDiagnosisTests(unittest.TestCase):
-    def _diagnose(self, log):
+    def _diagnose(self, log, record=None):
         with tempfile.TemporaryDirectory() as td:
             logs = Path(td)
             (logs / "proton.log").write_text(log, encoding="utf-8")
+            if record is not None:
+                (logs / "crash.txt").write_text(record, encoding="utf-8")
             with mock.patch.object(gamesetup, "LOGS", logs), \
                     mock.patch.object(gamesetup, "msa_signed_in",
                                       return_value=True), \
@@ -87,9 +90,35 @@ class GameCrashDiagnosisTests(unittest.TestCase):
                    "0000000000000008 at address 0000000140427AB5 (thread "
                    "0118), starting debugger...\n")
 
-    def _diagnose_on(self, log, drm):
+    def _diagnose_on(self, log, drm, record=None):
         with mock.patch.object(gamesetup, "DRM_SYSFS", drm):
-            return self._diagnose(log)
+            return self._diagnose(log, record)
+
+    def test_the_crash_record_names_the_module_the_log_does_not(self):
+        # #444, #449, #462: the log names an address; the dump the crash
+        # wrote names the library it is in (bol.crashdump).
+        crash = read_crash()
+        hits = self._diagnose(self._PAGE_FAULT, crashdump.describe(crash))
+        self.assertEqual(hits[0], crashdump.headline(crash))
+        self.assertIn("d3d12core.dll at +0x84c2", hits[0])
+        self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_a_crash_without_a_record_blames_no_component(self):
+        # It used to clear the launcher, the prefix and the GPU driver, which
+        # nothing in the log showed.
+        hits = self._diagnose(self._PAGE_FAULT)
+        self.assertIn(gamesetup.UNLOCATED_CRASH, hits)
+        self.assertFalse(any("not the failing component" in hit
+                             for hit in hits), hits)
+
+    def test_a_recorded_crash_on_a_virtual_gpu_keeps_its_advice(self):
+        with tempfile.TemporaryDirectory() as td:
+            card = Path(td) / "card0" / "device"
+            card.mkdir(parents=True)
+            (card / "vendor").write_text("0x1af4\n")
+            hits = self._diagnose_on(self._PAGE_FAULT, Path(td),
+                                     crashdump.describe(read_crash()))
+        self.assertTrue(any("virtual GPU" in hit for hit in hits), hits)
 
     def test_a_crash_on_a_virtual_gpu_suggests_the_legacy_renderer(self):
         # A Chromebook's Venus driver: exit 84 until the legacy renderer (#302).

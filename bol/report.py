@@ -82,7 +82,11 @@ MAX_URL = 6000
 LOG_FILES = (
     ("minecraft.log", "Game log (minecraft.log)", 96_000, True),
     ("proton.log", "Engine log (proton.log)", 96_000, True),
+    # Where the game stopped, from the dump its crash wrote (bol.crashdump):
+    # the module the faulting address is in, which no log names.
+    ("crash.txt", "Where Minecraft crashed (crash.txt)", 16_000, True),
     ("minecraft.log.prev", "Previous game log", 32_000, False),
+    ("crash.txt.prev", "Where the previous launch crashed", 16_000, False),
     ("store-download.log", "Minecraft download log", 24_000, True),
     ("store-login.log", "Store sign-in log", 16_000, True),
     ("xbox-login.log", "Xbox Live sign-in log", 16_000, True),

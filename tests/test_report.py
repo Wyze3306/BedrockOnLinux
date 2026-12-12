@@ -190,6 +190,39 @@ class PreviousGameLogTests(unittest.TestCase):
         self.assertEqual(piece.title, "Previous game log")
 
 
+class CrashRecordTests(unittest.TestCase):
+    """crash.txt says which module a crash was in, which no log names."""
+
+    def collect(self, **files):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "minecraft.log").write_text("ntsync: up and running.\n",
+                                                encoding="utf-8")
+            for name, text in files.items():
+                (logs / name.replace("_", ".")).write_text(text,
+                                                           encoding="utf-8")
+            with mock.patch.object(report, "nvidia_driver_version",
+                                   return_value=None), \
+                    mock.patch.object(report, "mesa_version",
+                                      return_value="26.1.2"):
+                return report.collect(settings={}, logs_dir=logs, identity=[])
+
+    def test_the_last_crash_is_attached(self):
+        collected = self.collect(crash_txt=(
+            "Minecraft stopped on a memory access violation (exception "
+            "0xc0000005) in d3d12core.dll at +0x84c2.\n"))
+        piece = collected.piece("log:crash.txt")
+        self.assertTrue(piece.included)
+        self.assertEqual(piece.title, "Where Minecraft crashed (crash.txt)")
+        self.assertIn("d3d12core.dll at +0x84c2", piece.text)
+
+    def test_the_crash_before_is_offered(self):
+        collected = self.collect(crash_txt_prev="in ntdll.dll at +0x3a2d5\n")
+        piece = collected.piece("log:crash.txt.prev")
+        self.assertFalse(piece.included)
+        self.assertIn("ntdll.dll at +0x3a2d5", piece.text)
+
+
 class CollectionTests(CollectionCase):
     def outgoing(self):
         """Every form the report can leave in, joined."""
