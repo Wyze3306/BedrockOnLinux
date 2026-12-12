@@ -581,7 +581,12 @@ def download_segmented(
                                         f"Mirror returned HTTP {status} for {url}")
                                 raise OSError(f"unexpected HTTP {status}")
 
-                            retries = 0
+                            cr = resp.getheader("Content-Range") or ""
+                            match = _CONTENT_RANGE_RE.fullmatch(cr.strip())
+                            if not match or match.groups() != (
+                                    str(req_start), str(req_end), str(total_size)):
+                                raise FastDownloadError(f"Unexpected Content-Range: {cr!r}")
+
                             write_off = req_start
                             buf = bytearray()
                             truncated = False
@@ -602,6 +607,7 @@ def download_segmented(
                                         write_off += len(chunk)
                                         with lock:
                                             table.commit(idx, len(chunk))
+                                        retries = 0
                                         report_progress()
                                 if seg_complete:
                                     # If another worker stole our tail, the server still
@@ -621,9 +627,12 @@ def download_segmented(
                                 write_off += len(chunk)
                                 with lock:
                                     table.commit(idx, len(chunk))
+                                retries = 0
                                 report_progress()
 
-                            if truncated or resp.will_close or not seg_complete:
+                            if not seg_complete and not truncated:
+                                raise OSError("Mirror closed before the end of the range")
+                            if truncated or resp.will_close:
                                 close_conn()
                             with lock:
                                 table.release(idx)
