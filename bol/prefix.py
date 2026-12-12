@@ -1274,6 +1274,105 @@ def _runtime_download_failure(section):
     return reason
 
 
+# The hives wineserver loads when it starts. It leaves one it cannot parse
+# out of the hives it saves, so Wine never writes that file again: the prefix
+# stays unfinished at every launch, however often wineboot runs (#470).
+_HIVES = ("system.reg", "user.reg", "userdef.reg")
+_HIVE_HEADER = b"WINE REGISTRY Version 2"
+
+
+def _hive_problem(path: Path):
+    """Why wineserver would refuse to load this hive, or None.
+
+    A missing hive is no problem: Wine creates it. wineserver reads the
+    first line and wants exactly the header, carriage return allowed.
+    """
+    try:
+        with path.open("rb") as hive:
+            head = hive.read(256)
+    except IsADirectoryError:
+        return "is a folder, not a file"
+    except OSError:
+        # Wine cannot open it either, so it writes a new one over it.
+        return None
+    if not head:
+        return "is empty"
+    if not head.strip(b"\0"):
+        # What a file the system never finished writing often holds.
+        return "starts with zero bytes, not the Wine registry header"
+    first = head.split(b"\n", 1)[0].rstrip(b"\r")
+    if first == _HIVE_HEADER:
+        return None
+    return "does not start with the Wine registry header"
+
+
+def _own_prefix(pfx):
+    """Whether ``pfx`` is this profile's own prefix, not one the user named
+    with ``BOL_WINEPREFIX``."""
+    if os.environ.get("BOL_WINEPREFIX", "").strip():
+        return False
+    try:
+        return Path(pfx).resolve(strict=False) == PFX.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return False
+
+
+def _set_aside_invalid_hives(pfx: Path):
+    """Move each hive wineserver would refuse out of the way.
+
+    ``wineboot -u`` installs wine.inf again whatever the timestamp says, so
+    the next run rebuilds a missing hive with Wine's defaults, and the values
+    the launcher sets are written again before every launch. Wine never
+    loaded anything from the refused file; it is kept beside the prefix so
+    nothing is lost. Returns the names set aside.
+    """
+    moved = []
+    for name in _HIVES:
+        path = pfx / name
+        problem = _hive_problem(path)
+        if problem is None:
+            continue
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = pfx / f"{name}.bol-invalid-{stamp}"
+        serial = 1
+        while target.exists() or target.is_symlink():
+            serial += 1
+            target = pfx / f"{name}.bol-invalid-{stamp}-{serial}"
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            warn(f"{name} in the Wine prefix {problem}, so Wine can never "
+                 f"load or rewrite it, and it could not be moved aside "
+                 f"({exc.strerror or exc}).")
+            continue
+        warn(f"{name} in the Wine prefix {problem}, so Wine could never load "
+             f"or rewrite it. It was moved to {target.name}, and Wine "
+             "rebuilds it now.")
+        moved.append(name)
+    return moved
+
+
+def _prefix_gaps(pfx: Path):
+    """What keeps prefix_ready() false, in words."""
+    gaps = []
+    if not (pfx / "drive_c/windows/system32").is_dir():
+        gaps.append("drive_c/windows/system32 is missing")
+    for name in ("system.reg", "user.reg"):
+        path = pfx / name
+        problem = _hive_problem(path)
+        if problem is None:
+            try:
+                with path.open("rb"):
+                    pass
+            except FileNotFoundError:
+                problem = "is missing"
+            except OSError as exc:
+                problem = f"cannot be read ({exc.strerror or exc})"
+        if problem:
+            gaps.append(f"{name} {problem}")
+    return gaps
+
+
 def _run_wineboot(pfx: Path, log_path: Path, native_cryptbase):
     """Run one ``wineboot -u``; return None, or why it did not complete."""
     cmd, env = proton_umu_cmd("wineboot", prefix=pfx)
@@ -1391,6 +1490,8 @@ def boot_prefix(prefix=None):
     if selinux_problem:
         warn(selinux_problem)
     native_cryptbase = seed_managed_bootstrap_cryptbase(pfx)
+    if _own_prefix(pfx):
+        _set_aside_invalid_hives(pfx)
     LOGS.mkdir(parents=True, exist_ok=True)
     log_path = LOGS / "native-login.log"
     retried = False
@@ -1484,10 +1585,18 @@ def boot_prefix(prefix=None):
         warn(f"Wine prefix initialisation failed: wineboot {failure}.{cause} "
              f"Details: {log_path}")
         return False
-    LAST_BOOT_PROBLEM = ("wineboot finished, but the prefix has no valid "
-                         "system.reg, user.reg and system32.")
-    warn("Wine prefix initialisation finished without valid system.reg, "
-         f"user.reg, and system32 state. Details: {log_path}")
+    gaps = _prefix_gaps(pfx) or [
+        "it has no valid system.reg, user.reg and system32"]
+    LAST_BOOT_PROBLEM = ("wineboot finished, but the prefix is still "
+                         f"incomplete: {'; '.join(gaps)}.")
+    if not _own_prefix(pfx) and any(
+            _hive_problem(pfx / name) for name in ("system.reg", "user.reg")):
+        # A prefix the player named is theirs to change, not the launcher's.
+        LAST_BOOT_FIXABLE = True
+        LAST_BOOT_ACTION = (f"Move the file named above out of {pfx}, so "
+                            "Wine can rebuild it, then click PLAY again.")
+    warn("Wine prefix initialisation finished, but the prefix is still "
+         f"incomplete: {'; '.join(gaps)}. Details: {log_path}")
     return False
 
 

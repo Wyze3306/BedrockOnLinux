@@ -2200,3 +2200,105 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
             "Proton: wineboot\nuser.reg is not a valid registry file\n"
             "Read timed out\n"))
 
+
+class InvalidHiveTests(unittest.TestCase):
+    """wineserver never loads nor rewrites a hive without its header, so
+    the prefix stayed unfinished at every PLAY (#470)."""
+
+    def _boot(self, td, pfx, environ):
+        seen = []
+
+        def fake_run(_cmd, **kwargs):
+            # A hive set aside is rebuilt; a refused one stays as it was.
+            seen.append((pfx / "user.reg").exists())
+            if not (pfx / "user.reg").exists():
+                (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\n")
+            else:
+                kwargs["stdout"].write(
+                    "user.reg is not a valid registry file\n")
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch.object(prefix, "PFX", Path(td) / "compatdata/pfx"), \
+                mock.patch.dict(os.environ, environ), \
+                mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
+                mock.patch.object(prefix, "proton_umu_cmd",
+                                  return_value=(["umu", "wineboot"], {})), \
+                mock.patch.object(prefix, "seed_managed_bootstrap_cryptbase",
+                                  return_value=False), \
+                mock.patch.object(prefix, "runtime_setup_pending",
+                                  return_value=False), \
+                mock.patch.object(prefix, "repair_managed_prefix_user32"), \
+                mock.patch.object(prefix.subprocess, "run",
+                                  side_effect=fake_run), \
+                mock.patch.object(prefix, "stop_prefix_procs"), \
+                mock.patch.object(prefix.time, "sleep"), \
+                mock.patch.object(prefix.time, "time",
+                                  side_effect=itertools.count(0, 5)), \
+                mock.patch.object(prefix, "info"), \
+                mock.patch.object(prefix, "warn") as warn:
+            booted = prefix.boot_prefix(pfx)
+            said = prefix.boot_failure_message("Minecraft was not started")
+        return booted, seen, warn, said
+
+    @staticmethod
+    def _prefix_with_empty_user_hive(pfx):
+        (pfx / "drive_c/windows/system32").mkdir(parents=True)
+        (pfx / "system.reg").write_bytes(b"WINE REGISTRY Version 2\n")
+        (pfx / "user.reg").write_bytes(b"")
+
+    def test_the_launcher_sets_its_own_refused_hive_aside_and_wine_rebuilds_it(
+            self):
+        with tempfile.TemporaryDirectory() as td:
+            pfx = Path(td) / "compatdata/pfx"
+            self._prefix_with_empty_user_hive(pfx)
+            booted, seen, warn, _said = self._boot(
+                td, pfx, {"BOL_WINEPREFIX": ""})
+            kept = sorted(p.name for p in pfx.glob("user.reg.bol-invalid-*"))
+            self.assertTrue(booted)
+            self.assertEqual(seen, [False])
+            self.assertEqual(len(kept), 1)
+            self.assertEqual((pfx / kept[0]).read_bytes(), b"")
+            self.assertTrue(prefix.prefix_ready(pfx))
+            self.assertIn("user.reg in the Wine prefix is empty",
+                          warn.call_args_list[0].args[0])
+            self.assertIn(kept[0], warn.call_args_list[0].args[0])
+            # A valid hive is left where it is.
+            self.assertEqual(list(pfx.glob("system.reg.bol-invalid-*")), [])
+
+    def test_a_prefix_the_player_named_is_left_alone_and_the_file_named(self):
+        with tempfile.TemporaryDirectory() as td:
+            pfx = Path(td) / "my-prefix"
+            self._prefix_with_empty_user_hive(pfx)
+            booted, seen, _warn, said = self._boot(
+                td, pfx, {"BOL_WINEPREFIX": str(pfx)})
+            self.assertFalse(booted)
+            self.assertEqual(seen, [True])
+            self.assertEqual((pfx / "user.reg").read_bytes(), b"")
+            self.assertEqual(list(pfx.glob("user.reg.bol-invalid-*")), [])
+        self.assertIn("still incomplete: user.reg is empty", said)
+        self.assertIn(f"Move the file named above out of {pfx}", said)
+        self.assertNotIn("Report a problem", said)
+
+    def test_what_wineserver_refuses(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "user.reg"
+            self.assertIsNone(prefix._hive_problem(path))
+            for body, problem in (
+                    (b"WINE REGISTRY Version 2\n;; x\n", None),
+                    (b"WINE REGISTRY Version 2\r\n", None),
+                    (b"", "is empty"),
+                    (b"\0" * 4096,
+                     "starts with zero bytes, not the Wine registry header"),
+                    (b"\nWINE REGISTRY Version 2\n",
+                     "does not start with the Wine registry header"),
+                    (b"WINE REGISTRY Version 22\n",
+                     "does not start with the Wine registry header"),
+                    (b"[Software\\\\Wine] 1\n",
+                     "does not start with the Wine registry header")):
+                path.write_bytes(body)
+                self.assertEqual(prefix._hive_problem(path), problem, body)
+            path.unlink()
+            path.mkdir()
+            self.assertEqual(prefix._hive_problem(path),
+                             "is a folder, not a file")
