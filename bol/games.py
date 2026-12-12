@@ -599,23 +599,25 @@ def _holds(folder, path):
 def _build_entry(folder, edition_entry, version, selected, with_size=True):
     exe = edition_exe(edition_entry)
     root = xodus.game_root(folder, exe)
+    if root is None:
+        return None
     record = _install_record(folder)
     managed = _managed_parts(folder) is not None
     if not bedrock_numbering(edition_entry) or version == xodus.STORE_BUILD:
         # The folder of a Store-only title is named "current"; the build in
         # it has a number of its own, and that is the one worth showing.
-        version = build_version(root or folder) or version
+        version = build_version(root) or version
     return {
         "edition": edition_entry["id"] if edition_entry else None,
         "title": edition_title(edition_entry),
         "name": edition_entry["name"] if edition_entry else "Minecraft",
-        "version": version or mc_version_str(root or folder) or "unknown",
+        "version": version or mc_version_str(root) or "unknown",
         "path": Path(folder),
         "size": _dir_size(folder) if with_size else None,
         # Complete *and* decryptable: a Store build whose package went missing
         # still has an exe and a manifest and cannot be started (#216), and
         # the only thing to do with it is download it again.
-        "playable": _game_root(folder, exe) is not None,
+        "playable": not xodus.lost_package_cache(root, exe),
         "in_use": _holds(folder, selected),
         "installed_at": record.get("installed"),
         # Only what the launcher itself downloaded is the launcher's to
@@ -643,7 +645,7 @@ def installed_builds(with_size=True):
     """
     selected = _selected_root()
     editions = {entry["id"]: entry for entry in list_editions(True)}
-    out, seen = [], set()
+    out = []
     try:
         top = sorted(GAMES.iterdir())
     except OSError:
@@ -657,23 +659,22 @@ def installed_builds(with_size=True):
                 builds = sorted(entry.iterdir())
             except OSError:
                 continue
-            exe = edition_exe(edition_entry)
             for build in builds:
-                if (not build.is_dir() or build.name.startswith(".")
-                        or xodus.game_root(build, exe) is None):
+                if not build.is_dir() or build.name.startswith("."):
                     continue
-                out.append(_build_entry(build, edition_entry, build.name,
-                                        selected, with_size))
-                seen.add(build.resolve())
+                item = _build_entry(build, edition_entry, build.name,
+                                    selected, with_size)
+                if item is not None:
+                    out.append(item)
             continue
         # The pre-Store layout: games/<version>/, with no edition above it.
-        if xodus.game_root(entry) is not None:
-            out.append(_build_entry(entry, None, entry.name, selected,
-                                    with_size))
-            seen.add(entry.resolve())
-    if selected is not None and _game_root(selected) is not None and not any(
-            _holds(build["path"], selected) for build in out):
-        out.append(_build_entry(selected, None, None, selected, with_size))
+        item = _build_entry(entry, None, entry.name, selected, with_size)
+        if item is not None:
+            out.append(item)
+    if selected is not None and not any(build["in_use"] for build in out):
+        item = _build_entry(selected, None, None, selected, with_size)
+        if item is not None and item["playable"]:
+            out.append(item)
     out.sort(key=lambda build: xodus.version_key(build["version"]),
              reverse=True)
     return out

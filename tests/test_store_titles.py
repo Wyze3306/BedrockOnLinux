@@ -128,6 +128,13 @@ class DeclaredExecutableTests(unittest.TestCase):
             (root / "Dungeons.exe").unlink()
             self.assertIsNone(xodus.game_root(root, None))
 
+    def test_an_incomplete_outer_manifest_does_not_hide_a_nested_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = _write_dungeons(Path(tmp))
+            (outer / "Dungeons.exe").unlink()
+            inner = _write_dungeons(outer / "game")
+            self.assertEqual(xodus.game_root(outer, None), inner)
+
     def test_a_dungeons_build_is_not_a_bedrock_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _write_dungeons(Path(tmp))
@@ -262,6 +269,16 @@ class StoreTitleInstallTests(unittest.TestCase):
         self.assertEqual(build["version"], "1.17.0.0")
         self.assertTrue(build["playable"])
         self.assertTrue(build["managed"])
+
+    def test_listing_a_selected_store_build_skips_its_content_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = _write_dungeons(base / "dungeons" / "current")
+            self.settings["game_dir"] = str(root)
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(Path, "rglob", side_effect=AssertionError("tree walk")):
+                builds = games.installed_builds(with_size=False)
+            self.assertEqual([b["path"] for b in builds if b["in_use"]], [root])
 
     def test_a_dungeons_build_can_be_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
