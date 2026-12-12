@@ -2136,12 +2136,15 @@ def wine_reg_remove_refresh_token():
     return True
 
 
-# The engine ships Microsoft's own Visual C++ 2015-2022 runtime DLLs, of
-# this version, but nothing in the prefix says it is installed. Unreal
-# Engine games check that registration before they start, and offer to run
-# their own redist installer instead, which fails under Wine with "Invalid
-# handle": Minecraft Dungeons II never got past it (#454). What the
-# redist's installer writes, in both registry views.
+# Unreal Engine games read the Visual C++ 2015-2022 runtime's registration
+# before they start and, when it is older than the one they were built
+# with, offer to run their own redist installer instead, which fails under
+# Wine with "Invalid handle": Minecraft Dungeons II never got past it
+# (#454). The engine's wine.inf registers 14.42.34433 by itself. Its
+# msvcp140, msvcp140_2 and vcruntime140_1 are Wine's builtins, not
+# Microsoft's, and their version resources say 14.50.35719, so that is the
+# version written here, in both registry views, as the redist's installer
+# would write it.
 _VC_RUNTIME = (14, 50, 35719, 0)
 
 
