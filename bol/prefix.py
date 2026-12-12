@@ -1223,6 +1223,57 @@ def _wineboot_hit_rng_abort(log_path: Path, offset=0):
         section.decode("utf-8", "replace")))
 
 
+# umu-launcher installs the Steam Linux Runtime before it starts Proton. When
+# that download fails, it logs the error and still exits with status 0, since
+# its __main__ logs every exception instead of raising it. wineboot never ran,
+# and "wineboot finished" sent the player to report a Wine problem (#492).
+_UMU_RUNTIME_UNSET = re.compile(
+    r"umu has not been setup for the user|"
+    r"An internet connection is required to setup umu")
+# The network errors under it. The last one in the section is the one that
+# ended the download: a read timeout often comes before the DNS failure.
+_RUNTIME_NETWORK_REASONS = (
+    (re.compile(r"Temporary failure in name resolution|Name or service not "
+                r"known|No address associated with hostname|Failed to "
+                r"resolve"),
+     "{host} could not be found, so this computer looks offline"),
+    (re.compile(r"Network is unreachable|No route to host"),
+     "the network is unreachable"),
+    (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
+     "the secure connection to {host} failed its certificate check, so "
+     "something on this network intercepts it"),
+    (re.compile(r"Connection refused"),
+     "{host} refused the connection"),
+    (re.compile(r"[Tt]imed out|[Tt]imeout"),
+     "the connection to {host} timed out"),
+    (re.compile(r"Connection reset|Connection broken|Connection aborted|"
+                r"RemoteDisconnected|Remote end closed"),
+     "the connection to {host} was cut"),
+)
+_RUNTIME_HOST = re.compile(r"host='([^'\s]+)'")
+# How many times a failed runtime download is resumed within one PLAY.
+# umu-launcher keeps what it downloaded and resumes from there, so each try
+# only has the rest to fetch; the waits match bol.util.download's.
+RUNTIME_DOWNLOAD_RETRIES = 4
+
+
+def _runtime_download_failure(section):
+    """Why umu-launcher could not install the Steam Linux Runtime, from one
+    attempt's section of the log; None when it did not fail there."""
+    if not _UMU_RUNTIME_UNSET.search(section):
+        return None
+    hosts = _RUNTIME_HOST.findall(section)
+    host = hosts[-1] if hosts else "repo.steampowered.com"
+    # Without any network error, umu stopped before downloading: its own
+    # connectivity check found no network.
+    reason, where = "no network connection was found", -1
+    for pattern, said in _RUNTIME_NETWORK_REASONS:
+        for match in pattern.finditer(section):
+            if match.start() > where:
+                reason, where = said.format(host=host), match.start()
+    return reason
+
+
 def _run_wineboot(pfx: Path, log_path: Path, native_cryptbase):
     """Run one ``wineboot -u``; return None, or why it did not complete."""
     cmd, env = proton_umu_cmd("wineboot", prefix=pfx)
@@ -1269,6 +1320,9 @@ LAST_BOOT_PROBLEM = ""
 # Whether that cause is a system setting the player changes themself (the
 # AppArmor and SELinux rules below), the command being in the sentence.
 LAST_BOOT_FIXABLE = False
+# What the player does about it, when that is not changing the setting named
+# in LAST_BOOT_PROBLEM; "" otherwise.
+LAST_BOOT_ACTION = ""
 
 
 def _log_tail(path, lines=6, width=200):
@@ -1292,10 +1346,13 @@ def boot_failure_message(what):
     parts = [f"Could not initialise the Wine prefix, so {what}."]
     if LAST_BOOT_PROBLEM:
         parts.append(LAST_BOOT_PROBLEM)
-    tail = _log_tail(log_path)
+    # A cause named with what to do about it needs no traceback under it.
+    tail = [] if LAST_BOOT_ACTION else _log_tail(log_path)
     if tail:
         parts.append("Last lines of the log:\n" + "\n".join(tail))
-    if LAST_BOOT_FIXABLE:
+    if LAST_BOOT_ACTION:
+        parts.append(f"Full log: {log_path}. {LAST_BOOT_ACTION}")
+    elif LAST_BOOT_FIXABLE:
         parts.append(f"Full log: {log_path}. Change the setting named above, "
                      "then click PLAY again.")
     else:
@@ -1306,9 +1363,10 @@ def boot_failure_message(what):
 
 def boot_prefix(prefix=None):
     """Ensure Wine created system32 and its persistent registry hives."""
-    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE
+    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
     LAST_BOOT_PROBLEM = ""
     LAST_BOOT_FIXABLE = False
+    LAST_BOOT_ACTION = ""
     pfx = Path(prefix or active_prefix())
     _prepare_managed_prefix_layout(pfx)
     if prefix_ready(pfx):
@@ -1337,9 +1395,22 @@ def boot_prefix(prefix=None):
     log_path = LOGS / "native-login.log"
     retried = False
     rng_abort = False
+    runtime_retries = 0
     while True:
         attempt_offset = _log_size(log_path)
         failure = _run_wineboot(pfx, log_path, native_cryptbase)
+        runtime_failure = _runtime_download_failure(
+            _attempt_log(log_path, attempt_offset))
+        if runtime_failure:
+            if runtime_retries >= RUNTIME_DOWNLOAD_RETRIES:
+                break
+            runtime_retries += 1
+            wait = min(2 ** runtime_retries, 15)
+            warn(f"Steam Linux Runtime: download interrupted "
+                 f"({runtime_failure}); resuming in {wait}s "
+                 f"[{runtime_retries}/{RUNTIME_DOWNLOAD_RETRIES}] …")
+            time.sleep(wait)
+            continue
         if not failure:
             end = time.time() + 30
             while time.time() < end and not prefix_ready(pfx):
@@ -1375,6 +1446,18 @@ def boot_prefix(prefix=None):
                      "drive_c/windows/system32, or switch back to the managed "
                      "engine and prefix.")
             break
+    if runtime_failure:
+        LAST_BOOT_PROBLEM = (
+            "umu-launcher could not download the Steam Linux Runtime, the "
+            "container Wine runs in (close to 900 MB): "
+            f"{runtime_failure}. Wine was never started. What was "
+            "downloaded is kept, and the next try resumes from there.")
+        LAST_BOOT_FIXABLE = True
+        LAST_BOOT_ACTION = ("Check the internet connection, then click PLAY "
+                            "again.")
+        warn(f"Wine prefix initialisation stopped: {LAST_BOOT_PROBLEM} "
+             f"Details: {log_path}")
+        return False
     if failure:
         cause = ""
         if rng_abort:

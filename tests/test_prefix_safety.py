@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import ast
+import itertools
 import os
 import subprocess
 import sys
@@ -2080,3 +2081,122 @@ class BootFailureMessageTests(unittest.TestCase):
             said = prefix.boot_failure_message("Minecraft was not started")
         self.assertNotIn("Report a problem", said)
         self.assertIn("then click PLAY again", said)
+
+
+# What umu-launcher 1.4.3 logs when it cannot download the Steam Linux
+# Runtime, cut down from the #492 report. It then exits with status 0.
+_UMU_RUNTIME_FAILURE = (
+    "INFO: umu-launcher version 1.4.3\n"
+    "CRITICAL: Could not find sniper_platform_* in '/data/umu/steamrt3'\n"
+    "INFO: Downloading steamrt3 (3.0.20261209.273065), please wait...\n"
+    "INFO: Connection broken, trying to resume /cache/x.parts (retry 1)\n"
+    "ERROR: Aborting steamrt install due to network error\n"
+    "INFO: Moving 'SteamLinuxRuntime_sniper.tar.xz.parts' to cache for "
+    "future resumption\n"
+    "ERROR: umu has not been setup for the user\n"
+    "An internet connection is required to setup umu\n"
+    "Traceback (most recent call last):\n"
+    "urllib3.exceptions.ReadTimeoutError: HTTPSConnectionPool("
+    "host='repo.steampowered.com', port=443): Read timed out.\n"
+    "socket.gaierror: [Errno -3] Temporary failure in name resolution\n"
+    "RuntimeError: umu has not been setup for the user\n"
+    "An internet connection is required to setup umu\n")
+
+
+class RuntimeDownloadFailureTests(unittest.TestCase):
+    """umu-launcher exits with status 0 when the runtime download fails
+    (#492): the launcher resumes it, then names it."""
+
+    def _boot(self, td, outcomes):
+        pfx = Path(td) / "pfx"
+        runs = []
+
+        def fake_run(_cmd, **kwargs):
+            outcome = outcomes[min(len(runs), len(outcomes) - 1)]
+            runs.append(outcome)
+            if outcome == "ready":
+                _make_ready_prefix(pfx)
+            else:
+                kwargs["stdout"].write(_UMU_RUNTIME_FAILURE)
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
+                mock.patch.object(prefix, "proton_umu_cmd",
+                                  return_value=(["umu", "wineboot"], {})), \
+                mock.patch.object(prefix, "seed_managed_bootstrap_cryptbase",
+                                  return_value=False), \
+                mock.patch.object(prefix, "runtime_setup_pending",
+                                  return_value=True), \
+                mock.patch.object(prefix, "repair_managed_prefix_user32"), \
+                mock.patch.object(prefix.subprocess, "run",
+                                  side_effect=fake_run), \
+                mock.patch.object(prefix, "stop_prefix_procs"), \
+                mock.patch.object(prefix.time, "sleep") as sleep, \
+                mock.patch.object(prefix.time, "time",
+                                  side_effect=itertools.count(0, 5)), \
+                mock.patch.object(prefix, "info"), \
+                mock.patch.object(prefix, "warn") as warn:
+            booted = prefix.boot_prefix(pfx)
+            said = prefix.boot_failure_message(
+                "setup stopped before installing GameInput")
+        waits = [c.args[0] for c in sleep.call_args_list]
+        return booted, runs, waits, warn, said
+
+    def test_a_download_that_never_completes_is_named_with_what_to_do(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, _warn, said = self._boot(td, ["offline"])
+        self.assertFalse(booted)
+        self.assertEqual(len(runs), prefix.RUNTIME_DOWNLOAD_RETRIES + 1)
+        self.assertEqual(waits, [2, 4, 8, 15])
+        self.assertIn("could not download the Steam Linux Runtime", said)
+        self.assertIn("repo.steampowered.com could not be found", said)
+        self.assertIn("the next try resumes from there", said)
+        self.assertIn("Check the internet connection", said)
+        self.assertNotIn("wineboot finished", said)
+        self.assertNotIn("Traceback", said)
+        self.assertNotIn("Report a problem", said)
+        self.assertTrue(prefix.LAST_BOOT_FIXABLE)
+
+    def test_an_interrupted_download_is_resumed_until_the_prefix_is_made(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, warn, _said = self._boot(
+                td, ["offline", "offline", "ready"])
+        self.assertTrue(booted)
+        self.assertEqual(runs, ["offline", "offline", "ready"])
+        self.assertEqual(waits, [2, 4])
+        resumed = [c.args[0] for c in warn.call_args_list
+                   if "Steam Linux Runtime" in c.args[0]]
+        self.assertEqual(len(resumed), 2)
+        self.assertIn("resuming in 2s [1/4]", resumed[0])
+
+    def test_the_last_network_error_is_the_one_named(self):
+        timed_out = _UMU_RUNTIME_FAILURE.replace(
+            "socket.gaierror: [Errno -3] Temporary failure in name "
+            "resolution\n", "")
+        self.assertEqual(
+            prefix._runtime_download_failure(timed_out),
+            "the connection to repo.steampowered.com timed out")
+
+    def test_umu_offline_before_any_download_is_named_too(self):
+        # umu-launcher 1.4.3 run in a namespace without a network: its own
+        # connectivity check fails, it logs this and exits with status 0.
+        offline = (
+            "INFO: umu-launcher version 1.4.3\n"
+            "CRITICAL: steamrt3 validation failed\n"
+            "CRITICAL: Could not find sniper_platform_* in '/d/umu/steamrt3'\n"
+            "ERROR: umu has not been setup for the user\n"
+            "An internet connection is required to setup umu\n"
+            "Traceback (most recent call last):\n"
+            '  File "/d/umu/umu-run/umu/umu_run.py", line 988, in umu_run\n'
+            "    raise RuntimeError(err)\n"
+            "RuntimeError: umu has not been setup for the user\n"
+            "An internet connection is required to setup umu\n")
+        self.assertEqual(prefix._runtime_download_failure(offline),
+                         "no network connection was found")
+
+    def test_a_section_without_umu_s_setup_error_is_not_a_download(self):
+        self.assertIsNone(prefix._runtime_download_failure(
+            "Proton: wineboot\nuser.reg is not a valid registry file\n"
+            "Read timed out\n"))
+
