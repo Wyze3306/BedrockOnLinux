@@ -2072,6 +2072,25 @@ class InjectionOnWineD3DTests(unittest.TestCase):
             {"injector_auto_enable": False, "renderer": "opengl"}))
         self.assertFalse(self._warned(None))
 
+    def _said(self, settings):
+        with mock.patch.object(launch, "warn") as warn:
+            launch._warn_injection_on_wined3d(settings)
+        return warn.call_args.args[0]
+
+    def test_the_advice_names_what_turned_legacy_on(self):
+        """#465: Legacy came from PROTON_USE_WINED3D in the custom
+        environment while the Renderer setting said Automatic, and the
+        warning told the player to turn off a Legacy that Settings did not
+        show."""
+        said = self._said({"injector_auto_enable": True, "renderer": "auto",
+                           "custom_env": "PROTON_USE_WINED3D=1"})
+        self.assertIn("PROTON_USE_WINED3D in the custom environment", said)
+        self.assertNotIn("Turn Legacy off in Settings", said)
+        said = self._said({"injector_auto_enable": True,
+                           "renderer": "legacy"})
+        self.assertIn("Turn Legacy off in Settings", said)
+        self.assertNotIn("PROTON_USE_WINED3D", said)
+
 
 class ParallelMsaRefreshTests(unittest.TestCase):
     """The token refresh runs beside the prefix work, and is never dropped."""
