@@ -61,6 +61,16 @@ class PackCacheTests(unittest.TestCase):
         self.assertEqual(packcache.prune(self.prefix, now=self.now), (0, 0))
         self.assertTrue(recent.exists())
 
+    def test_freed_bytes_exclude_links_to_files_outside_the_pack(self):
+        old = self._pack("old", UI_PACK, [1, 0, 0], age_days=9)
+        new = self._pack("new", UI_PACK, [2, 0, 0], age_days=1)
+        (old / "textures" / "link.png").symlink_to(new / "textures" / "0.png")
+        (old / "textures" / "more").symlink_to(new)
+        os.utime(old / "textures", (self.now - 9 * DAY,) * 2)
+        expected = (old / "manifest.json").stat().st_size + 3 * 100
+        self.assertEqual(packcache.prune(self.prefix, now=self.now), (1, expected))
+        self.assertTrue((new / "textures" / "0.png").is_file())
+
     def test_versions_compare_as_numbers(self):
         nine = self._pack("a", UI_PACK, [3, 9, 0], age_days=30)
         ten = self._pack("b", UI_PACK, [3, 10, 0], age_days=30)
