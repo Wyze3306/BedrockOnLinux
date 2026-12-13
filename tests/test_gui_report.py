@@ -230,6 +230,24 @@ class RelayRouteTests(DialogCase):
         self.assertEqual(dialog.send_btn.text(),
                          "Envoyer avec mon navigateur")
 
+    def test_the_buttons_fit_the_window_in_every_language(self):
+        """In Greek the row of buttons needed 760 px of the window's 740:
+        "Use my browser" was cut at both ends, and the others squeezed."""
+        from bol import i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        too_wide = {}
+        for code, _name in i18n.LANGUAGES:
+            i18n.set_language(code)
+            dialog = self.dialog()
+            width = dialog.width()
+            dialog.title_edit.setText("x")
+            dialog.show()
+            QCoreApplication.processEvents()
+            needed = dialog.minimumSizeHint().width()
+            if needed > width:
+                too_wide[code] = (needed, dialog.browser_btn.text())
+        self.assertEqual(too_wide, {})
+
     def test_send_files_the_report_and_shows_the_link(self):
         dialog = self.ready()
         dialog.title_edit.setText("FPS drops when breaking blocks")
