@@ -1051,10 +1051,47 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         self._open_state = False
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
+        # The keyboard reaches it too: Tab stops on it and Space or Enter
+        # opens what a click opens. Without it, choosing a version, a
+        # profile or an account was out of reach without a mouse. Never on
+        # a click, so the mouse brings up no outline.
+        self.setFocusPolicy(Qt.TabFocus)
+        # Whether the player came here with the keyboard: only then does it
+        # show the outline and take Space and Enter. The window hands the
+        # first box the focus as it opens, and Enter there is PLAY.
+        self._keyboard_focus = False
         self._init_hover_anim(150)
+
+    _KEYBOARD_REASONS = (Qt.TabFocusReason, Qt.BacktabFocusReason,
+                         Qt.ShortcutFocusReason)
+    # The menu it opened, or another window, has the focus for a while.
+    _PASSING_REASONS = (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason)
 
     def set_theme(self, theme):
         self._theme = theme
+        self.update()
+
+    def keyPressEvent(self, event):
+        if self._keyboard_focus and self.isEnabled() and event.key() in (
+                Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() in self._KEYBOARD_REASONS:
+            self._keyboard_focus = True
+        elif event.reason() not in self._PASSING_REASONS:
+            self._keyboard_focus = False
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        if event.reason() not in self._PASSING_REASONS:
+            self._keyboard_focus = False
         self.update()
 
     def set_open_state(self, is_open: bool):
@@ -1103,6 +1140,18 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         else:
             _paint_ore_button(p, self.rect(), t,
                               hover_t=self._hover_t, pressed=self._pressed)
+        if self.hasFocus() and self._keyboard_focus:
+            # Where the keyboard is, inside the edge.
+            p.setPen(QPen(QColor(t.fg), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(self.rect().adjusted(1, 1, -2, -2))
+
+
+def _latin(text):
+    """``text``, a Latin caption, kept left to right in a right-to-left
+    window: its punctuation stays at its end. Drawn as it was in Arabic, the
+    rail said ":MINECRAFT" and the splash "!Open source vibes"."""
+    return f"\u200e{text}\u200e" if text else text
 
 
 _EDITION_BAR_COLORS = {
@@ -1212,7 +1261,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, "MINECRAFT:")
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin("MINECRAFT:"))
 
         f_bot = ui_font(self.font(), 13, bold=True)
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)
@@ -1220,7 +1269,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setPen(_lerp_color(QColor("#e8e6e3" if t.dark else t.fg),
                              QColor(t.fg), 1.0 if checked else self._hover_t))
         p.drawText(QRect(tx, 29, self.width() - tx - 8, 18),
-                   Qt.AlignLeft | Qt.AlignVCenter, self._edition_title)
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._edition_title))
 
 
 class McRailActionButton(_HoverAnimMixin, QPushButton):
@@ -2267,12 +2316,14 @@ class MinecraftStage(QFrame):
                 )
                 p.setFont(sf)
                 fm = p.fontMetrics()
-                tw = fm.horizontalAdvance(self._splash_text)
+                splash = (_latin(self._splash_text)
+                          if self._splash_text.isascii() else self._splash_text)
+                tw = fm.horizontalAdvance(splash)
                 tx = -tw // 2
                 p.setPen(QColor("#3f3f00"))
-                p.drawText(QPoint(tx + 2, 2), self._splash_text)
+                p.drawText(QPoint(tx + 2, 2), splash)
                 p.setPen(QColor("#ffff55"))
-                p.drawText(QPoint(tx, 0), self._splash_text)
+                p.drawText(QPoint(tx, 0), splash)
                 # Conservative bounding rect around the rotated pulsing splash
                 half_w = int(tw * 0.62) + 28
                 half_h = int(tw * 0.20) + 34

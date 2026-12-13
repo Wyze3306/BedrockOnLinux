@@ -1,0 +1,172 @@
+"""The rows of the Installations page: what they say about each build and
+what they offer to do with it."""
+# SPDX-License-Identifier: MIT
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import QCoreApplication, Qt  # noqa: E402
+from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
+
+from bol import gui  # noqa: E402
+from tests.guiharness import headless_window, qt_app  # noqa: E402
+
+pytestmark = pytest.mark.gui
+
+
+def _build(version, **facts):
+    build = {"edition": "release", "name": "Minecraft for Windows",
+             "version": version, "size": 3 << 30, "managed": True,
+             "legacy": False, "playable": True, "in_use": False,
+             "path": Path("/games/release") / version}
+    build.update(facts)
+    return build
+
+
+def _rows(page):
+    layout = page.rows_layout
+    return [layout.itemAt(i).widget() for i in range(layout.count())]
+
+
+def _row_facts(row):
+    """The row's line under its title, and the texts of its buttons."""
+    labels = [label.text() for label in row.findChildren(QLabel)]
+    buttons = {button.text() for button in row.findChildren(QPushButton)}
+    return labels, buttons
+
+
+class BuildRowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_the_players_own_folder_is_not_offered_for_removal(self):
+        """Remove was there, its confirmation said it would delete the
+        folder, and then the launcher refused to."""
+        own = _build("1.26.30.2", managed=False,
+                     path=Path("/home/player/Bedrock/1.26.30.2"))
+        with headless_window() as window:
+            page = window.installations_page
+            page.set_builds([_build("1.26.60.5"), own], "")
+            (_, downloaded), (labels, mine) = map(_row_facts, _rows(page))
+        self.assertIn(gui.tr("Remove"), downloaded)
+        self.assertNotIn(gui.tr("Remove"), mine)
+        self.assertIn(gui.tr("Folder"), mine)
+        self.assertTrue(any(
+            "your own folder: the launcher does not remove it" in text
+            for text in labels), labels)
+
+    def test_a_row_says_what_the_old_versions_tab_said(self):
+        """In use, incomplete, or from before the move to the Store: the
+        notes the page lost when it replaced the old Versions tab."""
+        builds = [_build("1.26.60.5", in_use=True),
+                  _build("1.26.50.1", playable=False),
+                  _build("1.21.51.2", edition=None, legacy=True,
+                         path=Path("/games/1.21.51.2"))]
+        with headless_window() as window:
+            page = window.installations_page
+            page.set_builds(builds, "")
+            lines = [" | ".join(_row_facts(row)[0]) for row in _rows(page)]
+        in_use, incomplete, legacy = lines
+        self.assertIn("in use", in_use)
+        self.assertNotIn("incomplete", in_use)
+        self.assertIn("incomplete: PLAY downloads it again", incomplete)
+        self.assertIn("installed before the move to the Microsoft Store",
+                      legacy)
+        self.assertNotIn("your own folder", legacy)
+        # The facts come before the path, which gives way first.
+        self.assertLess(legacy.index("installed before"),
+                        legacy.index("/games/1.21.51.2"))
+
+
+class ForgetAddedBuildTests(unittest.TestCase):
+    """New installation: a build the player added by its link."""
+
+    LINK = ("http://assets1.xboxlive.com/8/19ef2a46-d048-420e-93f1-"
+            "1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/"
+            "1.26.6601.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/"
+            "Microsoft.MinecraftUWP_1.26.6601.0_x64__8wekyb3d8bbwe.msixvc")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_a_build_added_by_its_link_can_be_taken_off_the_list(self):
+        """Only `versions --forget` could take it off: the window offered
+        no way back from "Add a version"."""
+        from bol import extrabuilds, gui_installations, xodus  # noqa: PLC0415
+        release = xodus.edition("release")
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(extrabuilds, "FILE",
+                                  Path(td) / "extra-builds.json"), \
+                headless_window() as window, \
+                mock.patch.object(window, "refresh_versions") as refresh:
+            extrabuilds.FILE.write_text(json.dumps({"builds": {"release": {
+                "1.26.66.1": {"urls": [self.LINK], "source": "added",
+                              "added": 1}}}}))
+            window.ui_state["labels"] = ["26.66", "26.60"]
+            window.ui_state["versions"] = [
+                {"tag": "1.26.66.1", "beta": False, "edition": release,
+                 "source": "added"},
+                {"tag": "1.26.60.5", "beta": False, "edition": release}]
+            dialog = gui_installations.NewInstallationDialog(window)
+            dialog._set_edition("all")
+
+            def rows():
+                return {dialog.list.item(i).data(Qt.UserRole + 10)[1]["tag"]:
+                        dialog.list.item(i)
+                        for i in range(dialog.list.count())}
+
+            dialog.list.setCurrentItem(rows()["1.26.60.5"])
+            offered_for_listed = dialog.forget_btn.isVisibleTo(dialog)
+            dialog.list.setCurrentItem(rows()["1.26.66.1"])
+            offered_for_added = dialog.forget_btn.isVisibleTo(dialog)
+            dialog.forget_btn.click()
+            left, note = sorted(rows()), dialog.note_lbl.text()
+            kept = extrabuilds.load()["builds"].get("release", {})
+            dialog.reject()
+        self.assertFalse(offered_for_listed)
+        self.assertTrue(offered_for_added)
+        self.assertEqual(left, ["1.26.60.5"])
+        self.assertEqual(kept, {})
+        self.assertEqual(note, "1.26.66.1 was taken off the list. If it is "
+                               "installed, it stays installed.")
+        # The list beside PLAY is read again, from the index already read.
+        self.assertEqual(refresh.call_args.kwargs.get("ignore_cache", False),
+                         False)
+
+
+class NewInstallationWidthTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_the_row_of_filters_fits_in_every_language(self):
+        """The dialog opened at 540 px whatever its row of filters needed:
+        "↻ Refresh index" was cut at both ends in most languages
+        ("Actualiser l'inde" in French)."""
+        from bol import gui_installations, i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        cut = {}
+        with headless_window() as window:
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                dialog = gui_installations.NewInstallationDialog(window)
+                dialog.show()
+                QCoreApplication.processEvents()
+                button = dialog.refresh_btn
+                if button.width() < button.sizeHint().width():
+                    cut[code] = (button.width(), button.sizeHint().width())
+                dialog.reject()
+        self.assertEqual(cut, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

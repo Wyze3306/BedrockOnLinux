@@ -527,8 +527,8 @@ class StartProfileGameTests(unittest.TestCase):
             build.mkdir(parents=True)
             (home / "settings.json").write_text(
                 json.dumps({"game_dir": str(build)}))
-            self.assertEqual(profiles.profile_build(home),
-                             "Release 1.26.60.5")
+            # As the version list beside PLAY names it.
+            self.assertEqual(profiles.profile_build(home), "26.60")
 
 
 class InstancesCliTests(unittest.TestCase):

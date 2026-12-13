@@ -12,7 +12,7 @@ from . import uwp, wustore, xodus
 from .config import CACHE, CONTENT, GAMES
 from .log import BolError, die, info, ok, warn
 from .neterrors import unreachable
-from .util import load_settings, save_settings
+from .util import format_display_version, load_settings, save_settings
 
 _INSTALL_METADATA = ".bedrock-on-linux-install.json"
 
@@ -889,6 +889,49 @@ def build_version(game_dir):
         if match:
             return match.group(1)
     return None
+
+
+def version_label(edition_entry, tag, beta=False, build=None):
+    """What the version list beside PLAY shows for one build.
+
+    A Bedrock build by its shortened number, tagged when it is not a
+    release. Another title has one entry, the build the Store serves: its
+    name, and that build's number once it is installed.
+    """
+    entry = edition_entry if isinstance(edition_entry, dict) else {}
+    if entry.get("catalogue") == "store":
+        name = entry.get("short") or entry.get("name") or "Minecraft"
+        return f"{name}  ·  {build or 'latest'}"
+    # Education follows Bedrock's build numbers, and the label is how a pick
+    # is found again: never the same for two editions.
+    label = format_display_version(tag, beta)
+    if beta:
+        label += "  ·  BETA"
+    elif entry.get("id") == "education":
+        label += "  ·  EDU"
+    elif entry.get("id") == "uwp":
+        label += "  ·  UWP"
+    return label
+
+
+def build_label(folder):
+    """How the version list beside PLAY names the build in ``folder``.
+
+    The folder of a games/<edition>/<build>/ layout, this launcher's or
+    another profile's, or any other copy of the game.
+    """
+    folder = Path(folder)
+    entry = edition_for_dir(folder) or xodus.edition(folder.parent.name)
+    root = xodus.game_root(folder, edition_exe(entry))
+    if entry is not None and entry.get("catalogue") == "store":
+        return version_label(entry, "", build=root and build_version(root))
+    tag = folder.name
+    if entry is None or folder.parent.name != entry["id"]:
+        # Named by the player, or from before the move to the Store: the
+        # version is the game's own.
+        tag = (root and mc_version_str(root)) or tag
+    return version_label(entry, tag,
+                         beta=bool(entry) and entry["id"] == "preview")
 
 
 def mc_version_str(game_dir: Path):

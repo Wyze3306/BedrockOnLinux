@@ -139,6 +139,7 @@ from .games import (
     list_editions,
     list_versions,
     remove_build,
+    version_label,
 )
 from .gamesetup import setup_or_join
 from .gui_installations import InstallationsPage
@@ -1831,11 +1832,23 @@ class NetworkChoiceDialog(QDialog):
             }}
         """)
 
+        # Everything above the buttons scrolls, so that Continue stays on
+        # screen: with the list open the dialog was 832 px tall, 912 in
+        # Greek or Indonesian, on screens of 800 (Steam Deck) or 768.
+        self.body_scroll = OreScrollArea()
+        body = QWidget()
+        content = QVBoxLayout(body)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(outer.spacing())
+        self.body_scroll.setWidget(body)
+        # It alone takes what height the dialog has; see _fit().
+        outer.addWidget(self.body_scroll, 1)
+
         title = QLabel(tr("How should {app} go online?", app=PRETTY))
         title.setObjectName("Title")
         title.setStyleSheet("font-size: 19px;")
         title.setWordWrap(True)
-        outer.addWidget(title)
+        content.addWidget(title)
 
         fetched = (tr("So far only the Qt interface was downloaded (from "
                       "files.pythonhosted.org).")
@@ -1850,8 +1863,8 @@ class NetworkChoiceDialog(QDialog):
         intro.setObjectName("Sub")
         intro.setWordWrap(True)
         intro.setTextFormat(Qt.PlainText)
-        outer.addWidget(intro)
-        outer.addSpacing(4)
+        content.addWidget(intro)
+        content.addSpacing(4)
 
         self.cards = {}
         # Wrapped labels in a fixed-width dialog get no height-for-width
@@ -1865,14 +1878,14 @@ class NetworkChoiceDialog(QDialog):
             card.help.setMinimumHeight(card.help.heightForWidth(help_width))
             card.picked.connect(lambda k=key: self._pick(k))
             self.cards[key] = card
-            outer.addWidget(card)
+            content.addWidget(card)
         self._pick("auto")
 
         privacy = QLabel(tr(netpolicy.NO_TELEMETRY))
         privacy.setObjectName("Privacy")
         privacy.setWordWrap(True)
-        outer.addSpacing(2)
-        outer.addWidget(privacy)
+        content.addSpacing(2)
+        content.addWidget(privacy)
 
         self.disclosure = QLabel(netpolicy.disclosure_html())
         self.disclosure.setObjectName("Sub")
@@ -1885,7 +1898,7 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure_box.setWidget(self.disclosure)
         self.disclosure_box.setFixedHeight(200)
         self.disclosure_box.hide()
-        outer.addWidget(self.disclosure_box)
+        content.addWidget(self.disclosure_box)
 
         outer.addSpacing(6)
         foot = QHBoxLayout()
@@ -1909,16 +1922,54 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure_box.setVisible(showing)
         self.details_btn.setText(tr("Hide the list") if showing
                                  else tr("What is contacted…"))
-        self._fit()
+        self._fit(self.frameGeometry().center().y())
+        if showing:
+            # Once the list has its place, and the scroll area its range.
+            QTimer.singleShot(0, self._show_disclosure)
 
-    def _fit(self):
-        layout = self.layout()
-        layout.activate()
-        self.setFixedHeight(layout.totalHeightForWidth(self.width()))
+    def _show_disclosure(self):
+        if _alive(self) and self.disclosure_box.isVisible():
+            self.body_scroll.ensureWidgetVisible(self.disclosure_box, 0, 0)
+
+    def _room(self):
+        """The height the screen has for the dialog, with a little air."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return 16777215
+        return max(240, screen.availableGeometry().height() - 24)
+
+    def _fit(self, middle=None):
+        """As tall as what it says, and no taller than the screen."""
+        scroll = self.body_scroll
+        self.layout().activate()
+        # What the title bar, the margins and the buttons take: the scroll
+        # area has all the rest.
+        chrome = self.height() - scroll.height()
+        # The wrapped lines get their height for the width they have; the
+        # scroll area has none of its own to give.
+        wanted = scroll.widget().layout().totalHeightForWidth(scroll.width())
+        self.setFixedHeight(chrome + min(wanted,
+                                         max(120, self._room() - chrome)))
+        self._keep_on_screen(middle)
+
+    def _keep_on_screen(self, middle=None):
+        """Centred on ``middle`` if given, and inside the screen: grown
+        downwards, the bottom with Continue could leave it."""
+        screen = self.screen()
+        if screen is None or not self.isVisible():
+            return
+        avail = screen.availableGeometry()
+        frame = self.frameGeometry()
+        top = frame.top() if middle is None else middle - frame.height() // 2
+        top = max(avail.top(), min(top, avail.bottom() + 1 - frame.height()))
+        if top != frame.top():
+            self.move(frame.left(), top)
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._fit()
+        parent = self.parentWidget()
+        self._fit(parent.frameGeometry().center().y()
+                  if parent is not None and parent.isVisible() else None)
 
     def _confirm(self):
         mode = self.mode
@@ -3549,26 +3600,11 @@ def _version_edition_id(v):
 
 
 def _version_label(v):
-    """What the picker shows for one entry.
-
-    A Bedrock build by its shortened number. Another title has one entry,
-    the build the Store serves: its name, and that build's number once it
-    is installed.
-    """
+    """What the picker shows for one entry (see games.version_label)."""
     edition = v.get("edition")
-    if isinstance(edition, dict) and edition.get("catalogue") == "store":
-        name = edition.get("short") or edition.get("name") or "Minecraft"
-        return f"{name}  ·  {v.get('build') or 'latest'}"
-    # Education follows Bedrock's build numbers, and the label is how a pick
-    # is found again: never the same for two editions.
-    label = format_display_version(v["tag"], v["beta"])
-    if v["beta"]:
-        label += "  ·  BETA"
-    elif _version_edition_id(v) == "education":
-        label += "  ·  EDU"
-    elif _version_edition_id(v) == "uwp":
-        label += "  ·  UWP"
-    return label
+    if not isinstance(edition, dict):
+        edition = {"id": _version_edition_id(v)}
+    return version_label(edition, v["tag"], v["beta"], v.get("build"))
 
 
 def _play_bar_choices(edition_labels, installed):
@@ -8121,80 +8157,6 @@ class MainWindow(QMainWindow):
         else:
             self._link_store_account()
 
-    # ------------------------------------------------------- installed builds
-    # What a build folder is, in one place, because it is the sentence the
-    # whole tab exists to say: the download and nothing else. Worlds, options,
-    # screenshots, skins and packs live in the profile's Wine prefix, beside
-    # the account that made them, and no removal here touches them.
-    _BUILDS_EXPLAINER = (
-        "Every build is downloaded into a folder of its own, so going back to "
-        "one you already have is instant — and so three builds tried out are "
-        "three copies of a game that size. Remove the ones you are finished "
-        "with here.\n\n"
-        "Your worlds, settings, screenshots, skins and packs are not kept in "
-        "these folders. They belong to the profile, and every version of "
-        "Minecraft opens the same ones (Preview keeps a set of its own), so "
-        "removing a build never removes anything you made — and playing that "
-        "version again simply downloads it back."
-    )
-
-    _BACKUPS_EXPLAINER = (
-        "Before a different version opens your worlds, the launcher keeps a "
-        "copy of everything you made in that edition: worlds, settings, the "
-        "Servers tab, skins and packs. A world a newer version has opened is "
-        "upgraded for good, and the copy made before it is the way back. The "
-        "last five are kept."
-    )
-
-    def _build_versions_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-
-        builds = card_section(v, "Downloaded Minecraft versions",
-                              self._BUILDS_EXPLAINER)
-        self.builds_summary = QLabel("Reading what is installed…")
-        self.builds_summary.setObjectName("Muted")
-        self.builds_summary.setWordWrap(True)
-        builds.addWidget(self.builds_summary)
-
-        self.builds_list = QVBoxLayout()
-        self.builds_list.setSpacing(6)
-        builds.addLayout(self.builds_list)
-
-        actions = QHBoxLayout()
-        actions.addStretch(1)
-        actions.addWidget(btn("Refresh", self.refresh_builds, kind="ghost",
-                              w=84, h=30,
-                              tip="Read the installed builds and their sizes "
-                                  "again."))
-        builds.addLayout(actions)
-
-        backups = card_section(v, "Backups of your worlds",
-                               self._BACKUPS_EXPLAINER)
-        self.backups_summary = QLabel("Reading the backups…")
-        self.backups_summary.setObjectName("Muted")
-        self.backups_summary.setWordWrap(True)
-        backups.addWidget(self.backups_summary)
-
-        self.backups_list = QVBoxLayout()
-        self.backups_list.setSpacing(6)
-        backups.addLayout(self.backups_list)
-
-        backup_actions = QHBoxLayout()
-        backup_actions.addWidget(btn(
-            "Copy my worlds to Preview", self._copy_to_preview, kind="ghost",
-            h=30, tip="Give Minecraft Preview a copy of Minecraft's worlds, "
-                      "settings and servers. What Preview has now is backed "
-                      "up first."))
-        backup_actions.addStretch(1)
-        backup_actions.addWidget(btn(
-            "Open folder", self._open_backups, kind="ghost", w=110, h=30,
-            tip=str(saves.BACKUPS)))
-        backups.addLayout(backup_actions)
-
-        v.addStretch(1)
-        return w
-
     # ------------------------------------------------------- world backups
     def _show_backups(self, backups):
         if not _alive(getattr(self, "installations_page", None)):
@@ -8389,53 +8351,6 @@ class MainWindow(QMainWindow):
         # write the new figure into yet.
         if _alive(getattr(self, "free_space_label", None)):
             self._refresh_free_space()
-
-    def _build_notes(self, build):
-        """The short, true things to say about one build under its name."""
-        notes = [self._fmt_size(build["size"] or 0)]
-        if build["in_use"]:
-            notes.append("in use")
-        if not build["playable"]:
-            # A Store build that lost the package its executable is decrypted
-            # from: it looks installed and cannot start (#216).
-            notes.append("incomplete — PLAY downloads it again")
-        if build["legacy"]:
-            notes.append("installed before the move to the Microsoft Store")
-        elif not build["managed"]:
-            notes.append("your own folder — the launcher will not remove it")
-        return "  ·  ".join(notes)
-
-    def _build_row(self, build):
-        row = QFrame()
-        row.setObjectName("CardFlat")
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(8)
-
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        title = QLabel(f"{build['name']}  {build['version']}")
-        title.setStyleSheet("font-weight:600;")
-        text.addWidget(title)
-        notes = QLabel(self._build_notes(build))
-        notes.setObjectName("Muted")
-        notes.setStyleSheet("font-size:11px;")
-        notes.setWordWrap(True)
-        text.addWidget(notes)
-        layout.addLayout(text, 1)
-
-        layout.addWidget(btn("Open", lambda: self._open_build(build),
-                             kind="ghost-small", w=64, h=28,
-                             tip=str(build["path"])))
-        if build["managed"]:
-            layout.addWidget(btn("Remove", lambda: self._remove_build(build),
-                                 kind="danger-small", w=76, h=28,
-                                 tip="Delete this download. Worlds and "
-                                     "settings are kept."))
-        return row
-
-    def _open_build(self, build):
-        self.open_target(build["path"])
 
     def _remove_build(self, build):
         if self.ui_state.get("launch_active") or _mc_running():

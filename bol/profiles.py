@@ -786,8 +786,9 @@ def profile_account(profile_path=None, base_data=None):
 
 
 def profile_build(profile_path=None, base_data=None):
-    """The build a profile would start next, as "<edition> <version>"; or
-    None when it has none selected."""
+    """The build a profile would start next, named as the version list
+    beside PLAY names it ("26.60", "26.70.20  ·  BETA", "Dungeons  ·
+    1.17.0.0"); or None when it has none selected."""
     home = profile_home(profile_path, base_data)
     try:
         settings = json.loads(
@@ -800,4 +801,7 @@ def profile_build(profile_path=None, base_data=None):
     folder = Path(str(game_dir))
     if not folder.is_dir():
         return None
-    return f"{folder.parent.name.capitalize()} {folder.name}"
+    # It said "Release 1.26.60.5", "Uwp 1.21.51" or "Dungeons current": the
+    # folder names, not the game's.
+    from .games import build_label  # noqa: PLC0415
+    return build_label(folder)

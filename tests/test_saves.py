@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import contextlib
+import errno
 import json
 import os
 import shutil
@@ -241,6 +242,105 @@ def test_a_folder_that_is_not_a_backup_is_refused(env, tmp_path):
     (stray / "Users").mkdir(parents=True)
     with pytest.raises(BolError, match="not a backup"):
         saves.restore_backup(stray, prefix=pfx)
+
+
+def test_a_restore_without_room_for_its_copy_changes_nothing(
+        env, monkeypatch):
+    """The copy that goes in sits beside the data it replaces until the
+    swap: on a nearly full drive it was started anyway, and failed half-way
+    once it had filled what room was left."""
+    pfx, _settings, _tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    backup = saves.back_up("release", "version-change", prefix=pfx)
+    (base / "minecraftWorlds" / "Nouveau").mkdir()
+    real = shutil.disk_usage
+    copies = []
+    monkeypatch.setattr(
+        saves.shutil, "disk_usage",
+        # Room for the backup made first, and none beside the game's data.
+        lambda path: (_Usage(10, 10, 1024) if str(path).startswith(str(pfx))
+                      else real(path)))
+    real_copy = shutil.copytree
+    # copytree calls itself for every folder inside.
+    monkeypatch.setattr(saves.shutil, "copytree",
+                        lambda src, dst, *args, **kwargs: (
+                            copies.append(dst),
+                            real_copy(src, dst, *args, **kwargs))[1])
+
+    with pytest.raises(BolError, match="Not enough free space to put these "
+                                       "worlds and settings in place"):
+        saves.restore_backup(backup, prefix=pfx)
+
+    assert (base / "minecraftWorlds" / "Nouveau").is_dir()
+    target = saves.users_dir("release", pfx)
+    assert target.with_name(saves._INCOMING) not in copies
+    assert not target.with_name(saves._INCOMING).exists()
+
+
+def test_a_copy_that_fails_half_way_leaves_nothing_beside_the_data(
+        env, monkeypatch):
+    """What a failed copy had written stayed beside the Users folder until
+    the next restore or PLAY: on the full drive that made it fail, as much
+    again. A world folder the player had made read-only came back
+    read-only, and rmtree could not have emptied it."""
+    pfx, _settings, _tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    backup = saves.back_up("release", "version-change", prefix=pfx)
+    (base / "minecraftWorlds" / "Nouveau").mkdir()
+    kept_world = (backup / "Users" / ACCOUNT / "games" / "com.mojang"
+                  / "minecraftWorlds" / "Ancien")
+    os.chmod(kept_world, 0o555)
+    real_copy = shutil.copytree
+
+    def full_drive(src, dst, *args, **kwargs):
+        # copytree calls itself for every folder inside.
+        real_copy(src, dst, *args, **kwargs)
+        if os.path.basename(dst) == saves._INCOMING:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return dst
+
+    monkeypatch.setattr(saves.shutil, "copytree", full_drive)
+    try:
+        with pytest.raises(BolError, match="Could not restore the backup"):
+            saves.restore_backup(backup, prefix=pfx)
+    finally:
+        os.chmod(kept_world, 0o755)
+
+    assert (base / "minecraftWorlds" / "Nouveau").is_dir()
+    target = saves.users_dir("release", pfx)
+    assert sorted(p.name for p in target.parent.iterdir()) == ["Users"]
+
+
+def test_a_copy_left_with_read_only_folders_does_not_block_a_restore(
+        env, tmp_path):
+    """The copy a failed restore left, with a read-only folder in it: rmtree
+    could not empty it, and every restore after said "[Errno 17] File
+    exists" until the player found and deleted it themself. What a link
+    in it points to is never touched."""
+    pfx, _settings, _tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    backup = saves.back_up("release", "version-change", prefix=pfx)
+    (base / "minecraftWorlds" / "Nouveau").mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "keep").mkdir(parents=True)
+    os.chmod(elsewhere, 0o555)
+    leftover = saves.users_dir("release", pfx).with_name(saves._INCOMING)
+    (leftover / "monde" / "db").mkdir(parents=True)
+    (leftover / "monde" / "db" / "000001.ldb").write_bytes(b"x")
+    (leftover / "monde" / "link").symlink_to(elsewhere)
+    os.chmod(leftover / "monde", 0o555)
+    try:
+        saves.restore_backup(backup, prefix=pfx)
+        assert oct(os.lstat(elsewhere).st_mode & 0o777) == oct(0o555)
+        assert (elsewhere / "keep").is_dir()
+    finally:
+        os.chmod(elsewhere, 0o755)
+        if (leftover / "monde").is_dir():
+            os.chmod(leftover / "monde", 0o755)
+
+    assert (base / "minecraftWorlds" / "Ancien").is_dir()
+    assert not (base / "minecraftWorlds" / "Nouveau").exists()
+    assert not leftover.exists()
 
 
 def test_a_swap_cut_between_its_two_renames_keeps_the_real_data(env):

@@ -33,6 +33,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import time
 import urllib.error
@@ -58,6 +59,7 @@ from .config import (
     XODUS_REV,
     XODUS_WEBVIEW_REV,
 )
+from .i18n import tr
 
 # The relay that files reports as issues (docs/report-relay.md). Empty: the
 # browser is the only way out. A host named here is listed by bol.netpolicy
@@ -1119,7 +1121,7 @@ def send(report, url=None, timeout=30, opener=None):
     })
     try:
         with (opener or urllib.request.urlopen)(request, timeout=timeout) as r:
-            answer = json.loads(r.read(100_000).decode("utf-8"))
+            raw = r.read(100_000)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -1134,6 +1136,9 @@ def send(report, url=None, timeout=30, opener=None):
         raise ReportError(detail or f"The report relay answered {exc.code}."
                           ) from exc
     except (OSError, ValueError) as exc:
+        said = _not_the_relay(exc)
+        if said:
+            raise ReportError(said) from exc
         # Why, as a sentence of its own: offline, refused, too slow. The
         # player was shown "(<urlopen error [Errno -3] Temporary failure in
         # name resolution>)".
@@ -1143,6 +1148,13 @@ def send(report, url=None, timeout=30, opener=None):
                               f"{said}") from exc
         raise ReportError(f"The report relay could not be reached ({exc}).") \
             from exc
+    try:
+        answer = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        # A page that is not the relay's, a Wi-Fi sign-in page say: this
+        # said "The report relay could not be reached (Expecting value:
+        # line 1 column 1 (char 0))".
+        raise ReportError(_another_answered()) from exc
     issue = str(answer.get("url") or "") if isinstance(answer, dict) else ""
     # The link is shown and opened: only ever one into the project's issues.
     if not re.fullmatch(re.escape(ISSUES_URL) + r"/\d+", issue):
@@ -1153,6 +1165,29 @@ def send(report, url=None, timeout=30, opener=None):
     filed.duplicate = answer.get("duplicate") is True
     filed.number = int(issue.rsplit("/", 1)[1])
     return filed
+
+
+def _not_the_relay(exc):
+    """Why the relay's address answered as the relay never does, as a
+    sentence for the player; or None. A Wi-Fi network that wants its sign-in
+    page seen first answers there without TLS, or with a certificate of its
+    own: the window showed "[SSL: CERTIFICATE_VERIFY_FAILED] …"."""
+    for error in (exc, getattr(exc, "reason", None)):
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return tr("The report relay could not prove who it is: this "
+                      "network may ask you to sign in first, as hotel and "
+                      "school Wi-Fi do, a proxy may be in the way, or this "
+                      "computer's date or certificates may be wrong.")
+        if (isinstance(error, ssl.SSLError)
+                and getattr(error, "reason", None) == "WRONG_VERSION_NUMBER"):
+            return _another_answered()
+    return None
+
+
+def _another_answered():
+    return tr("The answer did not come from the report relay: this network "
+              "may ask you to sign in first, as hotel and school Wi-Fi do, "
+              "or a proxy is in the way.")
 
 
 def reports_dir():

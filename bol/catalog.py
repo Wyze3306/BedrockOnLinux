@@ -35,7 +35,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import tempfile
 import time
 import urllib.error
@@ -47,6 +46,7 @@ from pathlib import Path, PurePosixPath
 from . import ziparchive
 from .config import APP, CACHE, DATA, VERSION
 from .log import BolError
+from .util import open_folders_inside
 
 API = "https://api.mcpedl.com/api"
 SITE = "https://mcpedl.com"
@@ -698,30 +698,6 @@ def _inside_com_mojang(path: Path) -> bool:
             and parts[-2] in LIBRARY_KINDS)
 
 
-def _open_folders_inside(entry):
-    """Let rmtree empty every folder of a trash entry.
-
-    An item copied from a read-only folder kept that mode, folders inside it
-    included, and rmtree cannot delete what such a folder holds: the entry
-    stayed in the trash past its thirty days, for good. Folders only, inside
-    ``entry`` only, and never through a link: os.walk does not follow them,
-    and lstat tells a link from a folder, so what a link points to is never
-    changed. rmtree then deletes a link, never what it points to.
-    """
-    def open_folder(path):
-        try:
-            mode = os.lstat(path).st_mode
-            if stat.S_ISDIR(mode) and mode & 0o700 != 0o700:
-                os.chmod(path, stat.S_IMODE(mode) | 0o700)
-        except OSError:
-            pass
-
-    open_folder(entry)
-    for root, dirs, _files in os.walk(entry, followlinks=False):
-        for name in dirs:
-            open_folder(os.path.join(root, name))
-
-
 def _prune_trash(now=None):
     now = time.time() if now is None else now
     try:
@@ -731,8 +707,9 @@ def _prune_trash(now=None):
     for entry in entries:
         try:
             if now - entry.stat().st_mtime > _TRASH_DAYS * 86400:
-                if not entry.is_symlink():
-                    _open_folders_inside(entry)
+                # An item copied from a read-only folder kept that mode,
+                # and the entry stayed in the trash past its thirty days.
+                open_folders_inside(entry)
                 shutil.rmtree(entry, ignore_errors=True)
         except OSError:
             pass

@@ -4,7 +4,8 @@
 import unittest
 from unittest import mock
 
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRect
+from PySide6.QtGui import QColor, QScreen
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from bol import gui, netpolicy
@@ -130,6 +131,54 @@ class FirstRunTests(_Base):
         notice.details_btn.click()
         self.assertTrue(notice.disclosure_box.isVisibleTo(notice))
         self.assertIn("github.com", notice.disclosure.text())
+
+    def _notice_on(self, window, screen, lang="en"):
+        """The dialog shown on a screen of that size, with its list open."""
+        from bol import i18n  # noqa: PLC0415
+        i18n.set_language(lang)
+        self.addCleanup(i18n.set_language, "en")
+        patch = mock.patch.object(QScreen, "availableGeometry",
+                                  return_value=QRect(0, 0, *screen))
+        patch.start()
+        self.addCleanup(patch.stop)
+        notice = gui.NetworkChoiceDialog(window, window.theme)
+        self.addCleanup(notice.deleteLater)
+        notice.show()
+        self.app.processEvents()
+        closed = notice.height()
+        notice.details_btn.click()
+        self.app.processEvents()
+        return notice, closed
+
+    def test_the_dialog_fits_a_small_screen_with_its_list_open(self):
+        """832 px tall in English with the list open, 912 in Greek or
+        Indonesian: on a laptop of 768 or a Steam Deck of 800, Continue was
+        below the bottom of the screen."""
+        window = self.window()
+        for lang, screen in (("en", (1366, 768)), ("el", (1280, 800)),
+                             ("id", (1366, 768))):
+            with self.subTest(lang=lang, screen=screen):
+                notice, _closed = self._notice_on(window, screen, lang)
+                frame = notice.frameGeometry()
+                self.assertGreaterEqual(frame.top(), 0)
+                self.assertLess(frame.bottom(), screen[1])
+                foot = notice.continue_btn.mapTo(
+                    notice, notice.continue_btn.rect().bottomLeft())
+                self.assertLess(foot.y(), notice.height())
+                # What does not fit scrolls, the list in sight.
+                self.assertTrue(notice.body_scroll.verticalScrollBar()
+                                .maximum() > 0)
+                self.assertTrue(notice.disclosure_box.isVisibleTo(notice))
+                notice.reject()
+
+    def test_a_tall_screen_shows_it_all_without_scrolling(self):
+        window = self.window()
+        notice, closed = self._notice_on(window, (1920, 1080))
+        self.assertGreater(notice.height(), closed)
+        self.assertEqual(notice.body_scroll.verticalScrollBar().maximum(), 0)
+        notice.details_btn.click()
+        self.app.processEvents()
+        self.assertEqual(notice.height(), closed)
 
     def test_an_answer_is_saved_and_only_then_does_the_window_go_online(self):
         window = self.window(network_updates=None)
