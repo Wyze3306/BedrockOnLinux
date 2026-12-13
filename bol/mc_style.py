@@ -1051,10 +1051,32 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         self._open_state = False
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
+        # The keyboard reaches it too: Tab stops on it and Space or Enter
+        # opens what a click opens. Without it, choosing a version, a
+        # profile or an account was out of reach without a mouse. Never on
+        # a click, so the mouse brings up no outline.
+        self.setFocusPolicy(Qt.TabFocus)
         self._init_hover_anim(150)
 
     def set_theme(self, theme):
         self._theme = theme
+        self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) \
+                and self.isEnabled():
+            if not event.isAutoRepeat():
+                self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
         self.update()
 
     def set_open_state(self, is_open: bool):
@@ -1103,6 +1125,11 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         else:
             _paint_ore_button(p, self.rect(), t,
                               hover_t=self._hover_t, pressed=self._pressed)
+        if self.hasFocus():
+            # Where the keyboard is, inside the edge.
+            p.setPen(QPen(QColor(t.fg), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(self.rect().adjusted(1, 1, -2, -2))
 
 
 _EDITION_BAR_COLORS = {
