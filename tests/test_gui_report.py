@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
+from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from bol import gui, gui_report, report  # noqa: E402
@@ -183,6 +184,23 @@ class BrowserRouteTests(DialogCase):
                       dialog.done_text.text())
         self.assertEqual(QApplication.clipboard().text(), self.browsed[0])
         self.assertFalse(dialog.done_folder.isHidden())
+
+    def test_show_the_file_names_the_folder_when_nothing_opens_one(self):
+        dialog = self.ready()
+        dialog.title_edit.setText("FPS drops when breaking blocks")
+        dialog.send_btn.click()
+        self.assertTrue(dialog.done_said.isHidden())
+        # No xdg-open on PATH and Qt with nothing to hand the folder to:
+        # the click used to raise FileNotFoundError and say nothing.
+        with tempfile.TemporaryDirectory() as empty, \
+                mock.patch.dict("os.environ", {"PATH": empty}), \
+                mock.patch.object(QDesktopServices, "openUrl",
+                                  return_value=False):
+            dialog.done_folder.click()
+        self.assertFalse(dialog.done_said.isHidden())
+        self.assertIn(str(dialog.saved_path.parent), dialog.done_said.text())
+        self.assertIn("Nothing on this computer opens folders",
+                      dialog.done_said.text())
 
 
 class RelayRouteTests(DialogCase):

@@ -16,7 +16,6 @@ fit beside its text puts them under it.
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
@@ -788,9 +787,4 @@ class ProfilesPage(QFrame):
         self.refresh()
 
     def open_folder(self, home):
-        try:
-            subprocess.Popen(["xdg-open", str(home)],
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            self.window_.error_box("Open folder", str(exc))
+        self.window_.open_target(home)

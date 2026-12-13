@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Microsoft-login annulleret.",
   "Connecting to {host}…": "Forbinder til {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Downloader login-hjælperen (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Downloader…  {pct}%"
+  "Downloading…  {pct}%": "Downloader…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Intet på denne computer åbner links. Installer xdg-utils, eller kopiér dette link ind i en browser: {link}",
+  "This folder does not exist: {path}": "Denne mappe findes ikke: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Intet på denne computer åbner mapper. Installer xdg-utils, eller åbn denne mappe selv: {path}"
 }

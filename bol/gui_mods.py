@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import datetime
 import re
-import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
@@ -1642,8 +1641,7 @@ class ModsPage(QFrame):
         self._details = None
 
     def open_path(self, path):
-        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        self.win.open_target(path)
 
     def open_url(self, url):
         from .gui import _web_link  # noqa: PLC0415 - avoids a cycle

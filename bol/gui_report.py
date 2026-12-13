@@ -13,7 +13,6 @@ running, so none outlives the window.
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -35,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import opener
 from . import report as problem
 from .gui import Worker, _alive, _park_worker, btn
 from .i18n import tr
@@ -235,6 +235,14 @@ class ReportDialog(QDialog):
         self.done_text.setTextInteractionFlags(Qt.TextBrowserInteraction)
         self.done_text.linkActivated.connect(problem.open_url)
         v.addWidget(self.done_text)
+        # Where "Show the file" says that nothing could open the folder: the
+        # form's status line is on the other page.
+        self.done_said = QLabel("")
+        self.done_said.setWordWrap(True)
+        self.done_said.setTextFormat(Qt.PlainText)
+        self.done_said.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.done_said.setVisible(False)
+        v.addWidget(self.done_said)
         row = QHBoxLayout()
         self.done_open = btn("Open the issue", lambda: problem.open_url(
             self.result_url), kind="primary")
@@ -477,12 +485,13 @@ class ReportDialog(QDialog):
     def _show_file(self):
         if self.saved_path is None:
             return
-        try:
-            subprocess.Popen(["xdg-open", str(self.saved_path.parent)],
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        except OSError:
-            pass
+        opener.open_target(self.saved_path.parent, say=self._say_done)
+
+    def _say_done(self, text):
+        color = self.theme.gold if self.theme is not None else ""
+        self.done_said.setStyleSheet(f"color:{color};" if color else "")
+        self.done_said.setText(text)
+        self.done_said.setVisible(bool(text))
 
 
 def open_report_dialog(window, title="", comment=""):
