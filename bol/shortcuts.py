@@ -577,10 +577,32 @@ def _trust(path):
         pass
 
 
+# The longest file name every home folder takes: eCryptfs, which encrypts
+# the names of a home folder, keeps 143 bytes of the usual 255.
+_FILE_NAME_BYTES = 143
+
+
+def _fit(stem, room):
+    """``stem`` cut to at most ``room`` bytes, ending in "…" when it was."""
+    if len(stem.encode("utf-8")) <= room:
+        return stem
+    room -= len("…".encode("utf-8"))
+    while stem and len(stem.encode("utf-8")) > room:
+        stem = stem[:-1]
+    # Nothing left hanging from a cut emoji or word.
+    return stem.rstrip(" .\u200d\ufe0f") + "…"
+
+
 def _desktop_name(name, desktop, shortcut_id):
     """A desktop file named after the shortcut, which is what a desktop
-    whose launchers are not trusted yet shows."""
+    whose launchers are not trusted yet shows.
+
+    Eighty letters of a name are more bytes than a file name takes in
+    Arabic or emoji: the shortcut was not made, on "[Errno 36] File name
+    too long". The name is cut to fit, " (99).desktop" included.
+    """
     stem = re.sub(r"[/\\\0]", "-", name).strip(" .") or "Minecraft"
+    stem = _fit(stem, _FILE_NAME_BYTES - len(" (99).desktop"))
     for count in range(1, 100):
         candidate = desktop / (stem + (f" ({count})" if count > 1 else "")
                                + ".desktop")
