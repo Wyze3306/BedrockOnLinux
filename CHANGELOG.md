@@ -64,6 +64,29 @@
 
 ### Fixed
 
+- **Play on a row of the Installations page starts that row's build.**
+  An Education, UWP, Dungeons or Legends row was looked up as a Bedrock
+  build, found nothing, and PLAY started whatever was picked beside it,
+  another game. A build the list beside PLAY does not hold yet starts
+  nothing, and says so.
+- **Importing a folder that holds no pack or world is refused before
+  anything is copied.** Dropping the Downloads folder copied all of it
+  into the game's folder, then said it held nothing to import.
+- **The trash empties read-only items after their thirty days.** An item
+  copied from a read-only folder stayed in the launcher's trash for good.
+- **The first-run question about going online, PLAY's "Preparing…" and
+  the report's Send button are in the player's language.** The Send
+  button was translated, then set back to English at its first update.
+- **Add version says why it added nothing.** Offline, or with an expired
+  link, the reason was written and at once replaced by the links' own
+  green verdict. It now stays, in red, in plain words.
+- **More connection failures are said in plain words**, naming the host:
+  sending a report, installing or removing a mod, and the community
+  server list in the log at each PLAY.
+- **`versions --mc` with a name that is no edition is refused**, as
+  `setup --mc` does, and `--remove` now accepts the edition in any case.
+- **A long world or pack name in the Library ends with "…"** rather than
+  being cut at the row's edge.
 - **`import ""` no longer copies the current folder into the game.** An
   empty name, such as an empty variable in a script, named the current
   folder: all of it was copied into the game's folder, from the home
