@@ -2239,6 +2239,9 @@ def _reset_compat_keeping_game_data():
     _discard_repair_leftovers()
     try:
         keep = _game_data_folders(PFX)
+        # Repair is for Wine's part: the engine that made the setup is still
+        # the one Automatic keeps (#442).
+        maker = prefix_made_by(PFX)
         old = Path(tempfile.mkdtemp(prefix=_REPAIR_LEFTOVER,
                                     dir=COMPAT.parent))
     except (OSError, RuntimeError) as exc:
@@ -2271,6 +2274,13 @@ def _reset_compat_keeping_game_data():
                 f"already moved out of it are in {PFX}.")
         die("Repair stopped before deleting anything: Minecraft's worlds "
             f"and settings could not be moved into the new prefix ({exc}).")
+    if maker:
+        try:
+            PFX.mkdir(parents=True, exist_ok=True)
+            (PFX / ENGINE_MAKER_MARKER).write_text(maker + "\n",
+                                                   encoding="utf-8")
+        except OSError:
+            pass
     shutil.rmtree(old)
     return keep
 

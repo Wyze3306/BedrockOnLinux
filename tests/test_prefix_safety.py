@@ -1519,6 +1519,34 @@ class PrefixOperationLockTests(unittest.TestCase):
         (roaming / "Microsoft/Crypto").mkdir(parents=True)
         return pfx, world.relative_to(pfx), options.relative_to(pfx)
 
+    def test_442_repair_keeps_the_engine_that_made_the_setup(self):
+        # Repair is for Wine's part of the prefix: a setup the x86-64 engine
+        # made stays on it on Automatic, which a new prefix alone would not.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, world, _options = self._played_prefix(compat)
+            (pfx / "user.reg").write_text("WINE REGISTRY Version 2\n")
+            (pfx / prefix.ENGINE_REV_MARKER).write_text(
+                "wow64-archs-native31\n")
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+            with self._repairing(root, compat):
+                prefix.reset_prefix()
+            self.assertFalse(prefix.prefix_ready(pfx))
+            self.assertFalse((pfx / prefix.ENGINE_REV_MARKER).exists())
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+            self.assertEqual((pfx / world).read_bytes(), b"my world")
+
+    def test_repair_of_a_prefix_nothing_made_records_no_maker(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, _world, _options = self._played_prefix(compat)
+            with self._repairing(root, compat):
+                prefix.reset_prefix()
+            self.assertFalse((pfx / prefix.ENGINE_MAKER_MARKER).exists())
+            self.assertIsNone(prefix.prefix_made_by(pfx))
+
     def test_repair_keeps_minecraft_worlds_and_settings(self):
         # Repair deleted the whole compatibility tree, and the worlds with it,
         # while its button promised they would be kept (#253).
