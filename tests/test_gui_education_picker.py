@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from bol import gui, xodus
@@ -109,6 +110,62 @@ class ToggleTests(unittest.TestCase):
             self.assertEqual(window.selected_version()["edition"]["id"],
                              "education")
             self.assertFalse(window.select_build("1.26.33.0", True))
+
+
+class InstallationsPlayTests(unittest.TestCase):
+    """PLAY on a row of the Installations page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    @staticmethod
+    def _build(edition, version, folder=None):
+        return {"edition": edition, "name": xodus.edition(edition)["name"],
+                "version": version, "managed": True, "beta": False,
+                "path": Path("/games") / edition / (folder or version)}
+
+    def test_play_on_an_education_row_starts_education(self):
+        """The row's build was looked up as a Bedrock one, was not found,
+        and PLAY started the Bedrock build picked beside it."""
+        with headless_window() as window:
+            window._on_versions_loaded(_versions())
+            started = []
+            with mock.patch.object(
+                    window, "do_play",
+                    side_effect=lambda: started.append(
+                        window.selected_version())):
+                window.installations_page._play_build(
+                    self._build("education", "1.26.33.0"))
+        picked, = started
+        self.assertEqual(picked["edition"]["id"], "education")
+        self.assertEqual(picked["tag"], "1.26.33.0")
+
+    def test_a_store_title_is_found_by_its_folder(self):
+        """A Store title's folder is "current"; its row shows the build
+        number inside, which the picker does not list."""
+        dungeons = xodus.edition("dungeons")
+        versions = _versions() + [{"tag": xodus.STORE_BUILD, "beta": False,
+                                   "edition": dungeons, "installed": True}]
+        with headless_window() as window:
+            window._on_versions_loaded(versions)
+            with mock.patch.object(window, "do_play") as play:
+                window.installations_page._play_build(self._build(
+                    "dungeons", "1.17.0.0", folder=xodus.STORE_BUILD))
+            play.assert_called_once()
+            self.assertEqual(window.selected_version()["edition"]["id"],
+                             "dungeons")
+
+    def test_a_build_missing_from_the_list_starts_nothing_else(self):
+        with headless_window() as window:
+            window._on_versions_loaded(_versions())
+            with mock.patch.object(window, "do_play") as play, \
+                    mock.patch.object(window, "warn_box") as warned:
+                window.installations_page._play_build(
+                    self._build("uwp", "1.21.51.0"))
+        play.assert_not_called()
+        warned.assert_called_once()
+        self.assertIn("1.21.51.0", warned.call_args.args[1])
 
 
 if __name__ == "__main__":
