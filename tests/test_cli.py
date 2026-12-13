@@ -1,6 +1,7 @@
 """Offline command-line dispatch regressions."""
 # SPDX-License-Identifier: MIT
 
+import argparse
 import builtins
 import contextlib
 import io
@@ -319,6 +320,40 @@ class CliTests(unittest.TestCase):
             "Could not list the game engines: api.github.com could not be "
             "found, so this computer looks offline.", output.getvalue())
         self.assertNotIn("urlopen", output.getvalue())
+
+    def test_a_comment_file_that_cannot_be_read_is_said_in_a_sentence(self):
+        """The message was Python's own ("[Errno 2] No such file or
+        directory: ..."), and a file that is not text stopped the report
+        on a traceback."""
+        with tempfile.TemporaryDirectory() as td:
+            binary = Path(td) / "photo.png"
+            binary.write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x81")
+            cases = {
+                str(Path(td) / "missing.txt"):
+                    f"There is no file {Path(td) / 'missing.txt'}.",
+                td: f"{td} is a folder: give the text file in it.",
+                str(binary): f"{binary} is not a text file: the comment has "
+                             "to be plain text.",
+            }
+            from bol import report as problem  # noqa: PLC0415
+            for path, expected in cases.items():
+                with self.subTest(path=path):
+                    args = argparse.Namespace(
+                        without=None, title=None, comment=None,
+                        comment_file=path, preview=True, output=None,
+                        yes=False, browser=False)
+                    with mock.patch.object(problem, "collect",
+                                           return_value=mock.Mock(pieces=[])), \
+                            self.assertRaises(BolError) as failed, \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        cli._cmd_report(args)
+                    self.assertEqual(str(failed.exception), expected)
+                    self.assertNotIn("Errno", str(failed.exception))
+            readable = Path(td) / "comment.txt"
+            readable.write_text("It froze on the loading screen.\n",
+                                encoding="utf-8")
+            self.assertEqual(cli._read_comment_file(str(readable)),
+                             "It froze on the loading screen.\n")
 
     def test_doctor_refuses_a_host_that_is_not_an_ip_at_once(self):
         """It ran every check and listed the host as one more failed one at

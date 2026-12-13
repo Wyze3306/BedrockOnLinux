@@ -47,6 +47,25 @@ from .update import check_for_update, self_update, update_kind
 from .util import load_settings, save_settings
 
 
+def _read_comment_file(path):
+    """The text of ``report --comment-file``, or a sentence saying why it
+    has none: Python's own words ("[Errno 2] No such file or directory")
+    were the message, and a file that is not text stopped on a traceback.
+    """
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        die(f"There is no file {path}.")
+    except IsADirectoryError:
+        die(f"{path} is a folder: give the text file in it.")
+    except PermissionError:
+        die(f"{path} cannot be read by this account.")
+    except (UnicodeDecodeError, ValueError):
+        die(f"{path} is not a text file: the comment has to be plain text.")
+    except OSError as exc:
+        die(f"{path} cannot be read: {exc.strerror or exc}.")
+
+
 def _host_ip(value):
     """``doctor --host``: an IP address, refused before anything runs.
 
@@ -708,10 +727,7 @@ def _cmd_report(a, ask=input, out=print):
 
     title, comment = a.title, a.comment
     if a.comment_file:
-        try:
-            comment = Path(a.comment_file).read_text(encoding="utf-8")
-        except OSError as exc:
-            die(f"Cannot read {a.comment_file}: {exc}")
+        comment = _read_comment_file(a.comment_file)
     asking = IS_TTY and not (a.preview or a.output or a.yes)
     if not title and asking:
         title = ask("Title (one line, what goes wrong): ")
