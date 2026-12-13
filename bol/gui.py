@@ -183,9 +183,11 @@ from .mc_style import (
     wrap_ore_dialog,
 )
 from .navigation import ControllerNav
+from .neterrors import said_plainly, unreachable
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
+    check_profile_name,
     create_profile,
     current_profile_info,
     current_profile_name,
@@ -5285,6 +5287,22 @@ class MainWindow(QMainWindow):
         self.status_label.setStyleSheet(
             f"color:{color};" if color else "")
 
+    def _show_idle_status(self, force=False):
+        """The status line when nothing is going on: "Ready to play." with
+        a build beside PLAY for it to start, and nothing without one. Offline
+        at start, a game whose list could not be read has none, and the line
+        said "Ready to play." all the same.
+
+        Any other message is left as it is, unless ``force``.
+        """
+        label = getattr(self, "status_label", None)
+        if not _alive(label) or self.ui_state.get("busy"):
+            return
+        ready = tr("Ready to play.")
+        if not force and label.text() not in ("", ready):
+            return
+        self.set_status(ready if self.selected_version() is not None else "")
+
     def _append_log_html(self, markup: str):
         """Append pre-escaped markup and keep the view on the newest line."""
         self.log_view.append(markup)
@@ -5564,6 +5582,7 @@ class MainWindow(QMainWindow):
                 # read), and the one beside PLAY is another game's: PLAY on
                 # this page started Dungeons after a visit there (#429).
                 self.ver_label.setText("")
+            self._show_idle_status()
             self.selected_chip.setText("")
             self._paint_edition_field(eid)
             if self.theme.edition != eid or self.theme.beta != want_beta:
@@ -5601,6 +5620,7 @@ class MainWindow(QMainWindow):
         return tr("Bedrock release")
 
     def _update_selected_chip(self):
+        self._show_idle_status()
         lab = self.ver_label.text()
         if not lab or lab in ("Loading…", tr("Loading…")):
             self.selected_chip.setText("")
@@ -5694,7 +5714,10 @@ class MainWindow(QMainWindow):
             builds = list_versions(ed["id"], ignore_cache=ignore_cache)
         except Exception as exc:
             log._LOG_SINK(f"xx versions for {ed['id']}: {exc}")
-            _VERSION_LIST_ERRORS[ed["id"]] = str(exc) or type(exc).__name__
+            # PLAY's notice says this: in plain words when the list was out
+            # of reach, not "(<urlopen error [Errno -3] …>)".
+            _VERSION_LIST_ERRORS[ed["id"]] = (
+                unreachable(exc) or str(exc) or type(exc).__name__)
             return []
         _VERSION_LIST_ERRORS.pop(ed["id"], None)
         return [
@@ -5810,6 +5833,7 @@ class MainWindow(QMainWindow):
                   and any(e["id"] in _VERSION_LIST_ERRORS for e in primary)):
                 # Nothing to offer for this edition: not "Loading…" forever.
                 self.ver_label.setText("")
+                self._show_idle_status()
             start_rest()
 
         def failed_primary(exc):
@@ -5839,7 +5863,7 @@ class MainWindow(QMainWindow):
         def after():
             if _alive(self) and _alive(self.status_label) \
                     and self.status_label.text() == reading:
-                self.set_status("")
+                self._show_idle_status(force=True)
 
         self.refresh_versions(ignore_cache=True, on_done=after)
 
@@ -5909,6 +5933,7 @@ class MainWindow(QMainWindow):
                 # stand-in: with Minecraft's list out of reach this used to
                 # select Dungeons, whose Store entry needs no list, and PLAY
                 # downloaded a game the player did not have (#429).
+                self._show_idle_status()
                 return
         self._update_selected_chip()
 
@@ -6009,7 +6034,8 @@ class MainWindow(QMainWindow):
                 "creating a profile.")
             return
         name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):")
+            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+            validate=self._profile_name_refusal)
         if not ok or not name.strip():
             return
         name = name.strip()
@@ -6030,6 +6056,20 @@ class MainWindow(QMainWindow):
                 self._switch_profile_target(profile_dir)
         except Exception as exc:
             self.error_box("Account profile", str(exc))
+
+    @staticmethod
+    def _profile_name_refusal(text, renaming=None):
+        """Why a profile cannot take the name typed, said under it in the
+        dialog, which stays open; None for a name it takes. A refusal used
+        to close the dialog behind its error box, and the name had to be
+        typed again. An empty name closes it, as Cancel does."""
+        if not text.strip():
+            return None
+        try:
+            check_profile_name(text, renaming=renaming)
+        except BolError as exc:
+            return str(exc)
+        return None
 
     def _prompt_create_profile_and_refresh(self):
         self._prompt_create_profile()
@@ -7043,12 +7083,14 @@ class MainWindow(QMainWindow):
             why = _VERSION_LIST_ERRORS.get(edition_id)
             if why and not any(self._edition_matches(v, edition_id) for v in
                                self.ui_state.get("versions") or []):
+                # Clicking the version beside PLAY reads the list again; the
+                # picker it opens has no ↻ to click.
                 self.warn_box(
-                    "No Minecraft builds to install",
-                    "The list of builds could not be read, so there is "
-                    f"nothing to install yet:\n\n{why}\n\nCheck the "
-                    "internet connection, then open the version picker and "
-                    "click ↻ to read it again.")
+                    tr("No Minecraft builds to install"),
+                    tr("The list of builds could not be read, so there is "
+                       "nothing to install yet:\n\n{why}\n\nCheck the "
+                       "internet connection, then click the version beside "
+                       "PLAY to read the list again.", why=why))
                 return
             self.warn_box("No version selected", "Pick a Minecraft version first.")
             return
@@ -8709,7 +8751,7 @@ class MainWindow(QMainWindow):
             self.set_status(f"Could not list the game engines: {message}",
                             self.theme.red)
 
-        w = Worker(published_engines, ignore_cache=True)
+        w = Worker(said_plainly(published_engines), ignore_cache=True)
         w.done.connect(done)
         w.failed.connect(failed)
         self._start_worker("engine-list", w)
@@ -9350,7 +9392,8 @@ class MainWindow(QMainWindow):
 
     def _do_create_profile_shortcut(self):
         name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):")
+            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+            validate=self._profile_name_refusal)
         if not ok or not name:
             return
         try:
@@ -9491,7 +9534,10 @@ class MainWindow(QMainWindow):
                 "Cannot rename the active profile while Minecraft or a task "
                 "is running in this window.")
             return
-        new_name, ok = OreInputDialog.getText(self, "Rename Profile", f"New name for '{name}':")
+        new_name, ok = OreInputDialog.getText(
+            self, "Rename Profile", f"New name for '{name}':",
+            validate=lambda text: self._profile_name_refusal(
+                text, renaming=name))
         if not ok or not new_name.strip() or new_name.strip() == name:
             return
         try:
@@ -9565,7 +9611,7 @@ class MainWindow(QMainWindow):
                 self._changelog_game_beta = None
                 self._game_changelog_pager.set_message(error_body(e))
 
-            gw = Worker(_fetch_game_chunks)
+            gw = Worker(said_plainly(_fetch_game_chunks))
             gw.done.connect(_on_game_done)
             gw.failed.connect(_on_game_fail)
             self._start_worker(f"changelog-game-{req_id}", gw)
@@ -9594,7 +9640,7 @@ class MainWindow(QMainWindow):
                 self._changelog_launcher_loaded = False
                 self._launcher_changelog_pager.set_message(error_body(e))
 
-            lw = Worker(_fetch_launcher_chunks)
+            lw = Worker(said_plainly(_fetch_launcher_chunks))
             lw.done.connect(_on_launcher_done)
             lw.failed.connect(_on_launcher_fail)
             self._start_worker(f"changelog-launcher-{req_id}", lw)

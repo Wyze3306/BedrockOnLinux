@@ -294,6 +294,20 @@ class StartTests(_Page):
             _s, select, played = self.start(item)
         select.assert_called_once_with("1.20.0.1", False, "release")
 
+    def test_a_list_that_never_loads_does_not_end_in_ready_to_play(self):
+        """Offline the list never loads: the shortcut says it could not
+        start, and the line under PLAY said "Ready to play." after it."""
+        item = self.make()
+        self.window.ui_state["versions"] = []
+        with mock.patch.object(self.window, "select_build"), \
+                mock.patch.object(self.window, "error_box") as told:
+            starter = gui_shortcuts.start_in_window(self.window, item["id"])
+            starter.timer.stop()
+            starter.waited = gui_shortcuts.START_TIMEOUT_MS
+            starter._wait_more()
+        told.assert_called_once()
+        self.assertEqual(self.window.status_label.text(), "")
+
     def test_waits_for_the_list_of_versions(self):
         item = self.make()
         self.window.ui_state["versions"] = []

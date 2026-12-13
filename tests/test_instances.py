@@ -279,6 +279,14 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(BolError, "No running instance"):
             instances.find("nobody", self.root)
 
+    def test_a_profile_named_in_any_language_is_found_in_any_case(self):
+        player = self._register(profile="Игрок", slug="profile-1a2b3c4d")
+        elodie = self._register(profile="Élodie 1", slug="elodie-1")
+        self.assertEqual(instances.find("игрок", self.root).id, player.id)
+        self.assertEqual(instances.find("ÉLODIE 1", self.root).id, elodie.id)
+        self.assertEqual(instances.find("E\u0301lodie 1", self.root).id,
+                         elodie.id)
+
     def test_game_dir_in_use_ignores_the_asking_profile(self):
         record = self._register()
         self.assertTrue(instances.game_dir_in_use(

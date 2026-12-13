@@ -28,6 +28,7 @@ from .launch import (
     launch,
 )
 from .log import IS_TTY, BolError, desktop_notify, die, err, info, ok, warn
+from .neterrors import unreachable
 from .network import diagnose_network
 from .playguard import AlreadyRunning
 from .prefix import reset_prefix
@@ -1081,8 +1082,14 @@ def main():
                         builds = list_versions(edition["id"],
                                                ignore_cache=a.refresh)
                     except Exception as exc:  # noqa: BLE001
+                        # Why, as a sentence of its own: offline, which
+                        # host and why. It was put in parentheses inside
+                        # this one: "listed (Could not read the list of
+                        # Minecraft builds (<urlopen error …>).)."
+                        why = unreachable(exc) or str(exc) \
+                            or type(exc).__name__
                         warn(f"{edition['name']}: the builds could not be "
-                             f"listed ({exc}).")
+                             f"listed. {why}")
                         continue
                     for build in builds:
                         notes = [_BUILD_SOURCES.get(build.get("source"))]
@@ -1174,7 +1181,8 @@ def main():
                 print("-" * (len(tag) + len(date) + 11))
                 print(body.strip())
             except Exception as e:
-                print(f"Error fetching changelog: {e}")
+                # A failure, not a changelog: it exited 0.
+                die(f"Could not fetch the changelog: {unreachable(e) or e}")
         elif a.cmd == "gui":
             _open_gui()
         else:

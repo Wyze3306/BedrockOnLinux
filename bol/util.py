@@ -39,6 +39,7 @@ from .config import (
     WINEGDK_PREBUILT_REPO,
 )
 from .log import IS_TTY, BolError, Cancelled, die, warn
+from .neterrors import note_host
 
 _XDG_MIGRATION_CHECKED = False
 
@@ -370,8 +371,14 @@ def http_json(url, timeout=10):
     # Never forward ambient credentials to these public endpoints.
     headers = {"User-Agent": APP, "Accept": "application/vnd.github+json"}
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except OSError as exc:
+        # Where it was going, for the sentence the player reads
+        # (bol.neterrors.unreachable).
+        note_host(exc, url)
+        raise
 
 
 def http_post_form(url, fields):

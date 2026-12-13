@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import APP, CACHE
 from .log import BolError, info, warn
+from .neterrors import note_host
 
 CATALOGUE_URL = "https://levimc.org/api/v4/mods/"
 SITE_URL = "https://levimc.org/mods/"
@@ -90,8 +91,12 @@ def _get(url, timeout=30):
     if not url.startswith("https://"):
         raise ModError(f"Refusing a non-HTTPS download: {url}")
     request = urllib.request.Request(url, headers={"User-Agent": APP})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
+    except OSError as exc:
+        note_host(exc, url)     # named by bol.neterrors.unreachable
+        raise
 
 
 def _get_json(url, timeout=30):
