@@ -1001,6 +1001,15 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         self.assertIn("crashed while starting", notices[0])
         self.assertIn("does not run on wine-uwp yet", notices[0])
+        # Under its own title, not the signed-out session's.
+        self.assertEqual(launch.session_notice_title(notices[0]),
+                         "Minecraft crashed while starting")
+        self.assertEqual(
+            launch.session_notice_title(launch.uwp.start_crash_notice(None)),
+            "Minecraft crashed while starting")
+        self.assertEqual(launch.session_notice_title(
+            "You were signed out: your worlds are safe."),
+            launch.SIGNED_OUT_NOTICE_TITLE)
 
     def test_a_game_closed_normally_says_nothing_more(self):
         self.assertEqual(self._run_to_exit("all good\n", 0), [])

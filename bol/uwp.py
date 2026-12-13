@@ -1183,13 +1183,19 @@ def game_faulted(log_path):
         return False
 
 
+# What start_crash_notice says whatever the version, by which a window tells
+# it from the other notices a session hands back, and the title it goes under
+# (bol.launch.session_notice_title).
+START_CRASH_MARK = " crashed while starting: its own code faulted on wine-uwp"
+START_CRASH_TITLE = "Minecraft crashed while starting"
+
+
 def start_crash_notice(version):
     """What the player is told when a build crashed as it started."""
     name = f"Minecraft {version}" if version else "This Minecraft version"
-    return (f"{name} crashed while starting: its own code faulted on "
-            f"wine-uwp, and the launcher has nothing it can repair for it. "
-            f"This build does not run on wine-uwp yet; choose another "
-            f"version (1.1.5 and the recent UWP builds start).")
+    return (f"{name}{START_CRASH_MARK}, and the launcher has nothing it can "
+            f"repair for it. This build does not run on wine-uwp yet; choose "
+            f"another version (1.1.5 and the recent UWP builds start).")
 
 
 def check_ready():

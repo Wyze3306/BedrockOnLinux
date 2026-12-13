@@ -195,6 +195,9 @@ def session_notice_title(message):
         return XBOX_SIGNIN_NOTICE_TITLE
     if message.startswith(radvguard.NOTICE_LEAD):
         return GPU_LOSS_NOTICE_TITLE
+    # A UWP build that crashed as it started (#441) is no signed-out session.
+    if uwp.START_CRASH_MARK in message:
+        return uwp.START_CRASH_TITLE
     return SIGNED_OUT_NOTICE_TITLE
 
 
