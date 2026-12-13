@@ -543,6 +543,25 @@ class TestEachEditionKeepsItsBuild:
         main_window._on_edition_rail_clicked("release")
         assert self._tag(main_window) == ("release", "1.26.70.2")
 
+    def test_switching_keep_up_to_date_on_shows_the_newest_at_once(
+            self, main_window):
+        """The newest build of the game on screen, which PLAY downloads;
+        a Store title has only the one."""
+        self._choose_older_release(main_window)
+        main_window._set_auto_update_game(True)
+        assert self._tag(main_window) == ("release", "1.26.70.2")
+        main_window._set_auto_update_game(False)
+        main_window._on_edition_rail_clicked("preview")
+        main_window.set_version(next(
+            label for label, v in zip(main_window.ui_state["labels"],
+                                      main_window.ui_state["versions"])
+            if v["tag"] == "1.26.80.20"))
+        main_window._set_auto_update_game(True)
+        assert self._tag(main_window) == ("preview", "1.26.80.21")
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window._set_auto_update_game(True)
+        assert self._tag(main_window) == ("dungeons", "current")
+
     def test_a_background_merge_keeps_the_build(self, main_window):
         """Another edition's list arriving later leaves the choice alone,
         and a fresh Minecraft list keeps the build chosen in it."""
@@ -692,6 +711,21 @@ class TestOtherTitlesInThePicker:
                 main_window._on_edition_rail_clicked(page)
                 assert main_window.selected_version() is None, page
                 assert main_window.edition_buttons[page].isChecked(), page
+
+    def test_keeping_up_to_date_does_not_select_dungeons(self, main_window):
+        """Switching "Keep Minecraft up to date" on put the first build
+        listed beside PLAY at once, of whichever game: Dungeons', with
+        Minecraft's own list out of reach (#429 by Settings)."""
+        saved = {}
+        with mock.patch("bol.gui.load_settings", lambda: dict(saved)), \
+                mock.patch("bol.gui.save_settings", saved.update):
+            main_window._on_versions_loaded(self._store_titles_only())
+            main_window._set_auto_update_game(True)
+            main_window._flush_pending_settings()
+        assert saved["auto_update_game"] is True
+        assert main_window.selected_version() is None
+        assert main_window.edition_buttons["release"].isChecked()
+        assert saved.get("ui_edition") != "dungeons"
 
     def test_play_says_the_list_could_not_be_read(self, main_window):
         from bol import gui

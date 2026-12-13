@@ -7918,11 +7918,19 @@ class MainWindow(QMainWindow):
     def _set_auto_update_game(self, on):
         self._save_setting("auto_update_game", on)
         versions = self.ui_state.get("versions") or []
-        if on and versions and _alive(self.ver_label):
-            # Shown at once rather than at the next start: the version on
-            # the PLAY button is the one PLAY will download.
-            self.ver_label.setText(
-                self.ui_state["labels"][self._saved_version_index(versions)])
+        edition_id = self._checked_edition_id()
+        if not (on and versions and _alive(self.ver_label)
+                and keeps_up_to_date(edition_id, self.settings)):
+            return
+        # Shown at once rather than at the next start: the version on the
+        # PLAY button is the one PLAY will download. The newest build of
+        # the game on screen, and none when it has none listed: the first
+        # build listed was Dungeons' with Minecraft's own list out of
+        # reach, and PLAY then started Dungeons (#429).
+        newest = next((index for index, version in enumerate(versions)
+                       if _version_edition_id(version) == edition_id), None)
+        if newest is not None:
+            self.ver_label.setText(self.ui_state["labels"][newest])
             self._update_selected_chip()
 
     def _save_setting(self, key, value):
