@@ -678,6 +678,21 @@ class TestOtherTitlesInThePicker:
             assert main_window.selected_version() is None, saved
             assert main_window.edition_buttons["release"].isChecked()
 
+    def test_another_games_build_does_not_stay_beside_play(self,
+                                                           main_window):
+        """A visit to Dungeons left its build beside PLAY on the pages of
+        the games whose list could not be read, and PLAY on Minecraft's
+        page started Dungeons (#429 by the rail)."""
+        with mock.patch("bol.gui.load_settings", lambda: {}):
+            main_window._on_versions_loaded(self._store_titles_only())
+            for page in ("release", "preview", "education", "uwp"):
+                main_window._on_edition_rail_clicked("dungeons")
+                assert main_window.selected_version()["edition"]["id"] \
+                    == "dungeons"
+                main_window._on_edition_rail_clicked(page)
+                assert main_window.selected_version() is None, page
+                assert main_window.edition_buttons[page].isChecked(), page
+
     def test_play_says_the_list_could_not_be_read(self, main_window):
         from bol import gui
         with mock.patch.dict(gui._VERSION_LIST_ERRORS, {

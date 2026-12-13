@@ -5547,6 +5547,11 @@ class MainWindow(QMainWindow):
             else:
                 self._update_selected_chip()
         else:
+            if self.selected_version() is not None:
+                # No build of this game is listed (its list could not be
+                # read), and the one beside PLAY is another game's: PLAY on
+                # this page started Dungeons after a visit there (#429).
+                self.ver_label.setText("")
             self.selected_chip.setText("")
             self._paint_edition_field(eid)
             if self.theme.edition != eid or self.theme.beta != want_beta:
