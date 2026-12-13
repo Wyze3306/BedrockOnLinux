@@ -4,7 +4,7 @@
 import re
 from pathlib import Path
 
-from . import hostarch, selinux, uwp
+from . import crashdump, hostarch, selinux, uwp
 from . import prefix as prefix_mod
 from .auth import msa_signed_in
 from .config import DATA, GAMES, LOGS
@@ -408,6 +408,17 @@ _GAME_CONFIG_REFUSED = (
     r"could not load MicrosoftGame\.Config, hr 0x|"
     r"MicrosoftGame\.Config initialization failed")
 
+# A crash the launcher has no record of (bol.crashdump): Wine names the
+# address, never the module it is in, and the module is what says whose code
+# failed. It used to say "Minecraft itself crashed ... the GPU driver is not
+# the failing component", which no log shows: in #444, #449 and #462 the
+# address was outside Minecraft.Windows.exe, at the same offset under three
+# Minecraft versions.
+UNLOCATED_CRASH = (
+    "Minecraft crashed with a memory access violation (unhandled page "
+    "fault), and no crash record says in which module. Report it with "
+    "'Report a problem', which attaches the game log.")
+
 _DIAG_RULES = [
     (r"d3d12_command_signature_init_state_template_dgc_(?:ext|nv):.*"
      r"Cannot implement command signature|"
@@ -444,11 +455,7 @@ _DIAG_RULES = [
     # cause" for a reproducible crash (issues #115, #116, #129, #132).
     (r"wine: Unhandled page fault on \w+ access to [0-9A-Fa-f]+ at address|"
      r"wine: Unhandled exception 0xc0000005",
-     "Minecraft itself crashed with a memory access violation (unhandled page "
-     "fault) — the launcher, the Wine prefix and the GPU driver are not the "
-     "failing component, so repairing the prefix does not change it. Note the "
-     "faulting address and the engine revision from proton.log, try another "
-     "Minecraft version, and attach both to a bug report."),
+     UNLOCATED_CRASH),
     (r"Authentication failed|invalid_grant|login.*failed",
      "Microsoft sign-in failed in-game — sign in again "
      "(open the link, enter the code)."),
@@ -588,6 +595,11 @@ def diagnose(quiet=False):
                 pass
     text = "\n".join(blobs)
     hits = [msg for pat, msg in _DIAG_RULES if re.search(pat, text, re.I)]
+    # Where the game stopped, read from the dump its crash wrote: what the
+    # module was, which no log line says.
+    crash = crashdump.reading(LOGS)
+    if crash:
+        hits = [crash] + [h for h in hits if h != UNLOCATED_CRASH]
     # The game never ran: xodus-cli died fetching the licence, and its panic
     # names login.live.com right before "failed to lookup address", which
     # the in-game sign-in rule reads as a failed sign-in (#308).

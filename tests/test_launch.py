@@ -10,7 +10,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from bol import launch
+from bol import crashdump, launch
+from tests.test_crashdump import minidump
 
 
 class ReadyLaunchHarness:
@@ -2218,6 +2219,66 @@ class GameLogKeptAcrossLaunchesTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertIn("[BedrockOnLinux] Engine: wow64-archs-native27, chosen "
                       "in Settings\n", second)
         self.assertNotIn("native31", second)
+
+
+class CrashRecordLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """A crash leaves crash.txt, which says the module no log names (#444).
+
+    The prefix's debugger writes a minidump when the game crashes; the
+    launcher reads it once the game has closed.
+    """
+
+    def _play(self, root, crash):
+        prefix = root / "pfx"
+        dump = crashdump.dump_path(prefix)
+
+        def popen(_command, **kwargs):
+            os.write(kwargs["stdout"].fileno(), b"INFO: umu-launcher\n")
+            # The launch made room for this session's dump, and none from
+            # an earlier crash is left to be taken for it.
+            self.assertTrue(dump.parent.is_dir())
+            self.assertFalse(dump.exists())
+            if crash:
+                dump.write_bytes(minidump())
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with mock.patch.object(launch, "active_prefix", return_value=prefix):
+            rc = self._exercise_ready_launch(
+                root, popen, lambda: "owned-token", lambda _token: True)
+        self.assertEqual(rc, 0)
+        return dump, root / "logs"
+
+    def _booted(self, root):
+        (root / "pfx" / "drive_c" / "windows").mkdir(parents=True)
+        return crashdump.dump_path(root / "pfx")
+
+    def test_a_crash_is_recorded_and_its_dump_removed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._booted(root)
+            dump, logs = self._play(root, crash=True)
+            record = (logs / "crash.txt").read_text()
+            self.assertFalse(dump.exists())
+        self.assertTrue(record.startswith(
+            "Minecraft stopped on a memory access violation (exception "
+            "0xc0000005) in d3d12core.dll at +0x84c2"), record)
+
+    def test_a_session_without_a_crash_keeps_the_last_one_aside(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stale = self._booted(root)
+            stale.parent.mkdir()
+            stale.write_bytes(minidump())
+            logs = root / "logs"
+            logs.mkdir()
+            (logs / "crash.txt").write_text("the crash before\n")
+            dump, logs = self._play(root, crash=False)
+            self.assertFalse(dump.exists())
+            self.assertFalse((logs / "crash.txt").exists())
+            self.assertEqual((logs / "crash.txt.prev").read_text(),
+                             "the crash before\n")
 
 
 class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):

@@ -107,6 +107,35 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
                 self.assertIn('"Major"=dword:0000000e', block)
                 self.assertIn('"Version"="v14.50.35719.00"', block)
 
+    def test_a_crash_writes_the_dump_the_launcher_reads(self):
+        # Wine's default debugger prints where the game stopped into a
+        # console no log keeps (#444, #449, #462).
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td) / "pfx"
+            prefix.mkdir()
+            (prefix / "system.reg").write_bytes(
+                _UPGRADED_SYSTEM_REG
+                + b'[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion'
+                  b'\\\\AeDebug] 1\n#time=1\n"Auto"="1"\n'
+                  b'"Debugger"="winedbg --auto %ld %ld"\n\n')
+            (prefix / "user.reg").write_bytes(_UPGRADED_USER_REG)
+            with mock.patch.object(auth, "active_prefix",
+                                   return_value=prefix), \
+                    mock.patch.object(auth, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(auth, "ok"), \
+                    mock.patch("bol.prefix.require_prefix_idle"):
+                auth.wine_apply_winegdk_prereqs()
+            system = (prefix / "system.reg").read_text()
+        block = system.split(
+            r"[Software\\Microsoft\\Windows NT\\CurrentVersion\\AeDebug]",
+            1)[1].split("\n\n", 1)[0]
+        self.assertIn('"Debugger"="winedbg --minidump '
+                      'C:/windows/temp/bedrockonlinux-crash.dmp %ld %ld"',
+                      block)
+        self.assertIn('"Auto"="1"', block)
+        self.assertNotIn("--auto", block)
+
 _HAND_SET_DESKTOP = (b'[Software\\\\Wine\\\\Explorer] 1\n#time=1\n'
                      b'"Desktop"="Default"\n\n'
                      b'[Software\\\\Wine\\\\Explorer\\\\Desktops] 1\n#time=1\n'

@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
+from . import crashdump
 from .config import (
     DATA,
     LOGS,
@@ -2202,6 +2203,10 @@ def wine_apply_winegdk_prereqs():
                   "IgnoreVersionMismatch", 1),
     ]
     machine.extend(_vc_runtime_registration())
+    # A crash writes a minidump the launcher reads once the game has
+    # closed (bol.crashdump): Wine's default debugger prints where it
+    # stopped into a console no log keeps (#444, #449, #462).
+    machine.extend(crashdump.debugger_registry())
     # Azure rejects Wine GnuTLS' TLS 1.3 handshake (7-byte fatal Alert →
     # 0x80090304); forcing TLS 1.2 via DefaultSecureProtocols lets the
     # SISU/XSTS and PlayFab POSTs through.
