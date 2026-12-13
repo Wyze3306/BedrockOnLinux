@@ -616,6 +616,20 @@ def _shell_command(argument, profile_dir=None, executable=None):
             + " " + argument)
 
 
+def _exec_string(command):
+    """``command``, quoted for Exec, written as a desktop entry string.
+
+    The string escapes come on top of the quoting, as the Desktop Entry
+    specification has it: a backslash the quoting wrote is two in the
+    file, and a line break or a tab is \\n or \\t. Written as it was,
+    a '$' or '"' in the launcher's path left a menu entry GIO could not
+    run, and a line break ended the Exec line there: what followed it in
+    the path ("Exec=...") was read as a key of its own.
+    """
+    return (str(command).replace("\\", "\\\\").replace("\n", "\\n")
+            .replace("\t", "\\t").replace("\r", "\\r"))
+
+
 def _write_desktop_entry(entry, name, comment, command):
     def one_line(value):
         return str(value).replace("\n", " ").replace("\r", " ")
@@ -625,7 +639,7 @@ def _write_desktop_entry(entry, name, comment, command):
         "Type=Application\n"
         f"Name={one_line(name)}\n"
         f"Comment={one_line(comment)}\n"
-        f"Exec={command}\n"
+        f"Exec={_exec_string(command)}\n"
         "Icon=bedrock-on-linux\n"
         "Terminal=false\n"
         "Categories=Game;\n",

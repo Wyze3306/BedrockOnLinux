@@ -147,6 +147,60 @@ def test_invalid_profile_name_is_rejected(name):
         profile_slug(name)
 
 
+@pytest.mark.parametrize("folder", [
+    "My Games", "a$b", 'say "hi"', "back\\slash", "Games\nExec=touch x",
+])
+def test_a_profile_shortcut_runs_the_launcher_wherever_it_is(tmp_path,
+                                                              folder):
+    """The Exec line was quoted but not written as a desktop entry string:
+    a '$' or '"' in the launcher's path left an entry nothing could run,
+    a backslash an unclosed quote, and a line break a second Exec key."""
+    from bol.profiles import _desktop_command, _write_desktop_entry
+    launcher = f"/opt/{folder}/bedrock-on-linux"
+    profile = "/home/me/.local/share/bedrock-on-linux/profiles/alice"
+    entry = _write_desktop_entry(
+        tmp_path / "entry.desktop", "Alice", "Play",
+        _desktop_command("play", profile_dir=profile, executable=launcher))
+    lines = entry.read_text(encoding="utf-8").split("\n")
+    execs = [line for line in lines if line.startswith("Exec=")]
+    assert len(execs) == 1 and not any(
+        line.startswith(("Exec=touch", "x/")) for line in lines)
+    assert _desktop_exec_argv(execs[0][len("Exec="):]) == [
+        "env", f"BOL_HOME={profile}", launcher, "play"]
+
+
+def _desktop_exec_argv(value):
+    """Exec read back as the Desktop Entry specification reads it: string
+    escapes first, then quoted arguments with their own escapes."""
+    unescaped, chars = [], iter(value)
+    for ch in chars:
+        if ch == "\\":
+            nxt = next(chars)
+            unescaped.append({"s": " ", "n": "\n", "t": "\t", "r": "\r",
+                              "\\": "\\"}[nxt])
+        else:
+            unescaped.append(ch)
+    text, argv, current, quoted, i = "".join(unescaped), [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if quoted and ch == "\\" and text[i + 1] in '"`$\\':
+            current.append(text[i + 1])
+            i += 2
+            continue
+        if ch == '"':
+            quoted = not quoted
+        elif ch == " " and not quoted:
+            if current:
+                argv.append("".join(current))
+                current = []
+        else:
+            current.append(ch)
+        i += 1
+    assert not quoted, "a quote is not closed"
+    argv.append("".join(current))
+    return [arg.replace("%%", "%") for arg in argv]
+
+
 def test_profiles_are_listed_from_metadata(tmp_path):
     create_profile("Zeta", tmp_path)
     create_profile("alpha", tmp_path)
