@@ -581,7 +581,8 @@ def _cmd_engine(a):
         try:
             engines = published_engines(ignore_cache=True)
         except (OSError, ValueError) as exc:   # offline, or GitHub down
-            die(f"Could not list the game engines: {exc}")
+            die("Could not list the game engines: "
+                f"{unreachable(exc) or exc}")
         if not engines:
             print("No published game engine found.")
         chosen = engine_arch.chosen_rev()

@@ -295,6 +295,31 @@ class CliTests(unittest.TestCase):
         self.assertEqual(exited.exception.code, 0)
         network_doctor.assert_called_once_with("192.0.2.7")
 
+    def test_engine_list_offline_says_so_in_a_sentence(self):
+        """It printed urllib's own words, `<urlopen error [Errno -3]
+        Temporary failure in name resolution>`, where the other commands
+        say the computer looks offline."""
+        import socket  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        from bol import neterrors, winegdk  # noqa: PLC0415
+        error = urllib.error.URLError(socket.gaierror(
+            -3, "Temporary failure in name resolution"))
+        neterrors.note_host(error, "https://api.github.com/repos/x/y/releases")
+        output = io.StringIO()
+        with mock.patch.object(
+                sys, "argv", ["bedrock-on-linux", "engine", "list"]), \
+                mock.patch.object(winegdk, "published_engines",
+                                  side_effect=error), \
+                contextlib.redirect_stdout(output), \
+                self.assertRaises(SystemExit) as exited:
+            cli.main()
+        self.assertEqual(exited.exception.code, 1)
+        self.assertIn(
+            "Could not list the game engines: api.github.com could not be "
+            "found, so this computer looks offline.", output.getvalue())
+        self.assertNotIn("urlopen", output.getvalue())
+
     def test_plain_doctor_does_not_run_network_checks(self):
         with mock.patch.object(
                 sys, "argv", ["bedrock-on-linux", "doctor"]), \
