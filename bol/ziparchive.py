@@ -64,6 +64,10 @@ class ZipProblem(Exception):
 class UnsafePath(ValueError):
     """An entry that would be written outside the destination."""
 
+    def __init__(self, name):
+        super().__init__(f"unsafe path in zip archive: {name}")
+        self.name = name
+
 
 class _Entry:
     __slots__ = ("name", "flags", "method", "crc", "csize", "start")
@@ -88,7 +92,7 @@ def check_names(names):
     for name in names:
         p = PurePosixPath(name.replace("\\", "/"))
         if p.is_absolute() or ".." in p.parts:
-            raise UnsafePath(f"unsafe path in zip archive: {name}")
+            raise UnsafePath(name)
 
 
 def _clear(dest: Path):

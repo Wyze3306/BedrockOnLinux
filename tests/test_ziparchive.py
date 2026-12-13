@@ -10,6 +10,7 @@ still be refused, and say where it stops.
 
 import io
 import json
+import re
 import struct
 import zipfile
 
@@ -304,6 +305,25 @@ def test_an_odd_world_imports(tmp_path, shape):
 
     assert content.import_content(world, prefix=prefix) == \
         ["world: LE FISH ON CRACK MAY RETURN (24)"]
+
+
+def test_an_entry_leaving_the_folder_stops_the_import_with_a_sentence(
+        tmp_path):
+    """The import command printed UnsafePath's traceback."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        package.writestr("manifest.json", "{}")
+        package.writestr("../../evil.txt", "x")
+    prefix = tmp_path / "prefix"
+    for archive, data in (("evil.mcpack", buffer.getvalue()),
+                          ("odd.mcpack", _edit_end(buffer.getvalue(),
+                                                   size=0, offset=0))):
+        (tmp_path / archive).write_bytes(data)
+        with pytest.raises(BolError, match=re.escape(
+                f"{archive} was not imported: “../../evil.txt” in it points "
+                "outside its folder")):
+            content.import_content(tmp_path / archive, prefix=prefix)
+    assert not (tmp_path / "evil.txt").exists()
 
 
 def test_an_odd_pack_inside_an_addon_imports(tmp_path):

@@ -203,6 +203,11 @@ def _extract(archive, dest: Path):
     """
     try:
         note = ziparchive.unpack(archive, dest)
+    except ziparchive.UnsafePath as problem:
+        # Said, not a traceback from the import command.
+        die(f"{Path(archive).name} was not imported: “{problem.name}” in it "
+            "points outside its folder, which Minecraft content never does. "
+            "Get it again from where it is published.")
     except ziparchive.ZipProblem as problem:
         if problem.kind == "unsupported":
             shutil.rmtree(dest, ignore_errors=True)
