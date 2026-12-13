@@ -120,6 +120,23 @@ class DesktopFileTests(_Isolated):
             shortcuts.exec_line(item, ["/usr/bin/bedrock-on-linux"]),
             "/usr/bin/bedrock-on-linux shortcuts run 0123abcd")
 
+    def test_a_line_break_in_the_launchers_path_stays_in_its_exec_line(self):
+        """Written as it was, a line break in the path ended the Exec line,
+        and the rest of the path was read as a key of its own: here a
+        second Exec that ran something else."""
+        argv = ["/home/me/Games\nExec=touch /tmp/pwned/Bedrock\tOn\rLinux"]
+        self.argv = argv
+        item = self.make(desktop=True)
+        for path in (shortcuts.menu_file(item), Path(item["desktop_file"])):
+            lines = path.read_text(encoding="utf-8").split("\n")
+            execs = [line for line in lines if line.startswith("Exec=")]
+            self.assertEqual(execs, [
+                "Exec=\"/home/me/Games\\nExec=touch "
+                "/tmp/pwned/Bedrock\\tOn\\rLinux\" shortcuts run "
+                + item["id"]])
+            self.assertFalse(any(line.startswith(("Exec=touch", "/tmp"))
+                                 for line in lines))
+
     def test_strings_are_escaped(self):
         self.assertEqual(shortcuts._string(" a\\b\nc"), "\\sa\\\\b\\nc")
 

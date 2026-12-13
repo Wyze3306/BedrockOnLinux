@@ -498,8 +498,12 @@ def exec_line(shortcut, argv=None):
     args = list(argv or launcher_argv()) + ["shortcuts", "run",
                                              shortcut["id"]]
     # The string escapes apply on top of the quoting: a backslash inside a
-    # quoted argument is four in the file.
-    return " ".join(_exec_arg(a) for a in args).replace("\\", "\\\\")
+    # quoted argument is four in the file, and a line break or a tab is
+    # written as \n or \t. Written as it was, a line break in the
+    # launcher's path ended the Exec line there, and what followed it in
+    # the path ("Exec=...") was read as a key of its own.
+    return " ".join(_exec_arg(a) for a in args).replace("\\", "\\\\") \
+        .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
 
 
 def launcher_signature(argv=None):
