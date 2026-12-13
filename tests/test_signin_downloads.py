@@ -20,7 +20,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from bol import auth, util, xodus
+from bol import auth, report, util, xodus
 from bol.log import BolError, Cancelled, is_fixable
 
 
@@ -463,6 +463,20 @@ class XboxLiveSignInBeforeItsWindowTests(unittest.TestCase):
         self.assertEqual(lines,
                          ["Downloading what the sign-in needs… 0.3 of 0.3 MB"])
         self.assertEqual(failed, ["offline"])
+
+
+class ReportTests(unittest.TestCase):
+    def test_a_download_stopped_part_way_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(report, "CACHE", Path(tmp)):
+            self.assertEqual(report._not_installed("xodus-cli-*.tar.gz.part"),
+                             "not installed")
+            (Path(tmp) / "xodus-cli-abc-p15.tar.gz.part").write_bytes(
+                b"x" * 1_250_000)
+            self.assertEqual(
+                report._not_installed("xodus-cli-*.tar.gz.part"),
+                "not installed (a download stopped part-way: 1.2 MB in the "
+                "cache)")
 
 
 if __name__ == "__main__":
