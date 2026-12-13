@@ -102,7 +102,14 @@ def _reanchor_copied_paths(source, copied_root, settings_bytes,
             os.chmod(settings, 0o600)
         try:
             values = json.loads(settings_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            values = None
+        # Anything but an object, or a game_dir that is not text, raised
+        # AttributeError or TypeError here: the launcher then refused to
+        # start at all, blaming disk space or permissions. Such a file is
+        # copied as it is, like one that is not JSON.
+        if not isinstance(values, dict) or not isinstance(
+                values.get("game_dir") or "", str):
             warn(
                 "Legacy settings.json is unreadable; it was preserved "
                 "unchanged in the XDG data folder."

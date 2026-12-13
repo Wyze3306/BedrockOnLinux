@@ -347,6 +347,45 @@ def test_migration_reanchors_game_dir_and_internal_content_link(tmp_path):
     assert (new_data / "content" / "pack.mcpack").read_text() == "pack"
 
 
+@pytest.mark.parametrize("legacy", [
+    b"[]",
+    b'"a string"',
+    b"42",
+    b"null",
+    b'{"game_dir": 42, "other": "kept"}',
+    b'{"game_dir": ["games/1.2.3"]}',
+    b'{"game_dir": {"path": "games"}}',
+    b"[" * 100000 + b"]" * 100000,
+], ids=["list", "string", "number", "null", "number-game-dir",
+        "list-game-dir", "object-game-dir", "nested-too-deep"])
+def test_a_legacy_settings_file_of_another_shape_is_kept_as_it_is(
+        tmp_path, legacy):
+    """An old settings.json that is JSON but not an object, or whose
+    game_dir is not text, raised AttributeError or TypeError: the launcher
+    then refused to start ("free disk space/check permissions") at every
+    try. It is copied unchanged with a warning, like one that is not
+    JSON."""
+    old_data = tmp_path / "legacy"
+    new_data = tmp_path / "xdg" / "bedrock-on-linux"
+    (old_data / "games").mkdir(parents=True)
+    (old_data / "settings.json").write_bytes(legacy)
+
+    with mock.patch.object(xdg_migration, "warn") as warned:
+        assert migrate_legacy_flatpak_data(
+            environ={},
+            info_path=tmp_path / "no-flatpak-info",
+            old_data=old_data,
+            new_data=new_data,
+            old_umu=tmp_path / "no-old-umu",
+            new_umu=new_data / "umu",
+        )
+
+    assert (new_data / "settings.json").read_bytes() == legacy
+    assert [call.args[0] for call in warned.call_args_list] == [
+        "Legacy settings.json is unreadable; it was preserved unchanged in "
+        "the XDG data folder."]
+
+
 def test_settings_symlink_is_materialized_without_modifying_external_target(
         tmp_path):
     old_data = tmp_path / "legacy"
