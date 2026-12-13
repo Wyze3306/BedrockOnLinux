@@ -563,3 +563,22 @@ def test_a_tar_cut_short_is_said_in_a_sentence(tmp_path):
     with pytest.raises(BolError, match=r"^cut\.tar could not be read as a "
                                        r"tar archive: it is cut short"):
         content.import_content(archive, prefix=tmp_path / "prefix")
+
+
+def test_a_folder_import_leaves_out_what_its_links_reach(tmp_path):
+    """A link in a picked folder to the home folder copied all of it into
+    the game; one to its own folder never ended."""
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "Other").mkdir(parents=True)
+    (elsewhere / "Other" / "manifest.json").write_bytes(_PACK_MANIFEST)
+    picked = tmp_path / "Tarred"
+    picked.mkdir()
+    (picked / "manifest.json").write_bytes(_PACK_MANIFEST)
+    (picked / "home").symlink_to(elsewhere)
+    (picked / "loop").symlink_to(".")
+    prefix = tmp_path / "prefix"
+    assert content.import_content(picked, prefix=prefix) == \
+        ["resource pack: Tarred"]
+    imported = content._content_dir("resource_packs", prefix) / \
+        "resource_packs" / "Tarred"
+    assert sorted(p.name for p in imported.iterdir()) == ["manifest.json"]

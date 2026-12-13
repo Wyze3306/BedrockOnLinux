@@ -14,7 +14,7 @@ import zlib
 from pathlib import Path
 
 from . import ziparchive
-from .archive import UnsafeMember, safe_extract_tar
+from .archive import UnsafeMember, copy_picked_folder, safe_extract_tar
 from .log import die, ok, warn
 from .perfcheck import find_options_file
 from .prefix import _mc_running, active_prefix
@@ -593,7 +593,7 @@ def import_content(src, prefix=None, destinations=None):
     try:
         tmp = work / "content"
         if src.is_dir():
-            shutil.copytree(src, tmp, symlinks=False)
+            copy_picked_folder(src, tmp)
         elif ziparchive.looks_like_zip(src):
             tmp.mkdir()
             _extract(src, tmp)

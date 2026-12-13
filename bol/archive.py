@@ -1,11 +1,44 @@
-"""Safe extraction helpers for untrusted TAR archives."""
+"""Safe extraction helpers for untrusted TAR archives, and for copying a
+folder the player picked."""
 # SPDX-License-Identifier: MIT
 
 import os
 import posixpath
 import shutil
+import stat
 import tarfile
 from pathlib import Path, PurePosixPath
+
+
+def _not_plain(folder, names):
+    """copytree's ``ignore`` for a picked folder: what is neither a file nor
+    a folder, and links to anything but a plain file."""
+    left_out = []
+    for name in names:
+        path = os.path.join(folder, name)
+        try:
+            mode = os.lstat(path).st_mode
+            if stat.S_ISLNK(mode):
+                if not stat.S_ISREG(os.stat(path).st_mode):
+                    left_out.append(name)
+            elif not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                left_out.append(name)
+        except OSError:
+            left_out.append(name)  # a link to nothing
+    return left_out
+
+
+def copy_picked_folder(source, destination, **kwargs):
+    """Copy a folder the player picked to import it: its files and folders,
+    and the plain files its links point to.
+
+    Its other links are left out, as are pipes and devices: copytree
+    followed them all, so a link to the home folder copied all of it into
+    the game, a link to its own folder went round until the path was too
+    long, and a link to /dev/zero filled the drive.
+    """
+    return shutil.copytree(source, destination, symlinks=False,
+                           ignore=_not_plain, **kwargs)
 
 
 class UnsafeMember(ValueError):

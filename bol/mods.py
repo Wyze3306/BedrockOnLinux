@@ -42,6 +42,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from .archive import copy_picked_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
 from .neterrors import note_host
@@ -1821,7 +1822,7 @@ def import_mod(game_dir, source, overwrite=False):
     staging = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=mods))
     try:
         if source.is_dir():
-            shutil.copytree(source, staging / "mod")
+            copy_picked_folder(source, staging / "mod")
             root = staging / "mod"
         elif source.suffix.lower() == ".dll":
             root = staging / "mod"

@@ -472,6 +472,31 @@ def test_importing_a_zip_with_its_mod_one_folder_down(tmp_path):
     assert [i["source"] for i in mods.installed(game)] == ["imported"]
 
 
+def test_importing_a_folder_leaves_out_what_its_links_reach(tmp_path):
+    """A link in the mod's folder to the home folder copied all of it into
+    mods/; a link to the folder itself ended on shutil.Error with every
+    path it had gone round. A link to its DLL, as a build folder has, is
+    still copied as the file."""
+    game = _game(tmp_path)
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "c.dll").write_bytes(b"MZ")
+    source = tmp_path / "Cool"
+    source.mkdir()
+    (source / "manifest.json").write_text(json.dumps(
+        {"name": "Cool", "entry": "c.dll", "type": "native"}))
+    (source / "c.dll").symlink_to(build / "c.dll")
+    (source / "home").symlink_to(tmp_path)
+    (source / "loop").symlink_to(".")
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None):
+        assert mods.import_mod(game, source) == "Cool"
+    folder = game / "mods" / "Cool"
+    assert sorted(p.name for p in folder.iterdir()) == ["c.dll",
+                                                        "manifest.json"]
+    assert (folder / "c.dll").read_bytes() == b"MZ"
+    assert not (folder / "c.dll").is_symlink()
+
+
 def test_importing_a_dll_writes_a_manifest_for_it(tmp_path):
     game = _game(tmp_path)
     dll = tmp_path / "Solo.dll"

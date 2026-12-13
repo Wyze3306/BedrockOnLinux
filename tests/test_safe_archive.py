@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import fixups, prefix
-from bol.archive import safe_extract_tar
+from bol.archive import copy_picked_folder, safe_extract_tar
 from bol.log import BolError
 from bol.util import AssetMissing
 
@@ -142,6 +142,43 @@ class SafeTarExtractionTests(unittest.TestCase):
             safe_extract_tar(BrokenArchive(), self.destination)
 
         self.assertFalse(self.destination.exists())
+
+
+class PickedFolderCopyTests(unittest.TestCase):
+    """A folder the player picks to import is copied with its files, not
+    with what its links reach: a link to the home folder copied all of it,
+    one to its own folder went round until the path was too long, and one
+    to /dev/zero filled the drive."""
+
+    def test_only_files_folders_and_linked_plain_files_are_copied(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            elsewhere = root / "elsewhere"
+            (elsewhere / "deep").mkdir(parents=True)
+            (elsewhere / "deep" / "private.txt").write_text("private")
+            (elsewhere / "shared.png").write_bytes(b"png")
+            picked = root / "picked"
+            (picked / "textures").mkdir(parents=True)
+            (picked / "manifest.json").write_text("{}")
+            (picked / "textures" / "a.png").write_bytes(b"a")
+            (picked / "home").symlink_to(elsewhere)
+            (picked / "textures" / "loop").symlink_to("..")
+            (picked / "textures" / "b.png").symlink_to(
+                elsewhere / "shared.png")
+            (picked / "zeros").symlink_to("/dev/zero")
+            (picked / "gone").symlink_to(root / "nothing")
+            os.mkfifo(picked / "pipe")
+
+            copy_picked_folder(picked, root / "copy")
+
+            copied = sorted(str(p.relative_to(root / "copy"))
+                            for p in (root / "copy").rglob("*"))
+            self.assertEqual(copied, ["manifest.json", "textures",
+                                      "textures/a.png", "textures/b.png"])
+            self.assertFalse((root / "copy" / "textures" / "b.png")
+                             .is_symlink())
+            self.assertEqual((root / "copy" / "textures" / "b.png")
+                             .read_bytes(), b"png")
 
 
 class NetworkArchiveIntegrationTests(unittest.TestCase):
