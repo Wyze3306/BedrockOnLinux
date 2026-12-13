@@ -692,6 +692,29 @@ def _draws_through_xwayland(backend, wayland_display, own_gamescope,
         in_gamescope_session(os.environ if environ is None else environ)
 
 
+def _game_window_note(backend, wayland_display, x_display, own_gamescope,
+                      environ=None):
+    """The launch log's answer to "which window did the game draw in".
+
+    The launcher's own Wayland switch reads like the game's, and a report
+    of a slow game "in wayland mode" was one through XWayland after all
+    (#494). So the log names the game's window on every launch where it
+    could have been either.
+    """
+    if backend == "wayland" and wayland_display:
+        return ("Game window: Wayland, through winewayland (experimental). "
+                "XWayland is the default in Settings ▸ Advanced ▸ Game "
+                "window.")
+    if own_gamescope or in_gamescope_session(
+            os.environ if environ is None else environ):
+        return "Game window: X11, in gamescope."
+    if wayland_display and x_display:
+        return ("Game window: XWayland, on this Wayland desktop. Settings ▸ "
+                "Advanced ▸ Game window can draw it through Wayland instead "
+                "(experimental).")
+    return None
+
+
 def _pace_under_refresh(env, refresh, own=None):
     """Pace a vsync'd game just under ``refresh`` (see the caller)."""
     rate = _rate_under_refresh(refresh)
@@ -1810,6 +1833,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
     disp = os.environ.get("DISPLAY")
+    window_note = _game_window_note(backend, wl, disp, use_gamescope)
+    if window_note:
+        info(window_note)
     if backend == "wayland" and wl:
         env["PROTON_ENABLE_WAYLAND"] = "1"
         env["WAYLAND_DISPLAY"] = wl
@@ -1821,13 +1847,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                or os.environ.get("WAYLANDDRV_PRIMARY_MONITOR"))
         if mon:
             env["WAYLANDDRV_PRIMARY_MONITOR"] = mon
-        warn("BOL_INPUT=wayland → winewayland (experimental). If it can't "
-             "open a window no automatic GPU relaunch is attempted; "
-             "to help winewayland connect first try BOL_WAYLAND_MONITOR=<output> "
-             "(e.g. eDP-1).")
+        warn("winewayland is experimental. If it can't open a window no "
+             "automatic GPU relaunch is attempted; to help winewayland "
+             "connect first try BOL_WAYLAND_MONITOR=<output> (e.g. eDP-1).")
     else:
         if backend == "wayland":
-            warn("BOL_INPUT=wayland but no WAYLAND_DISPLAY found — using X11.")
+            warn("The game window was set to Wayland, but no WAYLAND_DISPLAY "
+                 "was found — using X11.")
         if disp:
             env["DISPLAY"] = disp
             for cand in (os.environ.get("XAUTHORITY"), str(HOME / ".Xauthority"),
@@ -1836,8 +1862,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     env["XAUTHORITY"] = cand
                     break
         elif wl:
-            warn("Wayland session without X DISPLAY — install XWayland (or set "
-                 "BOL_INPUT=wayland to use winewayland).")
+            warn("Wayland session without X DISPLAY — install XWayland (or "
+                 "choose Wayland in Settings ▸ Advanced ▸ Game window).")
     game_args = [EDITOR_URI] if editor else []
     if editor:
         info("Opening Bedrock Editor instead of the game.")

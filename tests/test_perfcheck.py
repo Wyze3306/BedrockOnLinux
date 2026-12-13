@@ -921,6 +921,38 @@ class XwaylandDetectionTests(unittest.TestCase):
         probed.assert_called_once_with({"DISPLAY": ":0"})
 
 
+class GameWindowNoteTests(unittest.TestCase):
+    """The launch log names the game's window (#494)."""
+
+    def note(self, backend, wl, disp, own_gamescope=False, environ=None):
+        return launch._game_window_note(backend, wl, disp, own_gamescope,
+                                        {} if environ is None else environ)
+
+    def test_an_x11_game_on_a_wayland_desktop_is_named_xwayland(self):
+        note = self.note("x11", "wayland-0", ":0")
+        self.assertTrue(note.startswith("Game window: XWayland"))
+        self.assertIn("Settings ▸ Advanced ▸ Game window", note)
+
+    def test_winewayland_is_named(self):
+        note = self.note("wayland", "wayland-0", None)
+        self.assertTrue(note.startswith("Game window: Wayland"))
+        self.assertIn("winewayland", note)
+
+    def test_gamescope_is_named_whoever_started_it(self):
+        self.assertEqual(self.note("x11", "wayland-0", ":1", True),
+                         "Game window: X11, in gamescope.")
+        self.assertEqual(
+            self.note("x11", None, ":1",
+                      environ={"GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0"}),
+            "Game window: X11, in gamescope.")
+
+    def test_a_plain_x11_server_has_nothing_to_choose(self):
+        self.assertIsNone(self.note("x11", None, ":0"))
+
+    def test_wayland_asked_without_a_compositor_is_not_named_wayland(self):
+        self.assertIsNone(self.note("wayland", None, ":0"))
+
+
 class FrameRateDeliveryTests(unittest.TestCase):
     """How a limit with decimals gets past Proton to vkd3d-proton.
 

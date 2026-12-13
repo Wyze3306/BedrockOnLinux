@@ -20,7 +20,8 @@
   without XWayland in between. Until now only BOL_INPUT=wayland reached it,
   and the *Launcher display backend* switch just below, which changes the
   launcher's window and nothing else, read as the game's. Its Russian label
-  now says so too.
+  now says so too, and the launch log names the game's window: XWayland,
+  Wayland or gamescope.
 - **A crash leaves crash.txt in the logs folder (#444, #449, #462, #483,
   #485).** Wine's debugger used to print where Minecraft stopped into a
   console no log kept. It now writes a small crash dump, which the launcher
