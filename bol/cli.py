@@ -51,7 +51,7 @@ def _run_network_diagnostics(host_ip=None):
     healthy, checks = diagnose_network(host_ip)
     for check in checks:
         state = "OK" if check.ok is True else (
-            "ÉCHEC" if check.ok is False else "INFO"
+            "FAIL" if check.ok is False else "INFO"
         )
         print(
             f"  {check.kind:14} {check.target}: {state} — {check.detail}"

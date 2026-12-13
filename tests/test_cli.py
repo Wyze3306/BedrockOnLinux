@@ -275,7 +275,10 @@ class CliTests(unittest.TestCase):
         report = output.getvalue()
         self.assertIn("dns", report)
         self.assertIn("OK", report)
-        self.assertIn("ÉCHEC", report)
+        # In English like the rest of the CLI: a French word stood among
+        # English sentences, in every language.
+        self.assertIn("FAIL", report)
+        self.assertNotIn("ÉCHEC", report)
         self.assertIn("INFO", report)
 
     def test_doctor_host_implies_network_checks(self):
