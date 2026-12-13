@@ -15,6 +15,7 @@ last file does is called cut short; any other refusal names what is wrong.
 """
 # SPDX-License-Identifier: MIT
 
+import errno
 import mmap
 import shutil
 import struct
@@ -414,7 +415,43 @@ def _read_entries(data, label):
     return _from_headers(data, label), "has no readable list of its files"
 
 
+def _short(name, room=80):
+    """``name`` cut in its middle when it is too long to be read."""
+    if len(name) <= room:
+        return name
+    half = (room - 1) // 2
+    return f"{name[:half]}…{name[-half:]}"
+
+
+def _unwritable(exc, entry, label, number):
+    """The ZipProblem for a member whose own name cannot be written here, or
+    None when ``exc`` is the disk's (full, read-only): those go on as they
+    are. Such names raised OSError with the whole path in it."""
+    where = f"“{_short(entry.name)}” (file {number} in it)"
+    if exc.errno == errno.ENAMETOOLONG:
+        why = f"{where} has a name too long for this drive"
+    elif exc.errno in (errno.EEXIST, errno.ENOTDIR, errno.EISDIR):
+        why = (f"it holds a file and a folder of the same name ({where} is "
+               "one of them)")
+    elif exc.errno in (errno.EILSEQ, errno.EINVAL):
+        why = f"{where} has a name this drive cannot store"
+    else:
+        return None
+    return ZipProblem("damaged", f"{label} cannot be unpacked: {why}. Get it "
+                                 "again from where it is published.")
+
+
 def _write_entry(data, entry, dest, label, number):
+    try:
+        _write_entry_to(data, entry, dest, label, number)
+    except OSError as exc:
+        problem = _unwritable(exc, entry, label, number)
+        if problem is None:
+            raise
+        raise problem from None
+
+
+def _write_entry_to(data, entry, dest, label, number):
     name = entry.name.replace("\\", "/")
     target = dest.joinpath(*[p for p in PurePosixPath(name).parts
                              if p not in ("", ".")])

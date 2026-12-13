@@ -278,6 +278,51 @@ def test_a_full_disk_is_not_called_a_damaged_archive(tmp_path, monkeypatch):
     assert raised.value.errno == errno.ENOSPC
 
 
+def _named(*names):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        package.writestr("manifest.json", "{}")
+        for name in names:
+            package.writestr(name, b"x")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("names, why", [
+    (["textures/" + "n" * 300 + ".png"], "has a name too long for this drive"),
+    (["/".join(["d"] * 2100) + "/f"], "has a name too long for this drive"),
+    (["textures", "textures/a.png"], "holds a file and a folder of the same "
+                                     "name"),
+    (["textures/a.png/", "textures/a.png"], "holds a file and a folder of "
+                                            "the same name"),
+], ids=["long-name", "deep-path", "file-then-folder", "folder-then-file"])
+def test_a_name_that_cannot_be_written_is_said_in_a_sentence(
+        tmp_path, names, why):
+    """The import ended on OSError ("[Errno 36] File name too long",
+    "[Errno 17] File exists") with the whole path in it."""
+    archive = tmp_path / "odd.mcpack"
+    archive.write_bytes(_named(*names))
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ziparchive.ZipProblem) as raised:
+        ziparchive.unpack(archive, dest)
+    message = str(raised.value)
+    assert message.startswith("odd.mcpack cannot be unpacked: ")
+    assert why in message
+    assert message.endswith("Get it again from where it is published.")
+    assert len(message) < 300
+
+
+def test_an_import_with_such_a_name_stops_in_a_sentence(tmp_path):
+    archive = tmp_path / "odd.mcpack"
+    archive.write_bytes(_named("textures", "textures/a.png"))
+    prefix = tmp_path / "prefix"
+    with pytest.raises(BolError, match="odd.mcpack cannot be unpacked: it "
+                                       "holds a file and a folder"):
+        content.import_content(archive, prefix=prefix)
+    left = [p.name for p in content._mojang_dir(prefix).iterdir()]
+    assert left == []
+
+
 # ------------------------------------------------------- through the import
 
 def test_the_reported_world_and_pack_import_without_is_zipfile(
