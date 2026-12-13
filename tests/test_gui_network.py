@@ -4,7 +4,7 @@
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QPoint, QRect
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QScreen
 from PySide6.QtWidgets import QAbstractScrollArea, QLabel, QPushButton
 
@@ -206,6 +206,28 @@ class FirstRunTests(_Base):
                 if screen[1] >= 1080:
                     self.assertEqual(bar.maximum(), 0)
                 notice.reject()
+
+    def test_no_scroll_bar_is_kept_once_it_all_fits(self):
+        """A scroll bar shown once took its width from the text, which in
+        DejaVu Sans, the default font of many systems, then wrapped onto one
+        more line and kept the bar for good, with 15 px to scroll."""
+        window = self.window()
+        notice, _closed = self._notice_on(window, (1920, 1080))
+        scroll = notice.body_scroll
+        # The list scrolls with the rest of the dialog, which then takes the
+        # bar; closed again, it all fits, and the bar goes.
+        notice.details_btn.click()
+        self.app.processEvents()
+        self.assertEqual(scroll.verticalScrollBarPolicy(),
+                         Qt.ScrollBarAlwaysOff)
+        self.assertFalse(scroll.verticalScrollBar().isVisible())
+        self.assertEqual(scroll.widget().width(), scroll.width())
+        notice.reject()
+        # Where it does not fit, the bar is there to scroll with.
+        small, _closed = self._notice_on(window, (1366, 768))
+        self.assertEqual(small.body_scroll.verticalScrollBarPolicy(),
+                         Qt.ScrollBarAsNeeded)
+        small.reject()
 
     def test_an_answer_is_saved_and_only_then_does_the_window_go_online(self):
         window = self.window(network_updates=None)
