@@ -187,6 +187,77 @@ class ProtonActivationTests(unittest.TestCase):
         save.assert_not_called()
 
 
+class UnreadableDownloadTests(unittest.TestCase):
+    """A Wi-Fi sign-in page, an empty answer or a body cut short, saved as
+    the archive, was kept: every PLAY after it found the file, failed on it
+    the same way and never downloaded it again."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.base = Path(self._td.name)
+        self.cache = self.base / "cache"
+        self.cache.mkdir()
+        self.active = self.base / "proton" / "GDK-Proton-active"
+        self.active.mkdir(parents=True)
+        (self.active / "proton").write_text("known-good")
+        whole = io.BytesIO()
+        with tarfile.open(fileobj=whole, mode="w:gz") as tf:
+            for name, size in (("GDK-Proton-new/proton", 10),
+                               ("GDK-Proton-new/files/blob", 1 << 16)):
+                member = tarfile.TarInfo(name)
+                member.size = size
+                tf.addfile(member, io.BytesIO(bytes(range(256)) * (size // 256)
+                                              or b"#!/bin/sh\n"))
+        whole = whole.getvalue()
+        self.bodies = {
+            "web page": b"<!DOCTYPE html><html>Sign in to the Wi-Fi</html>",
+            "empty": b"",
+            "cut short": whole[:len(whole) // 2],
+        }
+        for patcher in (
+                mock.patch.object(proton, "PROTON_DIR", self.base / "proton"),
+                mock.patch.object(proton, "CACHE", self.cache),
+                mock.patch.object(proton, "save_settings")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _play(self, settings, body, **kwargs):
+        def fetch(url, dest, label=None, progress=None):
+            dest.write_bytes(body)
+
+        release = {"tag_name": "new", "assets": [{
+            "name": "GDK-Proton-new.tar.gz",
+            "browser_download_url": "https://example.invalid/stock"}]}
+        with mock.patch.object(proton, "load_settings",
+                               return_value=settings), \
+                mock.patch.object(proton, "gh_latest", return_value=release), \
+                mock.patch.object(proton, "download", fetch), \
+                self.assertRaises(BolError) as refusal:
+            proton.ensure_proton(**kwargs)
+        return str(refusal.exception)
+
+    def test_an_unreadable_stock_download_is_downloaded_again(self):
+        settings = {"proton": str(self.active), "proton_tag": "old"}
+        for kind, body in self.bodies.items():
+            with self.subTest(kind):
+                message = self._play(settings, body, force=True)
+                self.assertIn("could not be read as an archive", message)
+                self.assertIn("PLAY downloads it again", message)
+                self.assertEqual(list(self.cache.iterdir()), [])
+                self.assertEqual((self.active / "proton").read_text(),
+                                 "known-good")
+
+    def test_an_unreadable_custom_download_is_downloaded_again(self):
+        settings = {"proton": str(self.active), "proton_tag": "old",
+                    "proton_url": "https://example.invalid/mine.tar.gz"}
+        for kind, body in self.bodies.items():
+            with self.subTest(kind):
+                message = self._play(settings, body)
+                self.assertIn("the address in Settings", message)
+                self.assertEqual(list(self.cache.iterdir()), [])
+
+
 class NewWineGDKPatchTests(unittest.TestCase):
     def test_combase_stub_changes_only_four_bytes_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as td:

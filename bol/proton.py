@@ -1,11 +1,14 @@
 """bol.proton — GDK-Proton acquisition and patching."""
 # SPDX-License-Identifier: MIT
 
+import gzip
+import lzma
 import posixpath
 import shutil
 import struct
 import tarfile
 import tempfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 from .config import (
@@ -245,6 +248,28 @@ def _activate_proton(candidate: Path, target: Path, commit=None):
                     warn(f"Could not remove old Proton rollback tree: {exc}")
 
 
+# What reading an archive that is not one whole raises: a web page or an
+# empty answer saved under its name, or a body cut short.
+_UNREADABLE = (tarfile.TarError, EOFError, zlib.error, lzma.LZMAError,
+               gzip.BadGzipFile)
+
+
+def _drop_unreadable(archive, exc, what, if_again):
+    """Delete a downloaded ``archive`` that cannot be read, and say so.
+
+    It was kept in the cache under its name, and every PLAY after it found
+    it, failed on it the same way and never downloaded it again: a Wi-Fi
+    sign-in page saved as the archive stopped the game for good. An archive
+    that reads but holds no engine stays: its download would bring the
+    same bytes back.
+    """
+    if not isinstance(exc, _UNREADABLE):
+        return
+    Path(archive).unlink(missing_ok=True)
+    die(f"{what} could not be read as an archive ({exc}). It was deleted, "
+        f"so PLAY downloads it again; if this keeps happening, {if_again}.")
+
+
 def ensure_proton(tag=None, force=False, progress=None):
     s = load_settings()
     cur = proton_path()
@@ -287,6 +312,9 @@ def ensure_proton(tag=None, force=False, progress=None):
             _activate_proton(
                 root, target, commit=lambda: save_settings(updated))
         except Exception as exc:
+            _drop_unreadable(tar, exc, "The custom GDK-Proton download",
+                             "check that the address in Settings is the "
+                             "archive itself rather than a web page")
             die(f"Invalid custom GDK-Proton archive ({exc}).")
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -323,6 +351,10 @@ def ensure_proton(tag=None, force=False, progress=None):
         updated["proton"], updated["proton_tag"] = str(target), tag
         _activate_proton(root, target, commit=lambda: save_settings(updated))
     except Exception as exc:
+        _drop_unreadable(tar, exc, f"The GDK-Proton {tag} download",
+                         "something between this computer and GitHub (a "
+                         "Wi-Fi sign-in page, a proxy or a filtering "
+                         "antivirus) is changing it")
         die(f"Invalid GDK-Proton archive ({exc}).")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
