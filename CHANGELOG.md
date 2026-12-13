@@ -2,6 +2,82 @@
 
 ## Unreleased
 
+### Added
+
+- **A crash leaves crash.txt in the logs folder (#444, #449, #462, #483,
+  #485).** Wine's debugger used to print where Minecraft stopped into a
+  console no log kept. It now writes a small crash dump, which the launcher
+  reads once the game has closed: crash.txt names the exception, the module
+  and offset the game stopped in and what that module is (the game, Wine,
+  DXVK, vkd3d-proton…), what the faulting thread's stack points into, and
+  the modules loaded. The dump itself is deleted, and Report a problem
+  attaches crash.txt. The crash diagnosis no longer clears the GPU driver
+  without evidence, and the launch after a crash no longer records the
+  engine log, which never held that information.
+- **The version list beside PLAY always offers the newest Minecraft
+  (#474).** It is listed as the latest release, marked "Not installed"
+  until it is, and PLAY downloads it. A player who had not turned on "Keep
+  Minecraft up to date" never saw a new release there, and a Realm already
+  on it refused the older build with "Terracotta".
+- **The not-owned dialog says who plays (#463).** When the Xbox Live
+  account does not own Minecraft, the dialog names its gamertag and offers
+  to switch both sign-ins to the account that owns it, or to use that
+  account for the download only. The account menu, minecraft.log and
+  problem reports say when the download uses another Microsoft account.
+
+### Fixed
+
+- **A fast download no longer trusts a wrong or short answer (#487, thanks
+  MyKineID).** A mirror that answers for another range than the one asked
+  for, or closes before the end of it, is dropped for another one instead
+  of being retried for ever. Progress is recorded only once the bytes it
+  marks as done are on the disk, so a resume after a crash or a power cut
+  no longer trusts blocks of zeros, and a part file that cannot be written
+  falls back to the normal download.
+- **A downloaded package that cannot be unpacked is downloaded again
+  (#468).** It is deleted and the game is streamed straight from
+  Microsoft's servers, instead of the install stopping on
+  "InvalidFileSignature".
+- **An offline download says so (#475).** When this computer has no route
+  to Microsoft's servers, the download tries the mirrors twice more, 15
+  seconds apart, then says the computer was offline instead of showing a
+  Rust error.
+- **A failed Steam Linux Runtime download is resumed (#492).** umu-launcher
+  downloads the runtime (close to 900 MB) when the prefix is created, and
+  exits as if nothing were wrong when it cannot. The launcher now resumes
+  it up to four times, then names the network problem instead of
+  "wineboot finished, but the prefix has no valid system.reg…".
+- **A damaged registry file in the prefix is rebuilt (#470).** Wine refuses
+  an empty or damaged user.reg or system.reg and never writes it again, so
+  every PLAY stopped on an unfinished prefix. The launcher moves the file
+  aside, as `<file>.bol-invalid-<date>`, and Wine builds a new one.
+- **An AMD GPU ring the driver soft-recovered no longer blocks PLAY until
+  a reboot (#484).**
+- **A licence request that lost the network is made again (#491).** When
+  the licence could not be fetched for want of a network and the launcher
+  reaches Microsoft right after, the game is started once more. If that
+  fails too while the launcher still gets through, the message names
+  xodus-cli and the per-program firewalls, VPNs and DNS filters to check.
+- **When another BedrockOnLinux holds the locks, the error names it
+  (#478).** It says what it was started from, since when, and how to end
+  it when none of its windows is open.
+- **A sign-in whose window never opened says why (#481).** The reason is
+  logged and kept in the sign-in's own log, so a problem report carries
+  it.
+- **The DLL injection warning names what turned Legacy on (#465):**
+  PROTON_USE_WINED3D in the custom environment, the Renderer setting, or
+  both.
+- **Windows 10 Edition Beta builds are named by their version (#441).**
+  Reports, start messages and imports called 0.14.2.1 "0.142.1".
+
+### Changed
+
+- **Less work on the disk (#488, #489, #490, thanks MyKineID).** The
+  Store build list no longer walks the whole game folder when the manifest
+  is at its top, the Gamescope check reads only the start of
+  minecraft.log, and the resource pack cache measures stale packs with the
+  launcher's existing folder walk.
+
 ## 3.0.2 — 2026-12-10
 
 Fixes for reports on 3.0.1. Game downloads are faster, go through the
