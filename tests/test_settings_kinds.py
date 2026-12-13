@@ -87,7 +87,8 @@ class SettingsKindsTests(_TempSettings, unittest.TestCase):
         """Settings shows at most a minute: an hour written by hand showed
         as a minute there while the launch waited the hour."""
         for value, kept in ((10, 10), (0, 0), (2.5, 2.5), (60, 60),
-                            (3600, 60), (1e12, 60), (-5, 0),
+                            (3600, 60), (1e12, 60), (10 ** 400, 60),
+                            (-(10 ** 400), 0), (-5, 0),
                             (float("inf"), 60), (float("nan"), None),
                             ("10", None), (True, None)):
             with self.subTest(value=value):

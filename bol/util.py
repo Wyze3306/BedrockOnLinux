@@ -144,8 +144,10 @@ def _setting_as_kept(key, value):
         # Seconds, within what the spin box in Settings shows: a number of
         # years there overflowed the box and the page never opened, and an
         # hour showed as a minute there while the launch waited the hour.
+        # An int is never NaN, and one too big for a float made isnan()
+        # raise, the file unreadable: as far as the box goes, as any other.
         if isinstance(value, bool) or not isinstance(value, (int, float)) \
-                or math.isnan(value):
+                or (isinstance(value, float) and math.isnan(value)):
             return _MISSING
         return min(max(value, 0), INJECTOR_DELAY_MAX)
     if key == "dismissed_notices":
