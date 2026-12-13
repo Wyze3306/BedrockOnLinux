@@ -338,9 +338,9 @@ class LibraryRow(QFrame):
             detail += "   ·   from MCPEDL / CurseForge"
         if entry.get("description"):
             detail += "   ·   " + entry["description"].splitlines()[0][:90]
-        sub = QLabel(detail)
+        # Cut at the row's edge with no "…" when it was the wider of the two.
+        sub = ElidedLabel(detail, Qt.ElideRight)
         sub.setObjectName("Muted")
-        sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         body.addWidget(sub)
         row.addLayout(body, 1)
         if entry.get("slug"):

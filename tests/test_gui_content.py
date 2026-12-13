@@ -325,6 +325,32 @@ class LibraryRowTests(unittest.TestCase):
         self.assertTrue(label.shown_text().endswith("…"))
         self.assertLessEqual(label.geometry().right(), row.width())
 
+    def test_a_long_detail_line_ends_in_an_ellipsis(self):
+        """The line under the name, a pack's kind, where it came from and
+        the first line of its description, was cut at the row's edge with
+        no "…" once it was wider than the row."""
+        description = ("A huge medieval kingdom with castles, villages, "
+                       "dungeons and a story to follow across six chapters")
+        entry = {"name": "Kingdom", "kind": "World template",
+                 "sub": "world_templates", "slug": "kingdom",
+                 "path": "/x/com.mojang/world_templates/k", "icon": "",
+                 "description": description, "modified": 1}
+        row = gui_content.LibraryRow(mock.Mock(), entry)
+        self.addCleanup(row.deleteLater)
+        row.resize(560, row.sizeHint().height())
+        row.show()
+        QCoreApplication.processEvents()
+        label, = [w for w in row.findChildren(QLabel)
+                  if w.text().startswith("World template")]
+        self.assertIn(description[:60], label.text())
+        # What is drawn: the whole text, for a plain label.
+        shown = getattr(label, "shown_text", label.text)()
+        self.assertLessEqual(label.fontMetrics().horizontalAdvance(shown),
+                             label.contentsRect().width())
+        self.assertTrue(shown.endswith("…"))
+        self.assertEqual(label.toolTip(), label.text())
+        self.assertLessEqual(label.geometry().right(), row.width())
+
 
 class FeaturedShelfTests(unittest.TestCase):
 
