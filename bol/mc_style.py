@@ -3321,7 +3321,9 @@ class OreScrollArea(QScrollArea):
     ``QStackedWidget``, and later restored or switched back.
     """
 
-    viewport_resized = Signal(int)
+    # The viewport's new size, each time it changes: a grid that follows
+    # the width reads .width(), the Play page's key art the height.
+    viewport_resized = Signal(QSize)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -3329,11 +3331,12 @@ class OreScrollArea(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.horizontalScrollBar().setEnabled(False)
-        self._last_vw = 0
+        self._last_size = QSize()
         enable_smooth_scroll(self)
 
     def _sync_content_width(self):
-        vw = self.viewport().width()
+        size = self.viewport().size()
+        vw = size.width()
         if vw <= 0:
             return
         w = self.widget()
@@ -3341,13 +3344,13 @@ class OreScrollArea(QScrollArea):
             if w.minimumWidth() != vw or w.maximumWidth() != vw:
                 w.setMinimumWidth(vw)
                 w.setMaximumWidth(vw)
-        if vw != self._last_vw:
-            self._last_vw = vw
-            self.viewport_resized.emit(vw)
+        if size != self._last_size:
+            self._last_size = QSize(size)
+            self.viewport_resized.emit(QSize(size))
 
     def setWidget(self, widget):
         super().setWidget(widget)
-        self._last_vw = 0
+        self._last_size = QSize()
         self._sync_content_width()
 
     def viewportEvent(self, event):

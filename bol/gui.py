@@ -27,7 +27,6 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
-    QEvent,
     QObject,
     QPoint,
     QPointF,
@@ -737,19 +736,6 @@ class _RailEditions(OreScrollArea):
         least = sum(tile.sizeHint().height()
                     for tile in tiles[:self.SHOWN_AT_LEAST])
         return QSize(0, least)
-
-
-class _PlayScroll(OreScrollArea):
-    """The Play page: tells it its height, so the key art can make room for
-    the Play bar on a short window."""
-
-    viewport_height = Signal(int)
-
-    def viewportEvent(self, event):
-        handled = super().viewportEvent(event)
-        if event.type() == QEvent.Resize:
-            self.viewport_height.emit(self.viewport().height())
-        return handled
 
 
 class _DockLabel(QLabel):
@@ -4644,12 +4630,14 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ hero (scrollable Play page)
     def _build_hero(self) -> QWidget:
-        scroll = _PlayScroll()
+        scroll = OreScrollArea()
         scroll.setObjectName("PlayScroll")
         # No Tab stop of its own, where the focus showed nowhere: Tab to a
         # box of the Play bar scrolls it into sight.
         scroll.setFocusPolicy(Qt.NoFocus)
-        scroll.viewport_height.connect(self._fit_hero_to_page)
+        # Its height leaves the key art room for the Play bar on a short
+        # window.
+        scroll.viewport_resized.connect(self._fit_hero_to_page)
         self._play_scroll = scroll
 
         content = QWidget()
@@ -4813,7 +4801,7 @@ class MainWindow(QMainWindow):
 
         scroll.setWidget(content)
         scroll.viewport_resized.connect(
-            lambda vw: self.featured.sync_to_width(max(1, vw - 48))
+            lambda size: self.featured.sync_to_width(max(1, size.width() - 48))
         )
         return scroll
 
@@ -5197,7 +5185,7 @@ class MainWindow(QMainWindow):
         room = scroll.viewport().height() - dock.height()
         return max(_HERO_MIN_HEIGHT, min(_HERO_HEIGHT, room))
 
-    def _fit_hero_to_page(self, _height=None):
+    def _fit_hero_to_page(self, _size=None):
         stage = getattr(self, "hero_stage", None)
         if getattr(self, "_hero_fills", True) or not _alive(stage):
             return

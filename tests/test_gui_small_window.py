@@ -334,6 +334,28 @@ class SmallScreenTests(unittest.TestCase):
             _pump()
             self.assertEqual(window.hero_stage.height(), 352)
 
+    def test_one_signal_tells_of_every_change_of_size(self):
+        """The Play page had a scroll area of its own, with a second signal
+        for its height: the one every scroll area has told of a new width
+        only."""
+        from bol.mc_style import OreScrollArea  # noqa: PLC0415
+        area = OreScrollArea()
+        area.setWidget(QWidget())
+        area.resize(400, 300)
+        area.show()
+        _pump()
+        seen = []
+        area.viewport_resized.connect(seen.append)
+        area.resize(400, 200)
+        _pump()
+        self.assertEqual(seen[-1:], [area.viewport().size()])
+        area.resize(300, 200)
+        _pump()
+        self.assertEqual(seen[-1:], [area.viewport().size()])
+        area.hide()
+        with headless_window() as window:
+            self.assertIs(type(window._play_scroll), OreScrollArea)
+
     def test_a_screen_too_small_opens_the_window_maximized(self):
         self.assertEqual(_on_screen((960, 508)), [Qt.WindowMaximized])
         self.assertEqual(_on_screen((1024, 570)), [Qt.WindowMaximized])
