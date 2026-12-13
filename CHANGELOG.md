@@ -64,15 +64,43 @@
 
 ### Fixed
 
+- **`import ""` no longer copies the current folder into the game.** An
+  empty name, such as an empty variable in a script, named the current
+  folder: all of it was copied into the game's folder, from the home
+  folder the whole home folder, and any pack found inside was imported.
+  An empty name is now refused before anything is read.
+- **Removing a world or pack the player cannot write to leaves it as it
+  was.** On the Add-ons & Maps page, a read-only world (or one copied
+  with sudo) was copied whole into the launcher's trash, then stayed in
+  the game; each try added another full copy, and the answer was a raw
+  "[Errno 13]". It is now moved whole, or not at all with a sentence
+  saying why.
+- **The first-run question about going online is drawn as intended.**
+  Its three answers had no card around them, the picked one was not lit
+  and picking another changed nothing on screen.
+- **`engine use` refuses an engine that was never published**, rather
+  than saving a typo that every PLAY then failed to download. Offline,
+  the choice is kept with a warning that it could not be checked.
+- **The import summary names a refused file once**, not
+  "x.mcpack: x.mcpack was not imported…".
+- **Offline, with builds installed, the list of builds says why in a
+  sentence** rather than "(Could not read the list of Minecraft builds
+  (<urlopen error …>).)".
+- **Moving the launcher's data no longer leaves an empty `compatdata`
+  folder behind.** Only an empty folder is removed.
 - **Preparing a UWP build says which step it is on.** PLAY's bar read
   "Downloading Minecraft…" for wine-uwp, the Windows files, the DirectX
   runtimes, the debug symbols and the Microsoft Store framework, as if
   the game came down again, and stayed for minutes on "Downloading
   Minecraft… 100%" while the Wine prefix was built. Each step now names
-  itself; the prefix shows a sweeping bar, having nothing to count.
+  itself, on PLAY's bar and on the Installations page alike; the prefix
+  shows a sweeping bar, having nothing to count. The DirectX runtimes a
+  UWP build downloads again as it starts are shown too, where the bar
+  stayed on "Preparing…".
 - **Find engines in Settings ▸ Advanced says what it found in its own
   card.** The answer went to the line under PLAY, which is not on that
   page, so offline nothing showed; the button also came back in English.
+  The card's texts are now in the player's language.
 - **Minecraft Education says in plain words when Windows Update is out of
   reach**, naming the host, in PLAY's notice and in `versions`.
 - **`versions` exits with status 1 when no list of builds could be
