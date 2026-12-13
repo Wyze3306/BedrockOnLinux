@@ -2424,8 +2424,16 @@ class SettingComboBox(_HoverAnimMixin, QComboBox):
         )
         p.setPen(fg)
         text_r = QRect(ix + 10, iy, max(10, iw - 34), face_h)
+        text = self.currentText()
+        if self.currentIndex() < 0 and self.placeholderText():
+            # Nothing chosen yet: Qt draws the placeholder, this paintEvent
+            # did not, and the box stood empty ("Not chosen yet" in the
+            # Network tab).
+            text = self.placeholderText()
+            p.setPen(QColor("#787878") if not enabled
+                     else QColor("#a8a8a8" if dark else "#5a5a5a"))
         elided = p.fontMetrics().elidedText(
-            self.currentText(), Qt.ElideRight, text_r.width()
+            text, Qt.ElideRight, text_r.width()
         )
         p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, elided)
 
