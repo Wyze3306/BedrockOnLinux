@@ -300,6 +300,13 @@ class NewInstallationDialog(QDialog):
         body.addLayout(foot)
 
         self._populate()
+        # As wide as its row of filters needs: at 540 px "↻ Refresh index"
+        # was cut at both ends in most languages ("Actualiser l'inde").
+        self.ensurePolished()
+        self.layout().activate()
+        need = self.minimumSizeHint().width()
+        self.setMinimumWidth(max(self.minimumWidth(), need))
+        self.resize(max(self.width(), need), self.height())
 
     def _set_edition(self, key: str):
         self._edition_filter = key

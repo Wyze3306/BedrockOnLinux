@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, Qt  # noqa: E402
 from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from bol import gui  # noqa: E402
@@ -141,6 +141,31 @@ class ForgetAddedBuildTests(unittest.TestCase):
         # The list beside PLAY is read again, from the index already read.
         self.assertEqual(refresh.call_args.kwargs.get("ignore_cache", False),
                          False)
+
+
+class NewInstallationWidthTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_the_row_of_filters_fits_in_every_language(self):
+        """The dialog opened at 540 px whatever its row of filters needed:
+        "↻ Refresh index" was cut at both ends in most languages
+        ("Actualiser l'inde" in French)."""
+        from bol import gui_installations, i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        cut = {}
+        with headless_window() as window:
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                dialog = gui_installations.NewInstallationDialog(window)
+                dialog.show()
+                QCoreApplication.processEvents()
+                button = dialog.refresh_btn
+                if button.width() < button.sizeHint().width():
+                    cut[code] = (button.width(), button.sizeHint().width())
+                dialog.reject()
+        self.assertEqual(cut, {})
 
 
 if __name__ == "__main__":
