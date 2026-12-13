@@ -8,13 +8,14 @@ and stay exactly as it was wherever it already fitted.
 
 import os
 import time
+import types
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QCoreApplication, QPoint, QRect
+from PySide6.QtCore import QCoreApplication, QPoint, QRect, Qt
 from PySide6.QtWidgets import QFrame, QWidget
 
-from bol import catalog, i18n, mods
+from bol import catalog, gui, i18n, mods
 from tests.guiharness import headless_window, qt_app
 
 # What a window 960 px wide leaves the pages beside the 208 px rail.
@@ -191,6 +192,99 @@ class ModsButtonsTests(unittest.TestCase):
             page = self._mods_page(window, 0)
             self.assertEqual(page.search.y(), page.sort.y())
             _settle(window)
+
+
+class _Size:
+    def __init__(self, width, height):
+        self._size = (width, height)
+
+    def width(self):
+        return self._size[0]
+
+    def height(self):
+        return self._size[1]
+
+
+def _on_screen(room, size=(1225, 660), minimum=(960, 460)):
+    """A window of `size` about to open on a screen with `room` free."""
+    states = []
+    geometry = types.SimpleNamespace(size=lambda: _Size(*room))
+    screen = types.SimpleNamespace(availableGeometry=lambda: geometry)
+    window = types.SimpleNamespace(
+        screen=lambda: screen,
+        width=lambda: size[0], height=lambda: size[1],
+        minimumSize=lambda: _Size(*minimum),
+        windowState=lambda: Qt.WindowNoState,
+        setWindowState=states.append)
+    with mock.patch.object(gui, "single_window_session", return_value=False):
+        gui.MainWindow._maximize_on_a_small_screen(window)
+    return states
+
+
+class SmallScreenTests(unittest.TestCase):
+    def setUp(self):
+        qt_app()
+
+    def test_the_window_fits_a_1080p_screen_at_200_percent(self):
+        """960 x 540 to the window: it could not be made smaller than
+        1000 x 640, and PLAY was below the bottom of the screen."""
+        with headless_window() as window:
+            self.assertLessEqual(window.minimumWidth(), 960)
+            # What GNOME's or KDE's panel and a title bar leave of 540 px.
+            self.assertLessEqual(window.minimumHeight(), 466)
+            window.resize(960, 466)
+            window.show()
+            window.go_home()
+            _pump()
+            self.assertEqual((window.width(), window.height()), (960, 466))
+            hint = window.minimumSizeHint()
+            self.assertLessEqual(hint.width(), 960)
+            self.assertLessEqual(hint.height(), 466)
+            for widget in (window.play_btn, window.ver_field,
+                           window.prof_card, window.details_btn,
+                           window.whats_new_btn, window.settings_btn):
+                self.assertTrue(window.rect().contains(
+                    _rect_in(widget, window)), widget)
+
+    def test_the_editions_scroll_in_a_short_rail(self):
+        with headless_window() as window:
+            window.resize(960, 466)
+            window.show()
+            _pump()
+            scroller = window.rail_editions.verticalScrollBar()
+            self.assertGreater(scroller.maximum(), 0)
+            window.resize(1225, 660)
+            _pump()
+            self.assertEqual(scroller.maximum(), 0)
+
+    def test_the_key_art_makes_room_for_the_play_bar(self):
+        """With a band under the Play bar the key art kept its 352 px, and
+        on a short window the bar went below the bottom of the page."""
+        with headless_window() as window:
+            window.setMinimumSize(1, 1)
+            window.resize(960, 466)
+            window.show()
+            window.go_home()
+            window._set_hero_fills_page(False)
+            _pump()
+            viewport = window.findChild(QWidget, "PlayScroll").viewport()
+            bar = window.ver_field.parentWidget().parentWidget()
+            self.assertLessEqual(_rect_in(bar, viewport).bottom(),
+                                 viewport.height() - 1)
+            window.resize(1225, 660)
+            _pump()
+            self.assertEqual(window.hero_stage.height(), 352)
+
+    def test_a_screen_too_small_opens_the_window_maximized(self):
+        self.assertEqual(_on_screen((960, 508)), [Qt.WindowMaximized])
+        self.assertEqual(_on_screen((1024, 570)), [Qt.WindowMaximized])
+
+    def test_a_screen_with_room_keeps_the_opening_size(self):
+        # 1920 x 1080 at 150 %, a GNOME panel taken.
+        self.assertEqual(_on_screen((1280, 688)), [])
+        self.assertEqual(_on_screen((1920, 1050)), [])
+        # Smaller than the window may be: maximizing would change nothing.
+        self.assertEqual(_on_screen((800, 600)), [])
 
 
 if __name__ == "__main__":

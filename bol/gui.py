@@ -27,6 +27,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QObject,
     QPoint,
     QPointF,
@@ -701,12 +702,53 @@ class _PagedChangelogController:
 # game's key art and its PLAY button, as in the official launcher.
 _HOME_FEATURED_DEFAULT = False
 _HERO_HEIGHT = 352
+# Less only on a window too short for the key art and the Play bar under it.
+_HERO_MIN_HEIGHT = 240
 _QWIDGETSIZE_MAX = (1 << 24) - 1
+# The window's least size: half of a 1920 px screen, and a 1920 x 1080
+# screen at 200 % (960 x 540 to the window) less its panel and title bar.
+_WINDOW_MIN = (960, 460)
 # The Play bar's two wings, the version on the left and the profile and logs
 # on the right: 258px wide when the bar has room, and both alike down to
 # 208px, so that PLAY stays in the middle of a window 960px wide.
 _DOCK_WING = 258
 _DOCK_WING_MIN = 208
+
+
+class _RailEditions(OreScrollArea):
+    """The rail's editions: all of them where the window has the room, as
+    they always were; scrolled where it is too short for them, in place of
+    pushing the window past the bottom of a small screen."""
+
+    SHOWN_AT_LEAST = 2
+
+    def sizeHint(self):
+        content = self.widget()
+        if content is None:
+            return super().sizeHint()
+        return content.sizeHint()
+
+    def minimumSizeHint(self):
+        content = self.widget()
+        tiles = [] if content is None else [
+            tile for tile in content.findChildren(QAbstractButton)
+            if not tile.isHidden()]
+        least = sum(tile.sizeHint().height()
+                    for tile in tiles[:self.SHOWN_AT_LEAST])
+        return QSize(0, least)
+
+
+class _PlayScroll(OreScrollArea):
+    """The Play page: tells it its height, so the key art can make room for
+    the Play bar on a short window."""
+
+    viewport_height = Signal(int)
+
+    def viewportEvent(self, event):
+        handled = super().viewportEvent(event)
+        if event.type() == QEvent.Resize:
+            self.viewport_height.emit(self.viewport().height())
+        return handled
 
 
 class _DockWing(QWidget):
@@ -3702,8 +3744,9 @@ class MainWindow(QMainWindow):
         load_minecraft_font()
         self.setWindowTitle(PRETTY)
         self.resize(1225, 660)
-        self.setMinimumSize(1000, 640)
+        self.setMinimumSize(*_WINDOW_MIN)
         self._fill_single_window_screen()
+        self._maximize_on_a_small_screen()
         self._splash_pool = list(launcher_splashes(i18n.get_language()))
         random.shuffle(self._splash_pool)
         self._splash_index = 0
@@ -3972,6 +4015,26 @@ class MainWindow(QMainWindow):
                 size.height() >= minimum.height():
             self.resize(size)
 
+    def _maximize_on_a_small_screen(self):
+        """Open maximized on a screen the opening size does not fit.
+
+        A 1920 x 1080 screen at 200 % is 960 x 540 to the window, and the
+        window opened bigger than that, PLAY below the bottom of the screen.
+        Maximized, the window manager fits it to what the panels leave.
+        Wherever the opening size fits, it stays as it was.
+        """
+        if single_window_session():
+            return
+        screen = self.screen()
+        if screen is None:
+            return
+        room = screen.availableGeometry().size()
+        least = self.minimumSize()
+        if room.width() < least.width() or room.height() < least.height():
+            return          # smaller than the window may be: nothing to gain
+        if room.width() < self.width() or room.height() < self.height():
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+
     # ------------------------------------------------------------ icon
     def _load_icon(self):
         for candidate in icon_candidates():
@@ -4172,6 +4235,14 @@ class MainWindow(QMainWindow):
         self._rail_edition_group = QButtonGroup(self)
         self._rail_edition_group.setExclusive(True)
         self.rail_edition_buttons: dict[str, McRailEditionButton] = {}
+        self.rail_editions = _RailEditions()
+        self.rail_editions.setSizePolicy(QSizePolicy.Preferred,
+                                         QSizePolicy.Preferred)
+        self.rail_editions.setFocusPolicy(Qt.NoFocus)   # no Tab stop of its own
+        editions_host = QWidget()
+        editions_col = QVBoxLayout(editions_host)
+        editions_col.setContentsMargins(0, 0, 0, 0)
+        editions_col.setSpacing(0)
         for eid, entry in self._edition_entries.items():
             label = _RAIL_LABELS.get(
                 eid, str(entry.get("short") or entry.get("name") or eid).upper()
@@ -4185,7 +4256,9 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, target=eid: self._on_edition_rail_clicked(target)
             )
             self.rail_edition_buttons[eid] = rb
-            col.addWidget(rb)
+            editions_col.addWidget(rb)
+        self.rail_editions.setWidget(editions_host)
+        col.addWidget(self.rail_editions)
 
         self.rail_stable_btn = self.rail_edition_buttons.get("release")
         self.rail_preview_btn = self.rail_edition_buttons.get("preview")
@@ -4508,8 +4581,10 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ hero (scrollable Play page)
     def _build_hero(self) -> QWidget:
-        scroll = OreScrollArea()
+        scroll = _PlayScroll()
         scroll.setObjectName("PlayScroll")
+        scroll.viewport_height.connect(self._fit_hero_to_page)
+        self._play_scroll = scroll
 
         content = QWidget()
         col = QVBoxLayout(content)
@@ -4531,6 +4606,7 @@ class MainWindow(QMainWindow):
         self.selected_chip.hide()
 
         dock = self._build_dock()
+        self._play_dock = dock
         self.play_btn = McPlayButton(tr("PLAY"), self.do_play, self.theme,
                                      w=248, h=54)
 
@@ -5030,14 +5106,33 @@ class MainWindow(QMainWindow):
         col = getattr(self, "_play_col", None)
         if not (_alive(stage) and _alive(wrap)) or col is None:
             return
+        self._hero_fills = fill
         if fill:
-            stage.setMinimumHeight(_HERO_HEIGHT)
+            stage.setMinimumHeight(_HERO_MIN_HEIGHT)
             stage.setMaximumHeight(_QWIDGETSIZE_MAX)
             stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         else:
-            stage.setFixedHeight(_HERO_HEIGHT)
+            stage.setFixedHeight(self._hero_height())
             stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         col.setStretchFactor(wrap, 1 if fill else 0)
+
+    def _hero_height(self):
+        """The key art's height where it does not fill the page: 352 px, or
+        what a window too short for it leaves above the Play bar."""
+        scroll = getattr(self, "_play_scroll", None)
+        dock = getattr(self, "_play_dock", None)
+        if not (_alive(scroll) and _alive(dock)):
+            return _HERO_HEIGHT
+        room = scroll.viewport().height() - dock.height()
+        return max(_HERO_MIN_HEIGHT, min(_HERO_HEIGHT, room))
+
+    def _fit_hero_to_page(self, _height=None):
+        stage = getattr(self, "hero_stage", None)
+        if getattr(self, "_hero_fills", True) or not _alive(stage):
+            return
+        height = self._hero_height()
+        if stage.height() != height or stage.minimumHeight() != height:
+            stage.setFixedHeight(height)
 
     def hide_home_featured(self):
         """The shelf's own Hide button: the same as turning it off in
