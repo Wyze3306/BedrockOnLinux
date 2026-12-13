@@ -76,6 +76,15 @@
   summary lists the build in use and those on disk) now stays wherever it
   appears, as do "(UWP) 1.21.114.1" and the 0.x builds. An address behind
   "server", "Minecraft" or "game" is now masked; it used to go through.
+- **"Game closed" gives the game's own exit status (#486, #447).** Proton
+  started the game through Wine's start.exe, which returns as soon as the
+  game has started, so every session ended on "exit 0", a game that died
+  before its window included. start.exe now waits for the game and leaves
+  with its status, which minecraft.log also ends on. A game that stops
+  itself with a fast-fail (Windows status 0xC0000409, how a failed check
+  inside a program ends it on the spot) wrote nothing in any log: Wine's
+  line for an exception nothing handled is now kept, and the reading of
+  the last launch and Report a problem name it.
 
 ### Changed
 

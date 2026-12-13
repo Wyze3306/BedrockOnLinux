@@ -1066,6 +1066,37 @@ def _proton_direct_cmd(exe, engine, env):
     return [str(proton), env.get("PROTON_VERB") or "run", exe], env
 
 
+# Wine's own launcher: Proton starts a game it is given by its Unix path as
+# `start.exe /unix <path>` (the run() of its proton script).
+START_EXE = "c:\\windows\\system32\\start.exe"
+
+
+def wait_for_game(cmd, exe, env):
+    """``cmd``, with ``exe`` started so that the session ends on its status.
+
+    Given a Unix path, Proton runs ``start.exe /unix <path>``, and start.exe
+    returns as soon as the game has started. What came back through Proton,
+    the container and umu-run was its 0, so a game that died before opening
+    its window still read "Game closed (exit 0)" (#486). ``start.exe /wait``
+    starts the game the same way, from the game's own directory, then stays
+    until the game exits and leaves with its exit code, of which Wine's Unix
+    process keeps the low byte.
+
+    The command names start.exe by its Windows path, which Proton runs as it
+    is given. umu-run cannot find that file ("Executable not found" in the
+    log), so it learns where the game is from STEAM_COMPAT_INSTALL_PATH, set
+    here to what it derives from an executable it does find: the container
+    shares that directory and the disk it is on. ``cmd`` is returned as it
+    is when its last word is not ``exe`` by a Unix path.
+    """
+    exe = str(exe)
+    if not cmd or cmd[-1] != exe or not exe.startswith("/"):
+        return list(cmd)
+    if not env.get("STEAM_COMPAT_INSTALL_PATH"):
+        env["STEAM_COMPAT_INSTALL_PATH"] = str(Path(exe).parent)
+    return list(cmd[:-1]) + [START_EXE, "/wait", "/unix", exe]
+
+
 # The system root store, in the places distributions keep it.
 _CA_FILES = (
     "/etc/ssl/certs/ca-certificates.crt",   # Debian, Ubuntu, Arch, Gentoo
