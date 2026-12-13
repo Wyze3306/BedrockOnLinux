@@ -64,6 +64,27 @@
 
 ### Fixed
 
+- **PLAY no longer starts another game.** With the build lists out of
+  reach (the launcher started offline), a visit to Dungeons left
+  "Dungeons · latest" beside PLAY on the Bedrock, Preview, Education and
+  UWP pages, and PLAY started Dungeons. Turning on "Keep Minecraft up to
+  date" did the same: it picked the first build listed, whatever the game
+  (#429).
+- **Started offline, the version picker reads the list again.** PLAY's
+  notice sends the player there, but the click did nothing and no build
+  showed until a restart.
+- **A world or pack whose zip places its file list too far still
+  imports.** It failed with "Invalid argument", because the fallback
+  reader was never tried.
+- **A pack with an entry that leaves its folder is refused in a
+  sentence** naming that entry, rather than with a Python traceback.
+- **The Mods page says why the catalogue could not load** when offline,
+  rather than that no cached copy exists, and its "Loading the
+  catalogue…" line no longer stays on screen.
+- **Message boxes show the last lines of a long text**, such as the
+  import summary. They measured their height at a width they then lost.
+- **`engine list` says when the engines could not be listed**, offline,
+  rather than printing a traceback.
 - **A folder or a link that nothing can open is named instead of
   failing in silence.** Thirteen buttons (Open in Settings ▸ Storage, the
   build and mod folders, Open folder on Profiles and Shortcuts, Show the
