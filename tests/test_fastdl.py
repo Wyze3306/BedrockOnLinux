@@ -20,11 +20,12 @@ class _RangeServer:
     """In-process threaded HTTP Range server for offline fastdl tests."""
 
     def __init__(self, payload: bytes, *, support_range: bool = True,
-                 fail_status: int = 0):
+                 fail_status: int = 0, first_segment=None):
         self.payload = payload
         self.support_range = support_range
         self.fail_status = fail_status
         self.requests = 0
+        self.clients = set()
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -35,6 +36,7 @@ class _RangeServer:
 
             def do_GET(self):
                 outer.requests += 1
+                outer.clients.add(self.client_address)
                 if outer.fail_status:
                     self.send_response(outer.fail_status)
                     self.send_header("Content-Length", "0")
@@ -49,9 +51,12 @@ class _RangeServer:
                         end = int(match.group(2)) if match.group(2) else total - 1
                         end = min(end, total - 1)
                         chunk = outer.payload[start:end + 1]
+                        content_range = f"bytes {start}-{end}/{total}"
+                        if first_segment is not None and outer.requests == 2:
+                            content_range, chunk = first_segment
                         self.send_response(206)
                         self.send_header("Accept-Ranges", "bytes")
-                        self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                        self.send_header("Content-Range", content_range)
                         self.send_header("Content-Length", str(len(chunk)))
                         self.end_headers()
                         self.wfile.write(chunk)
@@ -88,7 +93,6 @@ class SegmentTableTests(unittest.TestCase):
         c = table.claim(2, 256 * 1024)
         self.assertIsNotNone(c)
         self.assertEqual(len(table.segs), 3)
-        self.assertEqual(table.splits, 1)
 
         ranges = sorted((s.start, s.end) for s in table.segs)
         self.assertEqual(ranges[0][0], 0)
@@ -153,7 +157,55 @@ class SegmentedDownloadTests(unittest.TestCase):
             part.write_bytes(payload[:half] + b"\x00" * (len(payload) - half))
             fastdl._save_meta(meta, len(payload), [(half, len(payload))])
 
-            fastdl.download_segmented(server.url, dest, workers=4)
+            progress = []
+            fastdl.download_segmented(server.url, dest, workers=4,
+                                      progress=lambda done, total: progress.append(done))
+            self.assertEqual(progress[0], half)
+            self.assertEqual(dest.read_bytes(), payload)
+
+    def test_one_connection_can_fill_several_holes_with_short_writes(self):
+        payload = b"abcdefghij"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        pwrite = os.pwrite
+
+        def short_write(fd, data, offset):
+            return pwrite(fd, data[:2], offset)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            part.write_bytes(b"....efg...")
+            fastdl._save_meta(fastdl._meta_path(part), len(payload), [(0, 4), (7, 10)])
+            with mock.patch.object(os, "pwrite", short_write):
+                fastdl.download_segmented(server.url, dest, workers=1)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertEqual(server.requests, 3)
+            self.assertEqual(len(server.clients), 2)  # Probe and one keep-alive connection.
+
+    def test_a_bad_checkpoint_restarts_the_whole_download(self):
+        payload = b"abcdef"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            for bad in ([2, 7], [2], [2, None], [2, "six"], [2, 5.5], [False, 6]):
+                with self.subTest(bad=bad):
+                    part.write_bytes(bytes(len(payload)))
+                    fastdl._save_meta(fastdl._meta_path(part), len(payload),
+                                      [(0, 2), bad])
+                    fastdl.download_segmented(server.url, dest)
+                    self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_larger_part_file_does_not_leave_a_tail(self):
+        payload = b"new"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            (Path(tmp) / "game.part").write_bytes(b"old package")
+            fastdl.download_segmented(server.url, dest)
             self.assertEqual(dest.read_bytes(), payload)
 
     def test_mirror_failover_uses_healthy_mirror(self):
@@ -167,6 +219,141 @@ class SegmentedDownloadTests(unittest.TestCase):
             dest = Path(tmp) / "mirror.msixvc"
             fastdl.download_segmented([bad.url, good.url], dest, workers=4)
             self.assertEqual(dest.read_bytes(), payload)
+
+    def test_an_empty_segment_counts_against_the_retry_limit(self):
+        server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b""))
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+            dest = Path(tmp) / "game"
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, dest)
+            self.assertFalse(dest.exists())
+            self.assertEqual(server.requests, 2)
+
+    def test_a_mirror_sending_the_wrong_range_is_skipped_on_resume(self):
+        payload = b"abcdef"
+        bad = _RangeServer(payload, first_segment=("bytes 0-2/6", b"abc"))
+        good = _RangeServer(payload)
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            part = Path(tmp) / "game.part"
+            part.write_bytes(b"abc\x00\x00\x00")
+            fastdl._save_meta(fastdl._meta_path(part), len(payload), [(3, 6)])
+            fastdl.download_segmented([bad.url, good.url], dest)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertEqual(good.requests, 2)
+
+    def test_a_short_read_keeps_the_prefix_and_switches_mirrors(self):
+        bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        good = _RangeServer(b"XYZdef")
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented([bad.url, good.url], dest)
+            self.assertEqual(dest.read_bytes(), b"abcdef")
+            self.assertEqual(good.requests, 2)
+
+    def test_a_checkpoint_is_saved_only_once_its_bytes_are_on_disk(self):
+        # A resume trusts every byte outside the checkpoint's holes, in a
+        # preallocated file: a checkpoint saved before its bytes reached the
+        # disk resumes a crash over zeros and calls the package whole (#468).
+        server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        self.addCleanup(server.close)
+        events = []
+        real_sync = getattr(os, "fdatasync", os.fsync)
+        real_save = fastdl._save_meta
+
+        def sync(fd):
+            events.append("sync")
+            return real_sync(fd)
+
+        def save(meta, size, remaining):
+            events.append(("save", [tuple(hole) for hole in remaining]))
+            return real_save(meta, size, remaining)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0), \
+                mock.patch.object(fastdl.os, "fdatasync", sync, create=True), \
+                mock.patch.object(fastdl, "_save_meta", save):
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+            left = fastdl._load_meta(
+                fastdl._meta_path(Path(tmp) / "game.part"), 6)
+        self.assertEqual(left, [(3, 6)])
+        saves = [i for i, event in enumerate(events) if event != "sync"]
+        # The one written with the preallocation claims nothing yet.
+        self.assertEqual(events[saves[0]], ("save", [(0, 6)]))
+        self.assertGreater(len(saves), 1)
+        for i in saves[1:]:
+            self.assertEqual(events[i - 1], "sync")
+
+    def test_a_checkpoint_that_cannot_be_synced_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = Path(tmp) / "game.part.meta"
+            fastdl._save_meta(meta, 6, [(0, 6)])
+            with mock.patch.object(fastdl.os, "fdatasync", create=True,
+                                   side_effect=OSError(5, "I/O error")):
+                fastdl._checkpoint(0, meta, 6, [(3, 6)])
+            self.assertEqual(fastdl._load_meta(meta, 6), [(0, 6)])
+
+    def test_a_part_file_that_is_a_link_is_replaced_not_written_through(self):
+        payload = b"abcdef"
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.write_bytes(b"keep me")
+            dest = Path(tmp) / "game"
+            (Path(tmp) / "game.part").symlink_to(elsewhere)
+            fastdl.download_segmented(server.url, dest)
+            self.assertEqual(dest.read_bytes(), payload)
+            self.assertFalse(dest.is_symlink())
+            self.assertEqual(elsewhere.read_bytes(), b"keep me")
+
+    def test_a_part_file_that_cannot_be_written_is_a_fast_download_error(self):
+        # The caller falls back to the streaming download on this error
+        # alone; a bare OSError ended the whole install instead.
+        server = _RangeServer(b"abcdef")
+        self.addCleanup(server.close)
+        real_open = os.open
+
+        def refuse(path, flags, *args, **kwargs):
+            if str(path).endswith(".part"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "open", refuse):
+            with self.assertRaises(fastdl.FastDownloadError):
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+
+    def test_the_note_says_what_the_download_ran_into(self):
+        bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
+        good = _RangeServer(b"abcdef")
+        self.addCleanup(bad.close)
+        self.addCleanup(good.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = []
+            fastdl.download_segmented([bad.url, good.url], Path(tmp) / "a",
+                                      note=lines.append)
+            self.assertEqual(lines, ["-- fast download: answers cut short: 1"])
+
+            lines.clear()
+            fastdl.download_segmented(good.url, Path(tmp) / "b",
+                                      note=lines.append)
+            self.assertEqual(lines, [])
+
+            part = Path(tmp) / "c.part"
+            part.write_bytes(b"abc\x00\x00\x00")
+            fastdl._save_meta(fastdl._meta_path(part), 6, [(3, 6)])
+            fastdl.download_segmented(good.url, Path(tmp) / "c",
+                                      note=lines.append)
+            self.assertEqual(
+                lines, ["-- fast download: resumed 3 bytes from the last attempt"])
 
     def test_server_without_range_raises_fast_download_error(self):
         payload = b"hello" * 1000
@@ -189,6 +376,24 @@ class SegmentedDownloadTests(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 fastdl.download_segmented(server.url, dest, cancel_event=cancel)
             self.assertFalse(dest.exists())
+
+    def test_cancelling_during_the_last_probe_skips_preallocation_and_fallback(self):
+        cancel = threading.Event()
+
+        def probe(url):
+            cancel.set()
+            return url, 1024, supports_range
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "_probe_url", probe), \
+                mock.patch.object(fastdl, "_preallocate") as allocate:
+            dest = Path(tmp) / "game"
+            for supports_range in (True, False):
+                cancel.clear()
+                with self.subTest(supports_range=supports_range), self.assertRaises(Cancelled):
+                    fastdl.download_segmented("http://mirror.invalid/pkg", dest,
+                                              cancel_event=cancel)
+            allocate.assert_not_called()
 
     def test_cancelled_raised_inside_progress_callback_stops_without_thread_crash(self):
         payload = os.urandom(2 * 1024 * 1024)
@@ -224,6 +429,8 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             Path(dest).write_bytes(b"fake-msixvc")
             if kw.get("progress"):
                 kw["progress"](100, 100)
+            if kw.get("note"):
+                kw["note"]("-- fast download: answers cut short: 2")
             return Path(dest)
 
         def fake_stream(cmd, progress=None, record=None, **_kw):
@@ -248,6 +455,8 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
                 result = xodus.install([url], dest)
 
             self.assertEqual(result, dest)
+            self.assertIn("-- fast download: answers cut short: 2",
+                          (Path(tmp) / "dl.log").read_text())
             self.assertEqual(stages, [("dl", "downloading"), ("stream", "installing")])
             self.assertEqual(xodus.download_stage(), "")
             lic.assert_called_once()
@@ -256,6 +465,80 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             self.assertTrue(stream_cmds[0][2].startswith("file://"))
             self.assertEqual(stream_cmds[0][-2:], ["-p", str(xodus._LOCAL_EXTRACT_PARALLEL)])
             self.assertFalse((dest / xodus._DOWNLOAD_STAGE).exists())
+
+    def _install_with_unpack_answer(self, answer):
+        """Install one build with the fast download, the local unpack
+        answering ``answer`` (exit code, lines) and the mirrors installing.
+
+        Returns (sources streamed, whether the staged package was there for
+        each, warnings, the exception install raised or None)."""
+        cid = "7792d9ce-355a-493c-afbd-768f4a77c3b0"
+        url = f"http://assets1.xboxlive.com/14/abc/{cid}/1.26.70.3/pkg.msixvc"
+        streamed, staged, warnings = [], [], []
+
+        def fake_dl(urls, dest, **_kw):
+            Path(dest).write_bytes(b"fake-msixvc")
+            return Path(dest)
+
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            target = Path(cmd[3])
+            streamed.append(cmd[2])
+            staged.append((target / xodus._DOWNLOAD_STAGE).exists())
+            if cmd[2].startswith("file://"):
+                return answer
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        raised = None
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                    mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_package_size", return_value=2 << 30), \
+                    mock.patch.object(xodus, "_free_space", return_value=20 << 30), \
+                    mock.patch.object(xodus, "require_licence", return_value=True), \
+                    mock.patch.object(xodus, "warn", side_effect=warnings.append), \
+                    mock.patch.object(fastdl, "download_segmented", side_effect=fake_dl), \
+                    mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+                try:
+                    self.assertEqual(xodus.install([url], dest), dest)
+                except xodus.XodusError as exc:
+                    raised = exc
+            local = f"file://{dest / xodus._DOWNLOAD_STAGE}"
+        return [local if s.startswith("file://") else s for s in streamed], \
+            staged, warnings, raised, local, url
+
+    def test_a_package_that_cannot_be_unpacked_is_downloaded_again(self):
+        # #468: the package came down at its full size, and xodus-cli found
+        # zeros where an NTFS file record belongs. The install used to stop
+        # there; a fresh download is what fixes it.
+        streamed, staged, warnings, raised, local, url = \
+            self._install_with_unpack_answer((101, [
+                "thread 'main' (2104) panicked at "
+                "crates/xodus-cli/src/commands/streaming.rs:280:14:",
+                "ok: InvalidFileSignature { position: NtfsPosition("
+                "Some(23973888)), expected: [70, 73, 76, 69], "
+                "actual: [0, 0, 0, 0] }",
+                "note: run with `RUST_BACKTRACE=1` environment variable to "
+                "display a backtrace"]))
+        self.assertIsNone(raised)
+        self.assertEqual(streamed, [local, url])
+        # Gone before the download starts again, not left beside the game.
+        self.assertEqual(staged, [True, False])
+        self.assertTrue(any(
+            "package could not be unpacked (ok: InvalidFileSignature" in w
+            and "downloaded again" in w for w in warnings), warnings)
+
+    def test_a_refusal_while_unpacking_is_not_downloaded_again(self):
+        # Another copy of the package cannot change Microsoft's answer.
+        streamed, _staged, _warnings, raised, local, _url = \
+            self._install_with_unpack_answer(
+                (0, ["not entitled to this content: <guid>"]))
+        self.assertIsInstance(raised, xodus.NotOwned)
+        self.assertEqual(streamed, [local])
 
     def test_fastdl_failure_falls_back_to_parallel_streaming(self):
         cid = "7792d9ce-355a-493c-afbd-768f4a77c3b0"

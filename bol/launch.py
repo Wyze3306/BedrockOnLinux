@@ -2145,8 +2145,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     rng_abort = any("rng unresolved" in h.lower() for h in hits)
     wayland_attempt = env.get("PROTON_ENABLE_WAYLAND") == "1"
     if use_gamescope:
-        ml = LOGS / "minecraft.log"
-        head = ml.read_text(errors="ignore")[:8000] if ml.exists() else ""
+        try:
+            with (LOGS / "minecraft.log").open(errors="ignore") as stream:
+                head = stream.read(8000)
+        except OSError:
+            head = ""
         # umu's banner, or the proton script's own lines when the ARM64EC
         # engine ran it directly (bol.prefix._proton_direct_cmd).
         ran = "umu-launcher" in head or "Proton: " in head

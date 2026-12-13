@@ -79,6 +79,19 @@ class LoginCancelled(XodusError):
     """The sign-in was closed from the launcher rather than by Microsoft."""
 
 
+class _AllSourcesFailed(XodusError):
+    """Every source of a download was tried and none installed the build.
+
+    Not one of the refusals _raise_unretryable names -- no licence, no room,
+    no session -- which no other source could change: ``line`` is what the
+    last attempt printed, and another source may still get through.
+    """
+
+    def __init__(self, message, line=""):
+        super().__init__(message)
+        self.line = line
+
+
 # Named, because it is also how the window tells a cancellation from a
 # failure: a worker thread carries the message across and not the exception.
 LOGIN_CANCELLED_MESSAGE = "The Microsoft sign-in was cancelled."
@@ -199,7 +212,21 @@ _DNS_FAILURE = re.compile(
 _NETWORK_HICCUP = re.compile(
     r"TimedOut|timed out|Connection reset|ConnectionReset|"
     r"upstream ended before|connection closed before|broken pipe|"
-    r"os error (?:104|110|113)", re.I)
+    r"Network is (?:unreachable|down)|os error (?:100|101|104|110|113)\b",
+    re.I)
+# No route to the server at all: the connection was refused before a packet
+# left (ENETUNREACH, ENETDOWN, EHOSTUNREACH), as reqwest reports it:
+#   ConnectError("tcp connect error", <ip>:80, Os { code: 101,
+#     kind: NetworkUnreachable, message: "Network is unreachable" })
+# By then reqwest has tried every address of the name, IPv6 and IPv4 alike
+# (hyper-util's happy eyeballs report the last one to fail), and #475 got
+# the same answer from github.com, which has no IPv6 address at all: the
+# computer was offline, not short of one address family.
+_NO_ROUTE = re.compile(
+    r"Network is (?:unreachable|down)|No route to host|NetworkUnreachable|"
+    r"NetworkDown|HostUnreachable|os error (?:100|101|113)\b", re.I)
+_NO_ROUTE_REASON = re.compile(
+    r'message: "((?:Network is|No route)[^"]*)"', re.I)
 # How many more rounds through the mirrors such a drop is worth, and the
 # pause before each.
 _NETWORK_ROUNDS = 2
@@ -1215,6 +1242,15 @@ def declared_executable(folder):
     return None
 
 
+def _manifest_folders(dest):
+    # Most packages put the manifest at the top, above the entire content tree.
+    if any((dest / name).is_file() for name in _MANIFESTS):
+        yield dest
+    nested = (path.parent for name in _MANIFESTS for path in dest.rglob(name)
+              if path.parent != dest)
+    yield from sorted(nested, key=lambda folder: len(folder.parts))
+
+
 def game_root(dest, exe=BEDROCK_EXE):
     """Folder of a complete build under ``dest``, else None.
 
@@ -1232,10 +1268,7 @@ def game_root(dest, exe=BEDROCK_EXE):
     if not dest.exists():
         return None
     if exe is None:
-        for manifest in sorted(
-                (path for name in _MANIFESTS for path in dest.rglob(name)),
-                key=lambda path: len(path.parts)):
-            folder = manifest.parent
+        for folder in _manifest_folders(dest):
             declared = declared_executable(folder)
             if declared and (folder / declared).is_file():
                 return folder
@@ -1485,15 +1518,32 @@ def _cache_short_clause(dest, needed, free):
     return f"{short}, which is what a disk with no room left does ({room})"
 
 
+def _host_names(hosts):
+    """``hosts`` as a sentence names them: "a, b or c"."""
+    if len(hosts) > 1:
+        return ", ".join(hosts[:-1]) + " or " + hosts[-1]
+    return "".join(hosts) or "Microsoft's download server"
+
+
 def _unresolved_clause(text, hosts):
     """The download server names that did not resolve, and why, briefly."""
     reason = _DNS_REASON.search(text)
-    if len(hosts) > 1:
-        names = ", ".join(hosts[:-1]) + " or " + hosts[-1]
-    else:
-        names = "".join(hosts) or "Microsoft's download server"
-    return (f"this computer could not look up {names}"
+    return (f"this computer could not look up {_host_names(hosts)}"
             + (f" ({reason.group(1).strip()})" if reason else ""))
+
+
+def _no_route_clause(text, hosts):
+    """The download servers this computer had no route to, briefly."""
+    reason = _NO_ROUTE_REASON.search(text)
+    return (f"this computer could not reach {_host_names(hosts)}"
+            + (f" ({reason.group(1).strip()})" if reason else ""))
+
+
+_NO_ROUTE_ADVICE = (
+    "This computer had no route to the internet at that moment: the "
+    "connection was down, a VPN dropped, or a firewall is in the way. "
+    "Nothing is wrong with the account or the game. Once this computer is "
+    "online again, click PLAY again.")
 
 
 def _unresolved_advice(hosts):
@@ -1743,6 +1793,10 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
             expected_size=package_size,
             progress=progress,
             cancel_event=cancel_event,
+            # What it met on the way: a package that downloads whole by its
+            # size and still cannot be unpacked (#468) is otherwise a log
+            # with nothing between "started" and "complete".
+            note=lambda line: _note(log, line),
         )
     except Cancelled:
         _drop_download_stage(dest)
@@ -1865,6 +1919,23 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                 # streaming download does not read it: left here it would sit
                 # next to the installed game for good.
                 _drop_download_stage(dest)
+            except _AllSourcesFailed as exc:
+                # The package came down at its full size and still could
+                # not be installed from: #468 found zeros where NTFS keeps
+                # its file records. The range checks and synced checkpoints
+                # close the causes found in the fast download, not every
+                # cause there can be -- a mirror or proxy that sends wrong
+                # bytes under the right headers looks like a good one -- so
+                # the copy is gone (_install_via_fast_download dropped it)
+                # and the build is streamed from the mirrors, which never
+                # read it, instead of the install stopping on it.
+                label = title or "Minecraft"
+                _note(log, "-- the downloaded package could not be installed "
+                           "from; streaming the build from the mirrors")
+                warn(f"The downloaded {label} package could not be unpacked"
+                     + (f" ({exc.line})" if exc.line else "")
+                     + f". It was deleted, and {label} is downloaded again "
+                       "straight from Microsoft's servers …")
         return _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)
@@ -1892,12 +1963,13 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                             log, exe=BEDROCK_EXE, title=None,
                             ignore_init_progress=False):
     """Run the mirrors in ``plan`` until one of them installs the build."""
-    failure = ""
+    failure = line = ""
     attempt = 0
     label = title or "Minecraft"
     record = _record_to(log)
     unresolved = []
-    dns_failed = False
+    unreachable = []
+    dns_failed = no_route = False
     mirrors = [source for source in plan if not source.startswith("file://")]
     network_rounds = _NETWORK_ROUNDS
     while plan:
@@ -1938,6 +2010,16 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             if name and name not in unresolved:
                 unresolved.append(name)
             line = _unresolved_clause(text, unresolved)
+        # Offline rather than refused: said as such instead of reqwest's
+        # Debug dump (#475), and still worth the rounds below.
+        no_route = not dns_failed and bool(_NO_ROUTE.search(text))
+        if no_route:
+            host = _DNS_HOST.search(text)
+            name = (host.group(1) if host
+                    else urllib.parse.urlsplit(source).hostname)
+            if name and name not in unreachable:
+                unreachable.append(name)
+            line = _no_route_clause(text, unreachable)
         raced = False
         if _CACHE_SHORT.search(text):
             free = _free_space(dest)
@@ -1984,7 +2066,9 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
     if dns_failed:
         failure += ". " + _unresolved_advice(unresolved)
-    raise XodusError(failure)
+    elif no_route:
+        failure += ". " + _NO_ROUTE_ADVICE
+    raise _AllSourcesFailed(failure, line)
 
 
 def _failure_line(tail):
