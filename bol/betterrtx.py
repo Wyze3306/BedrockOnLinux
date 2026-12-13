@@ -26,6 +26,7 @@ import struct
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from .log import BolError, info, ok
@@ -45,6 +46,10 @@ _ORIGINALS = "original"
 
 # u64 magic, then the definition's name as a u32-length string, then a u64
 # format version.
+# Far more than any material a preset holds (a few megabytes): a pack whose
+# member says it is bigger is not read into memory, where all of it went.
+_MATERIAL_MAX = 256 << 20
+
 _MAGIC = 0x0A11DA1A
 _DEFINITION = b"RenderDragon.CompiledMaterialDefinition"
 
@@ -220,8 +225,23 @@ def install_rtpack(path, game_dir=None):
             for member in archive.infolist():
                 name = Path(member.filename).name
                 if name in MATERIALS.values() and not member.is_dir():
+                    if member.file_size > _MATERIAL_MAX:
+                        raise BolError(
+                            f"{pack.name} is not a BetterRTX pack: its "
+                            f"{name} says it takes "
+                            f"{member.file_size / (1 << 30):.1f} GB, and a "
+                            "material takes a few megabytes.")
                     files[name] = archive.read(member)
-    except (OSError, zipfile.BadZipFile) as exc:
+    except RuntimeError:
+        # zipfile's word for a member that needs a password.
+        raise BolError(f"{pack.name} is locked with a password, which no "
+                       "BetterRTX pack is: get it again from where it is "
+                       "published.") from None
+    except NotImplementedError:
+        raise BolError(f"{pack.name} uses a compression that cannot be "
+                       "unpacked here: get it again as a plain .rtpack."
+                       ) from None
+    except (OSError, zipfile.BadZipFile, EOFError, zlib.error) as exc:
         raise BolError(f"{pack.name} is not a BetterRTX pack: {exc}") from exc
     if not files:
         raise BolError(f"{pack.name} holds none of the materials BetterRTX "

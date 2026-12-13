@@ -232,6 +232,43 @@ class RtpackTests(BuildCase):
             betterrtx.install_rtpack(pack, self.game)
         self.assertEqual(self._current(), self.originals)
 
+    def test_a_locked_pack_is_said_in_a_sentence(self):
+        """zipfile's RuntimeError ("File <ZipInfo ...> is encrypted,
+        password required for extraction") stopped the install."""
+        import subprocess  # noqa: PLC0415
+        folder = Path(self.tmp.name) / "locked"
+        folder.mkdir()
+        stub = betterrtx.MATERIALS["stub"]
+        (folder / stub).write_bytes(_material(25))
+        pack = Path(self.tmp.name) / "locked.rtpack"
+        subprocess.run(["zip", "-q", "-P", "secret", str(pack), stub],
+                       cwd=folder, check=True)
+        with self.assertRaises(BolError) as raised:
+            betterrtx.install_rtpack(pack, game_dir=self.game)
+        self.assertEqual(str(raised.exception),
+                         "locked.rtpack is locked with a password, which no "
+                         "BetterRTX pack is: get it again from where it is "
+                         "published.")
+        self.assertEqual(self._current(), self.originals)
+
+    def test_a_member_too_big_for_a_material_is_not_read(self):
+        """A pack whose material said it held gigabytes was read whole into
+        memory before its header was checked."""
+        pack = Path(self.tmp.name) / "big.rtpack"
+        with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(betterrtx.MATERIALS["stub"],
+                             _material(25) + bytes(4096))
+        read = mock.Mock(side_effect=AssertionError("read whole"))
+        with mock.patch.object(betterrtx, "_MATERIAL_MAX", 1024), \
+                mock.patch.object(zipfile.ZipFile, "read", read), \
+                self.assertRaises(BolError) as raised:
+            betterrtx.install_rtpack(pack, game_dir=self.game)
+        self.assertIn("big.rtpack is not a BetterRTX pack: its "
+                      "RTXStub.material.bin says it takes",
+                      str(raised.exception))
+        read.assert_not_called()
+        self.assertEqual(self._current(), self.originals)
+
     def test_something_that_is_not_a_pack_is_named(self):
         bogus = Path(self.tmp.name) / "notes.rtpack"
         bogus.write_text("not a zip")
