@@ -457,5 +457,11 @@
   "Removing {version}…": "Poistetaan {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Tämä poistaa {size} kokoisen latauksen sijainnista\n{path}\n\nMaailmasi, asetuksesi, kuvakaappauksesi ja pakettisi säilytetään — ne tallennetaan profiiliisi, ei versioon.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Tämä on versio, jonka käynnistin tällä hetkellä käynnistää. PELAA lataa sen uudelleen, jos valitset sen.",
-  "Using proxy from environment: {address}": "Käytetään ympäristön välityspalvelinta: {address}"
+  "Using proxy from environment: {address}": "Käytetään ympäristön välityspalvelinta: {address}",
+  "Launch through Steam": "Käynnistä Steamin kautta",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steamissa omistamallesi kopiolle: PELAA avaa sen Steamissa (steam://rungameid/{app_id}) ilman latausta Microsoft Storesta ja ilman Microsoftin lisenssiä. Steam ajaa pelin siitä eteenpäin, joten käynnistin ei seuraa istuntoa: ei LOPETA-painiketta, ei Discord- tai Xbox-läsnäoloa, eivätkä sen moottori- ja grafiikka-asetukset ole käytössä. Jos Steamia ei ole asennettu, PELAA kertoo sen; Flatpakissa työpöytäsi ilmoittaa, ettei mikään sovellus voi avata linkkiä.",
+  "Through Steam": "Steamin kautta",
+  "Steam is not available": "Steam ei ole käytettävissä",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steamia ei ole asennettu, tai mikään tällä tietokoneella ei avaa steam://-linkkejä. Asenna Steam tai poista ”Käynnistä Steamin kautta” käytöstä tämän pelin sivulla pelataksesi Microsoft Storen kopiota.",
+  "Steam was asked to start {game}.": "Steamia pyydettiin käynnistämään {game}."
 }

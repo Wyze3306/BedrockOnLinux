@@ -457,5 +457,11 @@
   "Removing {version}…": "Odebírání {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Tímto se smaže stažená verze o velikosti {size} v\n{path}\n\nVaše světy, nastavení, snímky obrazovky a balíčky zůstanou zachovány — jsou uloženy v profilu, nikoli v tomto sestavení.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Toto sestavení spouštěč aktuálně spouští. Pokud jej znovu vyberete, tlačítko HRÁT jej stáhne znovu.",
-  "Using proxy from environment: {address}": "Používá se proxy z prostředí: {address}"
+  "Using proxy from environment: {address}": "Používá se proxy z prostředí: {address}",
+  "Launch through Steam": "Spouštět přes Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Pro kopii, kterou vlastníte na Steamu: HRÁT ji otevře ve Steamu (steam://rungameid/{app_id}), bez stahování z Microsoft Store a bez licence Microsoftu. Hru pak spouští Steam, takže launcher relaci nesleduje: žádné tlačítko UKONČIT, žádná přítomnost na Discordu ani Xboxu a jeho nastavení enginu a grafiky se neuplatní. Pokud Steam není nainstalovaný, HRÁT to oznámí; ve Flatpaku vaše prostředí ohlásí, že odkaz nemůže otevřít žádná aplikace.",
+  "Through Steam": "Přes Steam",
+  "Steam is not available": "Steam není k dispozici",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam není nainstalovaný nebo na tomto počítači nic neotevírá odkazy steam://. Nainstalujte Steam, nebo na stránce této hry vypněte „Spouštět přes Steam“ a hrajte kopii z Microsoft Store.",
+  "Steam was asked to start {game}.": "Steam byl požádán o spuštění hry {game}."
 }

@@ -457,5 +457,11 @@
   "Removing {version}…": "Usuwanie {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Spowoduje to usunięcie pobranych plików ({size}) w\n{path}\n\nTwoje światy, ustawienia, zrzuty ekranu i paczki zostaną zachowane — są przechowywane w profilu, a nie w tej wersji.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "To jest wersja aktualnie uruchamiana przez launcher. Przycisk GRAJ pobierze ją ponownie, jeśli ją wybierzesz.",
-  "Using proxy from environment: {address}": "Używane proxy ze środowiska: {address}"
+  "Using proxy from environment: {address}": "Używane proxy ze środowiska: {address}",
+  "Launch through Steam": "Uruchamiaj przez Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Dla kopii, którą masz na Steamie: GRAJ otwiera ją w Steamie (steam://rungameid/{app_id}), bez pobierania z Microsoft Store i bez licencji Microsoft. Dalej grę uruchamia Steam, więc launcher nie śledzi sesji: brak przycisku ZAMKNIJ, brak obecności w Discordzie i na Xboksie, a jego ustawienia silnika i grafiki nie mają zastosowania. Jeśli Steam nie jest zainstalowany, GRAJ o tym powie; we Flatpaku pulpit poinformuje, że żadna aplikacja nie może otworzyć linku.",
+  "Through Steam": "Przez Steam",
+  "Steam is not available": "Steam jest niedostępny",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam nie jest zainstalowany albo nic na tym komputerze nie otwiera linków steam://. Zainstaluj Steam albo wyłącz „Uruchamiaj przez Steam” na stronie tej gry, aby grać w kopię z Microsoft Store.",
+  "Steam was asked to start {game}.": "Poproszono Steam o uruchomienie gry {game}."
 }

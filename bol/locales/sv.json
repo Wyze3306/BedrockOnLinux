@@ -457,5 +457,11 @@
   "Removing {version}…": "Tar bort {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Detta tar bort nedladdningen på {size} i\n{path}\n\nDina världar, inställningar, skärmdumpar och paket behålls — de lagras i din profil, inte med versionen.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Detta är versionen som startprogrammet använder nu. SPELA laddar ned den igen om du väljer den.",
-  "Using proxy from environment: {address}": "Använder proxy från miljö: {address}"
+  "Using proxy from environment: {address}": "Använder proxy från miljö: {address}",
+  "Launch through Steam": "Starta via Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "För en kopia du äger på Steam: SPELA öppnar den i Steam (steam://rungameid/{app_id}), utan nedladdning från Microsoft Store och utan Microsoft-licens. Därefter kör Steam spelet, så startprogrammet följer inte sessionen: ingen AVSLUTA-knapp, ingen Discord- eller Xbox-närvaro, och dess motor- och grafikinställningar gäller inte. Om Steam inte är installerat säger SPELA det; i Flatpak visar skrivbordet att ingen app kan öppna länken.",
+  "Through Steam": "Via Steam",
+  "Steam is not available": "Steam är inte tillgängligt",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam är inte installerat, eller så öppnar inget på den här datorn steam://-länkar. Installera Steam, eller stäng av ”Starta via Steam” på spelets sida för att spela kopian från Microsoft Store.",
+  "Steam was asked to start {game}.": "Steam ombads starta {game}."
 }

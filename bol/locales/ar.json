@@ -457,5 +457,11 @@
   "Removing {version}…": "جارٍ إزالة {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "سيؤدي هذا إلى حذف التنزيل بحجم {size} في\n{path}\n\nسيتم الاحتفاظ بعوالمك وإعداداتك ولقطات الشاشة والحزم — فهي محفوظة في ملفك الشخصي وليس مع هذا الإصدار.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "هذا هو الإصدار الذي يشغله المشغل حاليًا. سيقوم زر اللعب بتنزيله مجددًا إذا اخترته.",
-  "Using proxy from environment: {address}": "يتم استخدام الوكيل من البيئة: {address}"
+  "Using proxy from environment: {address}": "يتم استخدام الوكيل من البيئة: {address}",
+  "Launch through Steam": "التشغيل عبر Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "لنسخة تملكها على Steam: يفتحها زر العب في Steam (steam://rungameid/{app_id}) دون تنزيل من Microsoft Store ودون ترخيص من Microsoft. بعد ذلك يتولى Steam تشغيل اللعبة، فلا يتابع المشغّل الجلسة: لا زر إنهاء، ولا حضور على Discord أو Xbox، ولا تنطبق إعدادات المحرك والرسومات الخاصة به. إن لم يكن Steam مثبتًا، يخبرك زر العب بذلك؛ وفي Flatpak، يخبرك سطح المكتب بأنه لا يوجد تطبيق يمكنه فتح الرابط.",
+  "Through Steam": "عبر Steam",
+  "Steam is not available": "Steam غير متوفر",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam غير مثبت، أو لا يوجد على هذا الكمبيوتر ما يفتح روابط steam://. ثبّت Steam، أو أوقف «التشغيل عبر Steam» في صفحة هذه اللعبة لتلعب نسخة Microsoft Store.",
+  "Steam was asked to start {game}.": "طُلب من Steam تشغيل {game}."
 }

@@ -457,5 +457,11 @@
   "Removing {version}…": "正在移除 {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "這將刪除位於以下位置的 {size} 遊戲檔案：\n{path}\n\n你的世界、設定、截圖與附加包都會保留——它們儲存在設定檔中，而不是遊戲版本資料夾內。",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "這是啟動器目前選用的版本。若之後再次選擇它，點擊啟動時將會重新下載。",
-  "Using proxy from environment: {address}": "正在使用環境變數代理：{address}"
+  "Using proxy from environment: {address}": "正在使用環境變數代理：{address}",
+  "Launch through Steam": "透過 Steam 啟動",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "適用於你在 Steam 上擁有的副本：開始遊戲會在 Steam 中開啟它（steam://rungameid/{app_id}），不需從 Microsoft Store 下載，也不需要 Microsoft 授權。之後由 Steam 執行遊戲，因此啟動器不會追蹤這次工作階段：沒有「停止執行」按鈕，沒有 Discord 或 Xbox 狀態，啟動器的引擎與圖形設定也不會套用。若未安裝 Steam，開始遊戲會提示；在 Flatpak 中，桌面會顯示沒有應用程式能開啟此連結。",
+  "Through Steam": "透過 Steam",
+  "Steam is not available": "無法使用 Steam",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "未安裝 Steam，或這台電腦上沒有程式能開啟 steam:// 連結。請安裝 Steam，或在此遊戲頁面關閉「透過 Steam 啟動」，以遊玩 Microsoft Store 版本。",
+  "Steam was asked to start {game}.": "已要求 Steam 啟動 {game}。"
 }

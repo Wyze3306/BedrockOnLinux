@@ -457,5 +457,11 @@
   "Removing {version}…": "Menghapus {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Ini menghapus unduhan sebesar {size} di\n{path}\n\nDunia, pengaturan, tangkapan layar, dan paket Anda tetap disimpan — semuanya tersimpan di profil Anda, bukan di versi ini.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Ini adalah versi yang saat ini dijalankan peluncur. MAIN akan mengunduhnya lagi jika Anda memilihnya.",
-  "Using proxy from environment: {address}": "Menggunakan proksi dari lingkungan: {address}"
+  "Using proxy from environment: {address}": "Menggunakan proksi dari lingkungan: {address}",
+  "Launch through Steam": "Jalankan lewat Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Untuk salinan yang Anda miliki di Steam: MAIN membukanya di Steam (steam://rungameid/{app_id}), tanpa unduhan Microsoft Store dan tanpa lisensi Microsoft. Selanjutnya Steam yang menjalankan game, jadi peluncur tidak mengikuti sesinya: tidak ada tombol HENTIKAN, tidak ada kehadiran Discord atau Xbox, dan pengaturan mesin serta grafisnya tidak berlaku. Jika Steam tidak terpasang, MAIN akan memberi tahu; di Flatpak, desktop Anda menyatakan bahwa tidak ada aplikasi yang dapat membuka tautan itu.",
+  "Through Steam": "Lewat Steam",
+  "Steam is not available": "Steam tidak tersedia",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam tidak terpasang, atau tidak ada apa pun di komputer ini yang membuka tautan steam://. Pasang Steam, atau matikan “Jalankan lewat Steam” di halaman game ini untuk memainkan salinan Microsoft Store.",
+  "Steam was asked to start {game}.": "Steam diminta untuk menjalankan {game}."
 }

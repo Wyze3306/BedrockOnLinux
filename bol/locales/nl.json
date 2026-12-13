@@ -457,5 +457,11 @@
   "Removing {version}…": "{version} verwijderen…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Hiermee wordt de download van {size} verwijderd uit\n{path}\n\nJe werelden, instellingen, screenshots en pakketten blijven behouden — ze staan in je profiel, niet bij deze build.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Dit is de build die de launcher momenteel start. SPELEN downloadt hem opnieuw als je deze kiest.",
-  "Using proxy from environment: {address}": "Proxy uit omgeving in gebruik: {address}"
+  "Using proxy from environment: {address}": "Proxy uit omgeving in gebruik: {address}",
+  "Launch through Steam": "Starten via Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Voor een exemplaar dat je op Steam bezit: SPELEN opent het in Steam (steam://rungameid/{app_id}), zonder download uit de Microsoft Store en zonder Microsoft-licentie. Daarna draait Steam het spel, dus de launcher volgt de sessie niet: geen STOPPEN-knop, geen Discord- of Xbox-aanwezigheid, en de engine- en grafische instellingen van de launcher gelden niet. Is Steam niet geïnstalleerd, dan zegt SPELEN dat; in Flatpak meldt je bureaublad dat geen enkele app de link kan openen.",
+  "Through Steam": "Via Steam",
+  "Steam is not available": "Steam is niet beschikbaar",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam is niet geïnstalleerd, of niets op deze computer opent steam://-links. Installeer Steam, of zet ‘Starten via Steam’ uit op de pagina van dit spel om het exemplaar uit de Microsoft Store te spelen.",
+  "Steam was asked to start {game}.": "Steam is gevraagd {game} te starten."
 }

@@ -457,5 +457,11 @@
   "Removing {version}…": "Removendo {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Isso exclui o download de {size} em\n{path}\n\nSeus mundos, configurações, capturas de tela e pacotes são mantidos — eles ficam no seu perfil, não nesta versão.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Esta é a versão que o inicializador abre atualmente. JOGAR fará o download novamente se você escolhê-la.",
-  "Using proxy from environment: {address}": "Usando proxy do ambiente: {address}"
+  "Using proxy from environment: {address}": "Usando proxy do ambiente: {address}",
+  "Launch through Steam": "Iniciar pela Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Para uma cópia que você tem na Steam: JOGAR a abre na Steam (steam://rungameid/{app_id}), sem download da Microsoft Store e sem licença da Microsoft. A partir daí a Steam executa o jogo, então o inicializador não acompanha a sessão: sem botão ENCERRAR, sem presença no Discord ou no Xbox, e as configurações de motor e gráficos dele não se aplicam. Se a Steam não estiver instalada, JOGAR avisa; no Flatpak, sua área de trabalho informa que nenhum aplicativo pode abrir o link.",
+  "Through Steam": "Pela Steam",
+  "Steam is not available": "A Steam não está disponível",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "A Steam não está instalada, ou nada neste computador abre links steam://. Instale a Steam, ou desative “Iniciar pela Steam” na página deste jogo para jogar a cópia da Microsoft Store.",
+  "Steam was asked to start {game}.": "A Steam recebeu o pedido para iniciar {game}."
 }

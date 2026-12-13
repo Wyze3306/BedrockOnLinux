@@ -457,5 +457,11 @@
   "Removing {version}…": "Αφαίρεση {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Αυτό διαγράφει τη λήψη μεγέθους {size} στο\n{path}\n\nΟι κόσμοι, οι ρυθμίσεις, τα στιγμιότυπα και τα πακέτα σας διατηρούνται — αποθηκεύονται στο προφίλ σας και όχι στην έκδοση.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Αυτή είναι η έκδοση που εκκινεί αυτήν τη στιγμή ο εκκινητής. Το ΠΑΙΞΕ θα την κατεβάσει ξανά αν την επιλέξετε.",
-  "Using proxy from environment: {address}": "Χρήση proxy από περιβάλλον: {address}"
+  "Using proxy from environment: {address}": "Χρήση proxy από περιβάλλον: {address}",
+  "Launch through Steam": "Εκκίνηση μέσω Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Για αντίγραφο που έχετε στο Steam: το ΠΑΙΞΕ το ανοίγει στο Steam (steam://rungameid/{app_id}), χωρίς λήψη από το Microsoft Store και χωρίς άδεια Microsoft. Από εκεί το Steam εκτελεί το παιχνίδι, οπότε ο εκκινητής δεν παρακολουθεί τη συνεδρία: κανένα κουμπί ΤΕΡΜΑΤΙΣΜΟΣ, καμία παρουσία σε Discord ή Xbox, και οι ρυθμίσεις μηχανής και γραφικών του δεν εφαρμόζονται. Αν το Steam δεν είναι εγκατεστημένο, το ΠΑΙΞΕ το αναφέρει· στο Flatpak, η επιφάνεια εργασίας σας δείχνει ότι καμία εφαρμογή δεν μπορεί να ανοίξει τον σύνδεσμο.",
+  "Through Steam": "Μέσω Steam",
+  "Steam is not available": "Το Steam δεν είναι διαθέσιμο",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Το Steam δεν είναι εγκατεστημένο ή τίποτα σε αυτόν τον υπολογιστή δεν ανοίγει συνδέσμους steam://. Εγκαταστήστε το Steam ή απενεργοποιήστε την «Εκκίνηση μέσω Steam» στη σελίδα αυτού του παιχνιδιού για να παίξετε το αντίγραφο του Microsoft Store.",
+  "Steam was asked to start {game}.": "Ζητήθηκε από το Steam να ξεκινήσει το {game}."
 }

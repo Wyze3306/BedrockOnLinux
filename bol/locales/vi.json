@@ -457,5 +457,11 @@
   "Removing {version}…": "Đang gỡ bỏ {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Thao tác này sẽ xóa bản tải xuống {size} trong\n{path}\n\nThế giới, cài đặt, ảnh chụp màn hình và gói tài nguyên của bạn vẫn được giữ lại — chúng nằm trong hồ sơ của bạn chứ không nằm trong bản cài này.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Đây là bản cài mà trình khởi chạy hiện đang dùng. Nút CHƠI sẽ tải lại nếu bạn chọn phiên bản này.",
-  "Using proxy from environment: {address}": "Đang dùng proxy từ môi trường: {address}"
+  "Using proxy from environment: {address}": "Đang dùng proxy từ môi trường: {address}",
+  "Launch through Steam": "Khởi chạy qua Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Dành cho bản bạn sở hữu trên Steam: CHƠI sẽ mở game trong Steam (steam://rungameid/{app_id}), không cần tải từ Microsoft Store và không cần giấy phép Microsoft. Từ đó Steam chạy game, nên trình khởi chạy không theo dõi phiên chơi: không có nút DỪNG, không có trạng thái Discord hay Xbox, và các cài đặt engine và đồ họa của trình khởi chạy không được áp dụng. Nếu chưa cài Steam, CHƠI sẽ báo; trong Flatpak, màn hình nền của bạn sẽ báo rằng không có ứng dụng nào mở được liên kết.",
+  "Through Steam": "Qua Steam",
+  "Steam is not available": "Không dùng được Steam",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam chưa được cài đặt, hoặc không có gì trên máy tính này mở được liên kết steam://. Hãy cài Steam, hoặc tắt “Khởi chạy qua Steam” trên trang của game này để chơi bản Microsoft Store.",
+  "Steam was asked to start {game}.": "Đã yêu cầu Steam khởi động {game}."
 }

@@ -457,5 +457,11 @@
   "Removing {version}…": "Видалення {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Буде видалено завантаження розміром {size} у\n{path}\n\nВаші світи, налаштування, знімки екрана та набори збережуться — вони зберігаються у профілі, а не зі збіркою.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Цю збірку зараз обрано для запуску. Якщо обрати її знову, кнопка «Грати» завантажить її повторно.",
-  "Using proxy from environment: {address}": "Використовується проксі із середовища: {address}"
+  "Using proxy from environment: {address}": "Використовується проксі із середовища: {address}",
+  "Launch through Steam": "Запускати через Steam",
+  "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Для копії, придбаної в Steam: ГРАТИ відкриває її в Steam (steam://rungameid/{app_id}) без завантаження з Microsoft Store і без ліцензії Microsoft. Далі гру запускає Steam, тож лаунчер не стежить за сеансом: немає кнопки ЗАВЕРШИТИ, немає статусу в Discord і Xbox, а його налаштування рушія та графіки не застосовуються. Якщо Steam не встановлено, ГРАТИ про це повідомить; у Flatpak ваша стільниця повідомить, що жодна програма не може відкрити посилання.",
+  "Through Steam": "Через Steam",
+  "Steam is not available": "Steam недоступний",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam не встановлено, або на цьому комп'ютері ніщо не відкриває посилання steam://. Установіть Steam або вимкніть «Запускати через Steam» на сторінці цієї гри, щоб грати в копію з Microsoft Store.",
+  "Steam was asked to start {game}.": "Steam отримав запит на запуск {game}."
 }
