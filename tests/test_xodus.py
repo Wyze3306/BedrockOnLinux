@@ -808,7 +808,12 @@ class InstallCacheTests(unittest.TestCase):
 
         def fake(cmd, progress=None, record=None):
             calls.append(cmd[2])
-            return runs[len(calls) - 1](dest)
+            code, tail = runs[len(calls) - 1](dest)
+            # As _run_streaming does: what the downloader printed goes to
+            # the download log.
+            for line in tail if record else ():
+                record(line)
+            return code, tail
 
         # A fixed figure, so the suite does not depend on the disk it runs on.
         room = mock.patch.object(xodus, "_free_space", return_value=free) \
@@ -824,6 +829,35 @@ class InstallCacheTests(unittest.TestCase):
             except xodus.XodusError as exc:
                 return calls, exc
         return calls, None
+
+    _MIRRORS = ["http://assets1.xboxlive.com/14/a.msixvc",
+                "http://assets2.xboxlive.com/14/a.msixvc"]
+
+    @staticmethod
+    def _reqwest_failed(host, cause):
+        """xodus-cli's panic when reqwest fails on ``host``, ``cause`` being
+        the error's source as reqwest's Debug output spells it."""
+        return lambda d: (101, [
+            "thread 'main' (100751) panicked at crates/xodus-cli/src/"
+            "commands/streaming.rs:132:10:",
+            "ok: Custom { kind: Other, error: reqwest::Error { kind: "
+            f'Request, url: "http://{host}/14/a.msixvc", source: {cause} }} }}',
+            "note: run with `RUST_BACKTRACE=1` environment variable to "
+            "display a backtrace"])
+
+    def _every_round_fails(self, first, second):
+        """Install from both mirrors, ``first`` and ``second`` failing each
+        time they are tried; what was tried, the error and the warnings."""
+        rounds = 1 + xodus._NETWORK_ROUNDS
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_NETWORK_PAUSE", 0), \
+                mock.patch.object(xodus, "warn") as warned:
+            dest = Path(tmp) / "1.26.70.3"
+            calls, exc = self._install(dest, [first, second] * rounds,
+                                       self._MIRRORS)
+        self.assertIsInstance(exc, xodus.XodusError)
+        said = " ".join(call.args[0] for call in warned.call_args_list)
+        return calls, str(exc), said
 
     def test_a_failed_download_drops_the_cache_it_left_behind(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -970,6 +1004,90 @@ class InstallCacheTests(unittest.TestCase):
             "could not reach assets1.xboxlive.com or assets2.xboxlive.com "
             "(Network is unreachable)", message)
         self.assertIn("no route to the internet", message)
+        self.assertNotIn("reqwest", message)
+
+    def test_a_connection_that_keeps_dropping_is_said_plainly(self):
+        # #443, round after round: one mirror's stream ended early, the
+        # other's timed out, and what was left at the end was reqwest's
+        # Debug dump.
+        cut = lambda d: (101, [  # noqa: E731
+            "thread 'main' panicked at crates/xodus-cli/src/commands/"
+            "streaming.rs:120:10:",
+            'no err: Custom { kind: UnexpectedEof, error: "upstream ended '
+            'before requested prefix was cached" }'])
+        timed_out = self._reqwest_failed(
+            "assets2.xboxlive.com",
+            "hyper_util::client::legacy::Error(SendRequest, hyper::Error(Io, "
+            'Os { code: 110, kind: TimedOut, message: "Connection timed '
+            'out" }))')
+        calls, message, said = self._every_round_fails(cut, timed_out)
+        self.assertEqual(calls, self._MIRRORS * (1 + xodus._NETWORK_ROUNDS))
+        self.assertIn(
+            "The Minecraft download failed: the connection to "
+            "assets1.xboxlive.com or assets2.xboxlive.com timed out. Each of "
+            "Microsoft's download servers was tried again", message)
+        self.assertIn("Nothing is wrong with the account or the game", message)
+        self.assertNotIn("reqwest", message)
+        self.assertIn("the connection to assets1.xboxlive.com was cut. "
+                      "Retrying from another Microsoft mirror", said)
+        # The dump itself is kept for whoever reads the report.
+        self.assertIn(
+            "Error(SendRequest, hyper::Error(Io, Os { code: 110, kind: "
+            "TimedOut", xodus.DOWNLOAD_LOG.read_text())
+
+    _REFUSED_AT = (
+        "hyper_util::client::legacy::Error(Connect, ConnectError(\"tcp "
+        "connect error\", {address}, Os {{ code: 111, kind: "
+        'ConnectionRefused, message: "Connection refused" }}))')
+
+    def _refused(self, address):
+        """Both mirrors refused at ``address``: what was tried, and the error."""
+        cause = self._REFUSED_AT.format(address=address)
+        calls, message, _ = self._every_round_fails(
+            self._reqwest_failed("assets1.xboxlive.com", cause),
+            self._reqwest_failed("assets2.xboxlive.com", cause))
+        return calls, message
+
+    def test_a_refused_connection_is_said_plainly(self):
+        with mock.patch.object(xodus.proxy, "current_status",
+                               return_value=None):
+            calls, message = self._refused("192.0.2.10:80")
+        # An answer rather than a drop: another round gets the same one.
+        self.assertEqual(calls, self._MIRRORS)
+        self.assertIn(
+            "The Minecraft download failed: the connection to "
+            "assets1.xboxlive.com or assets2.xboxlive.com was refused. "
+            "Something between this computer and Microsoft refused it: a "
+            "firewall", message)
+        self.assertNotIn("reqwest", message)
+
+    def test_a_name_a_dns_blocker_answered_is_said_plainly(self):
+        # Pi-hole and AdGuard Home answer 0.0.0.0 (or ::) for a name they
+        # block, and nothing listens there.
+        for address, shown in (("0.0.0.0:80", "0.0.0.0"), ("[::]:80", "::")):
+            with self.subTest(address=address), \
+                    mock.patch.object(xodus.proxy, "current_status",
+                                      return_value=None):
+                _, message = self._refused(address)
+                self.assertIn(
+                    "assets1.xboxlive.com or assets2.xboxlive.com led to "
+                    f"{shown}, where nothing answers. {shown} is not a "
+                    "Microsoft server: it is the answer a DNS blocker gives",
+                    message)
+                self.assertNotIn("reqwest", message)
+
+    def test_a_proxy_that_refuses_is_named_without_its_password(self):
+        found = xodus.proxy.DetectedProxy(
+            http="http://player:secret@127.0.0.1:3128", source="gnome")
+        with mock.patch.object(xodus.proxy, "current_status",
+                               return_value=found):
+            _, message = self._refused("127.0.0.1:3128")
+        self.assertIn(
+            "the network proxy 127.0.0.1:3128 refused the connection to "
+            "assets1.xboxlive.com or assets2.xboxlive.com. This session sends "
+            "its connections through that proxy", message)
+        self.assertIn("Settings ▸ Network turns the proxy off.", message)
+        self.assertNotIn("secret", message)
         self.assertNotIn("reqwest", message)
 
     def test_a_broken_package_is_not_a_network_drop(self):
