@@ -19,6 +19,7 @@ them (1.2.10, 1.10.7, 1.16.2):
 | `0006` windows.services.store: `CurrentApp.LicenseInformation` | 1.12 reads it on its view thread at start-up. Windows' `CurrentApp` asks the licence manager, an out-of-process server (`{22f5b1df-...}`) a prefix does not have, and the getter failed with `REGDB_E_CLASSNOTREG`: the window closed five seconds in, the process left running. `CurrentApp` is now Wine's, with the licence `StoreContext` already answers (active, not a trial, no end date, no product licences). |
 | `0007` wineuwp: confine the hidden pointer (#473) | Not a stop: in game the pointer was not held in the window. Windows.UI confines a hidden pointer only in game mode, whose check (`WindowServer::IsInGameMode`) also wants an input site nothing sets here, so every pointer change, move and activation freed the pointer instead. Minecraft hides it and turns the camera from raw mouse input; under XWayland the X server stops seeing the mouse once the pointer leaves the window, so the camera stopped and the desktop's pointer showed over the game. While the CoreWindow is in front with its pointer hidden, mouse input now confines the pointer to the client area, and it is freed once it shows or the window is left (`WINE_UWP_NO_POINTER_CLIP=1` turns this off). Not yet tried in a game. |
 | `0008` windows.system.profile.systemid: `HardwareIdentification.GetPackageSpecificToken` (#472) | 1.21.114 asks for a hardware token of its package at start-up. Wine had no `HardwareIdentification`: activating it failed with `CLASS_E_CLASSNOTAVAILABLE` (`0x80040111`) and the game stopped on a C++ exception (`0xe06d7363`) right after. The token's Id is now an ASHWID: the component types Windows lists, each value a hash of the prefix's machine GUID and the package family name, so it stays the same for a build in a prefix. Signature and Certificate are empty. |
+| `0009` wineuwp: give the CoreWindow its frame as it is created (#423, #424) | Not a stop: on GNOME with mutter 48, under X11 as under Wayland, the game ran and drew but its window never showed. Windows.UI creates the CoreWindow as a popup, which winex11 makes an override-redirect X window and makes managed later, and wineuwp gave it a frame afterwards. mutter 48's frame client only follows the windows that were not override-redirect when they were created, so the frame never came, and mutter keeps a decorated window unmapped and iconic until its frame is there; winex11 took that for a minimize. The CoreWindow now gets its frame style while it is created, so its X window is managed from the start (`WINE_UWP_POPUP_CORE_WINDOW=1` keeps the popup). mutter 49 follows the change itself (`4d194b8e`). |
 
 The patches apply to Wine's tree after wine-uwp's `wine/` files are copied
 over it (`wine/FILES`), so paths are Wine's (`dlls/kernel32/...`).
@@ -73,7 +74,8 @@ the latter does nothing.
 
 ## Not solved yet
 
-- 1.10.7 runs and presents frames, but its CoreWindow is never shown: DXVK's
-  surface sits under a 1x1 window and no top-level window appears.
+- 1.10.7 runs and presents frames, but its CoreWindow was never shown: DXVK's
+  surface sat under a 1x1 window and no top-level window appeared. That was
+  on GNOME, as 1.21.51 was before `0009`; not tried again with it.
 - 1.2.10 reads `[this+0x28]+0x40` with the pointer still NULL in the game's
   own loop on the view thread (0x1408E1A3E), before DXVK's first present.

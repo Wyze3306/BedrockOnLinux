@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 13 Dec 2026 12:38:40 +0100
+Subject: [PATCH 9/9] wineuwp: Give the CoreWindow its frame as it is created.
+
+Windows.UI creates the CoreWindow as a popup, and show_core_window gives it
+a normal frame afterwards. winex11 makes an unmanaged popup's X window
+override-redirect, and makes it managed once it is activated. The frame
+client of mutter 48 (mutter-x11-frames) only follows the windows that were
+not override-redirect when they were created, so it never saw the
+_MUTTER_NEEDS_FRAME mutter set on this one and never made the frame. Mutter
+shows a decorated X11 window only once its frame is there: it kept the
+window unmapped with WM_STATE IconicState, winex11 took that for a
+minimize, and the game's window never appeared on GNOME, under X11 as
+under Wayland (BedrockOnLinux #423, #424). Mutter 49 follows the change of
+the attribute (4d194b8e, "frames/window-tracker: Handle override-redirect
+attribute change").
+
+Give the window its frame style from a WH_CBT hook while
+PrivateCreateCoreWindow creates it, before winex11 makes its X window:
+winex11 then creates a managed X window, the frame client follows it from
+the start, and mutter shows it with its frame. WINE_UWP_POPUP_CORE_WINDOW
+keeps the popup as before.
+---
+ dlls/wineuwp/main.c | 38 +++++++++++++++++++++++++++++++++++---
+ 1 file changed, 35 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/wineuwp/main.c b/dlls/wineuwp/main.c
+index 214cd78..2da82a5 100644
+--- a/dlls/wineuwp/main.c
++++ b/dlls/wineuwp/main.c
+@@ -1147,6 +1147,35 @@ static void arm_twinapi_breaks(void)
+         ERR( "could not arm twinapi breakpoints, err %lu\n", GetLastError() );
+ }
+ 
++/* Windows draws no frame around a CoreWindow (the shell does). Here the X window manager needs a
++ * normal frame to let the user move and resize it. */
++static LONG_PTR framed_core_window_style( LONG_PTR style )
++{
++    return (style & ~(WS_POPUP | WS_CHILD)) | WS_OVERLAPPEDWINDOW;
++}
++
++/* windows.ui makes the CoreWindow a popup, and winex11 creates a popup's X window override-redirect,
++ * making it managed later. The frame client of mutter 48 only follows the windows that were not
++ * override-redirect when they were created (mutter 49 follows the change, commit 4d194b8e): it never
++ * made the frame show_core_window asks for, and mutter kept the window unmapped and iconic, so the
++ * game never showed on GNOME. Give the CoreWindow its frame while it is created, before winex11
++ * makes its X window. */
++static LRESULT CALLBACK frame_core_window_hook( int code, WPARAM wparam, LPARAM lparam )
++{
++    HWND hwnd = (HWND)wparam;
++    WCHAR class_name[64];
++    LONG_PTR style;
++
++    if (code == HCBT_CREATEWND && GetClassNameW( hwnd, class_name, ARRAY_SIZE(class_name) ) &&
++        !wcscmp( class_name, L"Windows.UI.Core.CoreWindow" ) &&
++        !((style = GetWindowLongPtrW( hwnd, GWL_STYLE )) & WS_CHILD))
++    {
++        TRACE( "framing core window %p as it is created, style %#Ix\n", hwnd, style );
++        SetWindowLongPtrW( hwnd, GWL_STYLE, framed_core_window_style( style ) );
++    }
++    return CallNextHookEx( NULL, code, wparam, lparam );
++}
++
+ /* The shell shows an activated app's CoreWindow on Windows: the app itself only calls
+  * Window.Current.Activate(), which tells the window server the view is ready. Nothing plays that
+  * role here, so show the view's window once activation has returned. */
+@@ -1169,9 +1198,7 @@ static BOOL CALLBACK show_core_window( HWND hwnd, LPARAM param )
+         rc.bottom = h;
+ 
+         TRACE( "showing core window %p\n", hwnd );
+-        /* Windows draws no frame around a CoreWindow (the shell does). Here the X window manager
+-         * needs a normal frame to let the user move and resize it. */
+-        style = (style & ~(WS_POPUP | WS_CHILD)) | WS_OVERLAPPEDWINDOW;
++        style = framed_core_window_style( style );
+         SetWindowLongPtrW( hwnd, GWL_STYLE, style );
+         AdjustWindowRectEx( &rc, style, FALSE, GetWindowLongPtrW( hwnd, GWL_EXSTYLE ) );
+         SetWindowPos( hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
+@@ -5355,6 +5382,7 @@ static HRESULT WINAPI wf_CreateCoreWindow( struct window_factory *wf, HSTRING ti
+     const WCHAR *str;
+     UINT32 len = 0;
+     HWND core_window = NULL;
++    HHOOK hook = NULL;
+     HRESULT hr;
+ 
+     ERR( "CreateCoreWindow %s on thread %lu\n", debugstr_hstring( title ), GetCurrentThreadId() );
+@@ -5369,8 +5397,12 @@ static HRESULT WINAPI wf_CreateCoreWindow( struct window_factory *wf, HSTRING ti
+     }
+     str = WindowsGetStringRawBuffer( title, &len );
+     if (!str || !len) str = L"App";
++    /* WINE_UWP_POPUP_CORE_WINDOW keeps the popup until show_core_window, as before */
++    if (!hosted_core_window && !GetEnvironmentVariableW( L"WINE_UWP_POPUP_CORE_WINDOW", NULL, 0 ))
++        hook = SetWindowsHookExW( WH_CBT, frame_core_window_hook, NULL, GetCurrentThreadId() );
+     /* WINDOW_TYPE 1 = main UAP window (PrivateCreateCoreWindow switch). */
+     hr = pcreate( 1, str, 0, 0, CORE_WINDOW_WIDTH, CORE_WINDOW_HEIGHT, 0, NULL, &IID_ICoreWindow, window );
++    if (hook) UnhookWindowsHookEx( hook );
+     if (FAILED( hr ))
+     {
+         ERR( "PrivateCreateCoreWindow failed, hr %#lx\n", hr );
+-- 
+2.47.3
+
