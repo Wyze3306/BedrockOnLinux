@@ -122,10 +122,12 @@ class DownloadHooksTests(unittest.TestCase):
                 mock.patch.object(util.time, "sleep"), \
                 mock.patch.object(util, "warn"), \
                 util.download_hooks(
-                    on_progress=lambda done, total: got.append((done, total)),
+                    on_progress=lambda *args: got.append(args),
                     on_retry=lambda *args: retried.append(args)):
             util.download(URL, self.dest, "Xodus downloader")
-        self.assertEqual(got, [(1000, 1500), (1500, 1500)])
+        # With what it is, for whoever shows it (#481).
+        self.assertEqual(got, [(1000, 1500, "Xodus downloader"),
+                               (1500, 1500, "Xodus downloader")])
         self.assertEqual(retried, [("github.com", 1, 4)])
 
     def test_where_it_goes_is_said_before_the_first_byte(self):

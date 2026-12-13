@@ -256,6 +256,33 @@ class EnsureCliTests(unittest.TestCase):
                           str(raised.exception))
             self.assertFalse(cached.exists())
 
+    def test_the_download_goes_by_the_name_the_play_bar_knows(self):
+        # PLAY's bar tells xodus-cli from the game's own download by this
+        # label, and names it instead of "Downloading Minecraft…" (#481).
+        from bol.log import BolError
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "xodus"
+            labels = []
+
+            def offline(url, dest, label, *args, **kwargs):
+                labels.append(label)
+                raise BolError("offline")
+
+            with mock.patch.object(xodus, "XODUS_REV", "testrev"), \
+                    mock.patch.object(xodus, "XODUS_ARCHIVE_SHA256", "00" * 32), \
+                    mock.patch.object(xodus, "XODUS_DIR", target), \
+                    mock.patch.object(xodus, "XODUS_BIN", target / "xodus-cli"), \
+                    mock.patch.object(xodus, "CACHE", base / "cache"), \
+                    mock.patch.object(xodus, "download", offline), \
+                    mock.patch.object(xodus.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, {"APPIMAGE": ""}), \
+                    self.assertRaises(xodus.XodusError):
+                xodus.ensure_cli()
+
+            self.assertEqual(labels, [xodus.CLI_LABEL])
+
     def test_unset_pin_refuses_to_install_anything(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

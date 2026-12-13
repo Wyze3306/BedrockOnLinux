@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "로그인에 필요한 파일 다운로드 중… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host}에 연결할 수 없습니다. 다시 시도하는 중 ({attempt}/{attempts})…",
   "Microsoft sign-in cancelled.": "Microsoft 로그인이 취소되었습니다.",
-  "Connecting to {host}…": "{host}에 연결하는 중…"
+  "Connecting to {host}…": "{host}에 연결하는 중…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "로그인 도우미(xodus-cli) 다운로드 중…  {pct}%",
+  "Downloading…  {pct}%": "다운로드 중…  {pct}%"
 }

@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "Stahování toho, co přihlášení potřebuje… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Nelze se spojit s {host}. Další pokus ({attempt} z {attempts})…",
   "Microsoft sign-in cancelled.": "Přihlášení k Microsoftu bylo zrušeno.",
-  "Connecting to {host}…": "Připojování k {host}…"
+  "Connecting to {host}…": "Připojování k {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Stahování pomocníka pro přihlášení (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Stahování…  {pct}%"
 }

@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "Henter det, som login kræver… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Kunne ikke nå {host}. Prøver igen ({attempt} af {attempts})…",
   "Microsoft sign-in cancelled.": "Microsoft-login annulleret.",
-  "Connecting to {host}…": "Forbinder til {host}…"
+  "Connecting to {host}…": "Forbinder til {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Downloader login-hjælperen (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Downloader…  {pct}%"
 }

@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "Baixando o que o login precisa… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Não foi possível acessar {host}. Tentando de novo ({attempt} de {attempts})…",
   "Microsoft sign-in cancelled.": "Login da Microsoft cancelado.",
-  "Connecting to {host}…": "Conectando a {host}…"
+  "Connecting to {host}…": "Conectando a {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Baixando o auxiliar de login (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Baixando…  {pct}%"
 }

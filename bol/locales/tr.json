@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} adresine ulaşılamadı. Yeniden deneniyor ({attempt}/{attempts})…",
   "Microsoft sign-in cancelled.": "Microsoft oturum açma işlemi iptal edildi.",
-  "Connecting to {host}…": "{host} adresine bağlanılıyor…"
+  "Connecting to {host}…": "{host} adresine bağlanılıyor…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Oturum açma yardımcısı (xodus-cli) indiriliyor…  {pct}%",
+  "Downloading…  {pct}%": "İndiriliyor…  {pct}%"
 }

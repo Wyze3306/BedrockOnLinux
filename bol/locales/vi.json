@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "Đang tải những gì cần cho việc đăng nhập… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Không thể kết nối tới {host}. Đang thử lại ({attempt}/{attempts})…",
   "Microsoft sign-in cancelled.": "Đã hủy đăng nhập Microsoft.",
-  "Connecting to {host}…": "Đang kết nối tới {host}…"
+  "Connecting to {host}…": "Đang kết nối tới {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Đang tải xuống trình hỗ trợ đăng nhập (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Đang tải xuống…  {pct}%"
 }

@@ -462,5 +462,7 @@
   "Downloading what the sign-in needs… {done} MB": "A bejelentkezéshez szükséges fájlok letöltése… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "A(z) {host} nem érhető el. Újrapróbálkozás ({attempt}/{attempts})…",
   "Microsoft sign-in cancelled.": "Microsoft-bejelentkezés megszakítva.",
-  "Connecting to {host}…": "Kapcsolódás a(z) {host} kiszolgálóhoz…"
+  "Connecting to {host}…": "Kapcsolódás a(z) {host} kiszolgálóhoz…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "A bejelentkezési segédprogram (xodus-cli) letöltése…  {pct}%",
+  "Downloading…  {pct}%": "Letöltés…  {pct}%"
 }

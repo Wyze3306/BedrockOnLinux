@@ -418,9 +418,9 @@ def download_hooks(*, cancelled=None, on_progress=None, on_retry=None,
     they took, minutes on a slow or blocked network, and could not be
     stopped (#481). Here, ``cancelled()`` answering True stops the download
     with Cancelled, keeping what it has for the next one to resume;
-    ``on_progress(got, total)`` hears the bytes of a download that has no
-    progress of its own, and ``on_retry(host, attempt, attempts)`` each
-    retry. ``on_connect(host)`` hears where a download goes as it starts,
+    ``on_progress(got, total, label)`` hears the bytes of a download that
+    has no progress of its own, with download()'s label for it, and
+    ``on_retry(host, attempt, attempts)`` each retry. ``on_connect(host)`` hears where a download goes as it starts,
     before its first byte: on a network that answers nothing, the first
     attempt takes a minute to fail, and nothing said what was being waited
     for until then. A block inside another replaces it until it ends.
@@ -660,7 +660,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                         if progress and total:
                             progress(got, total)
                         elif on_progress and not progress:
-                            on_progress(got, total)
+                            on_progress(got, total, label)
                         if IS_TTY and total and got - last > (1 << 21):
                             last = got
                             print(f"\r:: {label}: {got*100//total:3d}% "
