@@ -198,6 +198,17 @@ the configurations were measured back to back under the same load.
 - `tools/inputlat/analyze.py` pairs each motion with the first frame that
   moved, after a still frame; motions while the scene moved on its own are
   dropped.
+- `tools/inputlat/wlinj.c` and `tools/inputlat/wlcap.c` — the same pair for
+  a wlroots compositor (cage). `wlinj` takes `inj`'s commands and sends them
+  through `zwlr_virtual_pointer_v1`, so motions reach an Xwayland client and
+  a winewayland one by the same road; `wlcap` copies a small region of the
+  compositor's output with `zwlr_screencopy_v1`, one copy per repaint, and
+  compares it on the same grid. In cage the composited frame is the shown
+  one, so it stands in for `pwcap.py`.
+- `latd3d.c` can load the GPU (`LAT_GPU_MS`: buffer copies per frame, sized
+  against timestamp queries at start, so the RTX 4060 can stand in for a
+  GPU that cannot hold the refresh rate) and logs its frame time; the layer
+  logs the present mode each present asks for (`M` lines).
 - Checked first on known cases: `latapp.c` (X11 + Vulkan) logs its own
   presents and present-waits, and the probe picks exactly its flipped frame
   (present times within 1 µs, present-waits within 25 µs, `crosscheck.py`); an
@@ -219,3 +230,28 @@ VK_ADD_LAYER_PATH=tools/inputlat VK_INSTANCE_LAYERS=VK_LAYER_BOL_inputlat INPUTL
 
 then feed `inj` on stdin (`t 40 450 200`) and run
 `analyze.py inj.log layer.log.<pid> - --pw pw.log`.
+
+The cage tools need the two wlroots protocols, from
+[wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols):
+
+```bash
+for p in virtual-pointer screencopy; do curl -fsSLO "https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/raw/master/unstable/wlr-$p-unstable-v1.xml" && wayland-scanner client-header "wlr-$p-unstable-v1.xml" "wlr-$p-unstable-v1-client-protocol.h" && wayland-scanner private-code "wlr-$p-unstable-v1.xml" "wlr-$p-unstable-v1-protocol.c"; done
+```
+
+```bash
+gcc -std=gnu11 -O2 -I. -o wlinj tools/inputlat/wlinj.c wlr-virtual-pointer-unstable-v1-protocol.c -lwayland-client
+```
+
+```bash
+gcc -std=gnu11 -O2 -I. -o wlcap tools/inputlat/wlcap.c wlr-screencopy-unstable-v1-protocol.c -lwayland-client
+```
+
+```bash
+x86_64-w64-mingw32-gcc -O2 -o latd3d.exe tools/inputlat/latd3d.c -ld3d12 -ldxgi -luser32 -lgdi32 -ldxguid
+```
+
+cage then runs headless on the GPU (`WLR_BACKENDS=headless
+WLR_HEADLESS_OUTPUTS=1 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 cage --
+<app>`, with its own `XDG_RUNTIME_DIR`); `wlinj` and `wlcap` connect to its
+`wayland-0`, and `analyze.py inj.log layer.log.<pid> - --pw cap.log` reads
+`wlcap`'s log like `pwcap.py`'s.

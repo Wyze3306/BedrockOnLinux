@@ -16,6 +16,11 @@
  *
  *   A <t_call_ns> <t_ret_ns> <image> <result>
  *
+ * The present mode a present asks for, when it changes (-1: none named, the
+ * swapchain's own):
+ *
+ *   M <t_ns> <mode>
+ *
  * All times are CLOCK_MONOTONIC, the clock the injector logs with.
  * Log path: $INPUTLAT_LOG (default /tmp/inputlat-<pid>.log), one file per pid.
  */
@@ -644,6 +649,21 @@ static VKAPI_ATTR VkResult VKAPI_CALL l_QueuePresentKHR(VkQueue queue, const VkP
     {
         logf_("E submit %d\n", sr);
         return d->QueuePresentKHR(queue, info);
+    }
+    /* The mode each present asks for: vkd3d-proton switches between FIFO and
+     * IMMEDIATE/MAILBOX per present (VK_KHR_swapchain_maintenance1) when the
+     * game turns vsync on or off. Logged when it changes: M <t_ns> <mode>. */
+    {
+        static int last_mode = -1;
+        int mode = -1;
+        for (const VkBaseInStructure *p = info->pNext; p; p = p->pNext)
+            if (p->sType == (VkStructureType)1000275003 /* SWAPCHAIN_PRESENT_MODE_INFO_KHR */)
+                mode = (int)((const VkSwapchainPresentModeInfoEXT *)p)->pPresentModes[0];
+        if (mode != last_mode)
+        {
+            logf_("M %llu %d\n", (unsigned long long)t_qp, mode);
+            last_mode = mode;
+        }
     }
     VkPresentInfoKHR mod = *info;
     mod.waitSemaphoreCount = 1;
