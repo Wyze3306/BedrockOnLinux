@@ -320,6 +320,36 @@ class CliTests(unittest.TestCase):
             "found, so this computer looks offline.", output.getvalue())
         self.assertNotIn("urlopen", output.getvalue())
 
+    def test_doctor_refuses_a_host_that_is_not_an_ip_at_once(self):
+        """It ran every check and listed the host as one more failed one at
+        the end, instead of an error in what was typed."""
+        errors = io.StringIO()
+        with mock.patch.object(
+                sys, "argv",
+                ["bedrock-on-linux", "doctor", "--host", "notanip"]), \
+                mock.patch.object(cli, "doctor") as system_doctor, \
+                mock.patch.object(cli, "diagnose_network") as network_doctor, \
+                contextlib.redirect_stderr(errors), \
+                self.assertRaises(SystemExit) as exited:
+            cli.main()
+        self.assertEqual(exited.exception.code, 2)
+        system_doctor.assert_not_called()
+        network_doctor.assert_not_called()
+        self.assertIn("'notanip' is not an IP address. Give the address of "
+                      "the other device on your network", errors.getvalue())
+
+    def test_doctor_takes_an_ipv6_host_too(self):
+        with mock.patch.object(
+                sys, "argv",
+                ["bedrock-on-linux", "doctor", "--host", " fe80::1 "]), \
+                mock.patch.object(cli, "doctor", return_value=True), \
+                mock.patch.object(cli, "diagnose_network",
+                                  return_value=(True, [])) as network_doctor, \
+                self.assertRaises(SystemExit) as exited:
+            cli.main()
+        self.assertEqual(exited.exception.code, 0)
+        network_doctor.assert_called_once_with("fe80::1")
+
     def test_plain_doctor_does_not_run_network_checks(self):
         with mock.patch.object(
                 sys, "argv", ["bedrock-on-linux", "doctor"]), \

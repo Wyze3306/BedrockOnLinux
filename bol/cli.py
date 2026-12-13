@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import argparse
+import ipaddress
 import os
 import re
 import subprocess
@@ -44,6 +45,21 @@ from .profiles import (
 )
 from .update import check_for_update, self_update, update_kind
 from .util import load_settings, save_settings
+
+
+def _host_ip(value):
+    """``doctor --host``: an IP address, refused before anything runs.
+
+    Anything else went through every system check and came out as one more
+    failed check at the end ("Route target must be a literal IPv4 or IPv6
+    address."), instead of an error in what was typed.
+    """
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not an IP address. Give the address of the other "
+            "device on your network, such as 192.168.1.20.") from None
 
 
 def _run_network_diagnostics(host_ip=None):
@@ -910,6 +926,7 @@ def main():
     dp.add_argument(
         "--host",
         metavar="IP",
+        type=_host_ip,
         help="also inspect the route to a LAN host IP (implies --network)",
     )
     pp = sub.add_parser(
