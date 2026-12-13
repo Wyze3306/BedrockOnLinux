@@ -1799,8 +1799,10 @@ class NetworkChoiceDialog(QDialog):
         self.setFixedWidth(560)
         self.mode = "auto"
 
+        # The first window a new player sees: every word of it in their
+        # language.
         _frame, _tb, outer = wrap_ore_dialog(
-            self, f"{PRETTY}: updates", theme
+            self, tr("{app}: updates", app=PRETTY), theme
         )
         # On the body, not the dialog: wrap_ore_dialog has given the dialog
         # its sheet already, and Qt kept using that one for the widgets made
@@ -1829,21 +1831,22 @@ class NetworkChoiceDialog(QDialog):
             }}
         """)
 
-        title = QLabel(f"How should {PRETTY} go online?")
+        title = QLabel(tr("How should {app} go online?", app=PRETTY))
         title.setObjectName("Title")
         title.setStyleSheet("font-size: 19px;")
         title.setWordWrap(True)
         outer.addWidget(title)
 
-        fetched = ("So far only the Qt interface was downloaded (from "
-                   "files.pythonhosted.org)."
+        fetched = (tr("So far only the Qt interface was downloaded (from "
+                      "files.pythonhosted.org).")
                    if os.environ.get("BOL_BOOTSTRAP_FETCHED")
-                   else "Nothing has been contacted yet.")
-        intro = QLabel(
-            f"{fetched} The launcher can check GitHub for its own updates "
+                   else tr("Nothing has been contacted yet."))
+        intro = QLabel(tr(
+            "{fetched} The launcher can check GitHub for its own updates "
             "and for a small signed data file of fixes (new Minecraft "
             "builds, incident notices). Installing Minecraft and signing in "
-            "reach Microsoft and GitHub only when you use them.")
+            "reach Microsoft and GitHub only when you use them.",
+            fetched=fetched))
         intro.setObjectName("Sub")
         intro.setWordWrap(True)
         intro.setTextFormat(Qt.PlainText)
@@ -1855,16 +1858,17 @@ class NetworkChoiceDialog(QDialog):
         # pass: give each help line the height its known width needs.
         help_width = 560 - 2 * 26 - 2 * 16 - 4
         for key in self.ORDER:
-            card = ChoiceCard(netpolicy.MODE_LABELS[key],
-                              netpolicy.MODE_HELP[key],
-                              badge="Recommended" if key == "auto" else None)
+            card = ChoiceCard(tr(netpolicy.MODE_LABELS[key]),
+                              tr(netpolicy.MODE_HELP[key]),
+                              badge=tr("Recommended") if key == "auto"
+                              else None)
             card.help.setMinimumHeight(card.help.heightForWidth(help_width))
             card.picked.connect(lambda k=key: self._pick(k))
             self.cards[key] = card
             outer.addWidget(card)
         self._pick("auto")
 
-        privacy = QLabel(netpolicy.NO_TELEMETRY)
+        privacy = QLabel(tr(netpolicy.NO_TELEMETRY))
         privacy.setObjectName("Privacy")
         privacy.setWordWrap(True)
         outer.addSpacing(2)
@@ -1885,12 +1889,12 @@ class NetworkChoiceDialog(QDialog):
 
         outer.addSpacing(6)
         foot = QHBoxLayout()
-        self.details_btn = btn("What is contacted…", self._toggle_details,
-                               kind="flat", h=36)
+        self.details_btn = btn(tr("What is contacted…"),
+                               self._toggle_details, kind="flat", h=36)
         foot.addWidget(self.details_btn)
         foot.addStretch(1)
-        self.continue_btn = btn("Continue", self._confirm, kind="primary",
-                                w=130, h=36)
+        self.continue_btn = btn(tr("Continue"), self._confirm,
+                                kind="primary", w=130, h=36)
         self.continue_btn.setDefault(True)
         foot.addWidget(self.continue_btn)
         outer.addLayout(foot)
@@ -1903,8 +1907,8 @@ class NetworkChoiceDialog(QDialog):
     def _toggle_details(self):
         showing = not self.disclosure_box.isVisible()
         self.disclosure_box.setVisible(showing)
-        self.details_btn.setText("Hide the list" if showing
-                                 else "What is contacted…")
+        self.details_btn.setText(tr("Hide the list") if showing
+                                 else tr("What is contacted…"))
         self._fit()
 
     def _fit(self):

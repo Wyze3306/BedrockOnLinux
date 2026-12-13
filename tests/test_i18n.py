@@ -67,6 +67,7 @@ def dynamic_sources():
     texts.update(what for _key, what in gui.NAV_LEGEND)
     texts.update(netpolicy.MODE_LABELS.values())
     texts.update(netpolicy.MODE_HELP.values())
+    texts.add(netpolicy.NO_TELEMETRY)
     texts.update(label for label, _api in catalog.SORTS.values())
     texts.update(label for label, _type, _cf in catalog.KINDS.values())
     texts.update(label + "s" for label in catalog.LIBRARY_KINDS.values())
