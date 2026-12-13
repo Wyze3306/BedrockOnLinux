@@ -474,6 +474,7 @@
   "Network proxy": "Hálózati proxy",
   "No local proxy detected (direct connection).": "Nem található helyi proxy (közvetlen kapcsolat).",
   "Preparing {label}…": "{label} előkészítése…",
+  "Preparing…": "Előkészítés…",
   "Remove build": "Verzió eltávolítása",
   "Remove {name} {version}?": "Eltávolítod: {name} {version}?",
   "Removed {name} {version} — {size} freed.": "{name} {version} eltávolítva — {size} felszabadítva.",

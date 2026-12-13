@@ -474,6 +474,7 @@
   "Network proxy": "Nätverksproxy",
   "No local proxy detected (direct connection).": "Ingen lokal proxy hittades (direktanslutning).",
   "Preparing {label}…": "Förbereder {label}…",
+  "Preparing…": "Förbereder…",
   "Remove build": "Ta bort version",
   "Remove {name} {version}?": "Ta bort {name} {version}?",
   "Removed {name} {version} — {size} freed.": "Tog bort {name} {version} — {size} frigjordes.",

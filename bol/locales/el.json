@@ -474,6 +474,7 @@
   "Network proxy": "Διακομιστής μεσολάβησης δικτύου",
   "No local proxy detected (direct connection).": "Δεν εντοπίστηκε τοπικό proxy (άμεση σύνδεση).",
   "Preparing {label}…": "Προετοιμασία {label}…",
+  "Preparing…": "Προετοιμασία…",
   "Remove build": "Αφαίρεση έκδοσης",
   "Remove {name} {version}?": "Αφαίρεση {name} {version};",
   "Removed {name} {version} — {size} freed.": "Αφαιρέθηκε το {name} {version} — ελευθερώθηκαν {size}.",

@@ -474,6 +474,7 @@
   "Network proxy": "وكيل الشبكة",
   "No local proxy detected (direct connection).": "لم يتم اكتشاف وكيل محلي (اتصال مباشر).",
   "Preparing {label}…": "جارٍ تحضير {label}…",
+  "Preparing…": "جارٍ التحضير…",
   "Remove build": "إزالة الإصدار",
   "Remove {name} {version}?": "إزالة {name} {version}؟",
   "Removed {name} {version} — {size} freed.": "تمت إزالة {name} {version} — تم تحرير {size}.",

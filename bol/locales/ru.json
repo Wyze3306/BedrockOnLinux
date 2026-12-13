@@ -474,6 +474,7 @@
   "Network proxy": "Сетевой прокси",
   "No local proxy detected (direct connection).": "Локальный прокси не обнаружен (прямое соединение).",
   "Preparing {label}…": "Подготовка {label}…",
+  "Preparing…": "Подготовка…",
   "Remove build": "Удаление сборки",
   "Remove {name} {version}?": "Удалить {name} {version}?",
   "Removed {name} {version} — {size} freed.": "Удалено {name} {version} — освобождено {size}.",

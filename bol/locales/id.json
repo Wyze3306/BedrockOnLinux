@@ -474,6 +474,7 @@
   "Network proxy": "Proksi jaringan",
   "No local proxy detected (direct connection).": "Tidak ada proksi lokal terdeteksi (koneksi langsung).",
   "Preparing {label}…": "Menyiapkan {label}…",
+  "Preparing…": "Menyiapkan…",
   "Remove build": "Hapus versi",
   "Remove {name} {version}?": "Hapus {name} {version}?",
   "Removed {name} {version} — {size} freed.": "{name} {version} dihapus — {size} dibebaskan.",

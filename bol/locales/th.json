@@ -474,6 +474,7 @@
   "Network proxy": "พร็อกซีเครือข่าย",
   "No local proxy detected (direct connection).": "ไม่พบพร็อกซีในเครื่อง (เชื่อมต่อโดยตรง)",
   "Preparing {label}…": "กำลังเตรียม {label}…",
+  "Preparing…": "กำลังเตรียม…",
   "Remove build": "ลบบิลด์",
   "Remove {name} {version}?": "ลบ {name} {version} หรือไม่?",
   "Removed {name} {version} — {size} freed.": "ลบ {name} {version} แล้ว — เพิ่มพื้นที่ว่าง {size}",

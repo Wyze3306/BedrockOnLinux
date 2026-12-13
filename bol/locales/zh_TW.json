@@ -474,6 +474,7 @@
   "Network proxy": "網路代理",
   "No local proxy detected (direct connection).": "未偵測到本機代理（直接連線）。",
   "Preparing {label}…": "正在準備 {label}…",
+  "Preparing…": "正在準備…",
   "Remove build": "移除版本",
   "Remove {name} {version}?": "移除 {name} {version}？",
   "Removed {name} {version} — {size} freed.": "已移除 {name} {version} — 已釋放 {size}。",

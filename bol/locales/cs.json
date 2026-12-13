@@ -474,6 +474,7 @@
   "Network proxy": "Síťová proxy",
   "No local proxy detected (direct connection).": "Nebyla nalezena žádná místní proxy (přímé připojení).",
   "Preparing {label}…": "Příprava {label}…",
+  "Preparing…": "Příprava…",
   "Remove build": "Odebrat sestavení",
   "Remove {name} {version}?": "Odebrat {name} {version}?",
   "Removed {name} {version} — {size} freed.": "Odebráno {name} {version} — uvolněno {size}.",

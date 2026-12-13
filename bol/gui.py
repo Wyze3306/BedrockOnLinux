@@ -7161,7 +7161,7 @@ class MainWindow(QMainWindow):
         if not self._preview_data_settled(ver):
             return
         self._set_busy(True)
-        self.set_status("Preparing…")
+        self.set_status(tr("Preparing…"))
         self._show_bar_busy()
 
         self._launched_edition = (ver.get("edition") or {})

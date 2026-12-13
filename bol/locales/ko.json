@@ -474,6 +474,7 @@
   "Network proxy": "네트워크 프록시",
   "No local proxy detected (direct connection).": "로컬 프록시가 감지되지 않았습니다(직접 연결).",
   "Preparing {label}…": "{label} 준비 중…",
+  "Preparing…": "준비 중…",
   "Remove build": "빌드 제거",
   "Remove {name} {version}?": "{name} {version}을(를) 제거할까요?",
   "Removed {name} {version} — {size} freed.": "{name} {version} 제거됨 — {size} 확보됨.",

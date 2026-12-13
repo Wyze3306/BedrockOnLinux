@@ -474,6 +474,7 @@
   "Network proxy": "Verkon välityspalvelin",
   "No local proxy detected (direct connection).": "Paikallista välityspalvelinta ei havaittu (suora yhteys).",
   "Preparing {label}…": "Valmistellaan {label}…",
+  "Preparing…": "Valmistellaan…",
   "Remove build": "Poista versio",
   "Remove {name} {version}?": "Poistetaanko {name} {version}?",
   "Removed {name} {version} — {size} freed.": "{name} {version} poistettu — {size} vapautettu.",

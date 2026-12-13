@@ -474,6 +474,7 @@
   "Network proxy": "Proxy de rețea",
   "No local proxy detected (direct connection).": "Nu a fost detectat niciun proxy local (conexiune directă).",
   "Preparing {label}…": "Se pregătește {label}…",
+  "Preparing…": "Se pregătește…",
   "Remove build": "Elimină versiunea",
   "Remove {name} {version}?": "Elimini {name} {version}?",
   "Removed {name} {version} — {size} freed.": "S-a eliminat {name} {version} — {size} eliberați.",

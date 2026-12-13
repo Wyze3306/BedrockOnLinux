@@ -11,6 +11,7 @@ instead of applied.
 import unittest
 from unittest import mock
 
+from bol import gui
 from bol.log import _LEVELS
 from tests.guiharness import headless_window, qt_app
 
@@ -104,6 +105,31 @@ class StatusColourTests(unittest.TestCase):
                 window._on_log_line("== minecraft is running")
             self.assertNotIn(window.theme.red,
                              window.status_label.styleSheet())
+
+
+class PlayStatusLanguageTests(unittest.TestCase):
+    """PLAY's first word was set without tr(): "Preparing…" in English,
+    whatever the player's language."""
+
+    def test_preparing_is_said_in_the_players_language(self):
+        from bol import i18n  # noqa: PLC0415
+        qt_app()
+        with headless_window() as window:
+            # After the window: it sets the language it was saved with.
+            i18n.set_language("fr")
+            self.addCleanup(i18n.set_language, "en")
+            with mock.patch.object(gui, "LaunchWorker"), \
+                    mock.patch.object(window, "selected_version",
+                                      return_value={"edition": {"id": "release"},
+                                                    "tag": "1"}), \
+                    mock.patch.object(window, "_online_sign_in_settled",
+                                      return_value=True), \
+                    mock.patch.object(window, "_preview_data_settled",
+                                      return_value=True), \
+                    mock.patch.object(window, "_start_worker",
+                                      return_value=True):
+                window.play_btn.click()
+            self.assertEqual(window.status_label.text(), "Préparation…")
 
 
 if __name__ == "__main__":

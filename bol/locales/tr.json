@@ -474,6 +474,7 @@
   "Network proxy": "Ağ proxy'si",
   "No local proxy detected (direct connection).": "Yerel proxy algılanmadı (doğrudan bağlantı).",
   "Preparing {label}…": "{label} hazırlanıyor…",
+  "Preparing…": "Hazırlanıyor…",
   "Remove build": "Sürümü kaldır",
   "Remove {name} {version}?": "{name} {version} kaldırılsın mı?",
   "Removed {name} {version} — {size} freed.": "{name} {version} kaldırıldı — {size} yer açıldı.",

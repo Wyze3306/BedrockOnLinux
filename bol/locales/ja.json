@@ -474,6 +474,7 @@
   "Network proxy": "ネットワークプロキシ",
   "No local proxy detected (direct connection).": "ローカルプロキシは検出されませんでした（直接接続）。",
   "Preparing {label}…": "{label} を準備中…",
+  "Preparing…": "準備中…",
   "Remove build": "ビルドの削除",
   "Remove {name} {version}?": "{name} {version} を削除しますか？",
   "Removed {name} {version} — {size} freed.": "{name} {version} を削除しました — {size} を解放しました。",

@@ -474,6 +474,7 @@
   "Network proxy": "Proxy mạng",
   "No local proxy detected (direct connection).": "Không phát hiện proxy cục bộ (kết nối trực tiếp).",
   "Preparing {label}…": "Đang chuẩn bị {label}…",
+  "Preparing…": "Đang chuẩn bị…",
   "Remove build": "Gỡ bỏ phiên bản",
   "Remove {name} {version}?": "Gỡ bỏ {name} {version}?",
   "Removed {name} {version} — {size} freed.": "Đã gỡ bỏ {name} {version} — giải phóng {size}.",
