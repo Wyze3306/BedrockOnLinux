@@ -751,6 +751,38 @@ class _PlayScroll(OreScrollArea):
         return handled
 
 
+class _DockLabel(QLabel):
+    """A label of the Play bar's boxes: drawn as any label while it fits,
+    elided when the box is too narrow for it, as on a window 960 px wide
+    or for a long profile name, instead of cut off mid-letter."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        least = self.fontMetrics().horizontalAdvance("…") * 4
+        return QSize(min(hint.width(), least), hint.height())
+
+    def shown_text(self):
+        """The text as drawn at the label's width."""
+        room = self.contentsRect().width()
+        text = self.text()
+        metrics = self.fontMetrics()
+        if metrics.horizontalAdvance(text) <= room:
+            return text
+        return metrics.elidedText(text, Qt.ElideRight, room)
+
+    def paintEvent(self, event):
+        shown = self.shown_text()
+        if shown == self.text():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        self.style().drawItemText(painter, self.contentsRect(),
+                                  int(self.alignment()), self.palette(),
+                                  self.isEnabled(), shown,
+                                  self.foregroundRole())
+        painter.end()
+
+
 class _DockWing(QWidget):
     """One wing of the Play bar: as wide as it may be, narrower only when
     the bar is short of room, then exactly as much as the other wing."""
@@ -5248,10 +5280,10 @@ class MainWindow(QMainWindow):
         ver_meta = QVBoxLayout()
         ver_meta.setContentsMargins(0, 0, 0, 0)
         ver_meta.setSpacing(0)
-        self.ver_label = QLabel(tr("Loading…"))
+        self.ver_label = _DockLabel(tr("Loading…"))
         self.ver_label.setStyleSheet("font-weight:700; font-size:13px;")
         ver_meta.addWidget(self.ver_label)
-        self.ver_sub_label = QLabel(tr("Latest release"))
+        self.ver_sub_label = _DockLabel(tr("Latest release"))
         self.ver_sub_label.setObjectName("Sub")
         self.ver_sub_label.setStyleSheet("font-size:10.5px;")
         ver_meta.addWidget(self.ver_sub_label)
@@ -5300,7 +5332,7 @@ class MainWindow(QMainWindow):
         prof_cap.setObjectName("Sub")
         prof_cap.setStyleSheet("font-size:10px;")
         prof_meta.addWidget(prof_cap)
-        self.prof_label = QLabel(self._display_profile_name())
+        self.prof_label = _DockLabel(self._display_profile_name())
         self.prof_label.setStyleSheet("font-weight:700; font-size:13px;")
         prof_meta.addWidget(self.prof_label)
         pfl.addLayout(prof_meta, 1)

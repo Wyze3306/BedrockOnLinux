@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, QPoint, QRect, Qt
-from PySide6.QtWidgets import QFrame, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QWidget
 
 from bol import catalog, gui, i18n, mods
 from tests.guiharness import headless_window, qt_app
@@ -192,6 +192,65 @@ class ModsButtonsTests(unittest.TestCase):
             page = self._mods_page(window, 0)
             self.assertEqual(page.search.y(), page.sort.y())
             _settle(window)
+
+
+def _cut_off(window):
+    """The texts of the shown page drawn narrower than they are: a label
+    that neither wraps nor elides, or a button, cut off mid-letter."""
+    page = window.stack.currentWidget()
+    found = []
+    for widget in page.findChildren(QLabel) + page.findChildren(QPushButton):
+        if not widget.isVisibleTo(window) or not widget.text() \
+                or widget.visibleRegion().isEmpty():
+            continue
+        if isinstance(widget, QLabel):
+            if widget.wordWrap() or widget.textFormat() == Qt.RichText:
+                continue
+            shown = getattr(widget, "shown_text", widget.text)()
+            need = widget.fontMetrics().horizontalAdvance(shown)
+            room = widget.contentsRect().width()
+        elif type(widget).paintEvent is not QPushButton.paintEvent:
+            continue                    # drawn its own way: an icon
+        else:
+            need, room = widget.sizeHint().width(), widget.width()
+        if need > room + 1:
+            found.append(f"{widget.text()!r}: {need} px in {room}")
+    return found
+
+
+class CutOffTextTests(unittest.TestCase):
+    """No text of a page is cut off on a window 960 px wide, in the
+    languages with the longest texts."""
+
+    PAGES = ("play", "installations", "content", "mods", "profiles",
+             "shortcuts", "settings", "changelog")
+
+    def setUp(self):
+        qt_app()
+        self.addCleanup(i18n.set_language, "en")
+
+    def test_no_text_is_cut_off_on_a_window_960_px_wide(self):
+        """In French the Installations page's "no build yet" line did not
+        wrap and lost its end; in Greek the Play bar's profile name lost
+        its last letter."""
+        for lang in ("fr", "el", "de"):
+            with mock.patch.dict(os.environ, {"BOL_LANG": lang}), \
+                    mock.patch.object(mods, "_get", side_effect=_unreachable), \
+                    mock.patch.object(catalog, "search",
+                                      side_effect=_unreachable), \
+                    headless_window() as window:
+                window.resize(960, 640)
+                window.show()
+                for name in self.PAGES:
+                    if name == "play":
+                        window.go_home()
+                    else:
+                        getattr(window, "open_" + name)()
+                    _settle(window)
+                    _pump(0.05)
+                    with self.subTest(lang=lang, page=name):
+                        self.assertEqual(_cut_off(window), [])
+                _settle(window)
 
 
 class _Size:

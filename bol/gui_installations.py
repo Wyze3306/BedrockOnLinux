@@ -90,6 +90,24 @@ class _InstallTicks(QObject):
     tick = Signal(str, "qint64", "qint64")
 
 
+class _SideNote(QLabel):
+    """A note at the end of a section's title row: on one line where the
+    row has room for it, and wrapped where it has not, as on a window
+    960 px wide, instead of cut off. A wrapped QLabel alone asks for a
+    narrow block of three lines even where one line would fit."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def sizeHint(self):
+        margins = self.contentsMargins()
+        line = self.fontMetrics().boundingRect(
+            QRect(0, 0, 100000, 1000), int(Qt.AlignLeft), self.text())
+        width = line.width() + margins.left() + margins.right()
+        return QSize(width, self.heightForWidth(width))
+
+
 class _CatalogueVersionDelegate(QStyledItemDelegate):
     """Clean borderless Ore-UI row for picking a build to install."""
 
@@ -784,7 +802,7 @@ class InstallationsPage(QWidget):
         t1.setObjectName("SectionTitle")
         sec_head.addWidget(t1)
         sec_head.addStretch(1)
-        self.summary_label = QLabel(tr("Scanning installed versions…"))
+        self.summary_label = _SideNote(tr("Scanning installed versions…"))
         self.summary_label.setObjectName("Muted")
         sec_head.addWidget(self.summary_label)
         bv.addLayout(sec_head)
@@ -1017,6 +1035,8 @@ class InstallationsPage(QWidget):
                 if q else tr("No Minecraft builds installed yet — click \"+ New installation\" above to download one.")
             )
             empty.setObjectName("Sub")
+            # Wrapped: in French it is wider than a page 960 px wide.
+            empty.setWordWrap(True)
             empty.setContentsMargins(0, 14, 0, 14)
             self.rows_layout.addWidget(empty)
             return
