@@ -209,6 +209,7 @@ from .profiles import (
 from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import check_for_update, describe_install, self_update
 from .util import (
+    INJECTOR_DELAY_MAX,
     download_hooks,
     format_display_version,
     gh_releases,
@@ -9280,7 +9281,7 @@ class MainWindow(QMainWindow):
         delay_layout.addWidget(delay_label)
 
         self.delay_spin = SettingSpinBox()
-        self.delay_spin.setRange(0, 60)
+        self.delay_spin.setRange(0, INJECTOR_DELAY_MAX)
         self.delay_spin.setValue(int(self.settings.get("injector_delay", 5)))
         self.delay_spin.valueChanged.connect(lambda val: self._save_setting("injector_delay", val))
         self.delay_spin.setFixedWidth(80)

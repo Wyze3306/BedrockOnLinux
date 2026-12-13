@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import shlex
@@ -115,6 +116,9 @@ _WORDS = frozenset((
     "proton_dir", "proton_source", "proton_tag", "proton_url", "renderer",
     "ui_accent", "ui_edition", "update_channel",
 ))
+# The longest the injector waits before it puts the DLL in, in seconds: as
+# far as the spin box in Settings goes.
+INJECTOR_DELAY_MAX = 60
 _SWITCH_WORDS = {"true": True, "yes": True, "on": True, "1": True,
                  "false": False, "no": False, "off": False, "0": False}
 _MISREAD_REPORTED = set()
@@ -137,12 +141,13 @@ def _setting_as_kept(key, value):
     if key in _WORDS:
         return value if isinstance(value, str) else _MISSING
     if key == "injector_delay":
-        # Seconds, as the spin box in Settings gives them: a number of
-        # years there overflowed the box and the Tools tab never opened.
-        if isinstance(value, (int, float)) and not isinstance(value, bool) \
-                and 0 <= value <= 3600:
-            return value
-        return _MISSING
+        # Seconds, within what the spin box in Settings shows: a number of
+        # years there overflowed the box and the page never opened, and an
+        # hour showed as a minute there while the launch waited the hour.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or math.isnan(value):
+            return _MISSING
+        return min(max(value, 0), INJECTOR_DELAY_MAX)
     if key == "dismissed_notices":
         # Notice ids: the banners look each one up in a set.
         if not isinstance(value, list):

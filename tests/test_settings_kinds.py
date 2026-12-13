@@ -21,7 +21,7 @@ WRONG = {
     "update_channel": 1, "gpu": [], "renderer": {},
     "show_changelog_on_startup": "maybe", "ray_tracing": [],
     "controller_nav": {"x": 1}, "light_theme": 7,
-    "injector_delay": 1e12, "dismissed_notices": "all",
+    "injector_delay": "10", "dismissed_notices": "all",
     "edition_versions": ["release"],
 }
 
@@ -84,12 +84,17 @@ class SettingsKindsTests(_TempSettings, unittest.TestCase):
         self.assertEqual(said, "")
 
     def test_the_injection_delay_is_seconds_the_settings_can_show(self):
-        for value, kept in ((10, True), (0, True), (2.5, True), (-5, False),
-                            (1e12, False), ("10", False), (True, False)):
+        """Settings shows at most a minute: an hour written by hand showed
+        as a minute there while the launch waited the hour."""
+        for value, kept in ((10, 10), (0, 0), (2.5, 2.5), (60, 60),
+                            (3600, 60), (1e12, 60), (-5, 0),
+                            (float("inf"), 60), (float("nan"), None),
+                            ("10", None), (True, None)):
             with self.subTest(value=value):
                 self.write({"injector_delay": value})
                 settings, _said = self.load()
-                self.assertEqual("injector_delay" in settings, kept)
+                self.assertEqual(settings.get("injector_delay"), kept)
+        self.assertEqual(util.INJECTOR_DELAY_MAX, 60)
 
     def test_only_notice_ids_are_kept_among_the_dismissed_notices(self):
         """The window looks them up in a set: a dict among them stopped the
