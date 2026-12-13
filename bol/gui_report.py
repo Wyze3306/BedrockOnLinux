@@ -133,8 +133,17 @@ class ReportDialog(QDialog):
         outer.addWidget(self.pages)
         self.pages.addWidget(self._build_form(title, comment))
         self.pages.addWidget(self._build_done())
-        self.resize(740, 700)
         self.setMinimumSize(480, 440)
+        # As wide as its row of buttons needs, in the player's language and
+        # the launcher's style: at 740 px German cut "In einer Datei
+        # speichern…" and "Meinen Browser verwenden" at both ends. An
+        # explicit minimum stops Qt from widening the window by itself.
+        self.ensurePolished()
+        if self.layout() is not None:
+            self.layout().activate()
+        need = self.minimumSizeHint().width()
+        self.setMinimumWidth(max(self.minimumWidth(), need))
+        self.resize(max(740, need), 700)
         self._start_collecting()
 
     # ---------------------------------------------------------------- form

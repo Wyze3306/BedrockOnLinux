@@ -231,22 +231,31 @@ class RelayRouteTests(DialogCase):
                          "Envoyer avec mon navigateur")
 
     def test_the_buttons_fit_the_window_in_every_language(self):
-        """In Greek the row of buttons needed 760 px of the window's 740:
-        "Use my browser" was cut at both ends, and the others squeezed."""
+        """Over the launcher, in its style, the row of buttons needed more
+        than the window's 740 px in German, Greek, Dutch and Ukrainian:
+        "Meinen Browser verwenden" and "In einer Datei speichern…" were cut
+        at both ends, and the others squeezed."""
         from bol import i18n  # noqa: PLC0415
         self.addCleanup(i18n.set_language, "en")
-        too_wide = {}
-        for code, _name in i18n.LANGUAGES:
-            i18n.set_language(code)
-            dialog = self.dialog()
-            width = dialog.width()
-            dialog.title_edit.setText("x")
-            dialog.show()
-            QCoreApplication.processEvents()
-            needed = dialog.minimumSizeHint().width()
-            if needed > width:
-                too_wide[code] = (needed, dialog.browser_btn.text())
-        self.assertEqual(too_wide, {})
+        cut = {}
+        with headless_window() as window:
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                # As the launcher opens it: over its window, in its style.
+                dialog = gui_report.ReportDialog(
+                    window, theme=window.theme, **self.fakes)
+                dialog.title_edit.setText("x")
+                dialog.show()
+                QCoreApplication.processEvents()
+                squeezed = sorted(
+                    button.text() for button in
+                    dialog.pages.widget(0).findChildren(QPushButton)
+                    if button.isVisible()
+                    and button.width() < button.sizeHint().width())
+                self._dispose(dialog)
+                if squeezed:
+                    cut[code] = squeezed
+        self.assertEqual(cut, {})
 
     def test_send_files_the_report_and_shows_the_link(self):
         dialog = self.ready()
