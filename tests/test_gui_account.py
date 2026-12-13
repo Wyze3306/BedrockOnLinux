@@ -44,11 +44,15 @@ class SignInIsStartedOnceTests(unittest.TestCase):
             self.assertEqual(thread.call_count, 1)
 
     def test_the_row_says_it_is_working(self):
+        # And offers to stop it: "Loading…" ignored clicks for as long as the
+        # downloads ahead of the window took, minutes on a slow network (#481).
         with headless_window() as window:
             with mock.patch.object(gui.threading, "Thread"):
                 window.acct_click()
             self.assertEqual(window._acct_mode, "loading")
-            self.assertEqual(_menu(window).online.button.text(), gui.tr("Loading…"))
+            self.assertEqual(_menu(window).online.status.text(),
+                             gui.tr("Starting sign-in…"))
+            self.assertEqual(_menu(window).online.button.text(), gui.tr("Cancel"))
 
     def test_the_code_arriving_makes_the_button_a_cancel(self):
         with headless_window() as window:
@@ -57,6 +61,99 @@ class SignInIsStartedOnceTests(unittest.TestCase):
             window._refresh_account_row("auth")
             self.assertEqual(window._acct_mode, "cancel")
             self.assertEqual(_menu(window).online.button.text(), gui.tr("Cancel"))
+
+
+class SignInDownloadsCanBeFollowedAndStoppedTests(unittest.TestCase):
+    """What a first sign-in downloads before its window: xodus-cli, and the
+    WebKitGTK runtime where the system has none. It showed one unchanging
+    line and a button that did nothing until it was over (#481)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def _starting(self, window):
+        with mock.patch.object(gui.threading, "Thread"):
+            window.acct_click()
+        self.assertEqual(window._acct_mode, "loading")
+
+    def test_the_row_and_the_status_line_say_how_far_it_is(self):
+        # The status line too: when PLAY asked for the sign-in, the menu is
+        # closed and that line is all there is to see.
+        line = "Downloading what the sign-in needs… 1.0 of 7.3 MB"
+        with headless_window() as window:
+            self._starting(window)
+            window._on_auth_progress(line)
+            self.assertEqual(_menu(window).online.status.text(), line)
+            self.assertEqual(window.status_label.text(), line)
+
+    def test_cancel_stops_the_sign_in_before_its_window(self):
+        with headless_window() as window:
+            window.ui_state["play_after_signin"] = True
+            self._starting(window)
+            window.na.stop.reset_mock()
+            window.acct_click()
+            self.assertEqual(_menu(window).online.button.text(),
+                             gui.tr("Cancel?"))
+            window.na.stop.assert_not_called()
+            window.acct_click()
+            window.na.stop.assert_called_once_with()
+            self.assertEqual(window._acct_mode, "in")
+            self.assertEqual(_menu(window).online.button.text(),
+                             gui.tr("Sign in"))
+            self.assertNotIn("play_after_signin", window.ui_state)
+            self.assertEqual(window.status_label.text(),
+                             gui.tr("Microsoft sign-in cancelled."))
+
+    def test_the_status_line_is_given_back_once_the_window_is_up(self):
+        with headless_window() as window:
+            window.set_status("Ready to play.")
+            self._starting(window)
+            window._on_auth_progress("Downloading what the sign-in needs… 7.3 "
+                                     "of 7.3 MB")
+            window._on_auth_window()
+            self.assertEqual(window.status_label.text(), "Ready to play.")
+            self.assertEqual(window._acct_mode, "cancel")
+
+    def test_a_line_from_a_sign_in_already_over_is_not_shown(self):
+        with headless_window() as window:
+            self._starting(window)
+            window._on_auth_window()
+            window._on_auth_progress("Downloading what the sign-in needs… 1.0 "
+                                     "MB")
+            self.assertEqual(_menu(window).online.status.text(),
+                             gui.tr("Waiting for the sign-in to finish…"))
+
+    def test_the_download_sign_in_says_how_far_it_is_too(self):
+        line = "Downloading what the sign-in needs… 1.0 of 7.3 MB"
+        with headless_window() as window:
+            window.ui_state["store_login_active"] = True
+            window.set_status("Finish the Microsoft sign-in in the window "
+                              "that opens…")
+            window._on_store_progress(line)
+            self.assertEqual(_menu(window).download.status.text(), line)
+            self.assertEqual(window.status_label.text(), line)
+            self.assertEqual(_menu(window).download.button.text(),
+                             gui.tr("Cancel"))
+            # The window is starting: the lines it covered come back.
+            window._on_store_progress("")
+            self.assertEqual(_menu(window).download.status.text(),
+                             gui.tr("Verifying ownership in Microsoft Store…"))
+            self.assertEqual(window.status_label.text(),
+                             "Finish the Microsoft sign-in in the window "
+                             "that opens…")
+
+    def test_switching_accounts_still_ignores_clicks_while_signing_out(self):
+        # "loading" there is the sign-out ahead of the new sign-in: nothing
+        # to cancel yet, and the new sign-in starts on its own.
+        with headless_window() as window:
+            window._acct_mode = "loading"
+            window._acct_starting = False
+            window._refresh_accounts()
+            window.acct_click()
+            window.na.stop.assert_not_called()
+            self.assertEqual(_menu(window).online.button.text(),
+                             gui.tr("Loading…"))
 
 
 class ConfirmationsCanBeWithdrawnTests(unittest.TestCase):

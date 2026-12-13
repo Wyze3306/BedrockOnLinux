@@ -457,5 +457,9 @@
   "Removing {version}…": "Odebírání {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Tímto se smaže stažená verze o velikosti {size} v\n{path}\n\nVaše světy, nastavení, snímky obrazovky a balíčky zůstanou zachovány — jsou uloženy v profilu, nikoli v tomto sestavení.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Toto sestavení spouštěč aktuálně spouští. Pokud jej znovu vyberete, tlačítko HRÁT jej stáhne znovu.",
-  "Using proxy from environment: {address}": "Používá se proxy z prostředí: {address}"
+  "Using proxy from environment: {address}": "Používá se proxy z prostředí: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Stahování toho, co přihlášení potřebuje… {done} z {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Stahování toho, co přihlášení potřebuje… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Nelze se spojit s {host}. Další pokus ({attempt} z {attempts})…",
+  "Microsoft sign-in cancelled.": "Přihlášení k Microsoftu bylo zrušeno."
 }

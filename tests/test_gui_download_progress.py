@@ -147,6 +147,79 @@ class KillStopsTheDownloadTests(unittest.TestCase):
         self.assertEqual(len(stopped), 1)
         self.assertEqual(failed, [])
 
+    def test_kill_stops_a_download_that_reports_no_progress(self):
+        # xodus-cli is fetched without a progress of its own; KILL said
+        # "Stopping the download…" and the download went on, then PLAY
+        # asked for the Store sign-in a minute later (#481).
+        import tempfile
+        from pathlib import Path
+
+        from bol import util, xodus
+        qt_app()
+        worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+        stopped, asked = [], []
+        worker.cancelled.connect(stopped.append)
+        worker.needs_store_signin.connect(asked.append)
+        reads = []
+
+        class Body:
+            status = 200
+            headers = {"Content-Length": str(4 * 65536)}
+
+            def read(self, _size=-1):
+                reads.append(1)
+                if len(reads) == 2:
+                    worker.cancel()
+                return b"x" * 65536 if len(reads) <= 4 else b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "xodus-cli.tar.gz"
+
+            def setup(*args, **kwargs):
+                with mock.patch.object(util.urllib.request, "urlopen",
+                                       return_value=Body()):
+                    util.download("https://example.invalid/xodus-cli.tar.gz",
+                                  dest, "Xodus downloader")
+                raise xodus.NotSignedIn("No Microsoft account is linked.")
+
+            with mock.patch.object(gui, "setup_or_join", side_effect=setup), \
+                    mock.patch("bol.xodus.cancel_download"), \
+                    mock.patch.object(gui, "launch") as launch:
+                worker.run()
+            self.assertFalse(dest.exists())
+            # What it had is kept, for the next one to resume from.
+            self.assertEqual(
+                dest.with_suffix(".gz.part").stat().st_size, 2 * 65536)
+        launch.assert_not_called()
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(asked, [])
+        self.assertEqual(len(reads), 2)
+
+    def test_kill_wins_over_what_the_setup_trips_on_next(self):
+        from bol import xodus
+        qt_app()
+        worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+        stopped, asked, failed = [], [], []
+        worker.cancelled.connect(stopped.append)
+        worker.needs_store_signin.connect(asked.append)
+        worker.failed.connect(failed.append)
+
+        def setup(*args, **kwargs):
+            worker.cancel()
+            raise xodus.NotSignedIn("No Microsoft account is linked.")
+
+        with mock.patch.object(gui, "setup_or_join", side_effect=setup), \
+                mock.patch("bol.xodus.cancel_download"):
+            worker.run()
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual((asked, failed), ([], []))
+
     def test_once_the_game_runs_kill_is_for_wine_again(self):
         qt_app()
         worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})

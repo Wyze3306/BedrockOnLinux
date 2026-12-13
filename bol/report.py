@@ -44,6 +44,7 @@ from urllib.parse import quote, urlsplit
 from . import reportsig, scrub
 from .config import (
     APP,
+    CACHE,
     DATA,
     LOGS,
     OPENSSL_XCURL_REV,
@@ -616,13 +617,34 @@ def installed_engine(engine=None):
         components if isinstance(components, dict) else {})
 
 
+def _not_installed(*patterns):
+    """"not installed", and how much a download stopped part-way left.
+
+    A first sign-in closed while it downloaded xodus-cli left nothing in a
+    report but "not installed": whether the download never started or ran
+    out of network half-way was not to be told apart (#481).
+    """
+    parts = []
+    for pattern in patterns:
+        try:
+            parts.extend(path.stat().st_size
+                         for path in CACHE.glob(pattern) if path.is_file())
+        except OSError:
+            continue
+    if not parts:
+        return "not installed"
+    return (f"not installed (a download stopped part-way: "
+            f"{sum(parts) / 1e6:.1f} MB in the cache)")
+
+
 def _collect_components(settings):
     from . import vkd3d, xodus
     rev, components = installed_engine()
     engine_name = "none installed"
     if settings.get("proton"):
         engine_name = Path(settings["proton"]).name
-    xodus_installed = _read(XODUS_DIR / ".rev").strip() or "not installed"
+    xodus_installed = (_read(XODUS_DIR / ".rev").strip()
+                       or _not_installed("xodus-cli-*.tar.gz.part"))
     from . import engine_arch
     rows = [
         ("engine pinned", WINEGDK_BUILD_REV),

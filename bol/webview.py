@@ -64,9 +64,12 @@ from .log import BolError, info, ok, warn
 from .util import (
     AssetMissing,
     download,
+    download_failure_reason,
     download_first,
     env_flag,
     files_url,
+    https_proxy_in_use,
+    install_lock,
     release_asset_url,
 )
 
@@ -810,6 +813,18 @@ def _fetch(pin=None):
                 raise BolError(
                     f"The WebKitGTK runtime '{ASSET}' has not been published "
                     "yet.") from exc
+            except BolError as exc:
+                # download()'s own words stay in the activity log (#481).
+                reason = download_failure_reason(str(exc), "github.com") \
+                    or "the download failed"
+                proxy = (" This session sends its connections through a "
+                         "proxy (https_proxy): check that it is running and "
+                         "lets github.com through."
+                         if https_proxy_in_use() else "")
+                raise BolError(
+                    "The WebKitGTK runtime the Microsoft sign-in window needs "
+                    f"could not be downloaded: {reason}. It is downloaded "
+                    f"once, from github.com (about 80 MB).{proxy}") from exc
 
     actual = hashlib.sha256(archive.read_bytes()).hexdigest()
     if actual != expected:
@@ -846,6 +861,15 @@ def ensure_runtime():
     pin = _pin()
     if installed() and _installed_rev() == pin[0]:
         return XODUS_WEBVIEW_DIR
+    # One download and unpacking at a time: two sign-ins, or a sign-in and a
+    # PLAY, wrote into the same .part file and renamed the same folder (#481).
+    with install_lock(CACHE / ".webview-runtime.lock"):
+        if installed() and _installed_rev() == pin[0]:
+            return XODUS_WEBVIEW_DIR
+        return _ensure_runtime(pin)
+
+
+def _ensure_runtime(pin):
     if pin[0] not in (XODUS_WEBVIEW_REV, XODUS_WEBVIEW_REV + ARM64_SUFFIX):
         try:
             return _install_runtime(pin)
@@ -1157,7 +1181,11 @@ def apply(binary, env, force=False):
                 raise BolError(too_old)
     try:
         root = prepare()
-    except BolError as exc:
+    except BaseException as exc:
+        if not isinstance(exc, BolError):
+            # A stop asked for while the runtime downloaded (#481).
+            restore_env(env, previous)
+            raise
         if host_loads:
             # Same reasoning as a bundle that does not load, below: one that
             # cannot be fetched is no reason to refuse the host's library.

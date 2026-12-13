@@ -457,5 +457,9 @@
   "Removing {version}…": "{version} 제거 중…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "다음 위치의 {size} 다운로드가 삭제됩니다:\n{path}\n\n월드, 설정, 스크린샷 및 팩은 유지됩니다. 이러한 데이터는 빌드가 아니라 프로필에 저장됩니다.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "현재 런처가 실행하도록 설정된 빌드입니다. 다시 선택하면 플레이 시 다시 다운로드됩니다.",
-  "Using proxy from environment: {address}": "환경 변수 프록시 사용 중: {address}"
+  "Using proxy from environment: {address}": "환경 변수 프록시 사용 중: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "로그인에 필요한 파일 다운로드 중… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "로그인에 필요한 파일 다운로드 중… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host}에 연결할 수 없습니다. 다시 시도하는 중 ({attempt}/{attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft 로그인이 취소되었습니다."
 }

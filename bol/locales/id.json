@@ -457,5 +457,9 @@
   "Removing {version}…": "Menghapus {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Ini menghapus unduhan sebesar {size} di\n{path}\n\nDunia, pengaturan, tangkapan layar, dan paket Anda tetap disimpan — semuanya tersimpan di profil Anda, bukan di versi ini.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Ini adalah versi yang saat ini dijalankan peluncur. MAIN akan mengunduhnya lagi jika Anda memilihnya.",
-  "Using proxy from environment: {address}": "Menggunakan proksi dari lingkungan: {address}"
+  "Using proxy from environment: {address}": "Menggunakan proksi dari lingkungan: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Mengunduh yang dibutuhkan proses masuk… {done} dari {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Mengunduh yang dibutuhkan proses masuk… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Tidak dapat menjangkau {host}. Mencoba lagi ({attempt} dari {attempts})…",
+  "Microsoft sign-in cancelled.": "Masuk Microsoft dibatalkan."
 }

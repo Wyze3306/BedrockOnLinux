@@ -204,6 +204,7 @@ from .profiles import (
 from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import check_for_update, describe_install, self_update
 from .util import (
+    download_hooks,
     format_display_version,
     gh_releases,
     load_settings,
@@ -1673,6 +1674,10 @@ class AuthBridge(QObject):
     failed = Signal(str)
     # A sign-in window (either account's) has loaded its first page.
     page = Signal()
+    # What the downloads ahead of a sign-in window are doing, in the
+    # player's words (#481): the Xbox Live sign-in's, and the download's.
+    progress = Signal(str)
+    store_progress = Signal(str)
 
 
 # ======================================================================
@@ -3403,10 +3408,18 @@ class LaunchWorker(QThread):
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
         self.progress.emit(got, total)
 
+    def _download_progress(self, got, total):
+        # A download that has no progress of its own: xodus-cli, most of all,
+        # which KILL could not stop (#481).
+        if total:
+            self._progress(got, total)
+
     def run(self):
         try:
-            setup_or_join(self._ver["edition"], self._ver["tag"],
-                          progress=self._progress, play=True)
+            with download_hooks(cancelled=lambda: self._stop,
+                                on_progress=self._download_progress):
+                setup_or_join(self._ver["edition"], self._ver["tag"],
+                              progress=self._progress, play=True)
             if self._stop:
                 from .xodus import DOWNLOAD_CANCELLED_MESSAGE
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
@@ -3440,8 +3453,14 @@ class LaunchWorker(QThread):
         except Exception as exc:
             self.come_back.emit()
             message = str(exc) or type(exc).__name__
-            from .xodus import NotOwned, NotSignedIn
-            if isinstance(exc, NotSignedIn):
+            from .xodus import DOWNLOAD_CANCELLED_MESSAGE, NotOwned, NotSignedIn
+            if self._stop and self._setting_up:
+                # KILL came first: whatever the setup tripped over on its way
+                # out, the player asked for it to stop. A KILL pressed during
+                # the helper's download ended on the Store sign-in, a minute
+                # later (#481).
+                self.cancelled.emit(DOWNLOAD_CANCELLED_MESSAGE)
+            elif isinstance(exc, NotSignedIn):
                 self.needs_store_signin.emit(message)
             elif isinstance(exc, NotOwned):
                 self.not_owned.emit(message)
@@ -3564,6 +3583,8 @@ class MainWindow(QMainWindow):
         self._auth_bridge.window.connect(self._on_auth_window)
         self._auth_bridge.page.connect(self._step_aside_for_sign_in)
         self._auth_bridge.failed.connect(self._on_auth_failed)
+        self._auth_bridge.progress.connect(self._on_auth_progress)
+        self._auth_bridge.store_progress.connect(self._on_store_progress)
         self._acct_health = "unknown"
         self._acct_health_error = ""
         self._warm_preauth_running = False
@@ -5911,8 +5932,13 @@ class MainWindow(QMainWindow):
         self._acct_mode = {
             "in": "out", "auth": "cancel", "refused": "relink",
         }.get(phase, "in")
-        if phase != "auth":
+        if phase != "auth" or getattr(self, "_acct_starting", False):
             self._acct_confirm = False
+        if getattr(self, "_acct_starting", False):
+            # Past the downloads ahead of the window, one way or another.
+            self._acct_starting = False
+            self._acct_loading_text = ""
+            self._end_sign_in_progress()
         self._refresh_accounts()
 
     def _online_state(self):
@@ -5922,6 +5948,15 @@ class MainWindow(QMainWindow):
         health = getattr(self, "_acct_health", "unknown")
         red = self.theme.red
         if mode == "loading":
+            if getattr(self, "_acct_starting", False):
+                # The downloads the sign-in needs before its window, on a
+                # first sign-in: how far they are, and a way to stop them
+                # (#481). "Loading…" sat there for minutes and ignored clicks.
+                return (self.theme.gold,
+                        getattr(self, "_acct_loading_text", "")
+                        or tr("Starting sign-in…"),
+                        tr("Cancel?") if self._acct_confirm else tr("Cancel"),
+                        red if self._acct_confirm else None)
             return self.theme.gold, tr("Starting sign-in…"), tr("Loading…"), None
         if mode == "out":                      # signed in; the action is out
             if health == "checking":
@@ -5956,7 +5991,9 @@ class MainWindow(QMainWindow):
         on Play online above.
         """
         if self.ui_state.get("store_login_active"):
-            return (self.theme.gold, tr("Verifying ownership in Microsoft Store…"),
+            return (self.theme.gold,
+                    getattr(self, "_store_loading_text", "")
+                    or tr("Verifying ownership in Microsoft Store…"),
                     tr("Cancel?") if self._store_confirm else tr("Cancel"),
                     self.theme.red if self._store_confirm else None)
         try:
@@ -6119,9 +6156,20 @@ class MainWindow(QMainWindow):
     def acct_click(self):
         mode = getattr(self, "_acct_mode", "in")
         if mode == "loading":
-            # The device-code request is already in flight. Without this a
-            # second click starts a second one, and the player is handed two
-            # codes for the same sign-in.
+            # The sign-in is already starting: a second click must never
+            # start a second one. While it downloads what it needs, the
+            # button cancels it instead (#481).
+            if not getattr(self, "_acct_starting", False):
+                return
+            if self._acct_confirm:
+                self.na.stop()
+                self.ui_state.pop("play_after_signin", None)
+                self._refresh_account_row("in" if msa_signed_in() else "out")
+                self.set_status(tr("Microsoft sign-in cancelled."),
+                                self.theme.gold)
+            else:
+                self._acct_confirm = True
+                self._refresh_accounts()
             return
         if mode == "out":
             if getattr(self, "_acct_health", "unknown") == "unreachable":
@@ -6174,6 +6222,9 @@ class MainWindow(QMainWindow):
                     warn(str(exc))
                     return
             self._acct_mode = "loading"
+            self._acct_starting = True
+            self._acct_loading_text = ""
+            self._acct_confirm = False
             self._refresh_accounts()
             threading.Thread(
                 target=lambda: self.na.start(
@@ -6181,7 +6232,8 @@ class MainWindow(QMainWindow):
                     self._auth_bridge.online.emit,
                     on_window=self._auth_bridge.window.emit,
                     on_failed=self._auth_bridge.failed.emit,
-                    on_page=self._auth_bridge.page.emit),
+                    on_page=self._auth_bridge.page.emit,
+                    on_progress=self._auth_bridge.progress.emit),
                 daemon=True).start()
 
     # ---------------------------------------------------------- download account
@@ -6275,6 +6327,9 @@ class MainWindow(QMainWindow):
             self._store_confirm = False
             if not _alive(self):
                 return False
+            if getattr(self, "_store_loading_text", ""):
+                self._store_loading_text = ""
+                self._end_sign_in_progress()
             self._back_from_sign_in()
             self.end_progress()
             self._refresh_store_row()
@@ -6298,13 +6353,16 @@ class MainWindow(QMainWindow):
                 # Asked for, from the row that says "Cancel": reporting it in
                 # a box the player has to dismiss would be the launcher
                 # complaining about being obeyed.
-                self.set_status("Microsoft sign-in cancelled.", self.theme.gold)
+                self.set_status(tr("Microsoft sign-in cancelled."),
+                                self.theme.gold)
                 return
             self.set_status("Microsoft account not linked.", self.theme.red)
             self.error_box("Microsoft account", message[:2000])
 
         page = self._auth_bridge.page.emit
-        w = Worker(xodus.login, on_page=page)
+        self._store_loading_text = ""
+        w = Worker(xodus.login, on_page=page,
+                   on_status=self._auth_bridge.store_progress.emit)
         w.done.connect(finished)
         w.failed.connect(failed)
         if not self._start_worker("store-account", w):
@@ -6363,7 +6421,7 @@ class MainWindow(QMainWindow):
         self._store_confirm = False
         self.end_progress()
         self._refresh_store_row()
-        self.set_status("Microsoft sign-in cancelled.", self.theme.gold)
+        self.set_status(tr("Microsoft sign-in cancelled."), self.theme.gold)
 
     def _offer_store_account_link(self, reason="",
                                    title="Sign in to download Minecraft",
@@ -6509,6 +6567,50 @@ class MainWindow(QMainWindow):
             return
         self._refresh_account_row("auth")
         self._code_dialog(url, code)
+
+    def _show_sign_in_progress(self, text):
+        """Put a sign-in's download line on the status line (#481).
+
+        The accounts menu is closed when PLAY is what asked for the sign-in,
+        so the status line is the one place it is seen. What the line said
+        before is kept, and given back by _end_sign_in_progress().
+        """
+        if getattr(self, "_status_before_sign_in", None) is None:
+            self._status_before_sign_in = (self.status_label.text(),
+                                           self.status_label.styleSheet())
+        self._sign_in_status_text = text
+        self.set_status(text, self.theme.gold)
+
+    def _end_sign_in_progress(self):
+        """Give the status line back, unless something else wrote on it since."""
+        before = getattr(self, "_status_before_sign_in", None)
+        shown = getattr(self, "_sign_in_status_text", None)
+        self._status_before_sign_in = None
+        self._sign_in_status_text = None
+        if before is not None and self.status_label.text() == shown:
+            self.status_label.setText(before[0])
+            self.status_label.setStyleSheet(before[1])
+
+    def _on_auth_progress(self, text):
+        # Reached via AuthBridge.progress: the Xbox Live sign-in's downloads.
+        if not _alive(self) or getattr(self, "_acct_mode", "in") != "loading" \
+                or not getattr(self, "_acct_starting", False):
+            return
+        self._acct_loading_text = text
+        self._show_sign_in_progress(text)
+        self._refresh_accounts()
+
+    def _on_store_progress(self, text):
+        # Reached via AuthBridge.store_progress: the download sign-in's, and
+        # "" once its window is starting.
+        if not _alive(self) or not self.ui_state.get("store_login_active"):
+            return
+        self._store_loading_text = text
+        if text:
+            self._show_sign_in_progress(text)
+        else:
+            self._end_sign_in_progress()
+        self._refresh_store_row()
 
     def _on_auth_window(self):
         # Reached via AuthBridge.window: the sign-in window is up, and the
@@ -7054,6 +7156,7 @@ class MainWindow(QMainWindow):
         self._acct_confirm = False
         self._store_not_owned = False
         self._acct_mode = "loading"
+        self._acct_starting = False
         self._refresh_accounts()
 
         def sign_out():

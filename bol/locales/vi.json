@@ -457,5 +457,9 @@
   "Removing {version}…": "Đang gỡ bỏ {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Thao tác này sẽ xóa bản tải xuống {size} trong\n{path}\n\nThế giới, cài đặt, ảnh chụp màn hình và gói tài nguyên của bạn vẫn được giữ lại — chúng nằm trong hồ sơ của bạn chứ không nằm trong bản cài này.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Đây là bản cài mà trình khởi chạy hiện đang dùng. Nút CHƠI sẽ tải lại nếu bạn chọn phiên bản này.",
-  "Using proxy from environment: {address}": "Đang dùng proxy từ môi trường: {address}"
+  "Using proxy from environment: {address}": "Đang dùng proxy từ môi trường: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Đang tải những gì cần cho việc đăng nhập… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Đang tải những gì cần cho việc đăng nhập… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Không thể kết nối tới {host}. Đang thử lại ({attempt}/{attempts})…",
+  "Microsoft sign-in cancelled.": "Đã hủy đăng nhập Microsoft."
 }
