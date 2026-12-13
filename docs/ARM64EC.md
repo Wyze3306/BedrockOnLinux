@@ -309,9 +309,11 @@ users) running a candidate engine that is clearly marked experimental.
 
 ## 6. Risks
 
-- **No ARM GPU here.** The first real run is a player's. Ship it behind an
-  opt-in, and keep the all-FEX x86 engine as the default fallback until
-  reports come in.
+- **No ARM GPU here.** The first real run is a player's. It shipped behind
+  an opt-in. Since 2026-12-13 (#455) Automatic takes it for new setups where
+  it can run, a setup the all-FEX x86 engine already made keeps that engine
+  (#442), and the x86 engine is the fallback when the ARM one cannot create
+  the Wine prefix.
 - **Container story in flux.** umu has no arm64 SLR 4 support yet, and
   sniper-arm64 is being retired. Running outside the container brings back
   host-library and CA-bundle problems the runtime currently hides.
@@ -342,11 +344,32 @@ users) running a candidate engine that is clearly marked experimental.
 
 The launcher side is written; it stays dormant until the engine is pinned.
 
-- **Choice:** `bol/engine_arch.py`. The setting `engine_arch` (`x86_64`, the
-  default, or `arm64ec`) and the `BOL_ENGINE_ARCH` override. The switch in
-  Settings ▸ Advanced ▸ ARM engine is shown only on aarch64 with 4 KiB pages
-  (inside muvm counts) and a non-empty `WINEGDK_ARM64_BUILD_REV`. Whenever the
-  ARM engine cannot be installed or run, the x86-64 one is used instead.
+- **Choice:** `bol/engine_arch.py`. The setting `engine_arch` (none or
+  `auto` for Automatic, `arm64ec` or `x86_64`) and the `BOL_ENGINE_ARCH`
+  override. The choice in Settings ▸ Advanced ▸ ARM engine (Automatic, ARM
+  engine, x86-64 engine) is shown only on aarch64 with 4 KiB pages (inside
+  muvm counts) and a non-empty `WINEGDK_ARM64_BUILD_REV`. Automatic takes the
+  ARM engine for a new setup, wherever nothing keeps it from running (#455):
+  glibc 2.41 for the direct runner, and no failure of this ARM build
+  recorded on the computer. A Wine prefix the x86-64 engine made keeps the
+  x86-64 engine on Automatic (#442): a prefix that boots on the ARM engine
+  does not prove the game right on it, and nobody has run the game on it on
+  ARM hardware yet. Which engine made the prefix is `.bol-engine-maker` in
+  the prefix, written when a wineboot completes it and kept through later
+  engine switches, which only `.bol-engine-rev` follows
+  (`bol.prefix.prefix_made_by`). A complete prefix from before that marker
+  is told by `.bol-engine-rev`, and one with neither predates the ARM
+  engine. A prefix no wineboot completed, like the box64 one of #455, has
+  no maker: Automatic takes the ARM engine there. Whenever the ARM engine
+  cannot be installed, the x86-64 one is used instead. When it cannot
+  create the Wine prefix, `bol.gamesetup.boot_prefix_or_x86` records the
+  failure for that ARM build (`arm-engine-failed.json` in the data folder),
+  prepares the x86-64 engine and makes the prefix with it, in setup and at
+  PLAY; Automatic then keeps that engine, and an ARM engine chosen in
+  Settings is not tried again until a new ARM build is pinned or the player
+  tries it again from Settings. Where the ARM engine can run, an x86-64
+  prefix that fails to come up says so in the error. The report's
+  `engine arch` line says which engine runs and why.
 - **Pins:** `WINEGDK_ARM64_*` in `bol/config.py`; the aarch64 expectations
   (`engine_expectations("aarch64")`, `REQUIRED_ARM64_*`,
   `REQUIRED_VARIANT_HASHES_ARM64*`) in `bol/vkd3d.py`. Every one of them is

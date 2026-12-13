@@ -1157,6 +1157,103 @@ class ManagedRuntimeRefreshTests(unittest.TestCase):
                              prefix.WINEGDK_BUILD_REV)
             repair.assert_called_once_with(pfx)
 
+    def test_442_the_engine_that_made_the_prefix_outlasts_a_switch(self):
+        # A prefix the x86-64 engine made before the maker's marker, booted
+        # on the ARM engine: the maker is recorded before the refresh
+        # rewrites the revision marker, so Automatic keeps the x86-64 engine
+        # afterwards (bol.engine_arch.automatic).
+        with tempfile.TemporaryDirectory() as td:
+            engine, pfx = self._runtime_paths(
+                Path(td), marker_rev="wow64-archs-native31")
+            arm = Path(td) / "arm-engine"
+            (arm / "files/lib/wine/aarch64-windows").mkdir(parents=True)
+            (arm / "files/lib/wine/aarch64-windows/ntdll.dll").write_bytes(
+                b"arm-ntdll")
+            compat = Path(td) / "compatdata"
+            with mock.patch.dict(prefix.os.environ, {}, clear=True), \
+                    mock.patch.object(prefix, "PFX", pfx), \
+                    mock.patch.object(prefix, "WINEGDK_OUT", engine), \
+                    mock.patch.object(prefix, "WINEGDK_ARM64_OUT", arm), \
+                    mock.patch.object(prefix, "WINEGDK_ARM64_BUILD_REV",
+                                      "arm64ec-native2"), \
+                    mock.patch.object(prefix, "proton_path",
+                                      return_value=arm), \
+                    mock.patch.object(prefix, "COMPAT", compat), \
+                    mock.patch.object(prefix, "require_prefix_idle"), \
+                    mock.patch.object(prefix, "repair_managed_prefix_user32"), \
+                    mock.patch.object(prefix, "ok"):
+                self.assertTrue(prefix.boot_prefix(pfx))
+                # A later boot does not take the record back either.
+                self.assertTrue(prefix.boot_prefix(pfx))
+            self.assertEqual(
+                (pfx / "drive_c/windows/system32/ntdll.dll").read_bytes(),
+                b"arm-ntdll")
+            self.assertEqual(prefix.read_managed_engine_rev(pfx),
+                             "arm64ec-native2")
+            self.assertEqual(
+                (pfx / prefix.ENGINE_MAKER_MARKER).read_text().strip(),
+                "x86_64")
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+
+    def test_a_first_boot_records_the_engine_that_made_the_prefix(self):
+        for arch in ("x86_64", "arm64ec"):
+            with self.subTest(arch=arch), \
+                    tempfile.TemporaryDirectory() as td:
+                engine, _ = self._runtime_paths(Path(td))
+                pfx = Path(td) / "new-prefix"
+                (pfx / "drive_c/windows/system32").mkdir(parents=True)
+                arm = Path(td) / "arm-engine"
+                arm.mkdir()
+                compat = Path(td) / "compatdata"
+
+                def finish_prefix(*_args, **_kwargs):
+                    _make_ready_prefix(pfx)
+                    return SimpleNamespace(returncode=0)
+
+                self.assertIsNone(prefix.prefix_made_by(pfx))
+                with mock.patch.dict(prefix.os.environ, {}, clear=True), \
+                        mock.patch.object(prefix, "PFX", pfx), \
+                        mock.patch.object(prefix, "WINEGDK_OUT", engine), \
+                        mock.patch.object(prefix, "WINEGDK_ARM64_OUT", arm), \
+                        mock.patch.object(prefix, "WINEGDK_ARM64_BUILD_REV",
+                                          "arm64ec-native2"), \
+                        mock.patch.object(
+                            prefix, "proton_path",
+                            return_value=engine if arch == "x86_64" else arm), \
+                        mock.patch.object(prefix, "COMPAT", compat), \
+                        mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                        mock.patch(
+                            "bol.gpu_safety.require_safe_graphics_session"), \
+                        mock.patch.object(
+                            prefix, "proton_umu_cmd",
+                            return_value=(["umu", "wineboot"], {})), \
+                        mock.patch.object(
+                            prefix, "seed_managed_bootstrap_cryptbase",
+                            return_value=False), \
+                        mock.patch.object(prefix.subprocess, "run",
+                                          side_effect=finish_prefix), \
+                        mock.patch.object(prefix, "stop_prefix_procs"), \
+                        mock.patch.object(prefix,
+                                          "repair_managed_prefix_user32"):
+                    self.assertTrue(prefix.boot_prefix(pfx))
+                self.assertEqual(
+                    (pfx / prefix.ENGINE_MAKER_MARKER).read_text().strip(),
+                    arch)
+                self.assertEqual(prefix.prefix_made_by(pfx), arch)
+
+    def test_a_prefix_nothing_finished_has_no_maker(self):
+        with tempfile.TemporaryDirectory() as td:
+            pfx = Path(td) / "prefix"
+            self.assertIsNone(prefix.prefix_made_by(pfx))
+            (pfx / "drive_c/windows/system32").mkdir(parents=True)
+            self.assertIsNone(prefix.prefix_made_by(pfx))
+            _make_ready_prefix(pfx)
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+            (pfx / prefix.ENGINE_REV_MARKER).write_text("arm64ec-native2\n")
+            self.assertEqual(prefix.prefix_made_by(pfx), "arm64ec")
+            (pfx / prefix.ENGINE_MAKER_MARKER).write_text("x86_64\n")
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+
     def test_boot_prefix_skips_refresh_when_engine_matches(self):
         with tempfile.TemporaryDirectory() as td:
             engine, pfx = self._runtime_paths(
@@ -1421,6 +1518,34 @@ class PrefixOperationLockTests(unittest.TestCase):
         options.write_text("gfx_viewdistance:320\n")
         (roaming / "Microsoft/Crypto").mkdir(parents=True)
         return pfx, world.relative_to(pfx), options.relative_to(pfx)
+
+    def test_442_repair_keeps_the_engine_that_made_the_setup(self):
+        # Repair is for Wine's part of the prefix: a setup the x86-64 engine
+        # made stays on it on Automatic, which a new prefix alone would not.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, world, _options = self._played_prefix(compat)
+            (pfx / "user.reg").write_text("WINE REGISTRY Version 2\n")
+            (pfx / prefix.ENGINE_REV_MARKER).write_text(
+                "wow64-archs-native31\n")
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+            with self._repairing(root, compat):
+                prefix.reset_prefix()
+            self.assertFalse(prefix.prefix_ready(pfx))
+            self.assertFalse((pfx / prefix.ENGINE_REV_MARKER).exists())
+            self.assertEqual(prefix.prefix_made_by(pfx), "x86_64")
+            self.assertEqual((pfx / world).read_bytes(), b"my world")
+
+    def test_repair_of_a_prefix_nothing_made_records_no_maker(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, _world, _options = self._played_prefix(compat)
+            with self._repairing(root, compat):
+                prefix.reset_prefix()
+            self.assertFalse((pfx / prefix.ENGINE_MAKER_MARKER).exists())
+            self.assertIsNone(prefix.prefix_made_by(pfx))
 
     def test_repair_keeps_minecraft_worlds_and_settings(self):
         # Repair deleted the whole compatibility tree, and the worlds with it,

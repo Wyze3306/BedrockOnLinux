@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from . import crashdump, hostarch, selinux, uwp
+from . import crashdump, engine_arch, hostarch, radvguard, selinux, uwp
 from . import prefix as prefix_mod
 from .auth import msa_signed_in
 from .config import DATA, GAMES, LOGS
@@ -40,12 +40,55 @@ from .prefix import (
     boot_failure_message,
     boot_prefix,
     ensure_umu,
+    managed_engine,
     prefix_operation_lock,
     shared_assets_lock,
 )
-from .proton import ensure_proton
+from .proton import ensure_proton, proton_path
 from .util import launcher_owned_overrides, load_settings, mkdirs
 from .winegdk import ensure_winegdk
+
+
+def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
+    """boot_prefix(), then once more on the x86-64 engine when the ARM one
+    could not create the Wine prefix (#455).
+
+    The ARM64EC engine has been tried on few ARM computers: on a Raspberry
+    Pi's Debian 13, arm64ec-native1 stopped in wineboot on a function its
+    Wine did not have (RtlWow64SuspendThread, #455). A player is not left
+    with nothing when that happens: the failure is recorded for that ARM
+    build, which bol.engine_arch then stops choosing until a new one or
+    until the player tries it again, ``prepare_engine`` installs and wires
+    the x86-64 engine in its place, and the prefix is made with that --
+    which Automatic then keeps (bol.prefix.prefix_made_by).
+
+    The x86-64 engine failing where the ARM one could run instead -- box64
+    could not run its wineserver in #455 -- says so with the error.
+    ``boot`` and ``engine`` are the caller's boot_prefix and a function
+    naming the managed engine in use, for its tests.
+    """
+    boot = boot or boot_prefix
+    engine = engine or (lambda: managed_engine(proton_path()))
+    eng = engine()
+    if boot():
+        return True
+    if eng is None or eng.arch != engine_arch.ARM64EC:
+        hint = engine_arch.arm_engine_hint()
+        if eng is not None and hint:
+            prefix_mod.LAST_BOOT_PROBLEM = " ".join(
+                part for part in (prefix_mod.LAST_BOOT_PROBLEM, hint) if part)
+        return False
+    reason = prefix_mod.LAST_BOOT_PROBLEM or "wineboot failed."
+    engine_arch.remember_arm_failure(eng.build_rev, reason)
+    warn(f"The ARM engine ({eng.build_rev}) could not create the Wine "
+         f"prefix: {reason} Going on with the x86-64 engine, which runs "
+         "through the x86-64 emulator; Settings ▸ Advanced ▸ ARM engine can "
+         "try the ARM engine again.")
+    prepare_engine()
+    again = engine()
+    if again is None or again.arch == engine_arch.ARM64EC:
+        return False
+    return boot()
 
 
 def do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
@@ -255,7 +298,7 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
         fix_curl_ssl(gd)
     elif xbox_live:
         install_ca_bundle(gd)
-    if not boot_prefix():
+    if not boot_prefix_or_x86(lambda: ensure_winegdk(force, progress)):
         exc = BolError(boot_failure_message(
             "setup stopped before installing GameInput"))
         exc.player_fixable = prefix_mod.LAST_BOOT_FIXABLE
@@ -429,6 +472,8 @@ _GAME_CONFIG_REFUSED = (
     r"could not load MicrosoftGame\.Config, hr 0x|"
     r"MicrosoftGame\.Config initialization failed")
 
+GPU_CRASH = "GPU/Vulkan crash — update the driver or lower graphics."
+
 # A crash the launcher has no record of (bol.crashdump): Wine names the
 # address, never the module it is in, and the module is what says whose code
 # failed. It used to say "Minecraft itself crashed ... the GPU driver is not
@@ -502,9 +547,12 @@ _DIAG_RULES = [
      "files automatically; custom prefixes need a matching Wine runtime."),
     (r"vkGetPhysicalDeviceSurfaceFormatsKHR|Can't open display|x11drv: Can't",
      "Display unavailable (no X/Wayland server)."),
+    # Before the generic rule below, which diagnose() then leaves out: RADV
+    # said which GPU loss it was, and the launcher acts on it (#464, #484).
+    (radvguard.LOSS_PATTERN, radvguard.LOSS_CAUSE),
     (r"VK_ERROR_DEVICE_LOST|device removed|DXGI_ERROR|vkd3d.*fatal|"
      r"VK_ERROR_OUT_OF_DEVICE_MEMORY",
-     "GPU/Vulkan crash — update the driver or lower graphics."),
+     GPU_CRASH),
     (r"Cannot allocate memory|OutOfMemory|std::bad_alloc",
      "Out of memory (RAM/VRAM)."),
     (r"wineserver.*version mismatch|wineserver binary was not upgraded",
@@ -735,6 +783,8 @@ def diagnose(quiet=False):
     if WAKE_ADDRESS_RACE in hits:
         # Its address alone says which module failed.
         hits = [h for h in hits if h != UNLOCATED_CRASH]
+    if radvguard.LOSS_CAUSE in hits:
+        hits = [h for h in hits if h != GPU_CRASH]
     # Where the game stopped, read from the dump its crash wrote: what the
     # module was, which no log line says.
     crash = crashdump.reading(LOGS)

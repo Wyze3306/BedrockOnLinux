@@ -21,6 +21,7 @@ from . import (
     mods,
     msal_flights,
     packcache,
+    radvguard,
     saves,
     slr_locales,
     supervision,
@@ -80,6 +81,7 @@ from .gamesetup import (
     LICENCE_UNREACHABLE,
     STORE_SESSION_REFUSED,
     UWP_ENGINE_LINE,
+    boot_prefix_or_x86,
     diagnose,
     licence_blocked_message,
 )
@@ -189,6 +191,7 @@ _XBOX_SIGNIN_GENERIC = (
 # always been "Your worlds are safe", which an Xbox Live refusal is not about.
 SIGNED_OUT_NOTICE_TITLE = "Your worlds are safe"
 XBOX_SIGNIN_NOTICE_TITLE = "Xbox Live sign-in failed"
+GPU_LOSS_NOTICE_TITLE = "The graphics card was lost"
 _XBOX_SIGNIN_NOTICE_LEAD = XBOX_SIGNIN_FAILED_NOTICE.split("{", 1)[0]
 
 
@@ -196,6 +199,11 @@ def session_notice_title(message):
     """The title over a notice _launch_once handed back after the game."""
     if message.startswith(_XBOX_SIGNIN_NOTICE_LEAD):
         return XBOX_SIGNIN_NOTICE_TITLE
+    if message.startswith(radvguard.NOTICE_LEAD):
+        return GPU_LOSS_NOTICE_TITLE
+    # A UWP build that crashed as it started (#441) is no signed-out session.
+    if uwp.START_CRASH_MARK in message:
+        return uwp.START_CRASH_TITLE
     return SIGNED_OUT_NOTICE_TITLE
 
 
@@ -1269,6 +1277,46 @@ def _configure_fake_sparse(env, settings, environ=None):
     return names
 
 
+def _configure_radv_guard(env, environ=None):
+    """RADV's full synchronisation, after a session it lost the GPU in.
+
+    Only once a session has lost it, and only on the Mesa version it was
+    lost on (bol.radvguard, #464, #484). ``environ`` carries the
+    custom-environment field, where its switch is. True when it is on.
+    """
+    from .report import mesa_version
+    try:
+        on, message = radvguard.configure(
+            env, DATA / radvguard.STATE_NAME, environ=environ,
+            mesa=mesa_version)
+    except Exception as exc:
+        warn("Could not read the record of the last GPU loss "
+             f"({type(exc).__name__}); Minecraft starts without RADV's "
+             "full synchronisation.")
+        return False
+    if message:
+        (warn if on else info)(message)
+    return on
+
+
+def _remember_gpu_loss(guarded):
+    """The notice for a GPU this session's RADV lost, or None.
+
+    Read once the game has closed, from both logs of the session: RADV
+    writes to the game's stderr, and Wine's lines naming the device go to
+    Proton's log when that is on.
+    """
+    from .report import mesa_version
+    try:
+        return radvguard.after_session(
+            (LOGS / "minecraft.log", LOGS / "proton.log"),
+            DATA / radvguard.STATE_NAME, guarded, mesa=mesa_version)
+    except Exception as exc:
+        warn("Could not check the game's logs for a lost GPU "
+             f"({type(exc).__name__}).")
+        return None
+
+
 def _drop_missing_driver_files(env):
     """Leave out Vulkan driver files the game could not load (#333)."""
     try:
@@ -1779,7 +1827,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # until the Xbox pre-auth: it runs while the prefix is prepared.
     refresh = _start_msa_refresh(tok, client_id=app_id)
     try:
-        if not boot_prefix():
+        # The ARM engine that cannot create the prefix gives way to the
+        # x86-64 one (#455), prepared as the first one was.
+        if not boot_prefix_or_x86(
+                lambda: _prepare_launch_engine(engine_in_use=joined),
+                boot=boot_prefix,
+                engine=lambda: managed_engine(proton_path())):
             die(boot_failure_message("Minecraft was not started"),
                 fixable=prefix_mod.LAST_BOOT_FIXABLE)
         wine_apply_winegdk_prereqs()
@@ -2002,6 +2055,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         _configure_fake_sparse(
             env, s, environ={**os.environ,
                              **custom_env_map(s.get("custom_env") or "")})
+    # Before the custom environment, which keeps the last word on RADV_DEBUG.
+    _configure_radv_guard(env, environ={
+        **os.environ, **custom_env_map(s.get("custom_env") or "")})
     disp = os.environ.get("DISPLAY")
     window_note = _game_window_note(backend, wl, disp, use_gamescope)
     if window_note:
@@ -2339,8 +2395,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                 old.unlink(missing_ok=True)
         if env.get("XCURL_LOG") == "1":
             _collect_xcurl_log(Path(gd))
+        gpu_notice = None
         if game_returned:
             _collect_crash_record(session_started)
+            # What the game really ran with: the custom environment may
+            # have taken the guard's RADV_DEBUG away, or set its own.
+            gpu_notice = _remember_gpu_loss(radvguard.guarded(env))
         ok(f"Game closed (exit {rc}).")
         session_notice = None
         if (xbox_failure is not None and game_returned
@@ -2356,6 +2416,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             warn(session_notice)
             if notices is not None:
                 notices.append(session_notice)
+        if gpu_notice:
+            warn(gpu_notice)
+            if notices is not None:
+                notices.append(gpu_notice)
         hits = diagnose()
     # Diagnose only; never reset or relaunch a GPU process automatically.
     broken = any("prefix broken" in h.lower() for h in hits)

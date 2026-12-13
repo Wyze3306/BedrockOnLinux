@@ -19,8 +19,19 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from bol import config, engine_arch, hostarch, prefix, vkd3d, wine_registry, winegdk
+from bol import (
+    config,
+    engine_arch,
+    gamesetup,
+    hostarch,
+    launch,
+    prefix,
+    vkd3d,
+    wine_registry,
+    winegdk,
+)
 from bol.log import BolError
+from tests.test_launch import ReadyLaunchHarness
 
 ARM_REV = "arm64ec-native1"
 
@@ -45,14 +56,37 @@ class FakeHost:
         stack.enter_context(mock.patch.object(config,
                                               "WINEGDK_ARM64_BUILD_REV", rev))
         env = {key: value for key, value in os.environ.items()
-               if key not in (engine_arch.ENV, engine_arch.RUNNER_ENV)}
+               if key not in (engine_arch.ENV, engine_arch.RUNNER_ENV,
+                              "BOL_WINEPREFIX")}
         env.update(environ or {})
         stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+        # Where a failure of the ARM engine is recorded (#455), and the
+        # profile's Wine prefix, which none has made yet (#442).
+        data = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(mock.patch.object(config, "DATA", Path(data)))
+        stack.enter_context(mock.patch.object(
+            prefix, "PFX", Path(data) / "compatdata" / "pfx"))
         return stack
+
+    def make_prefix(self, rev=None, maker=None, ready=True):
+        """The profile's Wine prefix as an engine left it: complete, or
+        what a wineboot that never finished leaves, with its markers."""
+        pfx = prefix.PFX
+        (pfx / "drive_c/windows/system32").mkdir(parents=True,
+                                                 exist_ok=True)
+        if ready:
+            for hive in ("system.reg", "user.reg"):
+                (pfx / hive).write_bytes(b"WINE REGISTRY Version 2\n")
+        if rev:
+            (pfx / prefix.ENGINE_REV_MARKER).write_text(rev + "\n")
+        if maker:
+            (pfx / prefix.ENGINE_MAKER_MARKER).write_text(maker + "\n")
+        return pfx
 
 
 class SelectionTests(FakeHost, unittest.TestCase):
     ARM = {engine_arch.SETTING: engine_arch.ARM64EC}
+    X86 = {engine_arch.SETTING: engine_arch.X86_64}
 
     def test_x86_64_host_changes_nothing(self):
         self.fake_host(machine="x86_64")
@@ -71,8 +105,114 @@ class SelectionTests(FakeHost, unittest.TestCase):
     def test_offered_on_4k_aarch64_with_a_pin(self):
         self.fake_host()
         self.assertTrue(engine_arch.offered())
-        self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
         self.assertEqual(engine_arch.active(self.ARM), engine_arch.ARM64EC)
+        self.assertEqual(engine_arch.active(self.X86), engine_arch.X86_64)
+
+    def test_automatic_takes_the_arm_engine_where_it_can_run(self):
+        """#455: on a Raspberry Pi the x86-64 engine ran all of Wine through
+        box64, which could not start its wineserver, while the ARM engine
+        waited in Settings."""
+        self.fake_host()
+        for settings in ({}, {engine_arch.SETTING: "auto"},
+                         {engine_arch.SETTING: "riscv"}):
+            self.assertEqual(engine_arch.chosen(settings), engine_arch.AUTO)
+            self.assertEqual(engine_arch.active(settings), engine_arch.ARM64EC)
+        self.assertFalse(hostarch.engine_needs_emulator())
+        self.assertIsNone(engine_arch.fallback_notice({}))
+
+    def test_442_automatic_keeps_the_x86_engine_that_made_the_prefix(self):
+        """#442: on an Asahi M3 Max where the ARM engine is offered, a player
+        plays on wow64-archs-native31 ("Normal rendering works"). A prefix
+        that boots on the ARM engine would not prove the game right on it,
+        so Automatic leaves that setup on its engine."""
+        self.fake_host()
+        self.make_prefix(rev="wow64-archs-native31")
+        self.assertEqual(engine_arch.prefix_maker(), engine_arch.X86_64)
+        self.assertEqual(engine_arch.chosen({}), engine_arch.AUTO)
+        self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
+        self.assertTrue(hostarch.engine_needs_emulator())
+        self.assertIsNone(engine_arch.fallback_notice({}))
+        self.assertIn("Automatic keeps the x86-64 engine that made this "
+                      "Wine prefix", engine_arch.summary({}))
+        # Chosen in Settings, or for one run, the ARM engine still runs.
+        self.assertEqual(engine_arch.active(self.ARM), engine_arch.ARM64EC)
+        with mock.patch.dict(os.environ, {engine_arch.ENV: "arm64ec"}):
+            self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+
+    def test_a_complete_prefix_older_than_the_markers_is_the_x86_engines(self):
+        self.fake_host()
+        self.make_prefix()
+        self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
+
+    def test_the_x86_engine_that_made_it_stays_after_the_arm_one_ran(self):
+        # Chosen in Settings, the ARM engine refreshed the prefix and its
+        # revision marker; back on Automatic, the x86-64 engine runs again.
+        self.fake_host()
+        self.make_prefix(rev=ARM_REV, maker=engine_arch.X86_64)
+        self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
+
+    def test_a_new_setup_takes_the_arm_engine(self):
+        self.fake_host()
+        self.assertIsNone(engine_arch.prefix_maker())
+        self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+
+    def test_an_x86_prefix_that_never_came_up_takes_the_arm_engine(self):
+        # #455: box64 could not start wineserver, and wineboot never
+        # finished the prefix.
+        self.fake_host()
+        self.make_prefix(ready=False)
+        self.assertIsNone(engine_arch.prefix_maker())
+        self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+
+    def test_a_prefix_the_arm_engine_made_stays_on_it(self):
+        self.fake_host()
+        self.make_prefix(rev=ARM_REV)
+        self.assertEqual(engine_arch.prefix_maker(), engine_arch.ARM64EC)
+        self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+
+    def test_automatic_keeps_the_x86_engine_where_the_arm_one_cannot_run(self):
+        for host in ({"glibc": (2, 36)}, {"page": 16384}, {"rev": ""},
+                     {"machine": "x86_64"}):
+            with self.subTest(**host):
+                stack = self.fake_host(**host)
+                self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
+                # Nothing was asked for, so nothing fell back.
+                self.assertIsNone(engine_arch.fallback_notice({}))
+                stack.close()
+
+    def test_a_failed_prefix_keeps_the_x86_engine_until_a_new_arm_one(self):
+        self.fake_host()
+        engine_arch.remember_arm_failure(
+            ARM_REV, "wineboot exited with status 1.")
+        self.assertEqual(engine_arch.active({}), engine_arch.X86_64)
+        # Chosen in Settings, it gives way too, and says why.
+        self.assertEqual(engine_arch.active(self.ARM), engine_arch.X86_64)
+        notice = engine_arch.fallback_notice(self.ARM)
+        self.assertIn(f"The ARM engine ({ARM_REV}) could not create the "
+                      "Wine prefix", notice)
+        self.assertIn("wineboot exited with status 1.", notice)
+        self.assertIn("x86-64 engine instead", notice)
+        self.assertIn("could not create the Wine prefix",
+                      engine_arch.summary({}))
+        # Not a fault of the computer: Settings may still offer it.
+        self.assertIsNone(engine_arch.problem(failures=False))
+        with mock.patch.object(config, "WINEGDK_ARM64_BUILD_REV",
+                               "arm64ec-native9"):
+            self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+        engine_arch.forget_arm_failure()
+        self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
+
+    def test_the_x86_engine_chosen_over_a_runnable_arm_one_is_named(self):
+        self.fake_host()
+        self.assertIn("choose it in Settings",
+                      engine_arch.arm_engine_hint(self.X86))
+        self.assertIsNone(engine_arch.arm_engine_hint({}))
+        self.assertIsNone(engine_arch.arm_engine_hint(self.ARM))
+        # Automatic, keeping the x86-64 engine that made the prefix.
+        self.make_prefix(rev="wow64-archs-native31")
+        self.assertIn("ARM engine", engine_arch.arm_engine_hint({}))
+        engine_arch.remember_arm_failure(ARM_REV, "it failed.")
+        self.assertIsNone(engine_arch.arm_engine_hint(self.X86))
 
     def test_large_pages_are_not_offered(self):
         self.fake_host(page=16384)
@@ -101,7 +241,7 @@ class SelectionTests(FakeHost, unittest.TestCase):
             self.assertEqual(engine_arch.active({}), engine_arch.ARM64EC)
 
     def test_unknown_values_mean_the_default(self):
-        self.fake_host()
+        self.fake_host(machine="x86_64")
         self.assertEqual(engine_arch.active({engine_arch.SETTING: "riscv"}),
                          engine_arch.X86_64)
 
@@ -127,7 +267,9 @@ class SelectionTests(FakeHost, unittest.TestCase):
         self.assertIn("ARM64EC", engine_arch.summary(self.ARM))
         self.assertIn("FEX-Emu inside the prefix",
                       engine_arch.summary(self.ARM))
-        self.assertIn("available in Settings", engine_arch.summary({}))
+        self.assertIn("ARM64EC", engine_arch.summary({}))
+        self.assertIn("the ARM engine can run here",
+                      engine_arch.summary(self.X86))
 
 
 class HostArchTests(FakeHost, unittest.TestCase):
@@ -149,7 +291,7 @@ class HostArchTests(FakeHost, unittest.TestCase):
             self.assertIn("its own FEX-Emu", hostarch.summary())
 
     def test_x86_engine_on_arm_is_unchanged(self):
-        self.fake_host()
+        self.fake_host(environ={engine_arch.ENV: engine_arch.X86_64})
         with mock.patch.object(hostarch, "x86_64_emulator",
                                return_value=None):
             self.assertTrue(hostarch.engine_needs_emulator())
@@ -559,6 +701,113 @@ class RegistryDefaultValueTests(unittest.TestCase):
         named = wine_registry.reg_sz(r"Software\Test", "Name", "value")
         self.assertEqual(wine_registry._value_line(named),
                          '"Name"="value"\n')
+
+
+class ArmPrefixFallbackTests(FakeHost, ReadyLaunchHarness,
+                             unittest.TestCase):
+    """#455: the ARM engine that cannot create the prefix gives way."""
+
+    def setUp(self):
+        self.arm = engine_arch.Engine(engine_arch.ARM64EC, ARM_REV, "",
+                                      config.WINEGDK_ARM64_OUT)
+        self.x86 = engine_arch.Engine(engine_arch.X86_64,
+                                      "wow64-archs-native32", "a" * 64,
+                                      config.WINEGDK_OUT)
+        self.current = None
+        self.boots = []
+        self.addCleanup(setattr, prefix, "LAST_BOOT_PROBLEM", "")
+
+    def _boot(self):
+        self.boots.append(self.current.arch)
+        if self.current.arch == engine_arch.ARM64EC:
+            # What arm64ec-native1 did on a Raspberry Pi's Debian 13.
+            prefix.LAST_BOOT_PROBLEM = (
+                "wineboot finished, but the prefix is still incomplete: it "
+                "has no valid system.reg, user.reg and system32.")
+            return False
+        if os.environ.get("FAKE_X86_BOOT") == "fail":
+            prefix.LAST_BOOT_PROBLEM = "wineboot exited with status 1."
+            return False
+        return True
+
+    def _prepare(self, *_args, **_kwargs):
+        # What ensure_winegdk does: wire the engine bol.engine_arch picks.
+        self.current = (self.arm if engine_arch.active() == engine_arch.ARM64EC
+                        else self.x86)
+
+    def test_setup_makes_the_prefix_with_the_x86_engine(self):
+        self.fake_host()
+        self._prepare()
+        self.assertIs(self.current, self.arm)
+        with mock.patch.object(gamesetup, "warn") as warned:
+            self.assertTrue(gamesetup.boot_prefix_or_x86(
+                self._prepare, boot=self._boot, engine=lambda: self.current))
+        self.assertEqual(self.boots, [engine_arch.ARM64EC,
+                                      engine_arch.X86_64])
+        failure = engine_arch.arm_failure()
+        self.assertEqual(failure["rev"], ARM_REV)
+        self.assertIn("no valid system.reg", failure["reason"])
+        self.assertIn(f"The ARM engine ({ARM_REV}) could not create the "
+                      "Wine prefix", warned.call_args.args[0])
+        # The next PLAY prepares the x86-64 engine from the start.
+        self._prepare()
+        self.assertIs(self.current, self.x86)
+
+    def test_an_arm_engine_chosen_in_settings_gives_way_too(self):
+        self.fake_host(environ={engine_arch.ENV: engine_arch.ARM64EC})
+        self._prepare()
+        with mock.patch.object(gamesetup, "warn"):
+            self.assertTrue(gamesetup.boot_prefix_or_x86(
+                self._prepare, boot=self._boot, engine=lambda: self.current))
+        self.assertEqual(self.boots, [engine_arch.ARM64EC,
+                                      engine_arch.X86_64])
+
+    def test_an_x86_failure_is_not_retried_and_names_the_arm_engine(self):
+        self.fake_host(environ={engine_arch.ENV: engine_arch.X86_64,
+                                "FAKE_X86_BOOT": "fail"})
+        self._prepare()
+        prepare = mock.Mock()
+        self.assertFalse(gamesetup.boot_prefix_or_x86(
+            prepare, boot=self._boot, engine=lambda: self.current))
+        prepare.assert_not_called()
+        self.assertEqual(self.boots, [engine_arch.X86_64])
+        self.assertIsNone(engine_arch.arm_failure())
+        self.assertIn("wineboot exited with status 1.",
+                      prefix.LAST_BOOT_PROBLEM)
+        self.assertIn("ARM engine, whose Wine runs natively",
+                      prefix.LAST_BOOT_PROBLEM)
+
+    def test_no_second_try_on_the_same_arm_engine(self):
+        self.fake_host()
+        self._prepare()
+        prepare = mock.Mock()   # an engine that could not be changed
+        with mock.patch.object(gamesetup, "warn"):
+            self.assertFalse(gamesetup.boot_prefix_or_x86(
+                prepare, boot=self._boot, engine=lambda: self.current))
+        self.assertEqual(self.boots, [engine_arch.ARM64EC])
+
+    def test_play_goes_on_with_the_x86_engine(self):
+        self.fake_host()
+        self._prepare()
+
+        def popen(_command, **kwargs):
+            os.write(kwargs["stdout"].fileno(), b"INFO: umu-launcher\n")
+            proc = mock.Mock()
+            proc.wait.return_value = 0
+            return proc
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch, "managed_engine",
+                                  side_effect=lambda _path: self.current), \
+                mock.patch.object(gamesetup, "warn") as warned:
+            rc = self._exercise_ready_launch(
+                Path(td), popen, lambda: "owned-token", lambda _token: True,
+                boot=self._boot, prepare_engine=self._prepare)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.boots, [engine_arch.ARM64EC,
+                                      engine_arch.X86_64])
+        self.assertIn("could not create the Wine prefix",
+                      warned.call_args.args[0])
 
 
 if __name__ == "__main__":

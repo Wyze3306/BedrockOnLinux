@@ -51,6 +51,10 @@ from .util import (
 # so an engine upgrade can refresh the prefix's cached Windows system DLLs
 # instead of running the new runtime against a stale, mixed prefix.
 ENGINE_REV_MARKER = ".bol-engine-rev"
+# Which kind of engine (bol.engine_arch.X86_64 or ARM64EC) made the prefix:
+# written when a wineboot completes it, and kept when another engine refreshes
+# it later, which ENGINE_REV_MARKER follows (#442).
+ENGINE_MAKER_MARKER = ".bol-engine-maker"
 
 # Engine DLL directory -> prefix system directory it populates.
 _MANAGED_RUNTIME_ARCH_DIRS = (
@@ -1557,6 +1561,9 @@ def boot_prefix(prefix=None):
     pfx = Path(prefix or active_prefix())
     _prepare_managed_prefix_layout(pfx)
     if prefix_ready(pfx):
+        # Before a refresh for another engine rewrites the revision marker
+        # it is told by, for a prefix from before the maker's own marker.
+        _record_prefix_maker_if_managed(pfx, prefix_made_by(pfx))
         if managed_prefix_engine_is_stale(pfx):
             # The engine changed since this prefix was built; its cached
             # Windows system DLLs no longer match the managed runtime.
@@ -1606,6 +1613,7 @@ def boot_prefix(prefix=None):
                 time.sleep(1)
             if prefix_ready(pfx):
                 _record_managed_engine_rev_if_managed(pfx)
+                _record_prefix_maker_if_managed(pfx)
                 repair_managed_prefix_user32(pfx)
                 return True
         rng_abort = _wineboot_hit_rng_abort(log_path, attempt_offset)
@@ -1852,6 +1860,46 @@ def _record_managed_engine_rev_if_managed(pfx):
     engine = proton_path()
     if _managed_runtime_guards(pfx, engine):
         _write_managed_engine_rev(pfx, managed_engine(engine).build_rev)
+
+
+def prefix_made_by(pfx):
+    """The kind of engine whose wineboot made ``pfx``: bol.engine_arch's
+    X86_64 or ARM64EC, or None while no engine is known to have made it.
+
+    Automatic keeps the x86-64 engine for a prefix it made (#442): a setup
+    that works is not moved onto another engine. A prefix from before the
+    maker's marker is told by its revision marker, and a complete one with
+    neither predates the ARM engine. One no wineboot completed has no maker.
+    """
+    pfx = Path(pfx)
+    try:
+        made = (pfx / ENGINE_MAKER_MARKER).read_text(encoding="utf-8").strip()
+    except OSError:
+        made = ""
+    if made in engine_arch.CHOICES:
+        return made
+    if not prefix_ready(pfx):
+        return None
+    return engine_arch.arch_of_rev(read_managed_engine_rev(pfx))
+
+
+def _record_prefix_maker_if_managed(pfx, arch=None):
+    """Record which kind of engine made ``pfx``, the engine about to run on
+    it unless ``arch`` says otherwise. The first record stays."""
+    engine = proton_path()
+    if not _managed_runtime_guards(pfx, engine):
+        return
+    marker = Path(pfx) / ENGINE_MAKER_MARKER
+    try:
+        if marker.read_text(encoding="utf-8").strip() in engine_arch.CHOICES:
+            return
+    except OSError:
+        pass
+    arch = arch or managed_engine(engine).arch
+    try:
+        marker.write_text(arch + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def managed_prefix_engine_is_stale(prefix=None):
@@ -2210,6 +2258,9 @@ def _reset_compat_keeping_game_data():
     _discard_repair_leftovers()
     try:
         keep = _game_data_folders(PFX)
+        # Repair is for Wine's part: the engine that made the setup is still
+        # the one Automatic keeps (#442).
+        maker = prefix_made_by(PFX)
         old = Path(tempfile.mkdtemp(prefix=_REPAIR_LEFTOVER,
                                     dir=COMPAT.parent))
     except (OSError, RuntimeError) as exc:
@@ -2242,6 +2293,13 @@ def _reset_compat_keeping_game_data():
                 f"already moved out of it are in {PFX}.")
         die("Repair stopped before deleting anything: Minecraft's worlds "
             f"and settings could not be moved into the new prefix ({exc}).")
+    if maker:
+        try:
+            PFX.mkdir(parents=True, exist_ok=True)
+            (PFX / ENGINE_MAKER_MARKER).write_text(maker + "\n",
+                                                   encoding="utf-8")
+        except OSError:
+            pass
     shutil.rmtree(old)
     return keep
 

@@ -8622,35 +8622,105 @@ class MainWindow(QMainWindow):
         self._start_worker("engine-list", w)
 
     def _build_engine_card(self, v):
-        """The ARM engine switch: shown only on an ARM computer with 4 KiB
+        """The ARM engine choice: shown only on an ARM computer with 4 KiB
         pages, and only once this launcher pins a published ARM64EC engine
-        (bol.engine_arch). Everywhere else there is nothing to choose."""
+        (bol.engine_arch). Everywhere else there is nothing to choose.
+
+        Automatic is the ARM engine wherever nothing keeps it from running,
+        a failure of its own to create the Wine prefix included (#455), and
+        no Wine prefix made by the x86-64 engine is there already (#442)."""
         if not engine_arch.offered():
             return None
-        problem = engine_arch.problem()
+        hard = engine_arch.problem(environ={}, failures=False)
         engine = card_section(
             v, "ARM engine",
-            problem or "Wine and the graphics run natively on this ARM "
-            "computer, and FEX-Emu translates only the game. Turn it off to "
-            "go back to the x86-64 engine.")
-        row = self._switch(
-            "ARM engine (experimental)",
-            engine_arch.normalise(self.settings.get(engine_arch.SETTING))
-            == engine_arch.ARM64EC,
-            "Takes effect at the next PLAY, which downloads it the first "
-            "time. If it cannot start, the x86-64 engine is used instead.")
-        row.toggled.connect(self._save_engine_arch)
-        # It cannot run here: nothing to turn on, but one already on can
-        # still be turned off.
-        if problem and not row.isChecked():
-            row.setEnabled(False)
-        engine.addWidget(row)
-        self.engine_arch_row = row
-        return row
+            hard or "With the ARM engine, Wine and the graphics run natively "
+            "on this ARM computer, and FEX-Emu translates only the game. "
+            "With the x86-64 engine, all of it runs through the x86-64 "
+            "emulator. Automatic takes the ARM engine for a new setup, and "
+            "keeps the x86-64 engine for a Wine prefix the x86-64 engine "
+            "already made. The x86-64 engine also takes over when the ARM "
+            "one cannot create the Wine prefix.")
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Engine:")))
+        combo = SettingComboBox()
+        combo.setToolTip("Takes effect at the next PLAY, which downloads the "
+                         "engine the first time.")
+        self.engine_arch_combo = combo
+        self._fill_engine_arch_choices()
+        combo.currentIndexChanged.connect(self._save_engine_arch)
+        row.addWidget(combo, 1)
+        retry = btn("Try the ARM engine again", self._retry_arm_engine,
+                    kind="ghost", w=190, h=30)
+        self.engine_arch_retry_btn = retry
+        row.addWidget(retry)
+        engine.addLayout(row)
+        note = QLabel("")
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color:{self.theme.gold}; font-size:11px;")
+        self.engine_arch_note = note
+        engine.addWidget(note)
+        self._update_engine_arch_note()
+        return combo
 
-    def _save_engine_arch(self, on):
-        self._save_setting(engine_arch.SETTING,
-                           engine_arch.ARM64EC if on else engine_arch.X86_64)
+    def _fill_engine_arch_choices(self):
+        combo = self.engine_arch_combo
+        automatic = engine_arch.automatic(environ={})
+        chosen = engine_arch.chosen(self.settings, environ={})
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(
+                "Automatic — " + ("ARM engine"
+                                  if automatic == engine_arch.ARM64EC
+                                  else "x86-64 engine"),
+                engine_arch.AUTO)
+            combo.addItem("ARM engine (experimental)", engine_arch.ARM64EC)
+            combo.addItem("x86-64 engine (emulated)", engine_arch.X86_64)
+            # It cannot run here: nothing to choose, but one already chosen
+            # can still be left.
+            if (engine_arch.problem(environ={}, failures=False)
+                    and chosen != engine_arch.ARM64EC):
+                combo.model().item(1).setEnabled(False)
+            combo.setCurrentIndex(max(combo.findData(chosen), 0))
+        finally:
+            combo.blockSignals(False)
+
+    def _save_engine_arch(self, index):
+        choice = self.engine_arch_combo.itemData(index) or engine_arch.AUTO
+        self.settings = load_settings()
+        if choice == engine_arch.AUTO:
+            self.settings.pop(engine_arch.SETTING, None)
+        else:
+            self.settings[engine_arch.SETTING] = choice
+        save_settings(self.settings)
+        if choice == engine_arch.ARM64EC:
+            # Choosing it is trying it again.
+            engine_arch.forget_arm_failure()
+            self._fill_engine_arch_choices()
+        self._update_engine_arch_note()
+
+    def _retry_arm_engine(self):
+        # Trying it again is choosing it: Automatic keeps the x86-64 engine
+        # once that one has made the Wine prefix.
+        engine_arch.forget_arm_failure()
+        combo = self.engine_arch_combo
+        arm = combo.findData(engine_arch.ARM64EC)
+        if combo.currentIndex() != arm:
+            combo.setCurrentIndex(arm)   # saved by _save_engine_arch
+        self._fill_engine_arch_choices()
+        self._update_engine_arch_note()
+
+    def _update_engine_arch_note(self):
+        note = getattr(self, "engine_arch_note", None)
+        if not _alive(note):
+            return
+        failure = engine_arch.failure_problem()
+        note.setText(f"⚠ {failure}" if failure else "")
+        note.setVisible(bool(failure))
+        retry = getattr(self, "engine_arch_retry_btn", None)
+        if _alive(retry):
+            retry.setVisible(bool(failure))
 
     def _build_storage_card(self, v):
         storage = card_section(v, tr("Storage"),
