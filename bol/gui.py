@@ -212,6 +212,7 @@ from .util import (
     gh_releases,
     load_settings,
     mc_releases,
+    progress_step_name,
     save_settings,
 )
 
@@ -3371,7 +3372,8 @@ class LaunchWorker(QThread):
     # package is well past the 2 GiB a Qt `int` holds (#216).
     progress = Signal("qint64", "qint64")
     # A download ahead of the game's that has no progress of its own, with
-    # what it is: "xodus-cli", or "" for the rest (#481).
+    # what it is: "xodus-cli", or "" for the rest (#481); or a step that
+    # prepares a UWP build, named where it runs (bol.util.progress_step).
     named_progress = Signal(str, "qint64", "qint64")
     close_window = Signal()
     step_aside = Signal()
@@ -3412,6 +3414,13 @@ class LaunchWorker(QThread):
         if self._stop:
             from .xodus import DOWNLOAD_CANCELLED_MESSAGE
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        # The same callback is handed to the steps that prepare a UWP build:
+        # wine-uwp, the Windows files, the DirectX runtimes, the prefix. Each
+        # is named where it runs, on this thread, and none is the game.
+        step = progress_step_name()
+        if step:
+            self.named_progress.emit(step, got, total)
+            return
         self.progress.emit(got, total)
 
     def _download_progress(self, got, total, label=None):
@@ -5402,8 +5411,18 @@ class MainWindow(QMainWindow):
         The ones without a progress of their own report here: xodus-cli,
         fetched the first time PLAY needs it, the game engine, and smaller
         ones such as the certificate bundle; so does the launcher's own
-        update. All of them used to read "Downloading Minecraft…".
+        update. All of them used to read "Downloading Minecraft…". So did
+        the steps that prepare a UWP build, which are handed the game's own
+        progress and named where they run (bol.util.progress_step). The
+        prefix, which wine-uwp's new-prefix.sh builds, has nothing to count:
+        it says what it is, with the bar sweeping.
         """
+        if what == "prefix":
+            self._set_progress_phase(self.progress, "installing")
+            self._fill_bar(got, total)
+            self.set_status(tr("Building the Wine prefix for the UWP builds "
+                               "(a few minutes)…"))
+            return
         self._set_progress_phase(self.progress, "downloading")
         pct = self._fill_bar(got, total)
         if pct is None:
@@ -5414,6 +5433,16 @@ class MainWindow(QMainWindow):
             text = tr("Downloading the game engine…  {pct}%")
         elif what == "update":
             text = tr("Downloading the launcher update…  {pct}%")
+        elif what == "wine-uwp":
+            text = tr("Downloading the UWP engine (wine-uwp)…  {pct}%")
+        elif what == "windows-files":
+            text = tr("Downloading the Windows files for wine-uwp…  {pct}%")
+        elif what == "d3d-runtime":
+            text = tr("Downloading the DirectX runtimes…  {pct}%")
+        elif what == "symbols":
+            text = tr("Downloading the debug symbols for wine-uwp…  {pct}%")
+        elif what == "store-engagement":
+            text = tr("Downloading the Microsoft Store framework…  {pct}%")
         else:
             text = tr("Downloading…  {pct}%")
         self.set_status(text.format(pct=pct))

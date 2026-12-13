@@ -326,6 +326,130 @@ class PlayNamesWhatItDownloadsTests(unittest.TestCase):
             for pct in (25, 50, 100)])
 
 
+class _Reached(Exception):
+    """A step has reported its progress; what it does next is not tested."""
+
+
+class PlayNamesTheUwpStepsTests(unittest.TestCase):
+    """Preparing a UWP build hands PLAY's progress to the download of
+    wine-uwp, the Windows files, the DirectX runtimes, the building of the
+    prefix, and PLAY's bar read every one of them as "Downloading
+    Minecraft…", from 0% again each time."""
+
+    def setUp(self):
+        from tests.test_uwp import _Paths  # noqa: PLC0415
+        self.paths = _Paths(self)
+        self.harvest = self.paths.share / "packaging" / "harvest"
+        self.harvest.mkdir(parents=True)
+
+    @staticmethod
+    def _reports(*ticks):
+        """What a step reports through: ``ticks``, then it stops there."""
+        def stand_in(*args, **kwargs):
+            progress = kwargs.get("progress") or next(
+                arg for arg in reversed(args) if callable(arg))
+            for got, total in ticks:
+                progress(got, total)
+            raise _Reached
+        return stand_in
+
+    def _statuses(self, step):
+        qt_app()
+        statuses = []
+        with headless_window() as window:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.21.51.1"})
+            worker.progress.connect(window.set_progress)
+            worker.named_progress.connect(window.set_named_progress)
+            for signal in (worker.progress, worker.named_progress):
+                signal.connect(
+                    lambda *_: statuses.append(window.status_label.text()))
+            with self.assertRaises(_Reached):
+                step(worker._progress)
+            # The game's own download, after: the step's name went with it.
+            worker._progress(1, 4)
+        return statuses
+
+    def test_wine_uwp_is_named(self):
+        from bol import uwp  # noqa: PLC0415
+        with mock.patch.object(uwp, "_fetch_pinned",
+                               self._reports((1, 4), (2, 4))):
+            statuses = self._statuses(uwp.ensure_runtime)
+        self.assertEqual(statuses, [
+            "Downloading the UWP engine (wine-uwp)…  25%",
+            "Downloading the UWP engine (wine-uwp)…  50%",
+            "Downloading Minecraft…  25%"])
+
+    def test_the_windows_files_are_named(self):
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from bol import uwp  # noqa: PLC0415
+        (self.harvest / "manifest.txt").write_text(
+            "Windows/System32/twinapi.appcore.dll\n")
+        iso = SimpleNamespace(size=uwp.WINDOWS_EVAL_ISO_SIZE,
+                              url="https://example.invalid/windows.iso",
+                              fetched=0)
+        with mock.patch.object(uwp.wim.HttpFile, "open", return_value=iso), \
+                mock.patch.object(uwp.wim, "decompression_pool",
+                                  return_value=None), \
+                mock.patch.object(uwp.wim, "open_iso_wim",
+                                  return_value=object()), \
+                mock.patch.object(uwp.wim, "harvest",
+                                  self._reports((0, 4), (3, 4))):
+            statuses = self._statuses(uwp.ensure_windows_files)
+        self.assertEqual(statuses, [
+            "Downloading the Windows files for wine-uwp…  0%",
+            "Downloading the Windows files for wine-uwp…  75%",
+            "Downloading Minecraft…  25%"])
+
+    def test_the_directx_runtimes_are_named(self):
+        from bol import uwp  # noqa: PLC0415
+        with mock.patch.object(uwp, "_fetch_pinned", self._reports((2, 4))):
+            statuses = self._statuses(uwp.ensure_d3d_runtime)
+        self.assertEqual(statuses, [
+            "Downloading the DirectX runtimes…  50%",
+            "Downloading Minecraft…  25%"])
+
+    def test_the_debug_symbols_are_named(self):
+        import os  # noqa: PLC0415
+
+        from bol import uwp  # noqa: PLC0415
+        from tests.test_uwp import _RESOLVE_SYMBOLS  # noqa: PLC0415
+        (self.harvest / "resolve_symbols.py").write_text(_RESOLVE_SYMBOLS)
+        system32 = uwp.windows_dir() / "Windows" / "System32"
+        system32.mkdir(parents=True)
+        (system32 / "twinapi.appcore.dll").write_text("AAAA1")
+        with mock.patch.dict(os.environ, {
+                "XDG_CACHE_HOME": str(self.paths.root / "xdg-cache")}), \
+                mock.patch.object(uwp, "download", self._reports((3, 4))):
+            statuses = self._statuses(uwp.prefetch_symbols)
+        self.assertEqual(statuses, [
+            "Downloading the debug symbols for wine-uwp…  75%",
+            "Downloading Minecraft…  25%"])
+
+    def test_building_the_prefix_is_named_without_a_figure(self):
+        # new-prefix.sh says nothing of how far it is: its progress is the
+        # half-second call that lets KILL stop it, and the line kept saying
+        # "Downloading Minecraft…  100%" for the minutes it takes.
+        from bol import uwp  # noqa: PLC0415
+        with mock.patch("bol.prefix.prefix_processes", return_value=[]), \
+                mock.patch.object(uwp, "download",
+                                  side_effect=AssertionError("no symbols")), \
+                mock.patch.object(uwp, "_run", self._reports((0, 0), (0, 0))):
+            statuses = self._statuses(uwp.ensure_prefix)
+        self.assertEqual(statuses, [
+            "Building the Wine prefix for the UWP builds (a few minutes)…",
+            "Building the Wine prefix for the UWP builds (a few minutes)…",
+            "Downloading Minecraft…  25%"])
+
+    def test_the_store_framework_is_named(self):
+        from bol import uwp  # noqa: PLC0415
+        with mock.patch.object(uwp, "_fetch_pinned", self._reports((4, 4))):
+            statuses = self._statuses(uwp.ensure_store_engagement)
+        self.assertEqual(statuses, [
+            "Downloading the Microsoft Store framework…  100%",
+            "Downloading Minecraft…  25%"])
+
+
 class KillStopsTheDownloadTests(unittest.TestCase):
     """KILL during PLAY's download stops the download (#202)."""
 
