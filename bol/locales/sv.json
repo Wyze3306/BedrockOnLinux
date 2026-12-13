@@ -239,6 +239,7 @@
   "No other published game engine found.": "Hittade ingen annan publicerad spelmotor.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Ingen telemetri, ingen användningsstatistik och inget installations- eller maskin-ID skickas någonsin, till någon.",
   "Not chosen yet": "Inte valt än",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Inte tillräckligt med ledigt utrymme för att lägga tillbaka de här världarna och inställningarna: {needed} MB måste vara ledigt på enheten som innehåller {folder}, och där finns bara {free} MB. Dina världar och inställningar lämnades som de var.",
   "Not in the version list": "Finns inte i versionslistan",
   "Not installed": "Inte installerat",
   "Not owned": "Ägs inte",

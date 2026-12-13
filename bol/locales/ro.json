@@ -239,6 +239,7 @@
   "No other published game engine found.": "Nu a fost găsit niciun alt motor de joc publicat.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Nu se trimite niciodată, nimănui, telemetrie, statistici de utilizare sau vreun identificator de instalare ori de calculator.",
   "Not chosen yet": "Încă nealeasă",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Nu este destul spațiu liber pentru a pune aceste lumi și setări la locul lor: pe unitatea care conține {folder} trebuie să fie liberi {needed} MB, dar sunt doar {free} MB. Lumile și setările tale au rămas cum erau.",
   "Not in the version list": "Nu este în lista de versiuni",
   "Not installed": "Neinstalat",
   "Not owned": "Nedeținut",

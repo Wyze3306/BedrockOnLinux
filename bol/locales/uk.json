@@ -239,6 +239,7 @@
   "No other published game engine found.": "Інших опублікованих ігрових рушіїв не знайдено.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Жодна телеметрія, статистика використання чи ідентифікатор встановлення або комп'ютера ніколи й нікому не надсилаються.",
   "Not chosen yet": "Ще не вибрано",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Недостатньо вільного місця, щоб повернути ці світи й налаштування на місце: на диску з {folder} має бути вільно {needed} МБ, а є лише {free} МБ. Ваші світи й налаштування залишилися як були.",
   "Not in the version list": "Немає у списку версій",
   "Not installed": "Не встановлено",
   "Not owned": "Не придбано",

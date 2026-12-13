@@ -10,8 +10,9 @@ import time
 from pathlib import Path
 
 from .config import DATA, GAMES
+from .i18n import tr
 from .log import BolError, info, ok, warn
-from .util import load_settings, save_settings
+from .util import load_settings, open_folders_inside, save_settings
 
 # Everything the player made -- worlds, settings, the Servers tab, skins,
 # packs, screenshots -- sits under one Users folder per edition, beside
@@ -266,7 +267,40 @@ def _recover_interrupted_swap(target, edition, prefix=None):
     # Past this point, anything that went out was replaced by a completed
     # swap, and anything that was coming in never made it.
     shutil.rmtree(outgoing, ignore_errors=True)
+    _remove_staged(incoming)
+
+
+def _remove_staged(incoming):
+    """Delete the copy staged beside a Users folder, all of it.
+
+    copytree gives every folder it copies the mode of the one it copied, so
+    a read-only world folder in a backup came back read-only, and rmtree
+    could not empty it: the copy that never went in stayed, and the next
+    copy into the same place failed with "File exists". Only ever the
+    launcher's own staging folder, and never through a link (see
+    util.open_folders_inside).
+    """
+    if incoming.name != _INCOMING:
+        raise ValueError(f"not a staged copy: {incoming}")
+    open_folders_inside(incoming)
     shutil.rmtree(incoming, ignore_errors=True)
+
+
+def _require_room(source, folder):
+    """Refuse a copy of ``source`` into ``folder`` that would fill its drive.
+
+    The copy sits beside the data it replaces until the swap, and the game
+    needs room left to save what it opens next.
+    """
+    size = _dir_size(source)
+    free = shutil.disk_usage(folder).free
+    if free < size + _HEADROOM:
+        raise BolError(tr(
+            "Not enough free space to put these worlds and settings in "
+            "place: {needed} MB must be free on the drive holding {folder}, "
+            "and it has {free} MB. Your worlds and settings were left as "
+            "they were.", needed=f"{(size + _HEADROOM) / 1024 ** 2:.0f}",
+            folder=folder, free=f"{free / 1024 ** 2:.0f}"))
 
 
 def _replace_users(source, edition, prefix=None):
@@ -281,7 +315,14 @@ def _replace_users(source, edition, prefix=None):
     _recover_interrupted_swap(target, edition, prefix)
     incoming = target.with_name(_INCOMING)
     outgoing = target.with_name(_OUTGOING)
-    shutil.copytree(source, incoming, symlinks=True)
+    _require_room(source, target.parent)
+    try:
+        shutil.copytree(source, incoming, symlinks=True)
+    except OSError:
+        # A full drive, most often: what was copied would keep it full
+        # until the next restore or PLAY.
+        _remove_staged(incoming)
+        raise
     if target.exists():
         os.rename(target, outgoing)
     try:
@@ -289,6 +330,7 @@ def _replace_users(source, edition, prefix=None):
     except OSError:
         if outgoing.exists():
             os.rename(outgoing, target)
+        _remove_staged(incoming)
         raise
     shutil.rmtree(outgoing, ignore_errors=True)
 

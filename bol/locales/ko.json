@@ -239,6 +239,7 @@
   "No other published game engine found.": "게시된 다른 게임 엔진을 찾지 못했습니다.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "원격 분석, 사용 통계, 설치 또는 기기 식별자는 누구에게도 절대 전송되지 않습니다.",
   "Not chosen yet": "아직 선택 안 함",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "이 월드와 설정을 제자리에 넣을 여유 공간이 부족합니다. {folder}이(가) 있는 드라이브에 {needed} MB의 여유 공간이 필요하지만 {free} MB밖에 없습니다. 월드와 설정은 그대로 두었습니다.",
   "Not in the version list": "버전 목록에 없음",
   "Not installed": "설치되지 않음",
   "Not owned": "소유하지 않음",

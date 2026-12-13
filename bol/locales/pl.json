@@ -239,6 +239,7 @@
   "No other published game engine found.": "Nie znaleziono innego opublikowanego silnika gry.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Nigdy nikomu nie jest wysyłana telemetria, statystyki użycia ani identyfikator instalacji lub komputera.",
   "Not chosen yet": "Jeszcze nie wybrano",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Za mało wolnego miejsca, aby wstawić te światy i ustawienia: na dysku z {folder} musi być wolne {needed} MB, a jest tylko {free} MB. Twoje światy i ustawienia pozostały bez zmian.",
   "Not in the version list": "Brak na liście wersji",
   "Not installed": "Nie zainstalowano",
   "Not owned": "Nieposiadane",

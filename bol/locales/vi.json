@@ -239,6 +239,7 @@
   "No other published game engine found.": "Không tìm thấy engine trò chơi nào khác đã được phát hành.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Không bao giờ gửi dữ liệu đo từ xa, thống kê sử dụng hay mã định danh cài đặt hoặc máy cho bất kỳ ai.",
   "Not chosen yet": "Chưa chọn",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Không đủ dung lượng trống để đặt các thế giới và cài đặt này vào chỗ: ổ đĩa chứa {folder} cần trống {needed} MB, nhưng chỉ còn {free} MB. Thế giới và cài đặt của bạn được giữ nguyên.",
   "Not in the version list": "Không có trong danh sách phiên bản",
   "Not installed": "Chưa cài",
   "Not owned": "Chưa sở hữu",

@@ -14,6 +14,7 @@ import shlex
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -958,6 +959,32 @@ def remove_path(path):
             shutil.rmtree(path)
     except FileNotFoundError:
         pass
+
+
+def open_folders_inside(path):
+    """Let rmtree empty every folder of the tree ``path``.
+
+    A folder copied from a read-only one keeps that mode, folders inside it
+    included, and rmtree cannot delete what such a folder holds. Folders
+    only, inside ``path`` only, and never through a link: a link at ``path``
+    is left alone, os.walk does not follow the ones inside, and lstat tells
+    a link from a folder, so what a link points to is never changed. rmtree
+    then deletes a link, never what it points to.
+    """
+    def open_folder(folder):
+        try:
+            mode = os.lstat(folder).st_mode
+            if stat.S_ISDIR(mode) and mode & 0o700 != 0o700:
+                os.chmod(folder, stat.S_IMODE(mode) | 0o700)
+        except OSError:
+            pass
+
+    if os.path.islink(path):
+        return
+    open_folder(path)
+    for root, dirs, _files in os.walk(path, followlinks=False):
+        for name in dirs:
+            open_folder(os.path.join(root, name))
 
 
 def env_flag(value):

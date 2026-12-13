@@ -239,6 +239,7 @@
   "No other published game engine found.": "ไม่พบเอนจินเกมอื่นที่เผยแพร่แล้ว",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "ไม่มีการส่งข้อมูลการวัดระยะไกล สถิติการใช้งาน หรือรหัสระบุการติดตั้งหรือเครื่อง ให้ใครทั้งสิ้น",
   "Not chosen yet": "ยังไม่ได้เลือก",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "พื้นที่ว่างไม่พอสำหรับวางโลกและการตั้งค่าเหล่านี้กลับเข้าที่: ไดรฟ์ที่มี {folder} ต้องมีพื้นที่ว่าง {needed} MB แต่มีเพียง {free} MB โลกและการตั้งค่าของคุณยังคงเหมือนเดิม",
   "Not in the version list": "ไม่มีในรายการเวอร์ชัน",
   "Not installed": "ยังไม่ได้ติดตั้ง",
   "Not owned": "ไม่ได้เป็นเจ้าของ",

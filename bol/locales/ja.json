@@ -219,6 +219,7 @@
   "No other published game engine found.": "公開済みのゲームエンジンはほかに見つかりませんでした。",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "テレメトリ、使用統計、インストールやマシンの識別子は、誰にも一切送信されません。",
   "Not chosen yet": "未選択",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "これらのワールドと設定を戻すための空き容量が足りません。{folder} があるドライブに {needed} MB の空きが必要ですが、{free} MB しかありません。ワールドと設定は元のままです。",
   "Not in the version list": "バージョン一覧にありません",
   "Not installed": "未インストール",
   "Not owned": "未所有",

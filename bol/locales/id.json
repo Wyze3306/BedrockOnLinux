@@ -239,6 +239,7 @@
   "No other published game engine found.": "Tidak ditemukan mesin game lain yang sudah dipublikasikan.",
   "No telemetry, no usage statistics and no install or machine identifier is ever sent, to anyone.": "Tidak ada telemetri, statistik penggunaan, atau pengenal pemasangan maupun mesin yang pernah dikirim, kepada siapa pun.",
   "Not chosen yet": "Belum dipilih",
+  "Not enough free space to put these worlds and settings in place: {needed} MB must be free on the drive holding {folder}, and it has {free} MB. Your worlds and settings were left as they were.": "Ruang kosong tidak cukup untuk memasang dunia dan pengaturan ini: {needed} MB harus kosong di drive yang berisi {folder}, dan hanya ada {free} MB. Dunia dan pengaturan Anda dibiarkan seperti semula.",
   "Not in the version list": "Tidak ada di daftar versi",
   "Not installed": "Belum terpasang",
   "Not owned": "Tidak dimiliki",
