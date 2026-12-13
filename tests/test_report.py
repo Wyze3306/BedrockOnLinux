@@ -837,6 +837,49 @@ class SendTests(CollectionCase):
                                "reports.example could not be found, so this "
                                "computer looks offline.")
 
+    def test_a_page_that_is_not_the_relays_is_said_to_be(self):
+        """A Wi-Fi sign-in page answering in the relay's place: the window
+        said "The report relay could not be reached (Expecting value: line
+        1 column 1 (char 0))."; without TLS or with the network's own
+        certificate, the raw "[SSL: WRONG_VERSION_NUMBER] …" or "[SSL:
+        CERTIFICATE_VERIFY_FAILED] …"."""
+        import ssl  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        class Page(_Answer):
+            def read(self, _limit):
+                return b"<html><body>Sign in to Hotel Wi-Fi</body></html>"
+
+        def portal(_request, timeout):
+            return Page(None)
+
+        def plain_http(_request, timeout):
+            error = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong "
+                                    "version number")
+            error.reason = "WRONG_VERSION_NUMBER"
+            raise urllib.error.URLError(error)
+
+        def certificate(_request, timeout):
+            raise urllib.error.URLError(ssl.SSLCertVerificationError(
+                1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify "
+                   "failed: self-signed certificate"))
+
+        another = ("The answer did not come from the report relay: this "
+                   "network may ask you to sign in first, as hotel and "
+                   "school Wi-Fi do, or a proxy is in the way.")
+        unproven = ("The report relay could not prove who it is: this "
+                    "network may ask you to sign in first, as hotel and "
+                    "school Wi-Fi do, a proxy may be in the way, or this "
+                    "computer's date or certificates may be wrong.")
+        for opener, said in ((portal, another), (plain_http, another),
+                             (certificate, unproven)):
+            with self.subTest(opener.__name__):
+                with self.assertRaises(report.ReportError) as caught:
+                    report.send(self.report,
+                                "https://reports.example/v1/report",
+                                opener=opener)
+                self.assertEqual(str(caught.exception), said)
+
     def test_a_report_without_a_title_is_not_sent(self):
         self.report.set_message("", "x")
         with self.assertRaises(report.ReportError):
