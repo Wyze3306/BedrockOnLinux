@@ -1132,6 +1132,13 @@ class McClickableBox(_HoverAnimMixin, QFrame):
             p.drawRect(self.rect().adjusted(1, 1, -2, -2))
 
 
+def _latin(text):
+    """``text``, a Latin caption, kept left to right in a right-to-left
+    window: its punctuation stays at its end. Drawn as it was in Arabic, the
+    rail said ":MINECRAFT" and the splash "!Open source vibes"."""
+    return f"\u200e{text}\u200e" if text else text
+
+
 _EDITION_BAR_COLORS = {
     "release": "#3c8527",
     "preview": "#e3a832",
@@ -1239,7 +1246,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, "MINECRAFT:")
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin("MINECRAFT:"))
 
         f_bot = ui_font(self.font(), 13, bold=True)
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)
@@ -1247,7 +1254,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setPen(_lerp_color(QColor("#e8e6e3" if t.dark else t.fg),
                              QColor(t.fg), 1.0 if checked else self._hover_t))
         p.drawText(QRect(tx, 29, self.width() - tx - 8, 18),
-                   Qt.AlignLeft | Qt.AlignVCenter, self._edition_title)
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._edition_title))
 
 
 class McRailActionButton(_HoverAnimMixin, QPushButton):
@@ -2294,12 +2301,14 @@ class MinecraftStage(QFrame):
                 )
                 p.setFont(sf)
                 fm = p.fontMetrics()
-                tw = fm.horizontalAdvance(self._splash_text)
+                splash = (_latin(self._splash_text)
+                          if self._splash_text.isascii() else self._splash_text)
+                tw = fm.horizontalAdvance(splash)
                 tx = -tw // 2
                 p.setPen(QColor("#3f3f00"))
-                p.drawText(QPoint(tx + 2, 2), self._splash_text)
+                p.drawText(QPoint(tx + 2, 2), splash)
                 p.setPen(QColor("#ffff55"))
-                p.drawText(QPoint(tx, 0), self._splash_text)
+                p.drawText(QPoint(tx, 0), splash)
                 # Conservative bounding rect around the rotated pulsing splash
                 half_w = int(tw * 0.62) + 28
                 half_h = int(tw * 0.20) + 34
