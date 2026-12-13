@@ -50,7 +50,7 @@ from .config import (
     XODUS_KEYRING,
     XODUS_REV,
 )
-from .log import BolError, Cancelled, fixable, info, ok, warn
+from .log import BolError, Cancelled, err, fixable, info, ok, warn
 from .util import (
     AssetMissing,
     _fetch_with_fallback,
@@ -652,6 +652,45 @@ def signed_in():
     return all(entry in blob for entry in _USER_ENTRIES)
 
 
+# The account itself, as keyring-core's file store writes the 'user-DA'
+# entry: xodus-cli's JSON {"puid", "username"} as a RON list of byte values,
+# pretty-printed one value to a line.
+_ACCOUNT_ENTRY = re.compile(
+    rb'user:\s*"user-DA"\s*,?\s*\)\s*:\s*\{\s*"[^"]*"\s*:\s*\(\s*'
+    rb'secret:\s*\[([\d,\s]*)\]')
+
+
+def keyring_account(keyring=None):
+    """The Microsoft account a keyring is signed in to, or None.
+
+    A dict with the account's "puid" and "username" (its sign-in name), read
+    from what `xodus-cli login` stored for it. ``keyring`` is the file to
+    read; the default is the download's. The Xbox Live session keeps its own
+    keyring, so this is how the launcher tells whether the game plays as the
+    account that downloads it (#463).
+    """
+    if keyring is None:
+        _adopt_legacy_keyring()
+        keyring = XODUS_KEYRING
+    try:
+        blob = Path(keyring).read_bytes()
+    except OSError:
+        return None
+    if not all(entry in blob for entry in _USER_ENTRIES):
+        return None
+    match = _ACCOUNT_ENTRY.search(blob)
+    if not match:
+        return None
+    try:
+        raw = bytes(int(value) for value in re.findall(rb"\d+", match.group(1)))
+        account = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(account, dict):
+        return None
+    return {key: str(account.get(key) or "") for key in ("puid", "username")}
+
+
 # The keyring entry xodus-cli writes once it has registered this PC as a
 # Microsoft Store device. Every command that needs an identity registers one
 # first when it is missing, `xodus-cli login` included.
@@ -772,6 +811,25 @@ def _record_login_output(lines, outcome):
         pass
 
 
+def sign_in_never_opened(exc, record):
+    """Say why a sign-in failed before its window opened, and keep it.
+
+    ``record`` is the sign-in's own log writer (_record_login_output, or
+    the Xbox Live one), called as ``record(lines, outcome)``. The error box
+    was the only place that said it: the activity log showed nothing of
+    the attempt and the sign-in's log was never written, so a report sent
+    once the box was closed carried no trace of a sign-in at all (#481).
+    """
+    message = str(exc).strip() or type(exc).__name__
+    if not getattr(exc, "reported", False):
+        err(f"The Microsoft sign-in window did not open: {message}")
+        try:
+            exc.reported = True
+        except AttributeError:
+            pass
+    record([message], "the window did not open")
+
+
 # What xodus-cli's sign-in window prints once a page has loaded in it: the
 # window is on screen from then on.
 SIGN_IN_PAGE_LOADED = re.compile(r"^Sign-in page loaded:")
@@ -879,9 +937,13 @@ def login(on_line=None, on_page=None):
         raise XodusError(
             "A Microsoft sign-in window is already open. Finish it, or "
             "cancel it, before starting another.")
-    binary = ensure_cli()
-    reset_webview_state()
-    env = _env(binary)
+    try:
+        binary = ensure_cli()
+        reset_webview_state()
+        env = _env(binary)
+    except Exception as exc:
+        sign_in_never_opened(exc, _record_login_output)
+        raise
     info("Sign in to the Microsoft account that owns Minecraft …")
     _announce_device_registration(env)
     with _LOGIN_LOCK:
@@ -901,8 +963,9 @@ def login(on_line=None, on_page=None):
             # inherit the umask and write every file of its own 0600.
             umask=0o077)
     except OSError as exc:
-        raise XodusError(
-            f"Could not start the Microsoft sign-in: {exc}") from exc
+        failure = XodusError(f"Could not start the Microsoft sign-in: {exc}")
+        sign_in_never_opened(failure, _record_login_output)
+        raise failure from exc
     with _LOGIN_LOCK:
         _LOGIN["proc"] = proc
     tail = []

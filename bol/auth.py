@@ -374,6 +374,31 @@ def _xbl_keyring():
     return XBL_XODUS_HOME / ".xodus-keyring.ron"
 
 
+def download_account_differs():
+    """Whether the download is linked to another account than Xbox Live.
+
+    True when the download's sign-in holds another Microsoft account than
+    the Xbox Live one, False when both hold the same, None when either is
+    signed out or cannot be read. The game always plays as the Xbox Live
+    account; the download's only fetches the game and its licence. A player
+    who linked the account that owns Minecraft for the download alone went
+    on playing as the other one, without its Realms or friends (#463).
+    """
+    if not msa_signed_in():
+        return None
+    from . import xodus
+    play = xodus.keyring_account(_xbl_keyring())
+    download = xodus.keyring_account()
+    if not play or not download:
+        return None
+    for key in ("puid", "username"):
+        mine = play.get(key, "").strip().casefold()
+        other = download.get(key, "").strip().casefold()
+        if mine and other:
+            return mine != other
+    return None
+
+
 # What the Xbox Live sign-in printed last, for a bug report.
 XBL_LOGIN_LOG_NAME = "xbox-login.log"
 
@@ -587,11 +612,15 @@ class NativeAuth:
                 account_epoch = _account_cache_epoch(
                     DATA / "winegdk-preauth")
             from . import xodus
-            binary = xodus.ensure_cli()
-            env = _xodus_xbl_env()
-            # A sign-in abandoned half-way is resumed into by the next one
-            # and loads for ever (#214): start each from nothing.
-            xodus.reset_webview_state(XBL_XODUS_HOME)
+            try:
+                binary = xodus.ensure_cli()
+                env = _xodus_xbl_env()
+                # A sign-in abandoned half-way is resumed into by the next
+                # one and loads for ever (#214): start each from nothing.
+                xodus.reset_webview_state(XBL_XODUS_HOME)
+            except Exception as exc:
+                xodus.sign_in_never_opened(exc, _record_xbl_login)
+                raise
             info("Sign in to your Microsoft account for Xbox Live …")
             try:
                 self._proc = subprocess.Popen(
@@ -603,7 +632,10 @@ class NativeAuth:
                     # writes with a plain fs::write (#379).
                     start_new_session=True, umask=0o077)
             except OSError as exc:
-                die(f"Could not start the Microsoft sign-in: {exc}")
+                failure = BolError(
+                    f"Could not start the Microsoft sign-in: {exc}")
+                xodus.sign_in_never_opened(failure, _record_xbl_login)
+                raise failure from exc
             proc = self._proc
             if on_window:
                 on_window()
@@ -689,7 +721,8 @@ class NativeAuth:
             failure_message = str(exc)
         except Exception as ex:
             failure_message = str(ex)
-            err(f"Native login error: {ex}")
+            if not getattr(ex, "reported", False):
+                err(f"Native login error: {ex}")
         finally:
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.

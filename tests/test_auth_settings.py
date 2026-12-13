@@ -1385,6 +1385,60 @@ class NativeAuthCancellationTests(unittest.TestCase):
         self.assertEqual(kwargs["umask"], 0o077)
         self.assertTrue(kwargs["start_new_session"])
 
+    def _never_opened(self, root, lines, ensure_error=None, env_error=None,
+                      popen_error=None):
+        """Run _flow so that it fails before the sign-in window opens."""
+        cache = root / "winegdk-preauth"
+        cache.mkdir()
+        epoch = "c" * 32
+        (cache / ".account-epoch").write_text(epoch + "\n")
+        failed = mock.Mock()
+        with mock.patch.object(auth, "DATA", root), \
+                mock.patch.object(auth, "LOGS", root / "logs"), \
+                mock.patch.object(auth, "MSA_DIR", root / "msa"), \
+                mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
+                mock.patch("bol.xodus.ensure_cli",
+                           return_value=root / "xodus-cli",
+                           side_effect=ensure_error), \
+                mock.patch.object(auth, "_xodus_xbl_env", return_value={},
+                                  side_effect=env_error), \
+                mock.patch("bol.xodus.reset_webview_state"), \
+                mock.patch.object(auth.subprocess, "Popen",
+                                  side_effect=popen_error) as popen, \
+                mock.patch("bol.log._LOG_SINK", lines.append), \
+                mock.patch.object(auth, "info"):
+            auth.NativeAuth()._flow(None, mock.Mock(), epoch,
+                                    on_window=mock.Mock(), on_failed=failed)
+        log = (root / "logs" / auth.XBL_LOGIN_LOG_NAME).read_text()
+        return failed, popen, log, [line for line in lines
+                                    if line.startswith("xx ")]
+
+    def test_a_sign_in_whose_window_never_opened_says_why(self):
+        # #481: the error box was all; a report sent after it was closed had
+        # no trace of the sign-in, in the activity log or in its own log.
+        mismatch = xodus.XodusError(
+            "Xodus downloader SHA-256 mismatch (expected aa, got bb); it "
+            "was not installed.")
+        with tempfile.TemporaryDirectory() as td:
+            failed, popen, log, errors = self._never_opened(
+                Path(td), [], ensure_error=mismatch)
+        popen.assert_not_called()
+        self.assertIn("SHA-256 mismatch", self._failure_text(failed))
+        self.assertIn("xbox sign-in: the window did not open", log)
+        self.assertIn("SHA-256 mismatch", log)
+        self.assertEqual(errors, ["xx The Microsoft sign-in window did not "
+                                  "open: " + str(mismatch)])
+
+    def test_a_sign_in_that_could_not_start_says_why_once(self):
+        for causes in ({"popen_error": OSError(8, "Exec format error")},
+                       {"env_error": RuntimeError("no display")}):
+            with tempfile.TemporaryDirectory() as td:
+                failed, _popen, log, errors = self._never_opened(
+                    Path(td), [], **causes)
+            self.assertIn("the window did not open", log, causes)
+            self.assertEqual(len(errors), 1, errors)
+            failed.assert_called_once()
+
     def test_a_finished_sign_in_is_not_reported_as_failed(self):
         with tempfile.TemporaryDirectory() as td:
             _popen, window, failed, online, msa = self._closed_window(
@@ -1544,6 +1598,52 @@ class NativeAuthCancellationTests(unittest.TestCase):
             copied = dst / ".xodus-keyring.ron"
             self.assertEqual(copied.read_text(), "{}")
             self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
+
+
+class DownloadAccountTests(unittest.TestCase):
+    """#463: the game plays as the Xbox Live account whatever the download
+    is linked to, and a player who linked the account that owns Minecraft
+    for the download alone played as the other one."""
+
+    def _compare(self, xbl=None, store=None, xbox_signed_in=True):
+        from tests.test_xodus import account_keyring
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            homes = {"xbl": (root / "xbl", xbl), "store": (root / "store", store)}
+            for home, puid in homes.values():
+                home.mkdir()
+                if puid is not None:
+                    keyring = account_keyring(*puid) if isinstance(
+                        puid, tuple) else account_keyring(puid)
+                    (home / ".xodus-keyring.ron").write_bytes(keyring)
+            store_home = root / "store"
+            with mock.patch.object(auth, "msa_signed_in",
+                                   return_value=xbox_signed_in), \
+                    mock.patch.object(auth, "XBL_XODUS_HOME", root / "xbl"), \
+                    mock.patch.object(xodus, "XODUS_HOME", store_home), \
+                    mock.patch.object(xodus, "XODUS_KEYRING",
+                                      store_home / ".xodus-keyring.ron"), \
+                    mock.patch.object(xodus, "LEGACY_XODUS_KEYRING",
+                                      root / "home" / ".xodus-keyring.ron"):
+                return auth.download_account_differs()
+
+    def test_the_first_sign_in_links_one_account_for_both(self):
+        self.assertIs(self._compare(xbl="11", store="11"), False)
+
+    def test_another_account_for_the_download_is_told_apart(self):
+        self.assertIs(self._compare(xbl="11", store="22"), True)
+
+    def test_the_account_id_decides_before_the_sign_in_name(self):
+        self.assertIs(self._compare(xbl=("11", "Steve@Example.com"),
+                                    store=("11", "steve@example.com")), False)
+        self.assertIs(self._compare(xbl=("", "steve@example.com"),
+                                    store=("", "alex@example.com")), True)
+
+    def test_nothing_is_said_while_either_is_signed_out(self):
+        self.assertIsNone(self._compare(xbl="11", store=None))
+        self.assertIsNone(self._compare(xbl=None, store="11"))
+        self.assertIsNone(self._compare(xbl="11", store="22",
+                                        xbox_signed_in=False))
 
 
 if __name__ == "__main__":

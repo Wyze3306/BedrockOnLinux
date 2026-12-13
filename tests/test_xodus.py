@@ -253,6 +253,81 @@ SIGNED_IN = (b'(service: "Xodus Service", user: "device-tokens")'
              b'(service: "Xodus Service", user: "user-DA")')
 
 
+def pretty_keyring(**entries):
+    """A keyring as keyring-core's file store writes it: RON, pretty-printed,
+    each secret a list of byte values one to a line. ``entries`` maps an
+    entry name (dashes as underscores) to its secret."""
+    lines = ["{"]
+    for name, secret in entries.items():
+        lines += ["    (",
+                  '        service: "Xodus Service",',
+                  f'        user: "{name.replace("_", "-")}",',
+                  "    ): {",
+                  '        "6f1d0c2e-3b9a-4c1e-8d2f-0a5b7c9e1f34": (',
+                  "            secret: ["]
+        lines += [f"                {byte}," for byte in secret]
+        lines += ["            ],",
+                  "            comment: None,",
+                  "            creation_date: None,",
+                  "        ),",
+                  "    },"]
+    lines.append("}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def account_keyring(puid, username="player@example.com"):
+    """A keyring signed in to one account, as `xodus-cli login` leaves it."""
+    user = ('{"puid":"%s","username":"%s"}' % (puid, username)).encode()
+    return pretty_keyring(dev_license=b"{}", device_tokens=b"{}",
+                          user_tokens=b"{}", user_DA=user)
+
+
+class KeyringAccountTests(unittest.TestCase):
+    """#463: which account a sign-in holds, so the launcher can tell the
+    account the game plays as from the one that downloads it."""
+
+    def test_the_account_is_read_from_its_user_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keyring = Path(tmp) / ".xodus-keyring.ron"
+            keyring.write_bytes(account_keyring("0003BFFD12345678",
+                                                "Steve@Example.com"))
+            self.assertEqual(xodus.keyring_account(keyring),
+                             {"puid": "0003BFFD12345678",
+                              "username": "Steve@Example.com"})
+
+    def test_the_download_keyring_is_the_default(self):
+        with tempfile.TemporaryDirectory() as tmp, _own_home(tmp) as home:
+            home.mkdir(parents=True)
+            (home / ".xodus-keyring.ron").write_bytes(account_keyring("42"))
+            self.assertEqual(xodus.keyring_account()["puid"], "42")
+
+    def test_a_compact_keyring_reads_the_same(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keyring = Path(tmp) / ".xodus-keyring.ron"
+            user = list(b'{"puid":"7","username":"a@b.c"}')
+            keyring.write_bytes(
+                b'{(service: "Xodus Service", user: "user-tokens"): '
+                b'{"u1": (secret: [123, 125], comment: None, '
+                b'creation_date: None)}, '
+                b'(service: "Xodus Service", user: "user-DA"): '
+                b'{"u2": (secret: ' + str(user).encode() + b', '
+                b'comment: None, creation_date: None)}}')
+            self.assertEqual(xodus.keyring_account(keyring)["puid"], "7")
+
+    def test_a_signed_out_or_unreadable_keyring_holds_no_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keyring = Path(tmp) / ".xodus-keyring.ron"
+            self.assertIsNone(xodus.keyring_account(keyring))
+            # Signed out: `xodus-cli logout` keeps only the device.
+            keyring.write_bytes(pretty_keyring(dev_license=b"{}"))
+            self.assertIsNone(xodus.keyring_account(keyring))
+            keyring.write_bytes(SIGNED_IN)
+            self.assertIsNone(xodus.keyring_account(keyring))
+            keyring.write_bytes(pretty_keyring(user_tokens=b"{}",
+                                               user_DA=b"not json"))
+            self.assertIsNone(xodus.keyring_account(keyring))
+
+
 class SignedInTests(unittest.TestCase):
     @contextlib.contextmanager
     def _keyring(self, tmp, body):
@@ -1959,6 +2034,42 @@ class StoreSignInTests(unittest.TestCase):
             xodus.login()
         except xodus.XodusError:
             pass
+
+    def test_a_sign_in_whose_window_never_opened_says_why(self):
+        # #481: the error box was all; a report sent after it was closed had
+        # no trace of the sign-in, in the activity log or in its own log.
+        missing = xodus.XodusError(
+            "The Xodus downloader 'xodus-cli-x.tar.gz' has not been "
+            "published yet.")
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, "echo never\n") as log, \
+                mock.patch.object(xodus, "ensure_cli", side_effect=missing), \
+                mock.patch("bol.log._LOG_SINK", lines.append):
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+            text = log.read_text()
+        self.assertIs(caught.exception, missing)
+        self.assertTrue(caught.exception.reported)
+        self.assertIn("store sign-in: the window did not open", text)
+        self.assertIn("has not been published yet", text)
+        self.assertEqual(
+            [line for line in lines if line.startswith("xx ")],
+            ["xx The Microsoft sign-in window did not open: " + str(missing)])
+
+    def test_a_sign_in_that_could_not_start_says_why(self):
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, "echo never\n") as log, \
+                mock.patch("bol.log._LOG_SINK", lines.append):
+            (Path(tmp) / "xodus-cli").chmod(0o644)
+            with self.assertRaises(xodus.XodusError) as caught:
+                xodus.login()
+            text = log.read_text()
+        self.assertIn("Could not start the Microsoft sign-in",
+                      str(caught.exception))
+        self.assertIn("store sign-in: the window did not open", text)
+        self.assertEqual(sum(line.startswith("xx ") for line in lines), 1)
 
 
 class WebviewStateTests(unittest.TestCase):

@@ -258,6 +258,10 @@ class CollectionTests(CollectionCase):
                        "nvidia driver", "install"):
             self.assertIn(needle, summary)
 
+    def test_the_checks_say_which_accounts_are_signed_in(self):
+        # #463: whether the game plays as the account that downloads it.
+        self.assertIn("accounts", self.report.piece("checks").text)
+
     def test_only_listed_logs_are_read(self):
         text = self.report.full_text()
         self.assertNotIn("notes", text)
@@ -313,6 +317,34 @@ class CollectionTests(CollectionCase):
         big.set_message("big", "c" * 4000)
         self.assertLess(len(json.dumps(big.payload())),
                         report.MAX_PAYLOAD + 20_000)
+
+
+class AccountsLineTests(unittest.TestCase):
+    """#463: the account that owns Minecraft was linked for the download
+    alone, and the report gave no hint the game played as another one."""
+
+    def _line(self, xbox, download, differs=None):
+        from bol import auth, xodus
+        with mock.patch.object(auth, "msa_signed_in", return_value=xbox), \
+                mock.patch.object(xodus, "signed_in", return_value=download), \
+                mock.patch.object(auth, "download_account_differs",
+                                  return_value=differs):
+            return report._accounts_line()
+
+    def test_each_state_reads_on_its_own(self):
+        self.assertEqual(self._line(True, True, True),
+                         "Xbox Live and download on different Microsoft "
+                         "accounts")
+        self.assertEqual(self._line(True, True, False),
+                         "Xbox Live and download on the same Microsoft "
+                         "account")
+        self.assertEqual(self._line(True, True, None),
+                         "Xbox Live and download (accounts not comparable)")
+        self.assertEqual(self._line(True, False),
+                         "Xbox Live only (download signed out)")
+        self.assertEqual(self._line(False, True),
+                         "download only (Xbox Live signed out)")
+        self.assertEqual(self._line(False, False), "signed out")
 
 
 class LogReadingTests(unittest.TestCase):

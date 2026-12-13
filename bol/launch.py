@@ -37,6 +37,7 @@ from . import (
 )
 from .auth import (
     account_epoch_is_current,
+    download_account_differs,
     msa_app_id,
     msa_refresh,
     msa_save_for_account_epoch,
@@ -79,6 +80,7 @@ from .gamesetup import (
     STORE_SESSION_REFUSED,
     UWP_ENGINE_LINE,
     diagnose,
+    licence_blocked_message,
 )
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
@@ -250,6 +252,21 @@ def _game_log_preamble(xbox_signin=None, engine=None):
     if xbox_signin:
         lines.append("Xbox Live: " + xbox_signin)
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
+
+
+def _prepared_session_line():
+    """minecraft.log's Xbox Live line for a session the launcher prepared.
+
+    The game plays as the Xbox Live account and takes its licence from the
+    download's. A player who linked the account that owns Minecraft for the
+    download alone played as the other one, without its Realms or friends,
+    and nothing in the log said the two differed (#463).
+    """
+    line = "session prepared for the linked Microsoft account."
+    if download_account_differs():
+        line += (" The game's licence comes from another Microsoft account, "
+                 "linked for the download only.")
+    return line
 
 
 def _engine_line(eng):
@@ -1638,7 +1655,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                              device_rps=(fresh or {}).get("device_rps"),
                              client_id=app_id)
         if online:
-            xbox_signin = "session prepared for the linked Microsoft account."
+            xbox_signin = _prepared_session_line()
         else:
             xbox_failure = XboxSigninFailure.current()
             xbox_signin = (
@@ -2190,13 +2207,54 @@ def launch(on_started=None, notices=None, editor=False, hidden=False):
         if problem:
             raise BolError(problem)
         with launch_lock(join=True) as lock_fds:
-            return _launch_once(lock_fds, on_started=on_started,
-                                notices=notices, editor=editor,
-                                hidden=hidden)
+            return _retry_licence_once(lambda: _launch_once(
+                lock_fds, on_started=on_started, notices=notices,
+                editor=editor, hidden=hidden))
     finally:
         # The session's teardown is over and its locks are released: a stop
         # signal it held for the game ends the process now.
         supervision.end_session()
+
+
+# The first host xodus-cli's licence request goes to, at every start.
+_LICENCE_HOST = "login.live.com"
+
+
+def _reaches_microsoft():
+    """Whether this computer reaches the licence's first host right now."""
+    from .network import reaches  # noqa: PLC0415 - asked only after a failure
+    return reaches(_LICENCE_HOST)
+
+
+def _retry_licence_once(attempt, reaches_microsoft=None):
+    """Run ``attempt``, and once more if its licence request lost the network.
+
+    xodus-cli fetches the licence at every start and gives up on the first
+    request that gets no answer. One DNS lookup that failed at the wrong
+    moment, minutes after the same account had downloaded the game, ended
+    the launch on "no connection to Microsoft" (#491). When the launcher
+    reaches Microsoft right after, the connection is back, and starting
+    again is what the player would have done next. When the second request
+    fails too while the launcher still gets through, the connection is not
+    what is missing, and the message says what stops that one program.
+    """
+    reaches_microsoft = reaches_microsoft or _reaches_microsoft
+    try:
+        return attempt()
+    except BolError as exc:
+        if (str(exc) != LICENCE_UNREACHABLE
+                or supervision.stop_requested_for() is not None
+                or not reaches_microsoft()):
+            raise
+    info("Minecraft's licence request did not reach Microsoft, but this "
+         "computer reaches it now, so the connection dropped for a moment. "
+         "Starting the game once more …")
+    try:
+        return attempt()
+    except BolError as exc:
+        if str(exc) != LICENCE_UNREACHABLE or not reaches_microsoft():
+            raise
+        raise BolError(licence_blocked_message(xodus.XODUS_BIN)) from exc
 
 
 def direct_launch_readiness():

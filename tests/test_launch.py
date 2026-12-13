@@ -1448,6 +1448,92 @@ class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(self._play([]), 0)
 
 
+class LicenceRetryTests(unittest.TestCase):
+    """#491: a DNS lookup that failed at the wrong moment ended the launch
+    on "no connection to Microsoft", minutes after the download had worked."""
+
+    def _run(self, outcomes, reachable=(), stop=None):
+        """The retry over attempts that raise or return ``outcomes``, the
+        probe answering ``reachable`` in turn."""
+        outcomes, probes, calls = list(outcomes), list(reachable), []
+
+        def attempt():
+            calls.append("attempt")
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        def reaches():
+            calls.append("probe")
+            return probes.pop(0)
+
+        with mock.patch.object(launch.supervision, "stop_requested_for",
+                               return_value=stop), \
+                mock.patch.object(launch, "info") as info:
+            try:
+                result = launch._retry_licence_once(attempt, reaches)
+            except launch.BolError as exc:
+                result = exc
+        return result, calls, info
+
+    @staticmethod
+    def _unreachable():
+        return launch.BolError(launch.LICENCE_UNREACHABLE)
+
+    def test_a_request_that_lost_the_network_is_made_once_more(self):
+        result, calls, info = self._run([self._unreachable(), 0], [True])
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, ["attempt", "probe", "attempt"])
+        self.assertIn("once more", info.call_args.args[0])
+
+    def test_offline_the_offline_message_stands(self):
+        result, calls, _info = self._run([self._unreachable()], [False])
+        self.assertEqual(str(result), launch.LICENCE_UNREACHABLE)
+        self.assertEqual(calls, ["attempt", "probe"])
+
+    def test_twice_while_microsoft_answers_names_the_program(self):
+        result, calls, _info = self._run(
+            [self._unreachable(), self._unreachable()], [True, True])
+        self.assertEqual(calls, ["attempt", "probe", "attempt", "probe"])
+        self.assertNotEqual(str(result), launch.LICENCE_UNREACHABLE)
+        self.assertIn(str(launch.xodus.XODUS_BIN), str(result))
+        self.assertIn("OpenSnitch", str(result))
+        self.assertIn("login.live.com", str(result))
+
+    def test_twice_and_offline_since_is_offline(self):
+        result, _calls, _info = self._run(
+            [self._unreachable(), self._unreachable()], [True, False])
+        self.assertEqual(str(result), launch.LICENCE_UNREACHABLE)
+
+    def test_any_other_failure_is_not_made_again(self):
+        refused = launch.BolError(launch.LICENCE_REFUSED)
+        result, calls, _info = self._run([refused])
+        self.assertIs(result, refused)
+        self.assertEqual(calls, ["attempt"])
+
+    def test_a_stop_is_not_answered_with_a_second_start(self):
+        result, calls, _info = self._run([self._unreachable()], stop=1.0)
+        self.assertEqual(str(result), launch.LICENCE_UNREACHABLE)
+        self.assertEqual(calls, ["attempt"])
+
+    def test_launch_makes_the_second_attempt_under_the_same_lock(self):
+        with mock.patch.object(launch, "play_problem", return_value=None), \
+                mock.patch.object(launch, "launch_lock") as lock, \
+                mock.patch.object(launch, "_launch_once",
+                                  side_effect=[self._unreachable(), 0]) as once, \
+                mock.patch.object(launch, "_reaches_microsoft",
+                                  return_value=True), \
+                mock.patch.object(launch.supervision, "end_session"), \
+                mock.patch.object(launch, "info"):
+            lock.return_value.__enter__.return_value = (71, 72)
+            self.assertEqual(launch.launch(), 0)
+        self.assertEqual(once.call_count, 2)
+        self.assertEqual({call.args for call in once.call_args_list},
+                         {((71, 72),)})
+        lock.assert_called_once_with(join=True)
+
+
 class EncryptedMinecraftStackReserveTests(ReadyLaunchHarness,
                                          unittest.TestCase):
     """#27 stays Minecraft's: its encrypted image still gets the reserve."""
@@ -2343,6 +2429,17 @@ class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                       "linked Microsoft account.\n", log)
         self.assertNotIn("Drowned", log)
         self.assertEqual(notices, [])
+
+    def test_a_licence_from_another_account_is_said(self):
+        # #463: the game played as the Xbox Live account while the account
+        # that owns Minecraft was linked for the download alone.
+        with mock.patch.object(launch, "download_account_differs",
+                               return_value=True):
+            log, _notices = self._play()
+        self.assertIn("[BedrockOnLinux] Xbox Live: session prepared for the "
+                      "linked Microsoft account. The game's licence comes "
+                      "from another Microsoft account, linked for the "
+                      "download only.\n", log)
 
     def test_no_linked_account_is_told_apart_from_a_refused_one(self):
         log, notices = self._play(account={}, signed_out=True)
