@@ -3445,7 +3445,8 @@ class LaunchWorker(QThread):
         # A download that has no progress of its own: xodus-cli, most of all,
         # which KILL could not stop (#481), and the engine. Not the game's, so
         # not on the signal that reads "Downloading Minecraft…": every one of
-        # them did.
+        # them did. Nor are those a UWP build makes as it starts, its DirectX
+        # runtimes: named by the step they are made in (progress_step).
         if not total:
             return
         if self._stop:
@@ -3453,7 +3454,8 @@ class LaunchWorker(QThread):
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
         from .winegdk import ENGINE_LABEL
         from .xodus import CLI_LABEL
-        what = {CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
+        what = progress_step_name() or {
+            CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
         self.named_progress.emit(what, got, total)
 
     def run(self):
@@ -3479,8 +3481,14 @@ class LaunchWorker(QThread):
                 # Passed only when asked for: a visible launch is the call
                 # it has always been.
                 options = {"hidden": True} if self._hidden else {}
-                launch(on_started=on_started, notices=notices,
-                       editor=self._editor, **options)
+                # What the start itself still downloads -- a UWP build's
+                # DirectX runtimes when its link to them is gone -- says how
+                # far it is on PLAY's bar, as setup's downloads do. KILL is
+                # Wine's from here (cancel()): nothing more is stopped.
+                with download_hooks(cancelled=lambda: self._stop,
+                                    on_progress=self._download_progress):
+                    launch(on_started=on_started, notices=notices,
+                           editor=self._editor, **options)
             finally:
                 self.come_back.emit()
             for notice in notices:

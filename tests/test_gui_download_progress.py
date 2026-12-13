@@ -543,6 +543,69 @@ class InstallationsPageNamesTheUwpStepsTests(unittest.TestCase):
                          "Téléchargement du moteur UWP (wine-uwp)…  25%")
 
 
+class DownloadsAtStartAreNamedTests(unittest.TestCase):
+    """A UWP build links DXVK beside itself before each start, and downloads
+    it again when the link is gone. That download was made outside the
+    download hooks PLAY's worker sets up, so PLAY's bar said nothing of it;
+    and under them it would have read "Downloading…", without saying
+    what."""
+
+    def setUp(self):
+        from tests.test_uwp import _Paths  # noqa: PLC0415
+        self.paths = _Paths(self)
+
+    def test_the_directx_runtimes_downloaded_at_start_are_named(self):
+        from bol import util, uwp  # noqa: PLC0415
+        qt_app()
+        statuses = []
+
+        class Body:
+            status = 200
+            headers = {"Content-Length": str(2 * 65536)}
+            reads = 0
+
+            def read(self, _size=-1):
+                Body.reads += 1
+                return b"x" * 65536 if Body.reads <= 2 else b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def start(**_kwargs):
+            # What launch() does for a UWP build whose DXVK link is gone.
+            with mock.patch.object(util.urllib.request, "urlopen",
+                                   return_value=Body()), \
+                    self.assertRaises(uwp.UwpError):
+                uwp.ensure_d3d_runtime()  # the made-up bytes are not DXVK
+
+        with headless_window() as window, \
+                mock.patch.object(gui, "setup_or_join"), \
+                mock.patch.object(gui, "launch", side_effect=start):
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.21.51.1"})
+            worker.named_progress.connect(window.set_named_progress)
+            worker.named_progress.connect(
+                lambda *_: statuses.append(window.status_label.text()))
+            worker.run()
+        self.assertEqual(statuses, [
+            "Downloading the DirectX runtimes…  50%",
+            "Downloading the DirectX runtimes…  100%"])
+
+    def test_a_download_without_a_progress_is_named_by_its_step(self):
+        from bol.util import progress_step  # noqa: PLC0415
+        qt_app()
+        worker = gui.LaunchWorker({"edition": None, "tag": "1.21.51.1"})
+        seen = []
+        worker.named_progress.connect(
+            lambda what, got, total: seen.append((what, got, total)))
+        with progress_step("d3d-runtime"):
+            worker._download_progress(1, 4, "dxvk 2.6.2")
+        worker._download_progress(1, 4, "something else")
+        self.assertEqual(seen, [("d3d-runtime", 1, 4), ("", 1, 4)])
+
+
 class KillStopsTheDownloadTests(unittest.TestCase):
     """KILL during PLAY's download stops the download (#202)."""
 
