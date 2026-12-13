@@ -1982,11 +1982,13 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure.setWordWrap(True)
         self.disclosure.setTextFormat(Qt.RichText)
         self.disclosure.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.disclosure_box = enable_smooth_scroll(QScrollArea())
-        self.disclosure_box.setWidgetResizable(True)
-        self.disclosure_box.setFrameShape(QFrame.NoFrame)
-        self.disclosure_box.setWidget(self.disclosure)
-        self.disclosure_box.setFixedHeight(200)
+        # In the body with the rest, which scrolls: in a scroll area of its
+        # own, 200 px tall, the list scrolled inside the body that scrolled
+        # too, two areas one in the other.
+        self.disclosure_box = QWidget()
+        box = QVBoxLayout(self.disclosure_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.disclosure)
         self.disclosure_box.hide()
         content.addWidget(self.disclosure_box)
 
@@ -2018,8 +2020,12 @@ class NetworkChoiceDialog(QDialog):
             QTimer.singleShot(0, self._show_disclosure)
 
     def _show_disclosure(self):
+        """The start of the list in sight: its first lines at least, as
+        far as the body has room for them."""
         if _alive(self) and self.disclosure_box.isVisible():
-            self.body_scroll.ensureWidgetVisible(self.disclosure_box, 0, 0)
+            top = self.disclosure_box.y()
+            half = min(200, self.disclosure_box.height()) // 2
+            self.body_scroll.ensureVisible(0, top + half, 0, half)
 
     def _room(self):
         """The height the screen has for the dialog, with a little air."""
