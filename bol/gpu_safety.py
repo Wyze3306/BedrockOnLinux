@@ -1031,6 +1031,12 @@ _AMDGPU_TROUBLE = re.compile(
 _AMDGPU_RECOVERED = re.compile(
     r"\bamdgpu\b.*(?:gpu reset\(\d+\) succeeded|reset succeeded|"
     r"recovered through reset)")
+# amdgpu_job_timedout() first tries to get the ring back without a reset,
+# and says so on the timeout line itself: "ring gfx_0.0.0 timeout, but soft
+# recovered". Nothing follows it, so it read as a hang that never recovered
+# and refused PLAY until a reboot.
+_AMDGPU_SOFT_RECOVERED = re.compile(
+    r"\bamdgpu\b.*ring\s+\S+\s+timeout,?\s+but\s+soft\s+recovered")
 
 
 def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
@@ -1041,7 +1047,12 @@ def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
     pending = None
     recovered = None
     for line in lines:
-        if _AMDGPU_RECOVERED.search(line):
+        if _AMDGPU_SOFT_RECOVERED.search(line):
+            # Recovered as it was reported; an earlier hang still waiting
+            # for its reset is not.
+            if pending is None:
+                recovered = line
+        elif _AMDGPU_RECOVERED.search(line):
             if pending is not None:
                 recovered, pending = pending, None
         elif _AMDGPU_TROUBLE.search(line):
@@ -1114,10 +1125,9 @@ RECOVERED_HANG_NOTE = (
 
 
 RECOVERED_AMD_HANG_NOTE = (
-    "The AMD GPU hung and was reset during this boot (a ring timeout in the "
-    "kernel log). Its driver recovered, so the launch goes ahead. If "
-    "Minecraft is what hung it and it happens again, update Mesa and the "
-    "kernel.")
+    "The AMD GPU hung during this boot (a ring timeout in the kernel log), "
+    "and its driver recovered it, so the launch goes ahead. If Minecraft is "
+    "what hung it and it happens again, update Mesa and the kernel.")
 
 
 def _recovered_hang_notes(text: str) -> list:

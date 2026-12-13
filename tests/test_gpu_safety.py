@@ -538,6 +538,36 @@ class GraphicsSafetyTests(unittest.TestCase):
                 # The refusal quotes the kernel, so a report says which.
                 self.assertIn("kernel: \"amdgpu", problem)
 
+    _AMD_SOFT_RECOVERY = (
+        "amdgpu 0000:03:00.0: [drm:amdgpu_job_timedout [amdgpu]] *ERROR* "
+        "ring gfx_0.0.0 timeout, but soft recovered\n")
+
+    def test_an_amd_ring_the_driver_soft_recovered_warns_instead_of_blocking(
+            self):
+        for log in (self._AMD_SOFT_RECOVERY,
+                    # The dev_err() form of newer kernels.
+                    "amdgpu 0000:03:00.0: amdgpu: Ring comp_1.0.0 timeout, "
+                    "but soft recovered\n"):
+            with self.subTest(log=log):
+                def journal(args, log=log, **_kwargs):
+                    if args[args.index("-b") + 1] == "0":
+                        return result(log)
+                    return result()
+
+                notes = []
+                self.assertIsNone(gpu_safety.graphics_safety_problem(
+                    {"XDG_SESSION_TYPE": "wayland"}, journal_runner=journal,
+                    notes=notes))
+                self.assertEqual(notes, [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+
+    def test_a_soft_recovery_does_not_clear_an_earlier_hang(self):
+        log = ("amdgpu 0000:03:00.0: amdgpu: ring sdma0 timeout, signaled "
+               "seq=1, emitted seq=3\n" + self._AMD_SOFT_RECOVERY)
+        self.assertTrue(gpu_safety._gpu_fault_in_text(log))
+        self.assertTrue(gpu_safety._gpu_fault_in_text(
+            self._AMD_SOFT_RECOVERY
+            + "amdgpu 0000:03:00.0: amdgpu: ring gfx_0.0.0 timeout\n"))
+
     def test_a_second_hang_after_a_recovered_one_is_a_fault(self):
         log = (self._AMD_FULL_RESET
                + "amdgpu 0000:03:00.0: amdgpu: ring gfx_0.0.0 timeout\n")

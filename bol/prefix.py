@@ -540,6 +540,75 @@ def lock_holder(path, mine=None, holders=None, scan=None, image=None,
     return ("leftover", list(wrappers), prefixes)
 
 
+def _process_started(pid, proc=Path("/proc")):
+    """When a process started, in seconds since the epoch, or None."""
+    try:
+        stat = (Path(proc) / str(pid) / "stat").read_text()
+        # The command name may hold spaces and parentheses itself.
+        ticks = int(stat.rsplit(")", 1)[1].split()[19])
+        for line in (Path(proc) / "stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return int(line.split()[1]) + ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _launcher_description(pid, proc=Path("/proc")):
+    """What another launcher process was started from, and when.
+
+    A PID alone did not let the player of #478 and #479 find the launcher
+    holding the locks: an older BedrockOnLinux, it seems, still downloading
+    Minecraft hours later, which the window hand-over of newer ones cannot
+    reach. "" when /proc shows nothing of it.
+    """
+    base = Path(proc) / str(pid)
+    said = []
+    try:
+        environ = (base / "environ").read_bytes().split(b"\0")
+    except OSError:
+        environ = []
+    appimage = next((entry[len(b"APPIMAGE="):] for entry in environ
+                     if entry.startswith(b"APPIMAGE=")), b"")
+    if appimage:
+        said.append(os.fsdecode(appimage).rstrip("/").rsplit("/", 1)[-1])
+    else:
+        try:
+            argv = (base / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            argv = []
+        words = [os.fsdecode(arg).rsplit("/", 1)[-1] for arg in argv if arg]
+        if words and words[0].startswith("python"):
+            words = [word for word in words[1:] if not word.startswith("-")]
+        if words:
+            said.append(" ".join(words[:2])[:80])
+    started = _process_started(pid, proc)
+    if started is not None:
+        when = time.localtime(started)
+        if when[:3] == time.localtime()[:3]:
+            said.append(time.strftime("started at %H:%M", when))
+        else:
+            said.append(time.strftime("started on %Y-%m-%d at %H:%M", when))
+    return ", ".join(said)
+
+
+def _launcher_label(pids):
+    """The holder as the player can find it, as in
+    PID 5878: BedrockOnLinux-2.3.1-x86_64.AppImage, started at 13:46
+    """
+    who = ", ".join(str(pid) for pid in pids)
+    if len(pids) == 1:
+        described = _launcher_description(pids[0])
+        if described:
+            return f"PID {who}: {described}"
+    return f"PID {who}"
+
+
+def _end_it_advice(pids):
+    return ("If none of its windows is open, end it with 'kill "
+            f"{' '.join(str(pid) for pid in pids)}' in a terminal.")
+
+
 def profile_lock_holder(path=None, **probes):
     """Who holds this profile's launch lock (see :func:`lock_holder`)."""
     path = Path(path) if path is not None else DATA / ".launch.lock"
@@ -637,16 +706,16 @@ def shared_holder_message(operation, path=None):
         kind, pids, _prefixes = lock_holder(path)
     except Exception:  # noqa: BLE001 - say what is known
         return generic
-    who = ", ".join(str(pid) for pid in pids)
     if kind == "self":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
                 "a game, an installation or an update of this launcher. "
                 "Wait for it to finish, or close the game, then try again.")
     if kind == "launcher":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
-                f"another BedrockOnLinux window or command (PID {who}), "
-                "which is installing, updating or playing Minecraft. Wait "
-                "for it to finish, or close it, then try again.")
+                f"another BedrockOnLinux window or command "
+                f"({_launcher_label(pids)}), which is installing, updating or "
+                "playing Minecraft. Wait for it to finish, or close it, then "
+                f"try again. {_end_it_advice(pids)}")
     if kind == "game":
         return (f"Cannot {operation}: shared Minecraft files are in use by "
                 "a Minecraft still running from a launcher that has since "
@@ -720,16 +789,16 @@ def profile_session_problem(operation="start Minecraft", path=None,
                 "repairing Minecraft right now. That window was brought to "
                 "the front: follow it there, and PLAY once it is done.")
     if kind == "launcher":
-        who = ", ".join(str(pid) for pid in pids)
+        label = _launcher_label(pids)
         if game:
             return (f"Cannot {operation}: Minecraft is running, started by "
-                    f"another BedrockOnLinux window or command (PID {who}). "
+                    f"another BedrockOnLinux window or command ({label}). "
                     "Close it, or use 'Force stop Minecraft', then try "
                     "again.")
         return (f"Cannot {operation}: another BedrockOnLinux window or "
-                f"command (PID {who}) is installing, updating or repairing "
+                f"command ({label}) is installing, updating or repairing "
                 "Minecraft for this profile. Wait for it to finish, or "
-                "close it, then try again.")
+                f"close it, then try again. {_end_it_advice(pids)}")
     if kind == "game":
         return (f"Cannot {operation}: Minecraft is still running, from a "
                 "launcher that has since closed. Close the game, or use "
@@ -1223,6 +1292,156 @@ def _wineboot_hit_rng_abort(log_path: Path, offset=0):
         section.decode("utf-8", "replace")))
 
 
+# umu-launcher installs the Steam Linux Runtime before it starts Proton. When
+# that download fails, it logs the error and still exits with status 0, since
+# its __main__ logs every exception instead of raising it. wineboot never ran,
+# and "wineboot finished" sent the player to report a Wine problem (#492).
+_UMU_RUNTIME_UNSET = re.compile(
+    r"umu has not been setup for the user|"
+    r"An internet connection is required to setup umu")
+# The network errors under it. The last one in the section is the one that
+# ended the download: a read timeout often comes before the DNS failure.
+_RUNTIME_NETWORK_REASONS = (
+    (re.compile(r"Temporary failure in name resolution|Name or service not "
+                r"known|No address associated with hostname|Failed to "
+                r"resolve"),
+     "{host} could not be found, so this computer looks offline"),
+    (re.compile(r"Network is unreachable|No route to host"),
+     "the network is unreachable"),
+    (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
+     "the secure connection to {host} failed its certificate check, so "
+     "something on this network intercepts it"),
+    (re.compile(r"Connection refused"),
+     "{host} refused the connection"),
+    (re.compile(r"[Tt]imed out|[Tt]imeout"),
+     "the connection to {host} timed out"),
+    (re.compile(r"Connection reset|Connection broken|Connection aborted|"
+                r"RemoteDisconnected|Remote end closed"),
+     "the connection to {host} was cut"),
+)
+_RUNTIME_HOST = re.compile(r"host='([^'\s]+)'")
+# How many times a failed runtime download is resumed within one PLAY.
+# umu-launcher keeps what it downloaded and resumes from there, so each try
+# only has the rest to fetch; the waits match bol.util.download's.
+RUNTIME_DOWNLOAD_RETRIES = 4
+
+
+def _runtime_download_failure(section):
+    """Why umu-launcher could not install the Steam Linux Runtime, from one
+    attempt's section of the log; None when it did not fail there."""
+    if not _UMU_RUNTIME_UNSET.search(section):
+        return None
+    hosts = _RUNTIME_HOST.findall(section)
+    host = hosts[-1] if hosts else "repo.steampowered.com"
+    # Without any network error, umu stopped before downloading: its own
+    # connectivity check found no network.
+    reason, where = "no network connection was found", -1
+    for pattern, said in _RUNTIME_NETWORK_REASONS:
+        for match in pattern.finditer(section):
+            if match.start() > where:
+                reason, where = said.format(host=host), match.start()
+    return reason
+
+
+# The hives wineserver loads when it starts. It leaves one it cannot parse
+# out of the hives it saves, so Wine never writes that file again: the prefix
+# stays unfinished at every launch, however often wineboot runs (#470).
+_HIVES = ("system.reg", "user.reg", "userdef.reg")
+_HIVE_HEADER = b"WINE REGISTRY Version 2"
+
+
+def _hive_problem(path: Path):
+    """Why wineserver would refuse to load this hive, or None.
+
+    A missing hive is no problem: Wine creates it. wineserver reads the
+    first line and wants exactly the header, carriage return allowed.
+    """
+    try:
+        with path.open("rb") as hive:
+            head = hive.read(256)
+    except IsADirectoryError:
+        return "is a folder, not a file"
+    except OSError:
+        # Wine cannot open it either, so it writes a new one over it.
+        return None
+    if not head:
+        return "is empty"
+    if not head.strip(b"\0"):
+        # What a file the system never finished writing often holds.
+        return "starts with zero bytes, not the Wine registry header"
+    first = head.split(b"\n", 1)[0].rstrip(b"\r")
+    if first == _HIVE_HEADER:
+        return None
+    return "does not start with the Wine registry header"
+
+
+def _own_prefix(pfx):
+    """Whether ``pfx`` is this profile's own prefix, not one the user named
+    with ``BOL_WINEPREFIX``."""
+    if os.environ.get("BOL_WINEPREFIX", "").strip():
+        return False
+    try:
+        return Path(pfx).resolve(strict=False) == PFX.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return False
+
+
+def _set_aside_invalid_hives(pfx: Path):
+    """Move each hive wineserver would refuse out of the way.
+
+    ``wineboot -u`` installs wine.inf again whatever the timestamp says, so
+    the next run rebuilds a missing hive with Wine's defaults, and the values
+    the launcher sets are written again before every launch. Wine never
+    loaded anything from the refused file; it is kept beside the prefix so
+    nothing is lost. Returns the names set aside.
+    """
+    moved = []
+    for name in _HIVES:
+        path = pfx / name
+        problem = _hive_problem(path)
+        if problem is None:
+            continue
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = pfx / f"{name}.bol-invalid-{stamp}"
+        serial = 1
+        while target.exists() or target.is_symlink():
+            serial += 1
+            target = pfx / f"{name}.bol-invalid-{stamp}-{serial}"
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            warn(f"{name} in the Wine prefix {problem}, so Wine can never "
+                 f"load or rewrite it, and it could not be moved aside "
+                 f"({exc.strerror or exc}).")
+            continue
+        warn(f"{name} in the Wine prefix {problem}, so Wine could never load "
+             f"or rewrite it. It was moved to {target.name}, and Wine "
+             "rebuilds it now.")
+        moved.append(name)
+    return moved
+
+
+def _prefix_gaps(pfx: Path):
+    """What keeps prefix_ready() false, in words."""
+    gaps = []
+    if not (pfx / "drive_c/windows/system32").is_dir():
+        gaps.append("drive_c/windows/system32 is missing")
+    for name in ("system.reg", "user.reg"):
+        path = pfx / name
+        problem = _hive_problem(path)
+        if problem is None:
+            try:
+                with path.open("rb"):
+                    pass
+            except FileNotFoundError:
+                problem = "is missing"
+            except OSError as exc:
+                problem = f"cannot be read ({exc.strerror or exc})"
+        if problem:
+            gaps.append(f"{name} {problem}")
+    return gaps
+
+
 def _run_wineboot(pfx: Path, log_path: Path, native_cryptbase):
     """Run one ``wineboot -u``; return None, or why it did not complete."""
     cmd, env = proton_umu_cmd("wineboot", prefix=pfx)
@@ -1269,6 +1488,9 @@ LAST_BOOT_PROBLEM = ""
 # Whether that cause is a system setting the player changes themself (the
 # AppArmor and SELinux rules below), the command being in the sentence.
 LAST_BOOT_FIXABLE = False
+# What the player does about it, when that is not changing the setting named
+# in LAST_BOOT_PROBLEM; "" otherwise.
+LAST_BOOT_ACTION = ""
 
 
 def _log_tail(path, lines=6, width=200):
@@ -1292,10 +1514,13 @@ def boot_failure_message(what):
     parts = [f"Could not initialise the Wine prefix, so {what}."]
     if LAST_BOOT_PROBLEM:
         parts.append(LAST_BOOT_PROBLEM)
-    tail = _log_tail(log_path)
+    # A cause named with what to do about it needs no traceback under it.
+    tail = [] if LAST_BOOT_ACTION else _log_tail(log_path)
     if tail:
         parts.append("Last lines of the log:\n" + "\n".join(tail))
-    if LAST_BOOT_FIXABLE:
+    if LAST_BOOT_ACTION:
+        parts.append(f"Full log: {log_path}. {LAST_BOOT_ACTION}")
+    elif LAST_BOOT_FIXABLE:
         parts.append(f"Full log: {log_path}. Change the setting named above, "
                      "then click PLAY again.")
     else:
@@ -1306,9 +1531,10 @@ def boot_failure_message(what):
 
 def boot_prefix(prefix=None):
     """Ensure Wine created system32 and its persistent registry hives."""
-    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE
+    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
     LAST_BOOT_PROBLEM = ""
     LAST_BOOT_FIXABLE = False
+    LAST_BOOT_ACTION = ""
     pfx = Path(prefix or active_prefix())
     _prepare_managed_prefix_layout(pfx)
     if prefix_ready(pfx):
@@ -1333,13 +1559,28 @@ def boot_prefix(prefix=None):
     if selinux_problem:
         warn(selinux_problem)
     native_cryptbase = seed_managed_bootstrap_cryptbase(pfx)
+    if _own_prefix(pfx):
+        _set_aside_invalid_hives(pfx)
     LOGS.mkdir(parents=True, exist_ok=True)
     log_path = LOGS / "native-login.log"
     retried = False
     rng_abort = False
+    runtime_retries = 0
     while True:
         attempt_offset = _log_size(log_path)
         failure = _run_wineboot(pfx, log_path, native_cryptbase)
+        runtime_failure = _runtime_download_failure(
+            _attempt_log(log_path, attempt_offset))
+        if runtime_failure:
+            if runtime_retries >= RUNTIME_DOWNLOAD_RETRIES:
+                break
+            runtime_retries += 1
+            wait = min(2 ** runtime_retries, 15)
+            warn(f"Steam Linux Runtime: download interrupted "
+                 f"({runtime_failure}); resuming in {wait}s "
+                 f"[{runtime_retries}/{RUNTIME_DOWNLOAD_RETRIES}] …")
+            time.sleep(wait)
+            continue
         if not failure:
             end = time.time() + 30
             while time.time() < end and not prefix_ready(pfx):
@@ -1375,6 +1616,18 @@ def boot_prefix(prefix=None):
                      "drive_c/windows/system32, or switch back to the managed "
                      "engine and prefix.")
             break
+    if runtime_failure:
+        LAST_BOOT_PROBLEM = (
+            "umu-launcher could not download the Steam Linux Runtime, the "
+            "container Wine runs in (close to 900 MB): "
+            f"{runtime_failure}. Wine was never started. What was "
+            "downloaded is kept, and the next try resumes from there.")
+        LAST_BOOT_FIXABLE = True
+        LAST_BOOT_ACTION = ("Check the internet connection, then click PLAY "
+                            "again.")
+        warn(f"Wine prefix initialisation stopped: {LAST_BOOT_PROBLEM} "
+             f"Details: {log_path}")
+        return False
     if failure:
         cause = ""
         if rng_abort:
@@ -1401,10 +1654,18 @@ def boot_prefix(prefix=None):
         warn(f"Wine prefix initialisation failed: wineboot {failure}.{cause} "
              f"Details: {log_path}")
         return False
-    LAST_BOOT_PROBLEM = ("wineboot finished, but the prefix has no valid "
-                         "system.reg, user.reg and system32.")
-    warn("Wine prefix initialisation finished without valid system.reg, "
-         f"user.reg, and system32 state. Details: {log_path}")
+    gaps = _prefix_gaps(pfx) or [
+        "it has no valid system.reg, user.reg and system32"]
+    LAST_BOOT_PROBLEM = ("wineboot finished, but the prefix is still "
+                         f"incomplete: {'; '.join(gaps)}.")
+    if not _own_prefix(pfx) and any(
+            _hive_problem(pfx / name) for name in ("system.reg", "user.reg")):
+        # A prefix the player named is theirs to change, not the launcher's.
+        LAST_BOOT_FIXABLE = True
+        LAST_BOOT_ACTION = (f"Move the file named above out of {pfx}, so "
+                            "Wine can rebuild it, then click PLAY again.")
+    warn("Wine prefix initialisation finished, but the prefix is still "
+         f"incomplete: {'; '.join(gaps)}. Details: {log_path}")
     return False
 
 
