@@ -373,6 +373,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
   0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch
   0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch
+  0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch
 )
 
 verify_sha256() {
@@ -428,7 +429,7 @@ verify_winegdk_source_provenance() {
     "3df2018f311088abfbee3a47c1a301d93f42bd80f0422b2476dcc9b22e31c9ef" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5" \
+    "6f2fc12e50a089c5c36c4075d314f9236776a4ff82c42997026ad72d59f4345e" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -542,6 +543,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch" \
     "bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111" \
     "WineGDK RtlWow64SuspendThread"
+  verify_sha256 \
+    "$native_root/0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch" \
+    "9b1b08da4c70ef6caeb7880a38332ec02269b4ca63dfa5929e9507efadc889a7" \
+    "WineGDK wait-on-address unlink order"
 }
 
 has_marker() {
@@ -1082,6 +1087,7 @@ for relative_root, names in (
         "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
         "native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch",
         "native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch",
+        "native5/0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

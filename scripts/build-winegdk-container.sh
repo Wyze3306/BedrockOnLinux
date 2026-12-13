@@ -100,6 +100,8 @@ readonly VENDORED_GAME_CONFIG_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0
 readonly VENDORED_GAME_CONFIG_PATCH_SHA256="1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd"
 readonly VENDORED_WOW64_SUSPEND_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
 readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111"
+readonly VENDORED_WAKE_ADDRESS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch"
+readonly VENDORED_WAKE_ADDRESS_PATCH_SHA256="9b1b08da4c70ef6caeb7880a38332ec02269b4ca63dfa5929e9507efadc889a7"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -467,6 +469,15 @@ echo "== Applying RtlWow64SuspendThread for FEX-Emu"
 git -C "$SRC" apply --check "$VENDORED_WOW64_SUSPEND_PATCH" \
   || { echo "!! RtlWow64SuspendThread patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_WOW64_SUSPEND_PATCH"
+echo "== Applying the wait-on-address unlink order"
+[ -f "$VENDORED_WAKE_ADDRESS_PATCH" ] \
+  || { echo "!! missing wait-on-address unlink patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_WAKE_ADDRESS_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_WAKE_ADDRESS_PATCH_SHA256" ] \
+  || { echo "!! wait-on-address unlink patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_WAKE_ADDRESS_PATCH" \
+  || { echo "!! wait-on-address unlink patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_WAKE_ADDRESS_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

@@ -112,6 +112,9 @@ GAME_CONFIG_PATCH = (
 WOW64_SUSPEND_PATCH = (
     DELTA / "0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
 )
+WAKE_ADDRESS_PATCH = (
+    DELTA / "0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -119,7 +122,7 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
                 DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
-                WOW64_SUSPEND_PATCH)
+                WOW64_SUSPEND_PATCH, WAKE_ADDRESS_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -139,6 +142,7 @@ CHANGED_FILES = {
     "dlls/ntdll/Makefile.in",
     "dlls/ntdll/ntdll.spec",
     "dlls/ntdll/process.c",
+    "dlls/ntdll/sync.c",
     "dlls/ntdll/unix/file.c",
     "dlls/ntdll/unix/fsync.c",
     "dlls/ntdll/unix/fsync.h",
@@ -1228,6 +1232,29 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                     re.search(r'^readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="([^"]+)"',
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn("RtlWow64SuspendThread || {", PACKAGER.read_text())
+
+    def test_a_woken_waiter_is_unlinked_before_it_is_released(self):
+        # #483: Wine 11.1 cleared entry->addr before unlinking the entry, so
+        # a waiter that timed out in between returned, reused its stack, and
+        # the next wake in its bucket read through the stale link (a read of
+        # 0x112 at ntdll.dll+0x3a2d5 in native32). Upstream's 81e52628.
+        text = WAKE_ADDRESS_PATCH.read_text()
+        self.assertIn("From: Paul Gofman", text)
+        self.assertEqual(self._changed_files(WAKE_ADDRESS_PATCH),
+                         {"dlls/ntdll/sync.c"})
+        added = self._additions(WAKE_ADDRESS_PATCH)
+        self.assertEqual(added.count(
+            "WritePointerRelease( (void * volatile *)&entry->addr, NULL );"), 2)
+        self.assertIn("ReadPointerAcquire( (void * volatile *)&entry.addr )",
+                      added)
+        self.assertIn("tids[count++] = (HANDLE)(ULONG_PTR)tid;", added)
+        digest = hashlib.sha256(WAKE_ADDRESS_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_WAKE_ADDRESS_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("cc"),
                          "needs git and a C compiler")
