@@ -122,12 +122,53 @@ class EngineChoiceTests(unittest.TestCase):
             self._search(window, lambda ignore_cache=False: ENGINES)
             self.assertFalse(note.isHidden())
             self.assertEqual(note.text(),
-                             "2 other published game engine(s) found.")
+                             "2 other published game engines found.")
             self._search(window, offline)
             self.assertFalse(note.isHidden())
             self.assertEqual(note.text(), "Could not list the game engines: "
                              "Network is unreachable")
             self.assertEqual(window.status_label.text(), before)
+
+    def test_one_engine_and_none_are_each_said_in_a_sentence_of_their_own(self):
+        # It read "1 other published game engine(s) found.": a sentence
+        # for one, another for several, and the "(s)" in neither.
+        with headless_window() as window:
+            _ = window.settings_page    # the settings tabs build lazily
+            note = window.engine_find_note
+            self._search(window, lambda ignore_cache=False: ENGINES[:2])
+            self.assertEqual(note.text(),
+                             "One other published game engine found.")
+            self._search(window, lambda ignore_cache=False: ENGINES[1:2])
+            self.assertEqual(note.text(),
+                             "No other published game engine found.")
+
+    def test_the_card_says_its_answer_in_the_players_language(self):
+        from bol import i18n
+
+        def offline(ignore_cache=False):
+            raise OSError("Network is unreachable")
+
+        try:
+            with headless_window() as window:
+                i18n.set_language("fr")     # before the page is built
+                _ = window.settings_page
+                with mock.patch.object(winegdk, "published_engines",
+                                       lambda ignore_cache=False: ENGINES):
+                    window._find_engines()
+                    looking = window.engine_find_btn.text()
+                    window._workers["engine-list"].wait(5000)
+                    for _ in range(20):
+                        self.app.processEvents()
+                found = window.engine_find_note.text()
+                self._search(window, offline)
+                failed = window.engine_find_note.text()
+        finally:
+            i18n.set_language("en")
+        self.assertEqual(looking, "Recherche…")
+        self.assertEqual(found,
+                         "2 autres moteurs du jeu publiés ont été trouvés.")
+        self.assertEqual(failed, "Impossible de lister les moteurs du jeu\u00a0"
+                                 ": Network is unreachable")
 
     def test_the_button_keeps_its_label_in_the_players_language(self):
         from bol import i18n

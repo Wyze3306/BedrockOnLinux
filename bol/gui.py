@@ -8785,7 +8785,7 @@ class MainWindow(QMainWindow):
         from .winegdk import published_engines
         find = self.engine_find_btn
         find.setEnabled(False)
-        find.setText("Looking…")
+        find.setText(tr("Looking…"))
         self._say_engines_found("")
 
         def finish():
@@ -8801,16 +8801,22 @@ class MainWindow(QMainWindow):
             finish()
             self._fill_engine_choices(engines)
             others = sum(1 for item in engines if not item["pinned"])
-            self._say_engines_found(
-                f"{others} other published game engine(s) found."
-                if others else "No other published game engine found.")
+            if others == 1:
+                found = tr("One other published game engine found.")
+            elif others:
+                found = tr("{count} other published game engines found.",
+                           count=others)
+            else:
+                found = tr("No other published game engine found.")
+            self._say_engines_found(found)
 
         def failed(message):
             if not _alive(self):
                 return
             finish()
             self._say_engines_found(
-                f"Could not list the game engines: {message}",
+                tr("Could not list the game engines: {message}",
+                   message=message),
                 self.theme.red)
 
         w = Worker(said_plainly(published_engines), ignore_cache=True)
