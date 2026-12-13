@@ -1948,8 +1948,14 @@ class NetworkChoiceDialog(QDialog):
         # The wrapped lines get their height for the width they have; the
         # scroll area has none of its own to give.
         wanted = scroll.widget().layout().totalHeightForWidth(scroll.width())
-        self.setFixedHeight(chrome + min(wanted,
-                                         max(120, self._room() - chrome)))
+        room = max(120, self._room() - chrome)
+        # No scroll bar at all when everything fits. Once shown, the bar took
+        # its width from the text, which in some fonts then wrapped onto one
+        # more line and kept the bar for good, with 15 px to scroll (DejaVu
+        # Sans, the default font of many systems).
+        scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff if wanted <= room else Qt.ScrollBarAsNeeded)
+        self.setFixedHeight(chrome + min(wanted, room))
         self._keep_on_screen(middle)
 
     def _keep_on_screen(self, middle=None):
