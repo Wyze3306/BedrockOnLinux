@@ -104,6 +104,36 @@ class ModsPageTests(unittest.TestCase):
             self.assertNotIn("catalogue.json", said()[0])
             self.assertEqual(page.count_label.text(), "")
 
+    def test_a_catalogue_out_of_reach_names_its_host_in_plain_words(self):
+        """Offline, the page said "Could not load mods: <urlopen error
+        [Errno -3] Temporary failure in name resolution>"."""
+        import socket  # noqa: PLC0415
+
+        from PySide6.QtWidgets import QLabel  # noqa: PLC0415
+        offline = urllib.error.URLError(socket.gaierror(
+            socket.EAI_AGAIN, "Temporary failure in name resolution"))
+        with tempfile.TemporaryDirectory() as tmp, \
+                headless_window() as window, \
+                mock.patch.object(mods, "MOD_CACHE", Path(tmp)), \
+                mock.patch("urllib.request.urlopen", side_effect=offline), \
+                mock.patch.object(gui_mods, "installed_builds",
+                                  return_value=[]), \
+                mock.patch.object(mods, "supported_builds",
+                                  lambda refresh=False: ["1.26.60.05"]), \
+                mock.patch("bol.log._print"):
+            window.toggle_mods()
+            page = window.mods_page
+
+            def said():
+                return [label.text() for label
+                        in page.grid_host.findChildren(QLabel)
+                        if label.text().startswith("Could not load mods")]
+
+            self.assertTrue(_wait(said))
+            self.assertEqual(said()[0], "Could not load mods: levimc.org "
+                             "could not be found, so this computer looks "
+                             "offline.")
+
     def test_dll_settings_opens_the_prefix_folder_injected_dlls_write(self):
         # #399: ForceCloseOreUI's config.json is not under the build's mods
         # folder but in %APPDATA% of the game's prefix; the page says where.

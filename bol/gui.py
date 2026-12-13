@@ -183,6 +183,7 @@ from .mc_style import (
     wrap_ore_dialog,
 )
 from .navigation import ControllerNav
+from .neterrors import said_plainly, unreachable
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
@@ -5706,7 +5707,10 @@ class MainWindow(QMainWindow):
             builds = list_versions(ed["id"], ignore_cache=ignore_cache)
         except Exception as exc:
             log._LOG_SINK(f"xx versions for {ed['id']}: {exc}")
-            _VERSION_LIST_ERRORS[ed["id"]] = str(exc) or type(exc).__name__
+            # PLAY's notice says this: in plain words when the list was out
+            # of reach, not "(<urlopen error [Errno -3] …>)".
+            _VERSION_LIST_ERRORS[ed["id"]] = (
+                unreachable(exc) or str(exc) or type(exc).__name__)
             return []
         _VERSION_LIST_ERRORS.pop(ed["id"], None)
         return [
@@ -8740,7 +8744,7 @@ class MainWindow(QMainWindow):
             self.set_status(f"Could not list the game engines: {message}",
                             self.theme.red)
 
-        w = Worker(published_engines, ignore_cache=True)
+        w = Worker(said_plainly(published_engines), ignore_cache=True)
         w.done.connect(done)
         w.failed.connect(failed)
         self._start_worker("engine-list", w)
@@ -9600,7 +9604,7 @@ class MainWindow(QMainWindow):
                 self._changelog_game_beta = None
                 self._game_changelog_pager.set_message(error_body(e))
 
-            gw = Worker(_fetch_game_chunks)
+            gw = Worker(said_plainly(_fetch_game_chunks))
             gw.done.connect(_on_game_done)
             gw.failed.connect(_on_game_fail)
             self._start_worker(f"changelog-game-{req_id}", gw)
@@ -9629,7 +9633,7 @@ class MainWindow(QMainWindow):
                 self._changelog_launcher_loaded = False
                 self._launcher_changelog_pager.set_message(error_body(e))
 
-            lw = Worker(_fetch_launcher_chunks)
+            lw = Worker(said_plainly(_fetch_launcher_chunks))
             lw.done.connect(_on_launcher_done)
             lw.failed.connect(_on_launcher_fail)
             self._start_worker(f"changelog-launcher-{req_id}", lw)

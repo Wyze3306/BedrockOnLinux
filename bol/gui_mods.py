@@ -54,6 +54,7 @@ from .mc_style import (
     fade_in_widget,
     make_levilamina_pixmap,
 )
+from .neterrors import said_plainly
 
 LOGO_SIZE = 52
 
@@ -1029,7 +1030,9 @@ class ModsPage(QFrame):
         self.count_label.setText("Loading the catalogue from levimc.org…")
         self._loading_cat = True
         self._skeleton_timer.start()
-        self._run("mods-catalogue", lambda: mods.catalogue(refresh),
+        # Offline, the page said "<urlopen error [Errno -3] …>".
+        self._run("mods-catalogue",
+                  said_plainly(lambda: mods.catalogue(refresh)),
                   self._catalogue_loaded, quiet=True)
 
     def _clear_grid(self):
