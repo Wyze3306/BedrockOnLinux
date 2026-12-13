@@ -21,6 +21,7 @@ from . import (
     mods,
     msal_flights,
     packcache,
+    radvguard,
     saves,
     slr_locales,
     supervision,
@@ -183,6 +184,7 @@ _XBOX_SIGNIN_GENERIC = (
 # always been "Your worlds are safe", which an Xbox Live refusal is not about.
 SIGNED_OUT_NOTICE_TITLE = "Your worlds are safe"
 XBOX_SIGNIN_NOTICE_TITLE = "Xbox Live sign-in failed"
+GPU_LOSS_NOTICE_TITLE = "The graphics card was lost"
 _XBOX_SIGNIN_NOTICE_LEAD = XBOX_SIGNIN_FAILED_NOTICE.split("{", 1)[0]
 
 
@@ -190,6 +192,8 @@ def session_notice_title(message):
     """The title over a notice _launch_once handed back after the game."""
     if message.startswith(_XBOX_SIGNIN_NOTICE_LEAD):
         return XBOX_SIGNIN_NOTICE_TITLE
+    if message.startswith(radvguard.NOTICE_LEAD):
+        return GPU_LOSS_NOTICE_TITLE
     return SIGNED_OUT_NOTICE_TITLE
 
 
@@ -1079,6 +1083,46 @@ def _configure_gpu(env, settings, environ=None):
     return None
 
 
+def _configure_radv_guard(env, environ=None):
+    """RADV's full synchronisation, after a session it lost the GPU in.
+
+    Only once a session has lost it, and only on the Mesa version it was
+    lost on (bol.radvguard, #464, #484). ``environ`` carries the
+    custom-environment field, where its switch is. True when it is on.
+    """
+    from .report import mesa_version
+    try:
+        on, message = radvguard.configure(
+            env, DATA / radvguard.STATE_NAME, environ=environ,
+            mesa=mesa_version)
+    except Exception as exc:
+        warn("Could not read the record of the last GPU loss "
+             f"({type(exc).__name__}); Minecraft starts without RADV's "
+             "full synchronisation.")
+        return False
+    if message:
+        (warn if on else info)(message)
+    return on
+
+
+def _remember_gpu_loss(guarded):
+    """The notice for a GPU this session's RADV lost, or None.
+
+    Read once the game has closed, from both logs of the session: RADV
+    writes to the game's stderr, and Wine's lines naming the device go to
+    Proton's log when that is on.
+    """
+    from .report import mesa_version
+    try:
+        return radvguard.after_session(
+            (LOGS / "minecraft.log", LOGS / "proton.log"),
+            DATA / radvguard.STATE_NAME, guarded, mesa=mesa_version)
+    except Exception as exc:
+        warn("Could not check the game's logs for a lost GPU "
+             f"({type(exc).__name__}).")
+        return None
+
+
 def _drop_missing_driver_files(env):
     """Leave out Vulkan driver files the game could not load (#333)."""
     try:
@@ -1806,6 +1850,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
+    # Before the custom environment, which keeps the last word on RADV_DEBUG.
+    _configure_radv_guard(env, environ={
+        **os.environ, **custom_env_map(s.get("custom_env") or "")})
     disp = os.environ.get("DISPLAY")
     if backend == "wayland" and wl:
         env["PROTON_ENABLE_WAYLAND"] = "1"
@@ -2136,8 +2183,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                 old.unlink(missing_ok=True)
         if env.get("XCURL_LOG") == "1":
             _collect_xcurl_log(Path(gd))
+        gpu_notice = None
         if game_returned:
             _collect_crash_record(session_started)
+            # What the game really ran with: the custom environment may
+            # have taken the guard's RADV_DEBUG away, or set its own.
+            gpu_notice = _remember_gpu_loss(radvguard.guarded(env))
         ok(f"Game closed (exit {rc}).")
         session_notice = None
         if (xbox_failure is not None and game_returned
@@ -2153,6 +2204,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             warn(session_notice)
             if notices is not None:
                 notices.append(session_notice)
+        if gpu_notice:
+            warn(gpu_notice)
+            if notices is not None:
+                notices.append(gpu_notice)
         hits = diagnose()
     # Diagnose only; never reset or relaunch a GPU process automatically.
     broken = any("prefix broken" in h.lower() for h in hits)

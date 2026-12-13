@@ -4,7 +4,7 @@
 import re
 from pathlib import Path
 
-from . import crashdump, hostarch, selinux, uwp
+from . import crashdump, hostarch, radvguard, selinux, uwp
 from . import prefix as prefix_mod
 from .auth import msa_signed_in
 from .config import DATA, GAMES, LOGS
@@ -428,6 +428,8 @@ _GAME_CONFIG_REFUSED = (
     r"could not load MicrosoftGame\.Config, hr 0x|"
     r"MicrosoftGame\.Config initialization failed")
 
+GPU_CRASH = "GPU/Vulkan crash — update the driver or lower graphics."
+
 # A crash the launcher has no record of (bol.crashdump): Wine names the
 # address, never the module it is in, and the module is what says whose code
 # failed. It used to say "Minecraft itself crashed ... the GPU driver is not
@@ -461,9 +463,12 @@ _DIAG_RULES = [
      "files automatically; custom prefixes need a matching Wine runtime."),
     (r"vkGetPhysicalDeviceSurfaceFormatsKHR|Can't open display|x11drv: Can't",
      "Display unavailable (no X/Wayland server)."),
+    # Before the generic rule below, which diagnose() then leaves out: RADV
+    # said which GPU loss it was, and the launcher acts on it (#464, #484).
+    (radvguard.LOSS_PATTERN, radvguard.LOSS_CAUSE),
     (r"VK_ERROR_DEVICE_LOST|device removed|DXGI_ERROR|vkd3d.*fatal|"
      r"VK_ERROR_OUT_OF_DEVICE_MEMORY",
-     "GPU/Vulkan crash — update the driver or lower graphics."),
+     GPU_CRASH),
     (r"Cannot allocate memory|OutOfMemory|std::bad_alloc",
      "Out of memory (RAM/VRAM)."),
     (r"wineserver.*version mismatch|wineserver binary was not upgraded",
@@ -615,6 +620,8 @@ def diagnose(quiet=False):
                 pass
     text = "\n".join(blobs)
     hits = [msg for pat, msg in _DIAG_RULES if re.search(pat, text, re.I)]
+    if radvguard.LOSS_CAUSE in hits:
+        hits = [h for h in hits if h != GPU_CRASH]
     # Where the game stopped, read from the dump its crash wrote: what the
     # module was, which no log line says.
     crash = crashdump.reading(LOGS)
