@@ -107,10 +107,19 @@ class OpenGameTests(unittest.TestCase):
     def test_no_steam_is_said_and_nothing_is_opened(self):
         popen = mock.Mock()
         with self.assertRaises(steamlaunch.SteamMissing) as caught:
-            self.open(OUTSIDE, handler="", popen=popen)
+            self.open(OUTSIDE, handler="", popen=popen,
+                      which=lambda name: None if name == "steam"
+                      else f"/usr/bin/{name}")
         popen.assert_not_called()
         self.assertIn("Steam is not installed", str(caught.exception))
         self.assertIn("Launch through Steam", str(caught.exception))
+
+    def test_steams_own_command_takes_a_link_nothing_is_registered_for(self):
+        # A Steam unpacked by hand, or a window manager with no MIME
+        # associations: xdg-open knows nothing of steam://, Steam does.
+        uri, popen = self.open(OUTSIDE, handler="")
+        self.assertEqual(popen.call_args.args[0], ["/usr/bin/steam", uri])
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_an_unknown_handler_is_still_tried(self):
         _uri, popen = self.open(OUTSIDE, handler=None)

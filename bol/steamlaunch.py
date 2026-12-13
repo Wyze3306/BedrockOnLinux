@@ -12,7 +12,11 @@ The launcher only opens the link. Inside Flatpak, xdg-open is
 flatpak-xdg-utils', which hands the link to the desktop's OpenURI portal;
 the portal asks which application should open it when nothing does.
 Elsewhere xdg-mime is asked first whether anything opens steam:// links, so
-a desktop without Steam gets a sentence saying so instead of silence.
+a desktop without Steam gets a sentence saying so instead of silence. When
+nothing is registered for them but a `steam` command is there -- a Steam
+unpacked by hand, a bare window manager with no MIME associations -- Steam's
+own command is handed the link instead, which it passes to a Steam already
+running or starts Steam with.
 
 What the launcher no longer does for such a game: it does not see the game
 run, so it has no KILL button for it, no "closed" status, no Discord or Xbox
@@ -112,18 +116,25 @@ def open_game(edition_id, environ=None, handler=steam_handler,
     links, BolError when the link could not be handed over at all.
     """
     uri = link(edition_id)
+    command = None
     # Inside Flatpak the portal answers for the host, and only after the
     # link is handed over: nothing in the sandbox can ask beforehand.
     if not in_flatpak(environ) and handler() == "":
-        raise SteamMissing(
-            "Steam is not installed, or nothing on this computer opens "
-            "steam:// links. Install Steam, or turn off \"Launch through "
-            "Steam\" to play the Microsoft Store copy.")
-    opener = which("xdg-open")
-    if not opener:
-        raise BolError(f"{uri} could not be opened: xdg-open is missing.")
+        steam = which("steam")
+        if not steam:
+            raise SteamMissing(
+                "Steam is not installed, or nothing on this computer opens "
+                "steam:// links. Install Steam, or turn off \"Launch through "
+                "Steam\" to play the Microsoft Store copy.")
+        # Nothing opens the link for xdg-open, but Steam itself takes it.
+        command = [steam, uri]
+    if command is None:
+        opener = which("xdg-open")
+        if not opener:
+            raise BolError(f"{uri} could not be opened: xdg-open is missing.")
+        command = [opener, uri]
     try:
-        popen([opener, uri], stdin=subprocess.DEVNULL,
+        popen(command, stdin=subprocess.DEVNULL,
               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
               start_new_session=True)
     except OSError as exc:
