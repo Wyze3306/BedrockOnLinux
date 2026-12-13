@@ -53,13 +53,41 @@ _METHODS = {
 class ZipProblem(Exception):
     """Why an archive cannot be unpacked, in words for the player.
 
-    ``kind`` is "truncated", "damaged", "encrypted" or "unsupported": the
-    caller may hand an unsupported compression to a system tool instead.
+    ``kind`` is "truncated", "damaged", "encrypted", "unsupported" or
+    "no-room": the caller may hand an unsupported compression to a system
+    tool instead.
     """
 
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
+
+
+# Kept free on the drive besides what an archive takes once unpacked: one
+# filled to its last byte breaks the game's saves and the launcher's files.
+_HEADROOM = 64 << 20
+
+
+def _size(count):
+    if count >= 1 << 30:
+        return f"{count / (1 << 30):.1f} GB"
+    return f"{max(1, round(count / (1 << 20)))} MB"
+
+
+def require_room(dest, size, label):
+    """Refuse, before anything is written, an archive that takes more room
+    once unpacked than the drive holding ``dest`` has: one that said it
+    held gigabytes of zeros (a "zip bomb") filled the drive to its last
+    byte before the unpacking failed."""
+    try:
+        free = shutil.disk_usage(dest).free
+    except OSError:
+        return
+    if size + _HEADROOM > free:
+        raise ZipProblem("no-room", (
+            f"{label} takes {_size(size)} once unpacked, and the drive it "
+            f"goes to has {_size(free)} free. Free some space, then import "
+            "it again."))
 
 
 class UnsafePath(ValueError):
@@ -122,6 +150,8 @@ def unpack(src, dest, label=None):
         with archive:
             members = archive.infolist()
             check_names(i.filename for i in members)
+            # zipfile writes no more of a member than its size says.
+            require_room(dest, sum(i.file_size for i in members), label)
             try:
                 if _lists_everything(src, len(members)):
                     archive.extractall(dest)

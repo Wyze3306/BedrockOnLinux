@@ -8,9 +8,11 @@ still be refused, and say where it stops.
 """
 # SPDX-License-Identifier: MIT
 
+import errno
 import io
 import json
 import re
+import shutil
 import struct
 import zipfile
 
@@ -321,6 +323,62 @@ def test_an_import_with_such_a_name_stops_in_a_sentence(tmp_path):
         content.import_content(archive, prefix=prefix)
     left = [p.name for p in content._mojang_dir(prefix).iterdir()]
     assert left == []
+
+
+def _bomb(megabytes=64):
+    """A pack that says it holds ``megabytes`` of zeros, in a few KB."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED,
+                         compresslevel=9) as package:
+        package.writestr("manifest.json", "{}")
+        with package.open("textures/zeros.bin", "w") as member:
+            for _ in range(megabytes):
+                member.write(bytes(1 << 20))
+    return buffer.getvalue()
+
+
+def test_an_archive_bigger_than_the_free_room_is_refused_first(
+        tmp_path, monkeypatch):
+    """A "zip bomb" filled the drive to its last byte before the import
+    stopped on "[Errno 28] No space left on device"."""
+    archive = tmp_path / "bomb.mcpack"
+    archive.write_bytes(_bomb())
+    dest = tmp_path / "out"
+    dest.mkdir()
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(ziparchive.shutil, "disk_usage",
+                        lambda _path: usage._replace(free=80 << 20))
+    with pytest.raises(ziparchive.ZipProblem) as raised:
+        ziparchive.unpack(archive, dest)
+    assert raised.value.kind == "no-room"
+    assert str(raised.value) == (
+        "bomb.mcpack takes 64 MB once unpacked, and the drive it goes to "
+        "has 80 MB free. Free some space, then import it again.")
+    assert list(dest.iterdir()) == []
+
+
+def test_a_drive_that_fills_up_on_the_way_stops_the_import_in_a_sentence(
+        tmp_path, monkeypatch):
+    archive = tmp_path / "pack.mcpack"
+    archive.write_bytes(_pack_bytes())
+    prefix = tmp_path / "prefix"
+    real_move = shutil.move
+
+    def full(source, target, *args, **kwargs):
+        if "resource_packs" in str(target):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_move(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(content.shutil, "move", full)
+    with pytest.raises(BolError) as raised:
+        content.import_content(archive, prefix=prefix)
+    assert str(raised.value) == (
+        "pack.mcpack was not imported: the drive holding Minecraft's data "
+        "is full. Free some space, then import it again.")
+    # Nothing unpacked is left, and no pack half in place.
+    left = sorted(str(p.relative_to(content._mojang_dir(prefix)))
+                  for p in content._mojang_dir(prefix).rglob("*"))
+    assert left == ["resource_packs"]
 
 
 # ------------------------------------------------------- through the import

@@ -1,6 +1,7 @@
 """bol.content — import of .mcpack/.mcworld/.mcaddon/.mcskin content."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import json
 import os
 import re
@@ -558,6 +559,13 @@ def import_content(src, prefix=None, destinations=None):
             else:
                 die(problem)
         return _import_unpacked(tmp, name, ext, prefix, destinations)
+    except OSError as exc:
+        # A drive that fills up on the way: said, and what was unpacked is
+        # taken away below.
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        die(f"{src.name} was not imported: the drive holding Minecraft's "
+            "data is full. Free some space, then import it again.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
