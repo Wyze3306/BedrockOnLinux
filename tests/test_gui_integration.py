@@ -338,6 +338,56 @@ class TestVersionPicker:
                             side_effect=OSError("unreadable")):
                 assert win._installed_labels() == {"26.50"}
 
+    @staticmethod
+    def _rows(win):
+        listing = win.version_popup.list
+        return [listing.item(i) for i in range(listing.count())]
+
+    def test_the_newest_build_is_offered_before_it_is_installed(self, qapp):
+        """#474: a player on 1.26.65 never saw 1.26.70 near PLAY -- the
+        list held only the builds on disk -- and a Realm already on the new
+        release refused the old one with "Terracotta". The edition's newest
+        build is listed first, as "Latest release", marked not installed;
+        older builds that are not on disk stay on the Installations page."""
+        from bol.gui import _InstalledMark, _version_label
+        edition = {"id": "release"}
+        versions = [{"tag": tag, "beta": False, "edition": edition}
+                    for tag in ("1.26.70.3", "1.26.65.1", "1.26.60.5")]
+        with headless_window() as win, mock.patch(
+                "bol.gui.installed_versions", return_value={"1.26.65.1"}):
+            win.ui_state["versions"] = versions
+            win.ui_state["labels"] = ["26.70", "26.65", "26.60"]
+            win.ver_label.setText("26.65")
+            win.open_picker()
+            try:
+                rows = self._rows(win)
+                assert [row.text() for row in rows] == ["26.70", "26.65"]
+                assert rows[0].data(_InstalledMark.ROLE_TITLE) == \
+                    tr("Latest release")
+                assert not rows[0].data(_InstalledMark.ROLE)
+                assert rows[1].data(_InstalledMark.ROLE)
+                # The build being played stays the one selected.
+                assert win.version_popup.list.currentItem() is rows[1]
+
+                # A catalogue that arrives while the list is open is shown
+                # the same way.
+                win._on_versions_loaded(versions)
+                assert [row.text() for row in self._rows(win)] == \
+                    [_version_label(v) for v in versions[:2]]
+            finally:
+                win.version_popup.close()
+
+    def test_the_newest_build_on_disk_is_listed_once(self, qapp):
+        """Nothing changes for a player already on the newest build, nor
+        for one with nothing installed yet."""
+        from bol.gui import _play_bar_choices
+        labels = ["26.70", "26.65", "26.60"]
+        assert _play_bar_choices(labels, {"26.70", "26.60"}) == \
+            ["26.70", "26.60"]
+        assert _play_bar_choices(labels, set()) == ["26.70"]
+        assert _play_bar_choices([], {"26.70"}) == []
+
+
 class TestRememberedVersion:
     """The build the launcher comes back to (issue #214).
 

@@ -430,11 +430,27 @@ def _warn_injection_on_wined3d(settings):
         return False
     if not _renders_through_wined3d(settings):
         return False
+    # Name what turned Legacy on. With only PROTON_USE_WINED3D in the
+    # custom-environment field there is no Legacy in Settings to turn off,
+    # and "turn Legacy off" sent the player looking for one (#465).
+    from_custom = "PROTON_USE_WINED3D" in custom_env_map(
+        settings.get("custom_env") or "")
+    from_setting = (str(settings.get("renderer", "auto")).strip().lower()
+                    in _WINED3D_RENDERERS)
+    if from_custom and not from_setting:
+        remedy = ("PROTON_USE_WINED3D in the custom environment (Settings ▸ "
+                  "Advanced) is what turns Legacy on here, not the Renderer "
+                  "setting: remove it if this GPU has Vulkan 1.3.")
+    elif from_custom:
+        remedy = ("Turn Legacy off in Settings and remove PROTON_USE_WINED3D "
+                  "from the custom environment (Settings ▸ Advanced) if this "
+                  "GPU has Vulkan 1.3.")
+    else:
+        remedy = "Turn Legacy off in Settings if this GPU has Vulkan 1.3."
     warn("Automatic DLL injection is on with the Legacy compatibility "
          "renderer. Clients such as Flarial draw their menu and HUD through "
          "Direct3D 12, which Legacy does not use, so they load without "
-         "showing anything. Turn Legacy off in Settings if this GPU has "
-         "Vulkan 1.3.")
+         "showing anything. " + remedy)
     return True
 
 
