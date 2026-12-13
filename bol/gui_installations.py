@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QVBoxLayout,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from .gamesetup import setup_or_join
+from .gui_profiles import ElidedLabel
 from .i18n import tr
 from .mc_style import (
     OreMessageBox,
@@ -964,10 +964,15 @@ class InstallationsPage(QWidget):
         title = QLabel(f"{build.get('name', 'Minecraft')}  {build.get('version', '')}")
         title.setStyleSheet("font-weight:700; font-size:14px;")
         meta.addWidget(title)
-        size_str = self.win._fmt_size(build.get("size", 0)) if hasattr(self.win, "_fmt_size") else ""
-        sub = QLabel(f"{size_str}  ·  {build.get('path', '')}" if size_str else str(build.get("path", "")))
+        facts = []
+        if hasattr(self.win, "_fmt_size"):
+            facts.append(self.win._fmt_size(build.get("size") or 0))
+        facts += self._build_notes(build)
+        facts.append(str(build.get("path", "")))
+        # The facts first: the path is what gives way, with a "…".
+        sub = ElidedLabel("  ·  ".join(fact for fact in facts if fact),
+                          Qt.ElideRight)
         sub.setObjectName("Muted")
-        sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         meta.addWidget(sub)
         h.addLayout(meta, 1)
 
@@ -987,15 +992,36 @@ class InstallationsPage(QWidget):
         folder_b.clicked.connect(lambda _=False, b=build: self.win._open_folder(b["path"]))
         h.addWidget(folder_b)
 
-        rm_b = QPushButton(tr("Remove"))
-        rm_b.setObjectName("DangerSmall")
-        rm_b.setCursor(Qt.PointingHandCursor)
-        rm_b.setFixedHeight(32)
-        rm_b.setStyleSheet("padding: 0px 12px;")
-        rm_b.clicked.connect(lambda _=False, b=build: self.win._remove_build(b))
-        h.addWidget(rm_b)
+        # A folder the player pointed the launcher at stays theirs: the
+        # launcher refuses to delete it, so it does not offer to. Remove was
+        # there, and its confirmation said it would delete the folder.
+        if build.get("managed", True):
+            rm_b = QPushButton(tr("Remove"))
+            rm_b.setObjectName("DangerSmall")
+            rm_b.setCursor(Qt.PointingHandCursor)
+            rm_b.setFixedHeight(32)
+            rm_b.setStyleSheet("padding: 0px 12px;")
+            rm_b.clicked.connect(
+                lambda _=False, b=build: self.win._remove_build(b))
+            h.addWidget(rm_b)
 
         return row
+
+    @staticmethod
+    def _build_notes(build: dict) -> list[str]:
+        """The short, true things to say about one build under its name."""
+        notes = []
+        if build.get("in_use"):
+            notes.append(tr("in use"))
+        if build.get("playable") is False:
+            # A Store build that lost the package its executable is decrypted
+            # from: it looks installed and cannot start (#216).
+            notes.append(tr("incomplete: PLAY downloads it again"))
+        if build.get("legacy"):
+            notes.append(tr("installed before the move to the Microsoft Store"))
+        elif not build.get("managed", True):
+            notes.append(tr("your own folder: the launcher does not remove it"))
+        return notes
 
     def _play_build(self, build: dict):
         """PLAY on this row's build.

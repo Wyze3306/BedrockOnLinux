@@ -91,9 +91,16 @@ class WindowButtonTests(WindowCase):
                 _button(page, text).click()
             self.assertSaid(self.folder)
 
+    def open_build_folder(self, path):
+        """Folder on the build's row of the Installations page."""
+        page = self.window.installations_page
+        page.set_builds([{"name": "Minecraft", "version": "1.26.60.5",
+                          "path": path, "size": 0, "managed": True}], "")
+        _button(page, gui.tr("Folder")).click()
+
     def test_build_and_backup_folders(self):
         with nothing_opens():
-            self.window._open_build({"path": self.folder})
+            self.open_build_folder(self.folder)
         self.assertSaid(self.folder)
         backup = self.folder.parent / "backup-2026-12-13"
         backup.mkdir()
@@ -120,7 +127,7 @@ class WindowButtonTests(WindowCase):
     def test_a_folder_that_is_gone_is_named(self):
         gone = self.folder / "removed build"
         with nothing_opens():
-            self.window._open_build({"path": gone})
+            self.open_build_folder(gone)
         self.assertEqual(self.strip(), f"This folder does not exist: {gone}")
 
     def test_the_strip_copies_and_closes_and_a_new_one_replaces_it(self):
