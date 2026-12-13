@@ -390,7 +390,7 @@
   "What the launcher connects to": "런처가 연결하는 곳",
   "What's New": "새로운 소식",
   "Where is the play button!?": "플레이 버튼은 어디에!?",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "엔진, 다운로드한 Minecraft 버전, 저장 데이터, 설정이 저장되는 위치입니다. 바꾸려면 다시 시작해야 합니다.",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "런처가 보관하는 모든 것이 이 폴더에 있습니다: 설정과 로그, 엔진, 다운로드한 Minecraft 버전, 그리고 월드. 바꾸려면 다시 시작해야 합니다.",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "Minecraft가 렌더링하는 그래픽 카드입니다. 자동은 내장 카드보다 외장 카드를 고르며, 화면이 연결된 카드를 쓰는 레거시 렌더러만 예외입니다. 노트북에서는 플레이 중 두 카드가 모두 바빠 보입니다. 내장 카드가 다른 카드가 그린 것을 표시하기 때문입니다. Doctor가 게임이 사용한 카드를 알려 줍니다.",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "게임이 실행되는 동안 Discord 프로필에 에디션과 버전, 플레이 시간, 프로젝트 링크와 함께 \"Bedrock on Linux 플레이 중\"이 표시됩니다. 계정, 세계, 서버에 관한 정보는 전송되지 않습니다. 이 컴퓨터에서 Discord가 실행 중이어야 합니다.",
   "Windows Update": "Windows Update",

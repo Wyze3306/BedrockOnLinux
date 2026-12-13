@@ -359,7 +359,7 @@
   "Warn before playing offline": "Предупреждать перед игрой оффлайн",
   "What the launcher connects to": "Сетевые адреса лаунчера",
   "What's New": "Что нового",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "Каталог хранения движка, версий Minecraft, сохранений и настроек. Изменение требует перезапуска.",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "Всё, что хранит лаунчер, находится в этой папке: его настройки и журналы, движок, скачанные версии Minecraft и ваши миры. Изменение требует перезапуска.",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "Выбор видеокарты для рендеринга Minecraft. «Автоматически» предпочитает дискретную карту (кроме устаревшего рендерера).",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "Пока запущена игра, в профиле Discord отображается «Playing Bedrock on Linux», версия и время игры. Личные данные не передаются.",
   "World templates": "Шаблоны миров",

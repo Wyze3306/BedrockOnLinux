@@ -390,7 +390,7 @@
   "What the launcher connects to": "สิ่งที่ตัวเปิดเกมเชื่อมต่อด้วย",
   "What's New": "มีอะไรใหม่",
   "Where is the play button!?": "ปุ่มเล่นอยู่ไหน!?",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "ที่เก็บเอนจิน Minecraft รุ่นที่ดาวน์โหลด เซฟ และการตั้งค่า การเปลี่ยนต้องรีสตาร์ท",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "ทุกอย่างที่ตัวเปิดเกมเก็บไว้อยู่ในโฟลเดอร์นี้: การตั้งค่าและบันทึก เอนจิน Minecraft รุ่นที่ดาวน์โหลด และโลกของคุณ การเปลี่ยนต้องรีสตาร์ท",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "การ์ดจอที่ Minecraft ใช้เรนเดอร์ อัตโนมัติจะเลือกการ์ดแยกแทนการ์ดออนบอร์ด ยกเว้นตัวเรนเดอร์ Legacy ซึ่งใช้การ์ดที่ต่อกับจอของคุณ บนแล็ปท็อป การ์ดทั้งสองจะดูไม่ว่างขณะเล่น: การ์ดออนบอร์ดแสดงสิ่งที่อีกการ์ดวาด Doctor จะบอกว่าเกมใช้การ์ดใด",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "ขณะเกมกำลังทำงาน โปรไฟล์ Discord ของคุณจะแสดง \"กำลังเล่น Bedrock on Linux\" พร้อมรุ่นและเวอร์ชัน เวลาที่เล่น และลิงก์ไปยังโปรเจกต์ จะไม่ส่งข้อมูลใดๆ เกี่ยวกับบัญชี โลก หรือเซิร์ฟเวอร์ของคุณ Discord ต้องทำงานอยู่บนคอมพิวเตอร์เครื่องนี้",
   "Windows Update": "Windows Update",

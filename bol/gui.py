@@ -8509,7 +8509,7 @@ class MainWindow(QMainWindow):
 
     def _build_storage_card(self, v):
         storage = card_section(v, tr("Storage"),
-            tr("Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart."))
+            tr("Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart."))
 
         path_row = QHBoxLayout()
         path_row.setSpacing(8)

@@ -390,7 +390,7 @@
   "What the launcher connects to": "ما يتصل به المشغّل",
   "What's New": "الجديد",
   "Where is the play button!?": "أين زر اللعب!؟",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "مكان حفظ المحرك وإصدارات Minecraft المنزّلة والحفظ والإعدادات. يتطلب تغييره إعادة التشغيل.",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "كل ما يحتفظ به المشغّل موجود في هذا المجلد: إعداداته وسجلاته، والمحرك، وإصدارات Minecraft التي نزّلها، وعوالمك. يتطلب تغييره إعادة التشغيل.",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "بطاقة الرسومات التي تعرض عليها Minecraft. يختار الوضع التلقائي البطاقة المنفصلة بدلًا من المدمجة، إلا مع عارض Legacy الذي يستخدم البطاقة التي تعمل عليها شاشتك. على الحاسوب المحمول تبدو البطاقتان مشغولتين أثناء اللعب: فالمدمجة تعرض ما ترسمه الأخرى. يخبرك Doctor بالبطاقة التي استخدمتها اللعبة.",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "أثناء تشغيل لعبة، يعرض ملفك على Discord \"يلعب Bedrock on Linux\" مع الإصدار والنسخة ومدة اللعب ورابط للمشروع. لا يُرسل شيء عن حسابك أو عالمك أو خادمك. يجب أن يكون Discord قيد التشغيل على هذا الحاسوب.",
   "Windows Update": "Windows Update",

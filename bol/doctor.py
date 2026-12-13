@@ -1,6 +1,7 @@
 """bol.doctor — environment health checks."""
 # SPDX-License-Identifier: MIT
 
+import os
 import shutil
 import sys
 
@@ -15,7 +16,14 @@ from . import (
     selinux,
     webview,
 )
-from .config import DATA, PRETTY, VERSION
+from .config import (
+    DATA,
+    DEFAULT_DATA,
+    INSTALL_LOCATION_FILE,
+    LEGACY_INSTALL_LOCATION_FILE,
+    PRETTY,
+    VERSION,
+)
 from .gpu_safety import (
     GpuSafetyAcknowledgementStatus,
     acknowledge_gpu_safety_incident,
@@ -112,6 +120,29 @@ def gui_toolkit_summary():
     return f"installed, but Qt cannot load: {error}"
 
 
+def data_folder_summary(environ=None, data=None, default=None,
+                        pointers=None):
+    """Where everything the launcher keeps is, and what put it there.
+
+    Settings, logs, the engine, the game and the worlds all live in this
+    one folder (#458): ~/.config only ever holds the pointer a move in
+    Settings ▸ Storage writes, so a player looking for the launcher there
+    finds nothing.
+    """
+    env = os.environ if environ is None else environ
+    data = DATA if data is None else data
+    default = DEFAULT_DATA if default is None else default
+    if env.get("BOL_HOME", "").strip():
+        return f"{data} (set by BOL_HOME)"
+    if data == default:
+        return str(data)
+    candidates = pointers or (INSTALL_LOCATION_FILE,
+                              LEGACY_INSTALL_LOCATION_FILE)
+    pointer = next((path for path in candidates if path.is_file()),
+                   candidates[0])
+    return f"{data} (moved there; {pointer} records where)"
+
+
 def doctor(acknowledge_gpu_crash=False):
     if acknowledge_gpu_crash and not _acknowledge_gpu_crash():
         return False
@@ -121,6 +152,7 @@ def doctor(acknowledge_gpu_crash=False):
         ("pacman", "sudo pacman -S {}"), ("zypper", "sudo zypper in {}"))
         if shutil.which(pm)), (None, "install: {}"))
     miss = []
+    print(f"  {'data folder':12} : {data_folder_summary()}")
     print(f"  {'python3':12} : {sys.version.split()[0]}")
     # The game, the engine and xodus-cli are x86-64 programs (#250).
     print(f"  {'cpu':12} : {hostarch.summary()}")

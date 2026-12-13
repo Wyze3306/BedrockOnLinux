@@ -359,7 +359,7 @@
   "Warn before playing offline": "オフラインプレイ前に警告する",
   "What the launcher connects to": "ランチャーの接続先一覧",
   "What's New": "新着情報",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "エンジン、ダウンロード済み Minecraft、セーブデータ、設定の保存先です。変更には再起動が必要です。",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "ランチャーが保存するものはすべてこのフォルダーにあります: 設定とログ、エンジン、ダウンロード済みの Minecraft、そしてワールドです。変更には再起動が必要です。",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "Minecraft の描画に使用する GPU を選択します。「自動」では外部 GPU が優先されます（レガシーレンダラーを除く）。",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "プレイ中、Discord のステータスに「Playing Bedrock on Linux」とバージョン・経過時間・プロジェクトリンクを表示します。アカウントやワールド情報は送信されません。",
   "World templates": "ワールドテンプレート",

@@ -359,7 +359,7 @@
   "Warn before playing offline": "离线游玩前提醒",
   "What the launcher connects to": "启动器联网地址说明",
   "What's New": "更新日志",
-  "Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart.": "存放游戏引擎、已下载的 Minecraft 版本、存档与设置的位置，更改后需重启生效。",
+  "Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart.": "启动器保存的一切都在此文件夹中：它的设置和日志、游戏引擎、已下载的 Minecraft 版本以及你的世界。更改后需重启生效。",
   "Which graphics card Minecraft renders on. Automatic takes the discrete card over the integrated one, except with the Legacy renderer, which uses the card your screen runs on. On a laptop both cards look busy while you play: the integrated one shows what the other draws. Doctor says which card the game used.": "选择用于渲染 Minecraft 的显卡。“自动”模式优先调用独立显卡（旧版兼容渲染器除外）。笔记本双显卡游玩时核显负责输出画面，因此两张显卡均会显示负载。",
   "While a game runs, your Discord profile reads \"Playing Bedrock on Linux\" with the edition and version, the time played and a link to the project. Nothing about your account, world or server is sent. Discord must be running on this computer.": "游戏运行期间，在 Discord 状态显示“正在游玩 Bedrock on Linux”以及版本、游玩时长和项目链接，不会上传账户、世界或服务器信息。",
   "World templates": "世界模板",
