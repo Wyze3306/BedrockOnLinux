@@ -1,6 +1,7 @@
 """bol.gamesetup — the do_setup() orchestration and post-mortem diagnose()."""
 # SPDX-License-Identifier: MIT
 
+import os
 import re
 from pathlib import Path
 
@@ -567,6 +568,77 @@ def game_log_engine(path):
     return match.group(1).strip() if match else None
 
 
+# The launcher's line at the end of minecraft.log: the status the game's
+# session ended on, and how long that session lasted. It has been the game's
+# own status since start.exe waits for the game (#486); before, it was
+# start.exe's 0 whatever the game did.
+EXIT_STATUS_LINE = "Exit status:"
+_EXIT_STATUS = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + " "
+                          + re.escape(EXIT_STATUS_LINE) + r" *(-?\d+)\b")
+
+
+def game_log_exit_status(path):
+    """The exit status a game log's session ended on, as the launcher wrote
+    it at the end; None for a log without the line."""
+    try:
+        with Path(path).open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, stream.tell() - 4096))
+            tail = stream.read().decode("utf-8", "ignore")
+    except OSError:
+        return None
+    found = _EXIT_STATUS.findall(tail)
+    return int(found[-1]) if found else None
+
+
+# Wine's line for a process that ends on an exception nothing handled, which
+# the launcher asks for in every launch (WINEDEBUG err+seh, bol.launch). A
+# fast-fail goes straight there: no debugger, no crash record, and with no
+# line either the game just vanished, before its window or after (#486).
+_UNHANDLED_EXCEPTION = re.compile(
+    r"err:seh:NtRaiseException Unhandled exception code ([0-9a-f]{1,8})\b",
+    re.I)
+# The statuses of a program that stops itself on the spot: __fastfail's
+# STATUS_STACK_BUFFER_OVERRUN, whatever check failed, and
+# RaiseFailFastException's STATUS_FAIL_FAST_EXCEPTION.
+FAST_FAIL_CODES = (0xC0000409, 0xC0000602)
+FAST_FAIL_CRASH = (
+    "Minecraft stopped itself with a fast-fail (Windows status 0x{code:08X}): "
+    "a check inside the game, or inside a library it loads, failed and ended "
+    "the process on the spot, so no crash record was written. Report it "
+    "with 'Report a problem', which attaches the game log.")
+
+
+def _unix_status(code):
+    """What Wine's process exits with for a Windows exit ``code``: its low
+    byte, or 1 when that byte is 0 and the code is not (ntdll's
+    get_unix_exit_code)."""
+    return 1 if code and not code & 0xFF else code & 0xFF
+
+
+def unhandled_exception(text, status):
+    """The cause to name when the game ended on an exception nothing
+    handled, or None.
+
+    Every Wine process of the session writes to the same log, so the line is
+    the game's only when the session ended on the very status that code
+    leaves (``status``, from the launcher's line); a log without that line
+    proves nothing.
+    """
+    if status is None:
+        return None
+    codes = [int(code, 16) for code in _UNHANDLED_EXCEPTION.findall(text)]
+    code = next((c for c in reversed(codes) if _unix_status(c) == status),
+                None)
+    if code is None:
+        return None
+    if code in FAST_FAIL_CODES:
+        return FAST_FAIL_CRASH.format(code=code)
+    return ("Minecraft ended on an exception nothing handled (Windows status "
+            f"0x{code:08X}), so no crash record was written. Report it with "
+            "'Report a problem', which attaches the game log.")
+
+
 def last_launch_on_wine_uwp(path=None):
     """Whether minecraft.log is that of a build started on wine-uwp."""
     path = Path(LOGS / "minecraft.log" if path is None else path)
@@ -615,6 +687,10 @@ def diagnose(quiet=False):
                 pass
     text = "\n".join(blobs)
     hits = [msg for pat, msg in _DIAG_RULES if re.search(pat, text, re.I)]
+    unhandled = unhandled_exception(
+        text, game_log_exit_status(LOGS / "minecraft.log"))
+    if unhandled:
+        hits.insert(0, unhandled)
     # Where the game stopped, read from the dump its crash wrote: what the
     # module was, which no log line says.
     crash = crashdump.reading(LOGS)

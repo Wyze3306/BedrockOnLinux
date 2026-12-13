@@ -73,6 +73,7 @@ from .games import (
 )
 from .gamesetup import (
     ENGINE_LINE,
+    EXIT_STATUS_LINE,
     GAME_LOG_TAG,
     LICENCE_REFUSED,
     LICENCE_SERVICE_REFUSED,
@@ -124,6 +125,7 @@ from .prefix import (
     restore_truncated_game_options,
     seed_default_servers,
     snapshot_game_options,
+    wait_for_game,
 )
 from .profiles import current_profile_info
 from .proton import custom_proton, patch_proton, proton_path
@@ -252,6 +254,22 @@ def _game_log_preamble(xbox_signin=None, engine=None):
     if xbox_signin:
         lines.append("Xbox Live: " + xbox_signin)
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
+
+
+def _record_exit_status(rc, seconds):
+    """End minecraft.log with the status the game's session ended on.
+
+    That status is the game's own since start.exe waits for it (#486), and
+    it is what tells diagnose() whether an exception line in the log is the
+    game's or another Wine process's. A report attaches the log, so it
+    carries the status and the session's length with it.
+    """
+    try:
+        with open(LOGS / "minecraft.log", "a") as stream:
+            stream.write(f"{GAME_LOG_TAG} {EXIT_STATUS_LINE} {rc}, after "
+                         f"{max(0, round(seconds))} s\n")
+    except OSError:
+        pass
 
 
 def _prepared_session_line():
@@ -980,6 +998,12 @@ def _resolve_input_backend(backend, host_wayland, engine_root):
 # "which card did it really use" (#333) is answered from the log, by
 # bol.gpus.rendered_on. An engine without the channel ignores it.
 _RENDERED_ON_CHANNEL = "+vkdevice"
+# The one line Wine writes when a process ends on an exception nothing
+# handled: above all a fast-fail (__fastfail, how MSVC's abort(), terminate()
+# and stack-cookie checks end a program), which reaches no debugger and
+# otherwise ends the game without a word in any log (#486). Errors of
+# exception dispatch only: a game that runs prints none.
+_UNHANDLED_EXCEPTION_CHANNEL = "err+seh"
 
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
@@ -1035,7 +1059,8 @@ def _configure_runtime_compat(env, settings, backend, host_wayland,
         )
     else:
         # Avoid Proton's heavyweight debug log during normal play.
-        env["WINEDEBUG"] = "-all," + _RENDERED_ON_CHANNEL
+        env["WINEDEBUG"] = ("-all," + _UNHANDLED_EXCEPTION_CHANNEL + ","
+                            + _RENDERED_ON_CHANNEL)
 
     # vkd3d-proton is silent by default, so "the game does not detect my ray
     # tracing hardware" (#153) arrives with no way to tell whether the game
@@ -1845,7 +1870,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                                           game_args=game_args,
                                           raise_stack_reserve=minecraft_exe)
     else:
-        cmd = cmd + game_args
+        # The session ends on the game's own exit status, not start.exe's
+        # (#486).
+        cmd = wait_for_game(cmd, exe, env) + game_args
     gs_argv = []
     if use_gamescope:
         if gs_opt and not env_flag(gs_opt):
@@ -2113,6 +2140,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                      f"be cleared. Run '{acknowledge_gpu_crash_command()}' "
                      "after checking the driver.")
         glog.close()
+        if game_returned:
+            _record_exit_status(rc, time.time() - session_started)
         # All three rewrite the file Minecraft keeps its settings in, so none
         # may run while the game could still be saving to it (#175).
         if prefix_idle is None and stopping and not game_returned:

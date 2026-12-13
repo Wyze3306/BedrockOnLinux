@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import crashdump, launch
+from bol import prefix as launch_prefix
 from tests.test_crashdump import minidump
 
 
@@ -24,7 +26,8 @@ class ReadyLaunchHarness:
                                extra_settings=None, environ=None,
                                diagnosis=(), swap_guard=False,
                                signed_out=False, notices=None,
-                               editor=False, manifest=None):
+                               editor=False, manifest=None,
+                               umu_cmd_ends_on_exe=False):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -100,8 +103,13 @@ class ReadyLaunchHarness:
             mock.patch.object(launch, "bump_stack_reserve"),
             mock.patch.object(launch, "hide_signin_button"),
             mock.patch.object(launch, "apply_branding"),
+            # As the real one does when asked, the command can end on the
+            # executable (bol.prefix.wait_for_game reads it there).
             mock.patch.object(launch, "proton_umu_cmd",
-                              return_value=(["fake-umu"], dict(umu_env or {}))),
+                              side_effect=lambda exe, *_a, **_k: (
+                                  ["fake-umu"]
+                                  + ([exe] if umu_cmd_ends_on_exe else []),
+                                  dict(umu_env or {}))),
             mock.patch.object(launch, "patch_options",
                               side_effect=record("patch_options")),
             mock.patch.object(launch, "snapshot_game_options",
@@ -171,7 +179,7 @@ class ReadyLaunchHarness:
             # what the auth steps were told, not only on the launch result.
             self.launch_mocks = {
                 name: getattr(launch, name)
-                for name in ("warn", "info", "wine_reg_set_refresh_token",
+                for name in ("warn", "info", "ok", "wine_reg_set_refresh_token",
                              "wine_reg_remove_refresh_token",
                              "ensure_login_deps", "xbl_preauth",
                              "hide_signin_button", "apply_branding",
@@ -537,8 +545,9 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         )
         self.assertNotIn("PROTON_LOG", env)
         self.assertNotIn("PROTON_LOG_DIR", env)
-        # Everything off but the one line naming the graphics card (#333).
-        self.assertEqual(env["WINEDEBUG"], "-all,+vkdevice")
+        # Everything off but the line naming the graphics card (#333) and
+        # the one an exception nothing handled ends the game on (#486).
+        self.assertEqual(env["WINEDEBUG"], "-all,err+seh,+vkdevice")
 
     def test_diagnostics_keep_errors_without_hot_gdk_traces(self):
         env = {"WINEDEBUG": "trace+all"}
@@ -1884,6 +1893,55 @@ class GameSettingsHandoverLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     def test_the_game_starts_unwrapped_when_there_is_none(self):
         self.assertEqual(self._play(swap_guard=False), 0)
         self.assertEqual(self.commands, [["fake-umu"]])
+
+
+class GameExitStatusLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """The session ends on the game's own exit status (#486)."""
+
+    def _play(self, status=0, editor=False):
+        self.commands = []
+        self.envs = []
+
+        def popen(command, **kwargs):
+            self.commands.append(list(command))
+            self.envs.append(dict(kwargs["env"]))
+            proc = mock.Mock()
+            proc.wait.return_value = status
+            return proc
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.exe = str(root / "content" / "Minecraft.Windows.exe")
+            rc = self._exercise_ready_launch(
+                root, popen, arm=lambda: "owned-token",
+                disarm=lambda _token: True, editor=editor,
+                umu_cmd_ends_on_exe=True)
+            self.game_log = (root / "logs" / "minecraft.log").read_text(
+                encoding="utf-8")
+        return rc
+
+    def test_start_exe_waits_for_the_game(self):
+        self._play()
+        self.assertEqual(self.commands, [[
+            "fake-umu", launch_prefix.START_EXE, "/wait", "/unix",
+            self.exe]])
+        self.assertEqual(self.envs[0]["STEAM_COMPAT_INSTALL_PATH"],
+                         str(Path(self.exe).parent))
+
+    def test_the_editor_uri_still_follows_the_executable(self):
+        self._play(editor=True)
+        self.assertEqual(self.commands[0][-2:], [self.exe, launch.EDITOR_URI])
+
+    def test_the_games_status_is_the_sessions(self):
+        self.assertEqual(self._play(status=9), 9)
+        self.launch_mocks["ok"].assert_any_call("Game closed (exit 9).")
+
+    def test_the_game_log_ends_on_that_status(self):
+        self._play(status=9)
+        last = self.game_log.rstrip("\n").rsplit("\n", 1)[-1]
+        self.assertRegex(
+            last, r"^" + re.escape(launch.GAME_LOG_TAG)
+            + r" Exit status: 9, after \d+ s$")
 
 
 class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
