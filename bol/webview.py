@@ -67,6 +67,7 @@ from .util import (
     download_first,
     env_flag,
     files_url,
+    install_lock,
     release_asset_url,
 )
 
@@ -846,6 +847,15 @@ def ensure_runtime():
     pin = _pin()
     if installed() and _installed_rev() == pin[0]:
         return XODUS_WEBVIEW_DIR
+    # One download and unpacking at a time: two sign-ins, or a sign-in and a
+    # PLAY, wrote into the same .part file and renamed the same folder (#481).
+    with install_lock(CACHE / ".webview-runtime.lock"):
+        if installed() and _installed_rev() == pin[0]:
+            return XODUS_WEBVIEW_DIR
+        return _ensure_runtime(pin)
+
+
+def _ensure_runtime(pin):
     if pin[0] not in (XODUS_WEBVIEW_REV, XODUS_WEBVIEW_REV + ARM64_SUFFIX):
         try:
             return _install_runtime(pin)

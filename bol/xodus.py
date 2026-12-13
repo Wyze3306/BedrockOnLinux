@@ -57,6 +57,7 @@ from .util import (
     download,
     download_first,
     files_url,
+    install_lock,
     release_asset_url,
 )
 
@@ -466,10 +467,23 @@ def ensure_cli():
 
 def _ensure_cli(rev, pinned_sha256, urls, attempts=5, asset=None):
     marker = XODUS_DIR / ".rev"
-    if cli_available() and marker.exists() and \
-            marker.read_text().strip() == rev:
-        return XODUS_BIN
 
+    def ready():
+        return cli_available() and marker.exists() and \
+            marker.read_text().strip() == rev
+
+    if ready():
+        return XODUS_BIN
+    # One download at a time, in this process and any other: a sign-in and a
+    # PLAY that fetched it together wrote into the same .part file, and PLAY
+    # failed on a file the sign-in had already renamed (#481).
+    with install_lock(CACHE / ".xodus-cli.lock"):
+        if ready():
+            return XODUS_BIN
+        return _install_cli(rev, pinned_sha256, urls, attempts, asset, marker)
+
+
+def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
     asset = asset or f"xodus-cli-{rev}.tar.gz"
     # Unreleased candidates carry the reviewed asset beside the launcher, like
     # the engine archive, so local testing needs nothing published.

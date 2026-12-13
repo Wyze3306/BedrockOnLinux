@@ -16,6 +16,8 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -205,6 +207,53 @@ class InstallTests(unittest.TestCase):
 
             self.assertIn("not been published", str(raised.exception))
             self.assertFalse(target.exists())
+
+    def test_two_first_installs_download_once_and_both_succeed(self):
+        # Two sign-ins, or a sign-in and PLAY, on a first start: two
+        # downloads into one .part file and one folder renamed twice (#481).
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            published = base / "published" / "xodus-webview-testrev.tar.xz"
+            digest = _bundle_archive(published)
+            patched, target = self._install(base, digest)
+            started, release = threading.Event(), threading.Event()
+            calls, results, errors = [], [], []
+
+            def slow_download(url, dest, *args, **kwargs):
+                calls.append(url)
+                part = Path(dest).with_name(Path(dest).name + ".part")
+                part.parent.mkdir(parents=True, exist_ok=True)
+                part.write_bytes(published.read_bytes())
+                started.set()
+                release.wait(10)
+                part.replace(dest)
+                return dest
+
+            def install():
+                try:
+                    results.append(webview.ensure_runtime())
+                except BaseException as exc:  # noqa: BLE001 - examined below
+                    errors.append(exc)
+
+            with patched, \
+                    mock.patch.object(webview, "CACHE", base / "cache"), \
+                    mock.patch.object(webview, "download", slow_download), \
+                    mock.patch.object(webview.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, {"APPIMAGE": ""}):
+                first = threading.Thread(target=install)
+                first.start()
+                self.assertTrue(started.wait(5))
+                second = threading.Thread(target=install)
+                second.start()
+                time.sleep(0.5)
+                release.set()
+                first.join(10)
+                second.join(10)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(results, [target] * 2)
 
     def test_an_archive_without_webkitgtk_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -246,6 +246,60 @@ class EnsureCliTests(unittest.TestCase):
             self.assertIn("XODUS_ARCHIVE_SHA256", str(raised.exception))
 
 
+class FirstInstallRaceTests(unittest.TestCase):
+    """A sign-in and PLAY both fetched xodus-cli on a first start: two
+    downloads into one .part file, and PLAY failed on the file the sign-in
+    had already renamed, "[Errno 2] No such file or directory" (#481)."""
+
+    def test_two_first_installs_download_once_and_both_succeed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            published = base / "published" / "xodus-cli-testrev.tar.gz"
+            digest = _cli_archive(published)
+            target = base / "xodus"
+            started, release = threading.Event(), threading.Event()
+            calls, results, errors = [], [], []
+
+            def slow_download(url, dest, *args, **kwargs):
+                calls.append(url)
+                part = Path(dest).with_name(Path(dest).name + ".part")
+                part.parent.mkdir(parents=True, exist_ok=True)
+                part.write_bytes(published.read_bytes())
+                started.set()
+                release.wait(10)
+                part.replace(dest)
+                return dest
+
+            def install():
+                try:
+                    results.append(xodus.ensure_cli())
+                except BaseException as exc:  # noqa: BLE001 - examined below
+                    errors.append(exc)
+
+            with mock.patch.object(xodus, "XODUS_REV", "testrev"), \
+                    mock.patch.object(xodus, "XODUS_ARCHIVE_SHA256", digest), \
+                    mock.patch.object(xodus, "XODUS_DIR", target), \
+                    mock.patch.object(xodus, "XODUS_BIN", target / "xodus-cli"), \
+                    mock.patch.object(xodus, "CACHE", base / "cache"), \
+                    mock.patch.object(xodus, "download", slow_download), \
+                    mock.patch.object(xodus.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, {"APPIMAGE": ""}):
+                first = threading.Thread(target=install)
+                first.start()
+                self.assertTrue(started.wait(5))
+                second = threading.Thread(target=install)
+                second.start()
+                time.sleep(0.5)
+                release.set()
+                first.join(10)
+                second.join(10)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(results, [target / "xodus-cli"] * 2)
+
+
 # What `xodus-cli login` leaves in the keyring, reduced to the entry names the
 # launcher reads.
 SIGNED_IN = (b'(service: "Xodus Service", user: "device-tokens")'
