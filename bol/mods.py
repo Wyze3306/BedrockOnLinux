@@ -26,6 +26,7 @@ package removes exactly those files.
 
 from __future__ import annotations
 
+import errno
 import fnmatch
 import hashlib
 import json
@@ -40,8 +41,10 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
+from . import ziparchive
 from .archive import copy_picked_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
@@ -1833,6 +1836,9 @@ def import_mod(game_dir, source, overwrite=False):
                 "version": "0.0.0", "type": "preload-native"}, indent=2))
         elif zipfile.is_zipfile(source):
             root = _unpack_mod_zip(source, staging)
+        elif source.suffix.lower() == ".zip":
+            raise ModError(f"{source.name} cannot be read as a zip: it is "
+                           "cut short or damaged. Download it again.")
         else:
             raise ModError(f"{source.name} is not a .zip, a .dll or a "
                            "folder.")
@@ -1878,6 +1884,40 @@ def import_mod(game_dir, source, overwrite=False):
 
 
 def _unpack_mod_zip(source, staging):
+    """The mod's folder, unpacked from the zip ``source`` into ``staging``,
+    or ModError saying in a sentence why it cannot be: Python's own errors
+    were the message ("File <ZipInfo ...> is encrypted, password required
+    for extraction", "Bad CRC-32 for file", "[Errno 22] Invalid argument",
+    "[Errno 28] No space left on device")."""
+    try:
+        return _unpack_mod_members(source, staging)
+    except ziparchive.ZipProblem as problem:
+        raise ModError(str(problem)) from None
+    except RuntimeError:
+        raise ModError(f"{source.name} is locked with a password: get the "
+                       "mod again from where it is published.") from None
+    except NotImplementedError:
+        raise ModError(f"{source.name} uses a compression that cannot be "
+                       "unpacked here: get the mod again as a plain .zip."
+                       ) from None
+    except (zipfile.BadZipFile, EOFError, zlib.error,
+            ziparchive.LZMAError):
+        raise ModError(f"{source.name} is damaged or cut short: download "
+                       "it again.") from None
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise ModError(f"{source.name} was not imported: the drive "
+                           "holding the game is full. Free some space, "
+                           "then import it again.") from None
+        if exc.errno == errno.EINVAL:
+            # zipfile seeking before the start of the file: the offsets the
+            # archive gives are wrong.
+            raise ModError(f"{source.name} is damaged or cut short: "
+                           "download it again.") from None
+        raise
+
+
+def _unpack_mod_members(source, staging):
     with zipfile.ZipFile(source) as archive:
         names = [n.replace("\\", "/") for n in archive.namelist()]
         manifests = sorted((n for n in names
@@ -1891,9 +1931,13 @@ def _unpack_mod_zip(source, staging):
         prefix = "" if prefix == "." else prefix + "/"
         root = staging / "mod"
         root.mkdir()
-        for info_item, name in zip(archive.infolist(), names):
-            if not name.startswith(prefix) or name.endswith("/"):
-                continue
+        wanted = [(number, info_item, name) for number, (info_item, name)
+                  in enumerate(zip(archive.infolist(), names), 1)
+                  if name.startswith(prefix) and not name.endswith("/")]
+        ziparchive.require_room(
+            root, sum(item.file_size for _n, item, _name in wanted),
+            source.name)
+        for number, info_item, name in wanted:
             relative = name[len(prefix):]
             parts = PurePosixPath(relative).parts
             if not parts or ".." in parts or relative.startswith("/") or \
@@ -1901,9 +1945,18 @@ def _unpack_mod_zip(source, staging):
                 raise ModError(f"{source.name} holds an unsafe path: "
                                f"{name}.")
             target = root.joinpath(*parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info_item) as src, open(target, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+            with archive.open(info_item) as src:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    dst = open(target, "wb")  # noqa: SIM115 - closed below
+                except OSError as exc:
+                    problem = ziparchive.unwritable(exc, name, source.name,
+                                                    number)
+                    if problem is None:
+                        raise
+                    raise problem from None
+                with dst:
+                    shutil.copyfileobj(src, dst)
         return root
 
 

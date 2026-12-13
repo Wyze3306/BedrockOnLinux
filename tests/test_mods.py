@@ -3,6 +3,7 @@
 
 import io
 import json
+import shutil
 import struct
 import urllib.error
 import zipfile
@@ -11,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from bol import mods
+from bol import mods, ziparchive
 
 ROOT = Path(__file__).resolve().parents[1]
 LL = mods.LEVILAMINA
@@ -146,9 +147,9 @@ def test_a_tooth_json_merges_each_label_for_the_platform():
 
 # ---------------------------------------------------------------- install
 
-def _zip(files):
+def _zip(files, compression=zipfile.ZIP_STORED):
     data = io.BytesIO()
-    with zipfile.ZipFile(data, "w") as archive:
+    with zipfile.ZipFile(data, "w", compression) as archive:
         for name, content in files.items():
             archive.writestr(name, content)
     return data.getvalue()
@@ -524,6 +525,95 @@ def test_imports_that_are_not_a_mod_are_refused(tmp_path, files, reason):
     with mock.patch.object(mods, "_refuse_while_running", lambda d: None), \
             pytest.raises(mods.ModError, match=reason):
         mods.import_mod(game, source)
+    assert [p.name for p in (game / "mods").iterdir()] == []
+
+
+def _locked_zip(path):
+    """A zip whose members need a password, as `zip -P` writes one."""
+    import subprocess  # noqa: PLC0415
+    folder = path.parent / "locked"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(json.dumps(
+        {"name": "A", "entry": "a.dll"}))
+    (folder / "a.dll").write_bytes(b"MZ")
+    subprocess.run(["zip", "-q", "-P", "secret", str(path), "manifest.json",
+                    "a.dll"], cwd=folder, check=True)
+    return path
+
+
+def _bad_crc_zip(path):
+    data = bytearray(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ" + b"A" * 1000}, compression=zipfile.ZIP_STORED))
+    data[data.find(b"AAAA")] = ord("B")
+    path.write_bytes(bytes(data))
+    return path
+
+
+def _misplaced_zip(path):
+    """Its file list says the members start further on than they do."""
+    data = bytearray(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ"}))
+    end = data.rfind(b"PK\x05\x06")
+    offset = struct.unpack_from("<L", data, end + 16)[0]
+    struct.pack_into("<L", data, end + 16, offset + 4096)
+    path.write_bytes(bytes(data))
+    return path
+
+
+@pytest.mark.parametrize("make, said", [
+    (_locked_zip, "bad.zip is locked with a password: get the mod again "
+                  "from where it is published."),
+    (_bad_crc_zip, "bad.zip is damaged or cut short: download it again."),
+    (_misplaced_zip, "bad.zip is damaged or cut short: download it again."),
+    (lambda path: path.write_bytes(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ", "data": b"file", "data/x.json": b"{}"})),
+     "bad.zip cannot be unpacked: “data/x.json” (file 4 in it) and another "
+     "of its files take the same place. Get it again from where it is "
+     "published."),
+    (lambda path: path.write_bytes(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ", "data/" + "n" * 300: b"x"})),
+     "has a name too long for this drive"),
+    (lambda path: path.write_bytes(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ"})[:40]),
+     "bad.zip cannot be read as a zip: it is cut short or damaged. "
+     "Download it again."),
+], ids=["locked", "bad-crc", "misplaced", "file-and-folder", "long-name",
+        "cut-short"])
+def test_a_zip_that_cannot_be_unpacked_is_said_in_a_sentence(
+        tmp_path, make, said):
+    """Python's own errors were the message: "File <ZipInfo ...> is
+    encrypted, password required for extraction", "Bad CRC-32 for file",
+    "[Errno 22] Invalid argument", "[Errno 17] File exists"."""
+    game = _game(tmp_path)
+    source = tmp_path / "bad.zip"
+    make(source)
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None), \
+            pytest.raises(mods.ModError) as raised:
+        mods.import_mod(game, source)
+    assert said in str(raised.value)
+    assert [p.name for p in (game / "mods").iterdir()] == []
+
+
+def test_a_mod_bigger_than_the_free_room_is_refused_first(tmp_path):
+    game = _game(tmp_path)
+    source = tmp_path / "big.zip"
+    source.write_bytes(_zip({
+        "manifest.json": json.dumps({"name": "A", "entry": "a.dll"}),
+        "a.dll": b"MZ" + bytes(4 << 20)}))
+    usage = shutil.disk_usage(tmp_path)
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None), \
+            mock.patch.object(ziparchive.shutil, "disk_usage",
+                              lambda _p: usage._replace(free=66 << 20)), \
+            pytest.raises(mods.ModError) as raised:
+        mods.import_mod(game, source)
+    assert str(raised.value) == (
+        "big.zip takes 4 MB once unpacked, and the drive it goes to has 66 "
+        "MB free. Free some space, then import it again.")
     assert [p.name for p in (game / "mods").iterdir()] == []
 
 

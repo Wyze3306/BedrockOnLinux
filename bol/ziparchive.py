@@ -453,16 +453,17 @@ def _short(name, room=80):
     return f"{name[:half]}…{name[-half:]}"
 
 
-def _unwritable(exc, entry, label, number):
+def unwritable(exc, name, label, number):
     """The ZipProblem for a member whose own name cannot be written here, or
     None when ``exc`` is the disk's (full, read-only): those go on as they
     are. Such names raised OSError with the whole path in it."""
-    where = f"“{_short(entry.name)}” (file {number} in it)"
+    where = f"“{_short(name)}” (file {number} in it)"
     if exc.errno == errno.ENAMETOOLONG:
         why = f"{where} has a name too long for this drive"
     elif exc.errno in (errno.EEXIST, errno.ENOTDIR, errno.EISDIR):
-        why = (f"it holds a file and a folder of the same name ({where} is "
-               "one of them)")
+        # A file and a folder of the same name: "textures", then
+        # "textures/a.png", or the other way round.
+        why = f"{where} and another of its files take the same place"
     elif exc.errno in (errno.EILSEQ, errno.EINVAL):
         why = f"{where} has a name this drive cannot store"
     else:
@@ -475,7 +476,7 @@ def _write_entry(data, entry, dest, label, number):
     try:
         _write_entry_to(data, entry, dest, label, number)
     except OSError as exc:
-        problem = _unwritable(exc, entry, label, number)
+        problem = unwritable(exc, entry.name, label, number)
         if problem is None:
             raise
         raise problem from None

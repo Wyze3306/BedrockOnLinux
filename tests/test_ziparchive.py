@@ -292,10 +292,12 @@ def _named(*names):
 @pytest.mark.parametrize("names, why", [
     (["textures/" + "n" * 300 + ".png"], "has a name too long for this drive"),
     (["/".join(["d"] * 2100) + "/f"], "has a name too long for this drive"),
-    (["textures", "textures/a.png"], "holds a file and a folder of the same "
-                                     "name"),
-    (["textures/a.png/", "textures/a.png"], "holds a file and a folder of "
-                                            "the same name"),
+    (["textures", "textures/a.png"], "“textures/a.png” (file 3 in it) and "
+                                     "another of its files take the same "
+                                     "place"),
+    (["textures/a.png/", "textures/a.png"], "“textures/a.png” (file 3 in "
+                                            "it) and another of its files "
+                                            "take the same place"),
 ], ids=["long-name", "deep-path", "file-then-folder", "folder-then-file"])
 def test_a_name_that_cannot_be_written_is_said_in_a_sentence(
         tmp_path, names, why):
@@ -318,8 +320,9 @@ def test_an_import_with_such_a_name_stops_in_a_sentence(tmp_path):
     archive = tmp_path / "odd.mcpack"
     archive.write_bytes(_named("textures", "textures/a.png"))
     prefix = tmp_path / "prefix"
-    with pytest.raises(BolError, match="odd.mcpack cannot be unpacked: it "
-                                       "holds a file and a folder"):
+    with pytest.raises(BolError, match="odd.mcpack cannot be unpacked: "
+                                       "“textures/a.png” .* take the same "
+                                       "place"):
         content.import_content(archive, prefix=prefix)
     left = [p.name for p in content._mojang_dir(prefix).iterdir()]
     assert left == []
