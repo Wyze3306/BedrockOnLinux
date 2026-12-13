@@ -10,6 +10,8 @@ stop is heard, two of them at once, and what a failure says.
 """
 # SPDX-License-Identifier: MIT
 
+import contextlib
+import errno
 import io
 import os
 import tempfile
@@ -333,6 +335,82 @@ class HelperDownloadFailureTests(unittest.TestCase):
     def test_a_proxy_in_the_way_is_named(self):
         exc = self._failure({"https_proxy": "http://127.0.0.1:9"})
         self.assertIn("proxy (https_proxy)", str(exc))
+
+
+class DownloadNotSavedTests(unittest.TestCase):
+    """A download its drive cannot take was "[Errno 28] No space left on
+    device", with no word of which drive or what to do, and a folder this
+    account may not write in a bare "[Errno 13] Permission denied"."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name) / "cache" / "xodus-cli.tar.gz"
+
+    def _download(self, error, *, at="open"):
+        body = _Body([b"x" * 1024])
+        patches = [mock.patch.object(util.urllib.request, "urlopen",
+                                     return_value=body),
+                   mock.patch.object(util, "_pause")]
+        if at == "open":
+            patches.append(mock.patch("bol.util.open", create=True,
+                                      side_effect=error))
+        else:
+            patches.append(mock.patch.object(Path, "mkdir",
+                                             side_effect=error))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            with self.assertRaises(BolError) as raised:
+                util.download(URL, self.dest, "Minecraft's downloader")
+        return raised.exception
+
+    def test_a_full_drive_is_said_in_a_sentence(self):
+        for code in (errno.ENOSPC, errno.EDQUOT):
+            with self.subTest(errno.errorcode[code]):
+                exc = self._download(OSError(code, os.strerror(code)))
+                self.assertEqual(
+                    str(exc), "Minecraft's downloader could not be saved: "
+                    f"the drive holding {self.dest.parent} is full. Free "
+                    "some space, then try again: the download goes on from "
+                    "where it stopped.")
+                # Still an OSError with its cause, for whoever sorts them.
+                self.assertIsInstance(exc, OSError)
+                self.assertEqual(exc.__cause__.errno, code)
+
+    def test_a_folder_it_may_not_write_in_is_said_in_a_sentence(self):
+        part = str(self.dest) + ".part"
+        exc = self._download(PermissionError(errno.EACCES, "denied", part))
+        self.assertIn(f"may not write in {part}", str(exc))
+        exc = self._download(OSError(errno.EROFS, "read-only"))
+        self.assertIn("is on a drive that is read-only", str(exc))
+        exc = self._download(PermissionError(errno.EACCES, "denied",
+                                             str(self.dest.parent)),
+                             at="mkdir")
+        self.assertIn(f"may not write in {self.dest.parent}", str(exc))
+
+    def test_the_downloader_says_it_as_it_is_not_as_the_networks(self):
+        full = util.DownloadNotSaved(
+            "Minecraft's downloader could not be saved: the drive holding "
+            "/x is full.")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "xodus"
+            with mock.patch.object(xodus, "XODUS_REV", "testrev"), \
+                    mock.patch.object(xodus, "XODUS_ARCHIVE_SHA256",
+                                      "ab" * 32), \
+                    mock.patch.object(xodus, "XODUS_DIR", target), \
+                    mock.patch.object(xodus, "XODUS_BIN",
+                                      target / "xodus-cli"), \
+                    mock.patch.object(xodus, "CACHE", base / "cache"), \
+                    mock.patch.object(xodus.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.object(xodus, "download", side_effect=full), \
+                    self.assertRaises(BolError) as raised:
+                os.environ.pop("APPIMAGE", None)
+                xodus.ensure_cli()
+        self.assertIs(raised.exception, full)
+        self.assertNotIn("internet connection", str(raised.exception))
 
 
 class StoreSignInBeforeItsWindowTests(unittest.TestCase):

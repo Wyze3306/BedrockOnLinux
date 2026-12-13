@@ -55,6 +55,7 @@ from .log import BolError, Cancelled, err, fixable, info, ok, warn
 from .util import (
     DOWNLOAD_CANCELLED_MESSAGE,
     AssetMissing,
+    DownloadNotSaved,
     _fetch_with_fallback,
     download,
     download_failure_reason,
@@ -551,6 +552,8 @@ def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
                 raise XodusError(
                     f"The Xodus downloader '{asset}' has not been published "
                     "yet.") from exc
+            except DownloadNotSaved:
+                raise
             except BolError as exc:
                 raise fixable(XodusError(_cli_download_failed(exc))) from exc
 

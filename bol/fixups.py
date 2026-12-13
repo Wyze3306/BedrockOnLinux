@@ -30,6 +30,7 @@ from .pe import apply_patch
 from .prefix import active_prefix
 from .util import (
     AssetMissing,
+    DownloadNotSaved,
     download,
     download_first,
     files_url,
@@ -526,6 +527,8 @@ def _ensure_openssl_xcurl_set(rev, pinned_sha256, direct_url, exact=False):
             except AssetMissing:
                 warn(f"OpenSSL XCurl set asset '{asset}' not published yet.")
                 return have
+            except DownloadNotSaved:
+                raise
             except BolError:
                 return have
 
