@@ -8655,6 +8655,15 @@ class MainWindow(QMainWindow):
         self.engine_find_btn = find
         row.addWidget(find)
         card.addLayout(row)
+        # What Find engines found, under the button that was clicked: the
+        # status line next to PLAY, where it went, is not on this page.
+        found = QLabel("")
+        found.setWordWrap(True)
+        found.setTextFormat(Qt.PlainText)
+        found.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        found.hide()
+        self.engine_find_note = found
+        card.addWidget(found)
         note = QLabel("")
         note.setWordWrap(True)
         note.setStyleSheet(f"color:{self.theme.gold}; font-size:11px;")
@@ -8723,16 +8732,29 @@ class MainWindow(QMainWindow):
             if chosen else "")
         note.setVisible(bool(chosen))
 
+    def _say_engines_found(self, text, color=None):
+        """Find engines' answer, in the card under its button."""
+        found = getattr(self, "engine_find_note", None)
+        if not _alive(found):
+            return
+        found.setText(text)
+        found.setStyleSheet(
+            f"font-size:11px; color:{color};" if color else "font-size:11px;")
+        found.setVisible(bool(text))
+
     def _find_engines(self):
         from .winegdk import published_engines
         find = self.engine_find_btn
         find.setEnabled(False)
         find.setText("Looking…")
+        self._say_engines_found("")
 
         def finish():
             if _alive(find):
                 find.setEnabled(True)
-                find.setText("Find engines")
+                # Its own label, in the player's language: it came back
+                # as "Find engines" after each search.
+                find.setText(tr("Find engines"))
 
         def done(engines):
             if not _alive(self) or not _alive(self.engine_rev_combo):
@@ -8740,7 +8762,7 @@ class MainWindow(QMainWindow):
             finish()
             self._fill_engine_choices(engines)
             others = sum(1 for item in engines if not item["pinned"])
-            self.set_status(
+            self._say_engines_found(
                 f"{others} other published game engine(s) found."
                 if others else "No other published game engine found.")
 
@@ -8748,8 +8770,9 @@ class MainWindow(QMainWindow):
             if not _alive(self):
                 return
             finish()
-            self.set_status(f"Could not list the game engines: {message}",
-                            self.theme.red)
+            self._say_engines_found(
+                f"Could not list the game engines: {message}",
+                self.theme.red)
 
         w = Worker(said_plainly(published_engines), ignore_cache=True)
         w.done.connect(done)

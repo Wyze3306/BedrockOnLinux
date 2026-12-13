@@ -73,7 +73,7 @@ class OfflineSentenceTests(unittest.TestCase):
             _ = window.settings_page    # the settings tabs build lazily
             window._find_engines()
             _settle(window, "engine-list")
-            said = window.status_label.text()
+            said = window.engine_find_note.text()
         self.assertIn("api.github.com could not be found, so this computer "
                       "looks offline.", said)
         self.assertNotIn("urlopen", said)
