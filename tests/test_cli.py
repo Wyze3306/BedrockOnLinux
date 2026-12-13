@@ -372,7 +372,7 @@ class OfflineCommandTests(unittest.TestCase):
         with mock.patch.object(cli, "list_editions", return_value=editions), \
                 mock.patch.object(cli, "list_versions", list_versions):
             code, said = self._run("versions")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)               # nothing could be listed
         self.assertIn("Minecraft: Bedrock Edition: the builds could not be "
                       "listed. raw.githubusercontent.com could not be found, "
                       "so this computer looks offline.", said)
@@ -381,6 +381,52 @@ class OfflineCommandTests(unittest.TestCase):
                       "section.", said)
         self.assertNotIn("urlopen", said)
         self.assertNotIn("listed (", said)      # no sentence in another
+
+    def _versions_offline(self, readable=()):
+        """'versions' with every source out of reach but ``readable``, and
+        a Store title, whose one entry needs nothing read."""
+        from bol.xodus import STORE_BUILD, XodusError  # noqa: PLC0415
+
+        def list_versions(edition_id, ignore_cache=False):
+            if edition_id == "dungeons":
+                return [{"version": STORE_BUILD, "urls": ["9N8NJ74FTV4W"],
+                         "installed": False}]
+            if edition_id in readable:
+                return [{"version": "1.26.52.3", "installed": False}]
+            try:
+                raise _offline("https://raw.githubusercontent.com/gdk.json")
+            except OSError as exc:
+                raise XodusError("Could not read the list of Minecraft "
+                                 f"builds ({exc}).") from exc
+
+        editions = [{"name": "Minecraft for Windows", "id": "release",
+                     "catalogue": "index"},
+                    {"name": "Minecraft Dungeons", "id": "dungeons",
+                     "catalogue": "store"},
+                    {"name": "Minecraft Education", "id": "education",
+                     "catalogue": "windows-update"}]
+        with mock.patch.object(cli, "list_editions", return_value=editions), \
+                mock.patch.object(cli, "list_versions", list_versions):
+            return self._run("versions")
+
+    def test_versions_fails_when_no_list_could_be_read(self):
+        """Offline, every list failed and it still exited 0: the Store
+        titles' "latest from the Microsoft Store" is printed with nothing
+        read, so a script could not tell that nothing was listed."""
+        code, said = self._versions_offline()
+        self.assertEqual(code, 1)
+        self.assertIn("latest from the Microsoft Store", said)
+        self.assertIn("Minecraft for Windows: the builds could not be "
+                      "listed.", said)
+        self.assertIn("Minecraft Education: the builds could not be "
+                      "listed.", said)
+
+    def test_versions_succeeds_when_one_list_was_read(self):
+        code, said = self._versions_offline(readable={"release"})
+        self.assertEqual(code, 0)
+        self.assertIn("1.26.52.3", said)
+        self.assertIn("Minecraft Education: the builds could not be "
+                      "listed.", said)
 
 
 class ChromeOsWindowTests(unittest.TestCase):

@@ -1074,6 +1074,11 @@ def main():
             elif a.installed:
                 _list_installed_builds()
             else:
+                # Whether any edition's list was read. A Store title's one
+                # entry, "latest from the Microsoft Store", is there with
+                # nothing read, offline too: it does not count, or a
+                # computer with no network would still exit 0.
+                read_any = False
                 for edition in list_editions(a.beta):
                     print(f"{edition['name']}  (--mc {edition['id']})")
                     # One source out of reach costs its own edition, not the
@@ -1091,6 +1096,8 @@ def main():
                         warn(f"{edition['name']}: the builds could not be "
                              f"listed. {why}")
                         continue
+                    if edition.get("catalogue") != "store":
+                        read_any = True
                     for build in builds:
                         notes = [_BUILD_SOURCES.get(build.get("source"))]
                         if build["installed"]:
@@ -1101,6 +1108,10 @@ def main():
                      "your account, which must own Minecraft. Minecraft "
                      "Education comes from Windows Update and asks for a "
                      "school or work account when it starts.")
+                if not read_any:
+                    # Each list's own line has said why; a script reading
+                    # the exit code learns that nothing was listed.
+                    sys.exit(1)
         elif a.cmd == "store-login":
             from . import xodus
             if xodus.signed_in():
