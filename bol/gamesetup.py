@@ -460,6 +460,25 @@ _DXVK_REFUSED = (r"Skipping:\s*Device does not support (?:Vulkan 1\.3|"
 _DXVK_NO_ADAPTER_CRASH = re.compile(
     r"\bin dxgi\.dll at \+0x1584c2\b.*\breading address 0x20\b", re.I)
 
+# A race in the engine's ntdll, Wine 11.1's wait-on-address code:
+# RtlWakeAddressSingle marks a waiter's queue entry removed before it
+# unlinks it, so a waiter whose wait times out in between returns, reuses
+# the stack the entry was on, and leaves the queue a stale pointer that the
+# next wake in that bucket reads through. In native32 that read is
+# ntdll.dll+0x3a2d5, and with the stack holding STATUS_TIMEOUT it reads
+# 0x112 (#483). Upstream Wine fixed it in 81e52628 (October 2026). ntdll
+# is the first DLL Wine places, so the Proton log's address is the same on
+# every computer.
+WAKE_ADDRESS_RACE = (
+    "Minecraft crashed inside the game engine, in Wine's wait-on-address "
+    "code (ntdll's RtlWakeAddressSingle): two of the game's threads met in "
+    "a race that takes hours of play to hit. Upstream Wine has fixed it "
+    "since this engine was built. Nothing on this computer causes it: start "
+    "the game again.")
+_WAKE_ADDRESS_RACE_CRASH = re.compile(r"\bin ntdll\.dll at \+0x3a2d5\b", re.I)
+_WAKE_ADDRESS_RACE_LOG = (r"wine: Unhandled page fault on \w+ access to "
+                          r"[0-9A-Fa-f]+ at address 00006FFFFFF6A2D5\b")
+
 _DIAG_RULES = [
     (r"d3d12_command_signature_init_state_template_dgc_(?:ext|nv):.*"
      r"Cannot implement command signature|"
@@ -494,6 +513,7 @@ _DIAG_RULES = [
     # debugger, so they are the game's own fatal fault rather than a first-
     # chance exception. Without this rule the launcher reported "No known
     # cause" for a reproducible crash (issues #115, #116, #129, #132).
+    (_WAKE_ADDRESS_RACE_LOG, WAKE_ADDRESS_RACE),
     (r"wine: Unhandled page fault on \w+ access to [0-9A-Fa-f]+ at address|"
      r"wine: Unhandled exception 0xc0000005",
      UNLOCATED_CRASH),
@@ -636,6 +656,9 @@ def diagnose(quiet=False):
                 pass
     text = "\n".join(blobs)
     hits = [msg for pat, msg in _DIAG_RULES if re.search(pat, text, re.I)]
+    if WAKE_ADDRESS_RACE in hits:
+        # Its address alone says which module failed.
+        hits = [h for h in hits if h != UNLOCATED_CRASH]
     # Where the game stopped, read from the dump its crash wrote: what the
     # module was, which no log line says.
     crash = crashdump.reading(LOGS)
@@ -643,6 +666,9 @@ def diagnose(quiet=False):
         hits = [crash] + [h for h in hits if h != UNLOCATED_CRASH]
         if _DXVK_NO_ADAPTER_CRASH.search(crash):
             hits.insert(1, DXVK_NO_ADAPTER)
+        if (_WAKE_ADDRESS_RACE_CRASH.search(crash)
+                and WAKE_ADDRESS_RACE not in hits):
+            hits.insert(1, WAKE_ADDRESS_RACE)
     # The game never ran: xodus-cli died fetching the licence, and its panic
     # names login.live.com right before "failed to lookup address", which
     # the in-game sign-in rule reads as a failed sign-in (#308).

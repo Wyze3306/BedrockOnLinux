@@ -127,6 +127,32 @@ class GameCrashDiagnosisTests(unittest.TestCase):
                                   crashdump.describe(crash))
             self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
 
+    # #483: a waiter's stale queue entry, read through by the next wake.
+    _WAKE_RACE = ("wine: Unhandled page fault on read access to "
+                  "0000000000000112 at address 00006FFFFFF6A2D5 (thread "
+                  "016c), starting debugger...\n")
+
+    def test_the_wait_on_address_race_is_explained(self):
+        crash = read_crash(address=NTDLL[1] + 0x3A2D5, parameters=(0, 0x112),
+                           modules=(EXE, NTDLL))
+        hits = self._diagnose(self._WAKE_RACE, crashdump.describe(crash))
+        self.assertIn("ntdll.dll at +0x3a2d5", hits[0])
+        self.assertEqual(hits[1], gamesetup.WAKE_ADDRESS_RACE)
+        self.assertEqual(hits.count(gamesetup.WAKE_ADDRESS_RACE), 1)
+
+    def test_the_race_is_named_from_the_proton_log_alone(self):
+        hits = self._diagnose(self._WAKE_RACE)
+        self.assertIn(gamesetup.WAKE_ADDRESS_RACE, hits)
+        self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_other_ntdll_crashes_are_not_taken_for_it(self):
+        crash = read_crash(address=NTDLL[1] + 0x3A2D9, parameters=(0, 0x112),
+                           modules=(EXE, NTDLL))
+        hits = self._diagnose(self._PAGE_FAULT, crashdump.describe(crash))
+        self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE, hits)
+        self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE,
+                         self._diagnose(self._PAGE_FAULT))
+
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which
         # nothing in the log showed.
