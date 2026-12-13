@@ -394,6 +394,46 @@ def test_an_unpacked_folder_is_imported(tmp_path):
     assert (world / "level.dat").is_file() and (pack / "manifest.json").is_file()
 
 
+def test_a_folder_with_no_pack_or_world_is_refused_before_it_is_copied(
+        tmp_path):
+    """A folder was copied whole before it was looked at: dropping the
+    Downloads folder copied all of it into the game's folder, only to say
+    it held no pack or world."""
+    prefix = tmp_path / "prefix"
+    downloads = tmp_path / "Downloads"
+    (downloads / "Photos").mkdir(parents=True)
+    (downloads / "Photos" / "beach.jpg").write_bytes(b"\xff\xd8" * 1000)
+    (downloads / "film.mkv").write_bytes(b"\x1a\x45" * 1000)
+    with zipfile.ZipFile(downloads / "invoices.zip", "w") as package:
+        package.writestr("2026/march.pdf", b"%PDF")
+
+    with mock.patch.object(content.shutil, "copytree") as copied, \
+            pytest.raises(BolError, match="holds no Minecraft pack or world"):
+        content.import_content(downloads, prefix=prefix)
+    copied.assert_not_called()
+
+    (downloads / "mods").mkdir()
+    (downloads / "mods" / "sodium.jar").write_bytes(b"PK")
+    with mock.patch.object(content.shutil, "copytree") as copied, \
+            pytest.raises(BolError, match="Java Edition mods"):
+        content.import_content(downloads, prefix=prefix)
+    copied.assert_not_called()
+
+
+def test_a_folder_holding_a_pack_archive_is_still_imported(tmp_path):
+    prefix = tmp_path / "prefix"
+    _signed_in(prefix)
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    (downloads / "notes.txt").write_text("hello")
+    with zipfile.ZipFile(downloads / "Cool Pack.mcpack", "w") as package:
+        package.writestr("manifest.json", json.dumps(
+            _pack_manifest("Cool Pack", "resources")))
+
+    assert content.import_content(downloads, prefix=prefix) == \
+        ["resource pack: Cool Pack"]
+
+
 def test_something_that_is_no_minecraft_content_says_where_to_look(tmp_path):
     prefix = tmp_path / "prefix"
     archive = tmp_path / "sodium.zip"
