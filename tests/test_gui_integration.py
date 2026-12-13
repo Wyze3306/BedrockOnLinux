@@ -740,6 +740,33 @@ class TestOtherTitlesInThePicker:
         assert title == "No Minecraft builds to install"
         assert "Remote end closed connection" in text
 
+    def test_play_says_how_to_read_the_list_again_in_the_players_words(
+            self, main_window):
+        """PLAY's box said to "open the version picker and click ↻", which
+        that picker does not have; clicking the version beside PLAY is what
+        reads the list again. In English and translated."""
+        from bol import gui, i18n
+        shown = {}
+        try:
+            for code in ("en", "fr"):
+                i18n.set_language(code)
+                with mock.patch.dict(gui._VERSION_LIST_ERRORS, {
+                        "release": "No connection to the internet."}), \
+                        mock.patch.object(main_window, "warn_box") as box, \
+                        mock.patch("bol.gui.LaunchWorker"):
+                    main_window.do_play()
+                shown[code] = box.call_args.args[:2]
+        finally:
+            i18n.set_language("en")
+        title, text = shown["en"]
+        assert "↻" not in text
+        assert "click the version beside PLAY" in text
+        assert "No connection to the internet." in text
+        title, text = shown["fr"]
+        assert title == "Aucune version de Minecraft à installer"
+        assert "cliquez sur la version à côté de JOUER" in text
+        assert "No connection to the internet." in text
+
     def test_ready_to_play_only_with_a_build_to_play(self, main_window):
         """Offline, a game whose list could not be read has no build beside
         PLAY, and the line under PLAY said "Ready to play." all the same."""

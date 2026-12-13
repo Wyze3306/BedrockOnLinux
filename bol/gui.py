@@ -7072,12 +7072,14 @@ class MainWindow(QMainWindow):
             why = _VERSION_LIST_ERRORS.get(edition_id)
             if why and not any(self._edition_matches(v, edition_id) for v in
                                self.ui_state.get("versions") or []):
+                # Clicking the version beside PLAY reads the list again; the
+                # picker it opens has no ↻ to click.
                 self.warn_box(
-                    "No Minecraft builds to install",
-                    "The list of builds could not be read, so there is "
-                    f"nothing to install yet:\n\n{why}\n\nCheck the "
-                    "internet connection, then open the version picker and "
-                    "click ↻ to read it again.")
+                    tr("No Minecraft builds to install"),
+                    tr("The list of builds could not be read, so there is "
+                       "nothing to install yet:\n\n{why}\n\nCheck the "
+                       "internet connection, then click the version beside "
+                       "PLAY to read the list again.", why=why))
                 return
             self.warn_box("No version selected", "Pick a Minecraft version first.")
             return
