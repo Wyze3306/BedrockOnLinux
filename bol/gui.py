@@ -1802,7 +1802,10 @@ class NetworkChoiceDialog(QDialog):
         _frame, _tb, outer = wrap_ore_dialog(
             self, f"{PRETTY}: updates", theme
         )
-        self.setStyleSheet(theme.qss() + f"""
+        # On the body, not the dialog: wrap_ore_dialog has given the dialog
+        # its sheet already, and Qt kept using that one for the widgets made
+        # after a second one, so the cards were never drawn nor lit.
+        outer.parentWidget().setStyleSheet(f"""
             QFrame#ChoiceCard {{
                 background: {theme.card};
                 border: 1px solid {theme.border};

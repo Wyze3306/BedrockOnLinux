@@ -4,6 +4,7 @@
 import unittest
 from unittest import mock
 
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from bol import gui, netpolicy
@@ -45,6 +46,26 @@ class FirstRunTests(_Base):
         self.assertEqual([t for t in _texts(bar, QPushButton) if t],
                          ["What is contacted…", "Continue"])
         self.assertEqual(list(bar.cards), ["auto", "ask", "off"])
+
+    def test_the_picked_card_is_drawn_lit(self):
+        """The dialog's own rules were set after wrap_ore_dialog's, and Qt
+        kept the first sheet: no card had a border, none was lit, and
+        picking one changed nothing on screen."""
+        window = self.window(network_updates=None)
+        notice = window._network_notice
+        theme = window.theme
+
+        def border(key):
+            image = notice.cards[key].grab().toImage()
+            return image.pixelColor(0, 0).name()
+
+        self.app.processEvents()
+        self.assertEqual(border("auto"), QColor(theme.accent).name())
+        self.assertEqual(border("off"), QColor(theme.border).name())
+        notice.cards["off"].picked.emit()
+        self.app.processEvents()
+        self.assertEqual(border("off"), QColor(theme.accent).name())
+        self.assertEqual(border("auto"), QColor(theme.border).name())
 
     def test_the_notice_is_a_dialog_over_the_window(self):
         window = self.window(network_updates=None)
