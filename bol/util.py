@@ -1,7 +1,9 @@
 """bol.util — small shared helpers: run, settings, HTTP, downloads, GitHub, screen/proc."""
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import copy
+import errno
 import fcntl
 import hashlib
 import http.client
@@ -15,6 +17,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -35,7 +38,7 @@ from .config import (
     UMU_DIR,
     WINEGDK_PREBUILT_REPO,
 )
-from .log import IS_TTY, BolError, die, warn
+from .log import IS_TTY, BolError, Cancelled, die, warn
 
 _XDG_MIGRATION_CHECKED = False
 
@@ -397,6 +400,123 @@ _RETRYABLE = (urllib.error.URLError, TimeoutError, socket.timeout,
               http.client.HTTPException, ssl.SSLError)
 
 
+DOWNLOAD_CANCELLED_MESSAGE = "The download was stopped."
+
+# What the downloads made on one thread report to, set by download_hooks().
+_HOOKS = threading.local()
+
+
+@contextlib.contextmanager
+def download_hooks(*, cancelled=None, on_progress=None, on_retry=None):
+    """What every download made on this thread inside the block reports to.
+
+    The downloads ahead of the Microsoft sign-in window are several calls
+    down -- xodus-cli fetched for the sign-in, the WebKitGTK runtime for the
+    environment it runs in -- and none had a progress or a stop of its own
+    to be handed. So the sign-in showed one unchanging line for as long as
+    they took, minutes on a slow or blocked network, and could not be
+    stopped (#481). Here, ``cancelled()`` answering True stops the download
+    with Cancelled, keeping what it has for the next one to resume;
+    ``on_progress(got, total)`` hears the bytes of a download that has no
+    progress of its own, and ``on_retry(host, attempt, attempts)`` each
+    retry. A block inside another replaces it until it ends.
+    """
+    saved = getattr(_HOOKS, "current", None)
+    _HOOKS.current = (cancelled, on_progress, on_retry)
+    try:
+        yield
+    finally:
+        _HOOKS.current = saved
+
+
+def _download_hooks():
+    return getattr(_HOOKS, "current", None) or (None, None, None)
+
+
+def stop_if_cancelled():
+    """Raise Cancelled when this thread's download hooks ask to stop."""
+    cancelled = _download_hooks()[0]
+    if cancelled is not None and cancelled():
+        raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+
+
+def _pause(seconds):
+    """Wait between two attempts, or less when the download is stopped."""
+    if _download_hooks()[0] is None:
+        time.sleep(seconds)
+        return
+    for _ in range(max(1, int(seconds / 0.25))):
+        stop_if_cancelled()
+        time.sleep(0.25)
+    stop_if_cancelled()
+
+
+def run_until_cancelled(fn):
+    """Call ``fn()``, but give up on it once this thread's download hooks
+    ask to stop.
+
+    A download blocked on a network that answers nothing -- a DNS server or
+    a proxy that never replies -- hears a stop only when its connection
+    times out, up to a minute later, and a sign-in cancelled before its
+    window opened went on starting for that long (#481). ``fn`` runs on a
+    thread of its own, under the same hooks, and is left to end by itself:
+    its download stops at its next step and keeps what it has.
+    """
+    hooks = _download_hooks()
+    cancelled = hooks[0]
+    if cancelled is None:
+        return fn()
+    outcome = {}
+
+    def run():
+        with download_hooks(cancelled=hooks[0], on_progress=hooks[1],
+                            on_retry=hooks[2]):
+            try:
+                outcome["value"] = fn()
+            except BaseException as exc:  # noqa: BLE001 - handed back
+                outcome["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True,
+                              name="bol-before-sign-in")
+    worker.start()
+    while worker.is_alive():
+        worker.join(0.1)
+        if worker.is_alive() and cancelled():
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
+@contextlib.contextmanager
+def install_lock(path):
+    """Download and unpack one shared file at a time.
+
+    Held across threads and processes alike: a sign-in and a PLAY that both
+    fetched xodus-cli wrote into the same .part file, and PLAY failed on a
+    file the other had already renamed (#481). The second one waits here,
+    then finds the file installed. A stop asked for through the download
+    hooks is heard while waiting; a filesystem without locks is used
+    without one.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
+                    break
+            stop_if_cancelled()
+            time.sleep(0.2)
+        yield
+    finally:
+        os.close(fd)
+
+
 class AssetMissing(BolError):
     """The server has no file at this address (HTTP 404)."""
 
@@ -439,13 +559,17 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     """Download `url` to `dest`, resuming and retrying a dropped connection.
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
-    quietly, for the caller to try another address (download_first).
+    quietly, for the caller to try another address (download_first). The
+    caller's download_hooks() are heard throughout: a stop before each
+    attempt, after each chunk and through the wait between two attempts.
     """
     label = label or dest.name
+    _cancelled, on_progress, on_retry = _download_hooks()
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_err = None
     for attempt in range(1, attempts + 1):
+        stop_if_cancelled()
         have = tmp.stat().st_size if tmp.exists() else 0
         headers = {"User-Agent": APP}
         if have:
@@ -469,8 +593,13 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                             break
                         f.write(chunk)
                         got += len(chunk)
+                        # Before the progress: a download already stopped
+                        # says nothing more to whoever shows it.
+                        stop_if_cancelled()
                         if progress and total:
                             progress(got, total)
+                        elif on_progress and not progress:
+                            on_progress(got, total)
                         if IS_TTY and total and got - last > (1 << 21):
                             last = got
                             print(f"\r:: {label}: {got*100//total:3d}% "
@@ -493,11 +622,15 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                 last_err = e
         except _RETRYABLE as e:
             last_err = e
+        stop_if_cancelled()
         if attempt < attempts:
             wait = min(2 ** attempt, 15)
             warn(f"{label}: connection dropped ({last_err}); resuming in "
                  f"{wait}s [{attempt}/{attempts - 1}] …")
-            time.sleep(wait)
+            if on_retry:
+                on_retry(urllib.parse.urlsplit(url).hostname or url, attempt,
+                         attempts - 1)
+            _pause(wait)
     die(f"Download failed after {attempts} attempts: {url}\n{last_err}")
 
 
