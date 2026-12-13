@@ -327,10 +327,12 @@ def find(reference, root=None) -> Instance:
     exact = [item for item in running if item.id == wanted]
     if exact:
         return exact[0]
+    from .profiles import name_key  # noqa: PLC0415 - light, rarely needed
     lowered = wanted.lower()
+    key = name_key(wanted)
     matches = [item for item in running
                if item.id.startswith(lowered)
-               or item.profile.lower() == lowered
+               or name_key(item.profile) == key
                or item.slug == lowered]
     if not matches:
         raise BolError(f"No running instance matches '{wanted}'.")

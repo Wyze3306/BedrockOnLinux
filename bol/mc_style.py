@@ -3737,9 +3737,13 @@ class OreInputDialog(QDialog):
     """Unified, 0px Ore-UI input/picker dialog replacing Qt's QInputDialog."""
 
     def __init__(self, parent, title: str, label: str, *, text: str = "",
-                 items=None, current: int = 0, editable: bool = False):
+                 items=None, current: int = 0, editable: bool = False,
+                 validate=None):
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
         self._theme = _resolve_theme(parent)
+        # validate(text) -> why it is refused, or None: a refused text is
+        # said under the field and the dialog stays open with it.
+        self._validate = validate
         self.setModal(True)
         self.setWindowTitle(title)
         self.setMinimumWidth(420)
@@ -3773,6 +3777,7 @@ class OreInputDialog(QDialog):
 
         self._combo: Optional[QComboBox] = None
         self._edit: Optional[QLineEdit] = None
+        self._error_lbl: Optional[QLabel] = None
         if items is not None:
             self._combo = QComboBox()
             self._combo.setEditable(editable)
@@ -3785,8 +3790,15 @@ class OreInputDialog(QDialog):
         else:
             self._edit = QLineEdit(text)
             self._edit.setFixedHeight(36)
-            self._edit.returnPressed.connect(self.accept)
+            self._edit.returnPressed.connect(self._try_accept)
             body.addWidget(self._edit)
+            self._error_lbl = QLabel("")
+            self._error_lbl.setWordWrap(True)
+            self._error_lbl.setTextFormat(Qt.PlainText)
+            self._error_lbl.setStyleSheet(
+                f"color: {getattr(self._theme, 'red', '#c2352b')};")
+            self._error_lbl.hide()
+            body.addWidget(self._error_lbl)
 
         fl = QHBoxLayout()
         fl.setContentsMargins(0, 6, 0, 0)
@@ -3805,10 +3817,21 @@ class OreInputDialog(QDialog):
         ok_b.setFixedSize(88, 32)
         ok_b.setStyleSheet("padding: 0px 14px;")
         ok_b.setDefault(True)
-        ok_b.clicked.connect(self.accept)
+        ok_b.clicked.connect(self._try_accept)
         fl.addWidget(ok_b)
         body.addLayout(fl)
         shell.addLayout(body)
+
+    def _try_accept(self):
+        if self._validate is not None and self._edit is not None:
+            problem = self._validate(self._edit.text())
+            if problem:
+                self._error_lbl.setText(str(problem))
+                self._error_lbl.show()
+                _fit_dialog_size(self)
+                self._edit.setFocus()
+                return
+        self.accept()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -3820,8 +3843,9 @@ class OreInputDialog(QDialog):
             self._combo.setFocus()
 
     @classmethod
-    def getText(cls, parent, title: str, label: str, text: str = "") -> tuple[str, bool]:
-        dlg = cls(parent, title, label, text=text)
+    def getText(cls, parent, title: str, label: str, text: str = "",
+                validate=None) -> tuple[str, bool]:
+        dlg = cls(parent, title, label, text=text, validate=validate)
         ok = dlg.exec() == QDialog.Accepted
         return (dlg._edit.text() if dlg._edit is not None else "", ok)
 

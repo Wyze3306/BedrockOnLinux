@@ -186,6 +186,7 @@ from .navigation import ControllerNav
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
 from .profiles import (
+    check_profile_name,
     create_profile,
     current_profile_info,
     current_profile_name,
@@ -6002,7 +6003,8 @@ class MainWindow(QMainWindow):
                 "creating a profile.")
             return
         name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):")
+            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+            validate=self._profile_name_refusal)
         if not ok or not name.strip():
             return
         name = name.strip()
@@ -6023,6 +6025,20 @@ class MainWindow(QMainWindow):
                 self._switch_profile_target(profile_dir)
         except Exception as exc:
             self.error_box("Account profile", str(exc))
+
+    @staticmethod
+    def _profile_name_refusal(text, renaming=None):
+        """Why a profile cannot take the name typed, said under it in the
+        dialog, which stays open; None for a name it takes. A refusal used
+        to close the dialog behind its error box, and the name had to be
+        typed again. An empty name closes it, as Cancel does."""
+        if not text.strip():
+            return None
+        try:
+            check_profile_name(text, renaming=renaming)
+        except BolError as exc:
+            return str(exc)
+        return None
 
     def _prompt_create_profile_and_refresh(self):
         self._prompt_create_profile()
@@ -9343,7 +9359,8 @@ class MainWindow(QMainWindow):
 
     def _do_create_profile_shortcut(self):
         name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):")
+            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+            validate=self._profile_name_refusal)
         if not ok or not name:
             return
         try:
@@ -9484,7 +9501,10 @@ class MainWindow(QMainWindow):
                 "Cannot rename the active profile while Minecraft or a task "
                 "is running in this window.")
             return
-        new_name, ok = OreInputDialog.getText(self, "Rename Profile", f"New name for '{name}':")
+        new_name, ok = OreInputDialog.getText(
+            self, "Rename Profile", f"New name for '{name}':",
+            validate=lambda text: self._profile_name_refusal(
+                text, renaming=name))
         if not ok or not new_name.strip() or new_name.strip() == name:
             return
         try:

@@ -608,3 +608,118 @@ def test_an_unknown_profile_is_refused_before_anything_starts(tmp_path, capsys):
                   tmp_path)
     assert stopped.value.code == 2
     assert "no profile called 'Nobody'" in capsys.readouterr().err
+
+
+# Names in any language (the rule said "letters" and meant ASCII ones:
+# "Élodie 1", "Игрок" and "テスト" were refused). Folders stay ASCII.
+
+@pytest.mark.parametrize("name, folder", [
+    ("Élodie 1", "elodie-1"),
+    ("Zoë_2", "zoe-2"),
+    ("Straße", "strasse"),
+    ("Kid One", "kid-one"),         # an ASCII name keeps its folder
+    ("Foo.Bar-1", "foo-bar-1"),
+])
+def test_a_latin_name_with_accents_makes_its_folder_without_them(
+        tmp_path, name, folder):
+    made = create_profile(name, tmp_path)
+    assert made.name == folder
+    assert json.loads((made / "profile.json").read_text())["name"] == name
+    assert [item["name"] for item in list_profiles(tmp_path)] == [name]
+
+
+@pytest.mark.parametrize("name", ["Игрок", "テスト", "हिन्दी", "玩家 2"])
+def test_a_name_with_no_latin_spelling_gets_a_folder_of_its_own(tmp_path,
+                                                               name):
+    import re
+    from bol.profiles import find_profile
+    made = create_profile(name, tmp_path)
+    assert re.fullmatch(r"([a-z0-9]+-)*[0-9a-f]{8}", made.name), made.name
+    assert json.loads((made / "profile.json").read_text())["name"] == name
+    assert find_profile(name, tmp_path) == made
+    assert profile_slug(name) == made.name
+
+
+def test_names_with_no_latin_spelling_never_share_a_folder(tmp_path):
+    folders = {create_profile(name, tmp_path).name
+               for name in ("Игрок", "Враг", "テスト", "Игрок 2", "Враг 2")}
+    assert len(folders) == 5
+    # Case aside it is the same name, as "bob" is "Bob"'s.
+    with pytest.raises(BolError, match="already used by 'Игрок'"):
+        create_profile("игрок", tmp_path)
+
+
+def test_a_name_is_found_whatever_its_case_or_unicode_form(tmp_path):
+    from bol.profiles import find_profile
+    elodie = create_profile("Élodie 1", tmp_path)
+    player = create_profile("Игрок", tmp_path)
+    assert find_profile("élodie 1", tmp_path) == elodie
+    assert find_profile("Élodie 1", tmp_path) == elodie   # decomposed
+    assert find_profile("elodie-1", tmp_path) == elodie
+    assert find_profile("ИГРОК", tmp_path) == player
+    calls = _relaunch(["bedrock-on-linux", "--profile", "игрок", "play"],
+                      tmp_path)
+    assert calls and calls[0][2]["BOL_HOME"] == str(player)
+
+
+def test_a_decomposed_name_is_kept_composed(tmp_path):
+    made = create_profile("Élodie", tmp_path)
+    assert json.loads((made / "profile.json").read_text())["name"] == \
+        "Élodie"
+    assert made.name == "elodie"
+
+
+def test_profiles_in_any_language_are_renamed_and_deleted(tmp_path):
+    from bol.profiles import find_profile
+    apps = tmp_path / "apps"
+    create_profile("Игрок", tmp_path)
+    moved = rename_profile("Игрок", "テスト", tmp_path, applications_dir=apps)
+    assert find_profile("テスト", tmp_path) == moved
+    assert not (tmp_path / "profiles" / profile_slug("Игрок")).exists()
+    assert delete_profile("テスト", tmp_path, applications_dir=apps)
+    assert list_profiles(tmp_path) == []
+
+
+def test_a_shortcut_names_the_profile_but_runs_its_ascii_folder(tmp_path):
+    apps = tmp_path / "apps"
+    folder = create_profile("Игрок", tmp_path)
+    entry = write_profile_shortcut("Игрок", profile_dir=folder,
+                                   applications_dir=apps,
+                                   executable="/usr/bin/bedrock-on-linux")
+    assert entry.name.isascii()
+    text = entry.read_text(encoding="utf-8")
+    from bol.config import PRETTY
+    assert f"Name={PRETTY} — Игрок\n" in text
+    exec_line = next(line for line in text.splitlines()
+                     if line.startswith("Exec="))
+    assert str(folder) in exec_line and "Игрок" not in exec_line
+    play = write_play_shortcut(profile_name="Игрок", profile_dir=folder,
+                               applications_dir=apps,
+                               executable="/usr/bin/bedrock-on-linux")
+    assert play.name.isascii() and folder.name in play.name
+
+
+@pytest.mark.parametrize("name", [
+    "a..b", "-dash", "_under", "😀 smile", "tab\tname", 'quote"name',
+    "$HOME", "100%", "semi;colon", "new\nline", "é" * 41,
+])
+def test_what_is_not_a_letter_digit_or_the_four_marks_is_refused(name):
+    with pytest.raises(BolError):
+        profile_slug(name)
+
+
+def test_the_dialog_check_refuses_what_create_and_rename_refuse(tmp_path):
+    from bol.profiles import check_profile_name
+    create_profile("Élodie", tmp_path)
+    create_profile("Bob", tmp_path)
+    with pytest.raises(BolError, match="letters"):
+        check_profile_name("bad/name", tmp_path)
+    with pytest.raises(BolError, match="reserved"):
+        check_profile_name("default", tmp_path)
+    with pytest.raises(BolError, match="already used by 'Élodie'"):
+        check_profile_name("Elodie", tmp_path)
+    assert check_profile_name("Élodie", tmp_path) == "elodie"   # repairs
+    assert check_profile_name("Игрок", tmp_path)
+    with pytest.raises(BolError, match="already exists"):
+        check_profile_name("bob", tmp_path, renaming="Élodie")
+    assert check_profile_name("ÉLODIE", tmp_path, renaming="Élodie")

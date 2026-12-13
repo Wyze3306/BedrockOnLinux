@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -10,12 +11,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from .config import APP, DATA, FLATPAK_APP_ID, PRETTY, XDG_DATA_HOME
 from .log import BolError
 
-_PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
+_NAME_PUNCTUATION = " ._-"
+_NAME_LENGTH = 40
+_RESERVED_NAME = ("The name 'Default' is reserved for the main installation "
+                  "root.")
 # Big, account-independent payloads: the game builds, the engine, the runtimes
 # and the downloader binary. Deliberately not here: "xodus-home", which holds
 # the Microsoft Store session. A keyring can hold one user, so sharing it would
@@ -29,16 +34,89 @@ _SHARED_DIRS = ("games", "proton", "umu", "cache", "xodus", "xodus-xcurl",
                 "xodus-webview", "wine-uwp")
 
 
+def _display_name(name):
+    """A profile name as it is kept: trimmed, its accents composed."""
+    return unicodedata.normalize("NFC", str(name).strip())
+
+
+def name_key(name):
+    """A profile name as it is compared: case and Unicode form aside, so
+    "élodie" typed in a terminal finds "Élodie" whichever way either was
+    composed."""
+    folded = unicodedata.normalize("NFKC", str(name).strip()).casefold()
+    return unicodedata.normalize("NFKC", folded)
+
+
+def _valid_name(display):
+    """Letters and digits of any language, then spaces, '.', '_' and '-'.
+
+    The marks some scripts write letters with (Devanagari's vowel signs,
+    say) count with their letter. Nothing a path, a shell or a desktop
+    entry gives a meaning to gets in.
+    """
+    if not 1 <= len(display) <= _NAME_LENGTH or ".." in display:
+        return False
+    if not display[0].isalnum():
+        return False
+    return all(ch.isalnum() or ch in _NAME_PUNCTUATION
+               or unicodedata.category(ch).startswith("M")
+               for ch in display)
+
+
 def profile_slug(name):
-    display = str(name).strip()
-    if not _PROFILE_NAME.fullmatch(display) or ".." in display:
+    """The folder name of the profile called ``name``: ASCII, whatever the
+    name is written in.
+
+    Accented Latin letters lose their accents ("Élodie 1" is elodie-1),
+    and ASCII names keep the folder they always had. Letters with no Latin
+    spelling (Cyrillic, CJK...) add a short digest of the name, so that
+    two such profiles never share a folder: "Игрок" is profile-<digest>.
+    """
+    display = _display_name(name)
+    if not _valid_name(display):
         raise BolError(
             "Profile names must be 1–40 characters and use only letters, "
             "numbers, spaces, '.', '_' or '-'."
         )
-    slug = re.sub(r"[^a-z0-9]+", "-", display.lower()).strip("-")
+    decomposed = unicodedata.normalize("NFKD", display.casefold())
+    kept = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    slug = re.sub(r"[^a-z0-9]+", "-",
+                  kept.encode("ascii", "ignore").decode("ascii")).strip("-")
+    if any(ch.isalnum() and not ch.isascii() for ch in kept):
+        digest = hashlib.sha256(
+            name_key(display).encode("utf-8")).hexdigest()[:8]
+        slug = f"{slug}-{digest}" if slug else f"profile-{digest}"
     if not slug:
         raise BolError("The profile name does not contain a usable identifier.")
+    return slug
+
+
+def check_profile_name(name, base_data=None, renaming=None):
+    """Refuse a name create_profile, or rename_profile for the profile
+    called ``renaming``, would refuse, with the message it would give.
+
+    Asked by the dialog that takes the name, which stays open on a refusal
+    rather than losing what was typed. Returns the folder name.
+    """
+    display = _display_name(name)
+    slug = profile_slug(display)
+    if slug == "default":
+        raise BolError(_RESERVED_NAME)
+    folder = profiles_root(base_data) / slug
+    if renaming is not None:
+        if slug != profile_slug(renaming) and folder.exists():
+            raise BolError(f"A profile named '{display}' already exists.")
+        return slug
+    try:
+        existing = json.loads(
+            _metadata_path(folder).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return slug     # free, or a folder create_profile completes
+    if isinstance(existing, dict) and existing.get("name") != display:
+        raise BolError(
+            f"Profile identifier '{slug}' is already used by "
+            f"'{existing.get('name', 'another profile')}'."
+        )
     return slug
 
 
@@ -147,10 +225,10 @@ def require_profile_idle(profile_dir, action="modify profile"):
 
 def create_profile(name, base_data=None):
     """Create an account/prefix-isolated profile while sharing large assets."""
-    display = str(name).strip()
+    display = _display_name(name)
     slug = profile_slug(display)
     if slug == "default":
-        raise BolError("The name 'Default' is reserved for the main installation root.")
+        raise BolError(_RESERVED_NAME)
     base = _profile_base(base_data)
     root = profiles_root(base)
     profile_dir = root / slug
@@ -234,12 +312,12 @@ def find_profile(name, base_data=None):
     name: what a Steam launch option names is typed by hand (#397).
     """
     display = str(name).strip()
-    if display.casefold() in ("", "default"):
+    wanted = name_key(display)
+    if wanted in ("", "default"):
         return None
     profiles = list_profiles(base_data)
     for item in profiles:
-        if display.casefold() in (str(item.get("name")).casefold(),
-                                  str(item.get("slug")).casefold()):
+        if wanted in (name_key(item.get("name")), name_key(item.get("slug"))):
             return Path(item["path"])
     names = ", ".join(["Default"] + [str(item["name"]) for item in profiles])
     raise BolError(f"There is no profile called '{display}'. The profiles "
@@ -248,7 +326,7 @@ def find_profile(name, base_data=None):
 
 def delete_profile(name, base_data=None, applications_dir=None):
     """Delete an isolated profile directory and its shortcuts."""
-    display = str(name).strip()
+    display = _display_name(name)
     slug = profile_slug(display)
     if slug == "default":
         raise BolError("The main 'Default' profile cannot be deleted.")
@@ -283,15 +361,15 @@ def delete_profile(name, base_data=None, applications_dir=None):
 
 def rename_profile(old_name, new_name, base_data=None, applications_dir=None):
     """Rename the display name and directory of an existing profile."""
-    old_display = str(old_name).strip()
+    old_display = _display_name(old_name)
     old_slug = profile_slug(old_display)
     if old_slug == "default":
         raise BolError("The main 'Default' profile cannot be renamed.")
 
-    new_display = str(new_name).strip()
+    new_display = _display_name(new_name)
     new_slug = profile_slug(new_display)
     if new_slug == "default":
-        raise BolError("The name 'Default' is reserved for the main installation root.")
+        raise BolError(_RESERVED_NAME)
 
     base = _profile_base(base_data)
     root = profiles_root(base)
@@ -502,7 +580,7 @@ def write_profile_shortcut(
     # Host desktop and Steam cannot see Flatpak's private applications path.
     if applications_dir is None:
         require_profile_shortcuts_supported()
-    display = str(name).strip()
+    display = _display_name(name)
     slug = profile_slug(display)
     directory = Path(profile_dir or create_profile(display, base_data))
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
@@ -531,7 +609,7 @@ def write_play_shortcut(
     name = "Minecraft Bedrock"
     comment = f"Start Minecraft directly, without the {PRETTY} window"
     if profile_name is not None:
-        display = str(profile_name).strip()
+        display = _display_name(profile_name)
         suffix = "-" + profile_slug(display)
         if directory is None:
             directory = Path(create_profile(display, base_data))
