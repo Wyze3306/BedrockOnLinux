@@ -391,8 +391,7 @@ class ProfilesPageTests(unittest.TestCase):
             self.assertIn("Close this profile's game", busy["Delete…"][3])
             with mock.patch.object(window, "_rename_profile_row") as rename, \
                     mock.patch.object(window, "_delete_profile_row") as delete, \
-                    mock.patch.object(gui_profiles.subprocess,
-                                      "Popen") as popen:
+                    mock.patch.object(window, "open_target") as opened:
                 entries = {entry[0]: entry[1]
                            for entry in idle.menu_actions()}
                 entries["Rename…"]()
@@ -402,7 +401,8 @@ class ProfilesPageTests(unittest.TestCase):
                 "A second account with a very long name", False)
             delete.assert_called_once_with(
                 "A second account with a very long name", False)
-            self.assertEqual(popen.call_args.args[0], ["xdg-open", LONG])
+            # bol.opener: says so on the window when nothing can open it.
+            opened.assert_called_once_with(LONG)
 
     def test_switch_and_new_profile_keep_their_handlers(self):
         with headless_window() as window:

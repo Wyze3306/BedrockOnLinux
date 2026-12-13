@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Přihlášení k Microsoftu bylo zrušeno.",
   "Connecting to {host}…": "Připojování k {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Stahování pomocníka pro přihlášení (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Stahování…  {pct}%"
+  "Downloading…  {pct}%": "Stahování…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Na tomto počítači nic neotevírá odkazy. Nainstalujte xdg-utils, nebo tento odkaz zkopírujte do prohlížeče: {link}",
+  "This folder does not exist: {path}": "Tato složka neexistuje: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Na tomto počítači nic neotevírá složky. Nainstalujte xdg-utils, nebo tuto složku otevřete sami: {path}"
 }

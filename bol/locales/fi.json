@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Microsoft-kirjautuminen peruutettu.",
   "Connecting to {host}…": "Yhdistetään palvelimeen {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Ladataan kirjautumisen apuohjelmaa (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Ladataan…  {pct}%"
+  "Downloading…  {pct}%": "Ladataan…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Mikään tällä tietokoneella ei avaa linkkejä. Asenna xdg-utils tai kopioi tämä linkki selaimeen: {link}",
+  "This folder does not exist: {path}": "Tätä kansiota ei ole olemassa: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Mikään tällä tietokoneella ei avaa kansioita. Asenna xdg-utils tai avaa tämä kansio itse: {path}"
 }

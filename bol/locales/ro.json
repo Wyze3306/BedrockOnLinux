@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Conectarea Microsoft a fost anulată.",
   "Connecting to {host}…": "Se conectează la {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Se descarcă asistentul de conectare (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Se descarcă…  {pct}%"
+  "Downloading…  {pct}%": "Se descarcă…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Nimic de pe acest computer nu deschide linkurile. Instalează xdg-utils sau copiază acest link într-un browser: {link}",
+  "This folder does not exist: {path}": "Acest dosar nu există: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nimic de pe acest computer nu deschide dosarele. Instalează xdg-utils sau deschide manual acest dosar: {path}"
 }

@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Η σύνδεση Microsoft ακυρώθηκε.",
   "Connecting to {host}…": "Σύνδεση με {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Λήψη του βοηθού σύνδεσης (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Λήψη…  {pct}%"
+  "Downloading…  {pct}%": "Λήψη…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Τίποτα σε αυτόν τον υπολογιστή δεν ανοίγει συνδέσμους. Εγκαταστήστε το xdg-utils ή αντιγράψτε αυτόν τον σύνδεσμο σε ένα πρόγραμμα περιήγησης: {link}",
+  "This folder does not exist: {path}": "Αυτός ο φάκελος δεν υπάρχει: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Τίποτα σε αυτόν τον υπολογιστή δεν ανοίγει φακέλους. Εγκαταστήστε το xdg-utils ή ανοίξτε αυτόν τον φάκελο μόνοι σας: {path}"
 }
