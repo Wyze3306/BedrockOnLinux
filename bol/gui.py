@@ -9343,6 +9343,7 @@ class MainWindow(QMainWindow):
                        self._do_import)
             return
         self.tools_status_label.setText("Importing…")
+        from .gui_content import import_problem, import_summary  # noqa: PLC0415
 
         def work():
             done, errs = [], []
@@ -9350,11 +9351,10 @@ class MainWindow(QMainWindow):
                 try:
                     done.extend(import_content(f))
                 except Exception as e:
-                    errs.append(f"{Path(f).name}: {e}")
+                    errs.append(import_problem(f, e))
             return done, errs, bool(done) and _mc_running()
 
         def finished(result):
-            from .gui_content import import_summary  # noqa: PLC0415
             done, errs, running = result
             self.tools_status_label.setText("")
             if any(item.startswith("Minecraft build:") for item in done):

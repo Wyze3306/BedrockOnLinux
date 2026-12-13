@@ -719,6 +719,20 @@ def dropped_paths(mime):
             if url.isLocalFile() and url.toLocalFile()]
 
 
+def import_problem(path, exc):
+    """The summary's line for a file that was not imported, naming it once.
+
+    Most reasons start with the file's name already ("Notes.mcpack holds no
+    Minecraft pack or world…"), and the name put in front of each said it
+    twice: "Notes.mcpack: Notes.mcpack holds no…".
+    """
+    name = Path(path).name
+    reason = str(exc) or type(exc).__name__
+    if name.lower() in reason.lower():
+        return reason
+    return f"{name}: {reason}"
+
+
 def import_summary(done, errors, running=False):
     """What an import did, and where the player finds each kind in game."""
     if done:
@@ -1375,7 +1389,7 @@ class ContentPage(QFrame):
                 try:
                     done.extend(import_content(f))
                 except Exception as exc:  # noqa: BLE001 - listed to the user
-                    errors.append(f"{Path(f).name}: {exc}")
+                    errors.append(import_problem(f, exc))
             return done, errors, bool(done) and _mc_running()
 
         def finished(result):
