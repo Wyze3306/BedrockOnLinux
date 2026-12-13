@@ -580,6 +580,20 @@ def _cmd_engine(a):
         rev = engine_arch.valid_rev(a.rev)
         if not rev:
             die(f"Not an engine revision: {a.rev!r}.")
+        # A name typed by hand: one that was never published was saved all
+        # the same, and the next PLAY failed to download it, saying to check
+        # the network.
+        from .winegdk import published_engines
+        try:
+            published = {item["rev"] for item in published_engines()}
+        except (OSError, ValueError) as exc:   # offline, or GitHub down
+            why = unreachable(exc) or str(exc) or type(exc).__name__
+            warn(f"Could not check that {rev} is a published game engine. "
+                 f"{why} If it is not, the next PLAY cannot download it.")
+        else:
+            if rev not in published:
+                die(f"No published game engine is called {rev}, so nothing "
+                    f"was changed. {APP} engine list shows them.")
         s[engine_arch.REV_SETTING] = rev
         save_settings(s)
         ok(f"Game engine: {rev}, at the next PLAY instead of "
