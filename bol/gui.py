@@ -702,6 +702,22 @@ class _PagedChangelogController:
 _HOME_FEATURED_DEFAULT = False
 _HERO_HEIGHT = 352
 _QWIDGETSIZE_MAX = (1 << 24) - 1
+# The Play bar's two wings, the version on the left and the profile and logs
+# on the right: 258px wide when the bar has room, and both alike down to
+# 208px, so that PLAY stays in the middle of a window 960px wide.
+_DOCK_WING = 258
+_DOCK_WING_MIN = 208
+
+
+class _DockWing(QWidget):
+    """One wing of the Play bar: as wide as it may be, narrower only when
+    the bar is short of room, then exactly as much as the other wing."""
+
+    def sizeHint(self):
+        return QSize(_DOCK_WING, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(_DOCK_WING_MIN, super().minimumSizeHint().height())
 
 
 def _alive(widget) -> bool:
@@ -5111,10 +5127,12 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(24, 5, 24, 5)
         h.setSpacing(12)
 
-        # Left wing (fixed symmetric 258px to match right wing so center_holder
-        # stays dead-center under PLAY while expanding across the full middle span)
-        left_wing = QWidget()
-        left_wing.setFixedWidth(258)
+        # Left wing (symmetric with the right wing so center_holder stays
+        # dead-center under PLAY while expanding across the full middle span).
+        # The layout takes the room it is short of from both wings alike: the
+        # centre's stretch keeps it at its minimum while they shrink.
+        left_wing = _DockWing()
+        left_wing.setMaximumWidth(_DOCK_WING)
         lw = QHBoxLayout(left_wing)
         lw.setContentsMargins(0, 0, 0, 0)
         lw.setSpacing(0)
@@ -5122,7 +5140,7 @@ class MainWindow(QMainWindow):
 
         self.ver_field = McClickableBox(self.theme, flat=True, accent_bar=True)
         self.ver_field.setFixedHeight(46)
-        self.ver_field.setMinimumWidth(210)
+        self.ver_field.setMinimumWidth(_DOCK_WING_MIN - 28)
         self.ver_field.setMaximumWidth(232)
         self.ver_field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         vfl = QHBoxLayout(self.ver_field)
@@ -5160,16 +5178,19 @@ class MainWindow(QMainWindow):
         center.addStretch(1)
         h.addWidget(center_holder, 1)
 
-        # Right wing (fixed symmetric 258px = 204 profile + 8 gap + 46 log btn)
-        right_wing = QWidget()
-        right_wing.setFixedWidth(258)
+        # Right wing (258px = 204 profile + 8 gap + 46 log btn; the profile
+        # gives way when the wing does)
+        right_wing = _DockWing()
+        right_wing.setMaximumWidth(_DOCK_WING)
         rw = QHBoxLayout(right_wing)
         rw.setContentsMargins(0, 0, 0, 0)
         rw.setSpacing(8)
-        rw.addStretch(1)
 
         self.prof_card = McClickableBox(self.theme, flat=True)
-        self.prof_card.setFixedSize(204, 46)
+        self.prof_card.setFixedHeight(46)
+        self.prof_card.setMinimumWidth(_DOCK_WING_MIN - 8 - 46)
+        self.prof_card.setMaximumWidth(204)
+        self.prof_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         pfl = QHBoxLayout(self.prof_card)
         pfl.setContentsMargins(12, 4, 12, 5)
         pfl.setSpacing(10)
