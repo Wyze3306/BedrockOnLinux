@@ -178,6 +178,25 @@ class PackageCheckTests(unittest.TestCase):
                 extrabuilds.check_package([LINK, MIRROR], head=head)
 
 
+    def test_an_offline_computer_is_told_so_in_plain_words(self):
+        """Offline, Add said "Microsoft's package server did not answer
+        that link (<urlopen error [Errno -3] Temporary failure in name
+        resolution>). Check the link and the connection."."""
+        import socket  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        def offline(_url):
+            raise urllib.error.URLError(socket.gaierror(
+                -3, "Temporary failure in name resolution"))
+
+        with self.assertRaises(extrabuilds.ExtraBuildError) as caught:
+            extrabuilds.check_package([LINK], head=offline)
+        self.assertEqual(str(caught.exception),
+                         "Microsoft's package server did not answer that "
+                         "link. assets1.xboxlive.com could not be found, so "
+                         "this computer looks offline.")
+
+
 class LocalCatalogueTests(_Isolated):
     def test_an_added_build_is_kept_and_listed_until_the_index_has_it(self):
         build = extrabuilds.add_build(LINK, index_versions={"1.26.65.1"},

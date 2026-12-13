@@ -37,6 +37,7 @@ import urllib.request
 
 from .config import APP, DATA, MC_PRODUCTS
 from .log import BolError
+from .neterrors import unreachable
 
 FILE = DATA / "extra-builds.json"
 # Where bol.auth.xbl_preauth keeps the device key and tokens of the Xbox Live
@@ -220,12 +221,12 @@ def check_package(urls, head=None):
     A mirror that does not answer is left out; none answering is an error.
     """
     head = head or _head_size
-    sizes, answered, last_error = {}, [], None
+    sizes, answered, last_error, last_url = {}, [], None, None
     for url in urls:
         try:
             size = head(url)
         except (OSError, ValueError) as exc:
-            last_error = exc
+            last_error, last_url = exc, url
             continue
         if size < MIN_PACKAGE_BYTES:
             raise ExtraBuildError(
@@ -234,6 +235,14 @@ def check_package(urls, head=None):
         sizes[url] = size
         answered.append(url)
     if not answered:
+        # Offline, this said "(<urlopen error [Errno -3] Temporary failure
+        # in name resolution>)": a connection that failed is said plainly.
+        said = unreachable(last_error,
+                           urllib.parse.urlsplit(last_url).hostname)
+        if said:
+            raise ExtraBuildError(
+                f"Microsoft's package server did not answer that link. "
+                f"{said}")
         raise ExtraBuildError(
             "Microsoft's package server did not answer that link "
             f"({last_error}). Check the link and the connection.")
