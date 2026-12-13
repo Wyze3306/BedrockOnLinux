@@ -708,6 +708,26 @@ def test_what_is_not_a_letter_digit_or_the_four_marks_is_refused(name):
         profile_slug(name)
 
 
+@pytest.mark.parametrize("name, reason", [
+    (".minecraft", "starts with a letter or a number"),
+    ("-me-", "starts with a letter or a number"),
+    ("_under", "starts with a letter or a number"),
+    ("a..b", "two dots in a row"),
+    ("bad/name", "'/' cannot be in a profile name"),
+    ("😀 smile", "'😀' cannot be in a profile name"),
+    ("new\nline", "A line break cannot be"),
+    ("tab\tname", "A tab cannot be"),
+    ("no\u200bspace", "U+200B cannot be"),
+    ("a" * 41, "at most 40 characters"),
+])
+def test_a_refused_name_says_which_rule_it_breaks(name, reason):
+    """One sentence for every rule told someone who typed ".minecraft" to
+    use only letters, numbers, '.', '_' or '-', which they had done."""
+    with pytest.raises(BolError) as caught:
+        profile_slug(name)
+    assert reason in str(caught.value)
+
+
 def test_the_dialog_check_refuses_what_create_and_rename_refuse(tmp_path):
     from bol.profiles import check_profile_name
     create_profile("Élodie", tmp_path)

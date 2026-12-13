@@ -47,20 +47,39 @@ def name_key(name):
     return unicodedata.normalize("NFKC", folded)
 
 
-def _valid_name(display):
-    """Letters and digits of any language, then spaces, '.', '_' and '-'.
+def _name_problem(display):
+    """Why a profile cannot be called ``display``, in a sentence; None
+    when it can.
 
+    Letters and digits of any language, then spaces, '.', '_' and '-'.
     The marks some scripts write letters with (Devanagari's vowel signs,
     say) count with their letter. Nothing a path, a shell or a desktop
-    entry gives a meaning to gets in.
+    entry gives a meaning to gets in. Each rule says itself: one sentence
+    for all of them told someone who typed ".minecraft" or "-me-" to use
+    only letters, numbers, '.', '_' or '-', which is what they had done.
     """
-    if not 1 <= len(display) <= _NAME_LENGTH or ".." in display:
-        return False
+    if not display:
+        return "A profile needs a name."
+    if len(display) > _NAME_LENGTH:
+        return f"A profile name is at most {_NAME_LENGTH} characters long."
+    for ch in display:
+        if not (ch.isalnum() or ch in _NAME_PUNCTUATION
+                or unicodedata.category(ch).startswith("M")):
+            if ch in "\r\n":
+                shown = "A line break"
+            elif ch == "\t":
+                shown = "A tab"
+            elif ch.isprintable() and not ch.isspace():
+                shown = f"'{ch}'"
+            else:
+                shown = f"The character U+{ord(ch):04X}"
+            return (f"{shown} cannot be in a profile name: use letters, "
+                    "numbers, spaces, '.', '_' or '-'.")
     if not display[0].isalnum():
-        return False
-    return all(ch.isalnum() or ch in _NAME_PUNCTUATION
-               or unicodedata.category(ch).startswith("M")
-               for ch in display)
+        return "A profile name starts with a letter or a number."
+    if ".." in display:
+        return "A profile name cannot have two dots in a row."
+    return None
 
 
 def profile_slug(name):
@@ -73,11 +92,9 @@ def profile_slug(name):
     two such profiles never share a folder: "Игрок" is profile-<digest>.
     """
     display = _display_name(name)
-    if not _valid_name(display):
-        raise BolError(
-            "Profile names must be 1–40 characters and use only letters, "
-            "numbers, spaces, '.', '_' or '-'."
-        )
+    problem = _name_problem(display)
+    if problem:
+        raise BolError(problem)
     decomposed = unicodedata.normalize("NFKD", display.casefold())
     kept = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     slug = re.sub(r"[^a-z0-9]+", "-",
