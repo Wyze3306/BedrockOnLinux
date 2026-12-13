@@ -64,6 +64,18 @@
 
 ### Fixed
 
+- **PLAY's bar names the game engine and the launcher's update while they
+  download (#481).** On a first PLAY, the engine's download read
+  "Downloading Minecraft…", as if the game's download had started over
+  from 0%; it now reads "Downloading the game engine…". "Update now"
+  reads "Downloading the launcher update…".
+- **A Minecraft download the network cut off says so plainly (#443).**
+  When the download still fails after the extra rounds through
+  Microsoft's mirrors, the message says which servers timed out or
+  dropped the connection and what to do, instead of reqwest's raw error.
+  A refused connection names who refused it: the network proxy, a DNS
+  blocker that answered 0.0.0.0, or a firewall. The raw error stays in
+  the download log.
 - **PLAY no longer starts another game.** With the build lists out of
   reach (the launcher started offline), a visit to Dungeons left
   "Dungeons · latest" beside PLAY on the Bedrock, Preview, Education and
