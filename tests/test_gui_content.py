@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QLabel, QMessageBox
 
 from bol import catalog, gui_content
 from bol.i18n import tr
@@ -300,6 +300,30 @@ class ContentPageTests(unittest.TestCase):
                     page.remove(entries[0])
                     self.assertTrue(_wait(lambda: remove.called))
                 remove.assert_called_with(entries[0]["path"])
+
+
+class LibraryRowTests(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def test_a_long_world_name_ends_in_an_ellipsis(self):
+        """The name was a plain label as wide as the name: a long one made
+        the row wider than the page and was cut at its edge, with no "…"."""
+        name = " ".join(["The Long Survival World Of Everyone"] * 5)
+        entry = {"name": name, "kind": "World", "sub": "minecraftWorlds",
+                 "path": "/x/com.mojang/minecraftWorlds/w", "icon": "",
+                 "description": "", "slug": None, "modified": 1}
+        row = gui_content.LibraryRow(mock.Mock(), entry)
+        self.addCleanup(row.deleteLater)
+        self.assertLess(row.minimumSizeHint().width(), 700)
+        row.resize(700, row.sizeHint().height())
+        row.show()
+        QCoreApplication.processEvents()
+        label, = [w for w in row.findChildren(QLabel) if w.text() == name]
+        self.assertTrue(label.shown_text().endswith("…"))
+        self.assertLessEqual(label.geometry().right(), row.width())
 
 
 class FeaturedShelfTests(unittest.TestCase):
