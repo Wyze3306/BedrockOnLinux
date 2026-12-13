@@ -740,6 +740,27 @@ class TestOtherTitlesInThePicker:
         assert title == "No Minecraft builds to install"
         assert "Remote end closed connection" in text
 
+    def test_the_picker_reads_an_unreadable_list_again(self, main_window):
+        """PLAY's box says to open the version picker and read the list
+        again; the click did nothing, and a game whose list could not be
+        read (offline at start) had no build until a restart."""
+        from bol import gui
+        with mock.patch("bol.gui.load_settings", lambda: {}):
+            main_window._on_versions_loaded(self._store_titles_only())
+        with mock.patch.object(main_window, "refresh_versions") as reread:
+            main_window.open_picker()       # still loading: nothing to do
+            reread.assert_not_called()
+            with mock.patch.dict(gui._VERSION_LIST_ERRORS,
+                                 {"release": "Network is unreachable"}):
+                main_window.open_picker()
+            reread.assert_called_once()
+            assert reread.call_args.kwargs["ignore_cache"] is True
+            reading = main_window.status_label.text()
+            assert reading
+            reread.call_args.kwargs["on_done"]()
+        assert main_window.status_label.text() != reading
+        assert not main_window.version_popup.isVisible()
+
     def test_a_failed_list_read_is_remembered_and_forgotten(self):
         from bol import gui
         edition = {"id": "release", "beta": False}

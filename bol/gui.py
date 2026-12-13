@@ -5456,6 +5456,12 @@ class MainWindow(QMainWindow):
                                          self.ui_state.get("versions") or [])
                       if self._edition_matches(v)]
         if not all_labels:
+            if self._checked_edition_id() in _VERSION_LIST_ERRORS:
+                # This game's list could not be read (offline at start,
+                # say), and PLAY's box sends the player here to read it
+                # again: the click did nothing, and the list stayed unread
+                # until a restart.
+                self._read_version_lists_again()
             return
         installed = self._installed_labels()
         # The builds on disk and the newest one (#474); older builds that
@@ -5819,6 +5825,17 @@ class MainWindow(QMainWindow):
         appeared since was to restart the app after the cache expired.
         """
         self.refresh_versions(ignore_cache=True)
+
+    def _read_version_lists_again(self):
+        reading = tr("Refreshing Microsoft's build index…")
+        self.set_status(reading)
+
+        def after():
+            if _alive(self) and _alive(self.status_label) \
+                    and self.status_label.text() == reading:
+                self.set_status("")
+
+        self.refresh_versions(ignore_cache=True, on_done=after)
 
     def _on_versions_loaded(self, versions, merge: bool = False):
         if not _alive(self) or not _alive(self.ver_label):
