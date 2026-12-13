@@ -64,6 +64,12 @@
 
 ### Fixed
 
+- **The Profiles and Shortcuts pages work on Python 3.15.** In a narrow
+  window their cards line up in a column, and built the empty alignment
+  for it by calling Qt's enum without a value, which Python 3.15 refuses:
+  the page stopped half-built. The launcher runs on the system's Python for
+  the .deb, .rpm, Nix and zipapp installs, and one report already came
+  from 3.15.
 - **A Wayland game window keeps its frame rate with vsync on (#494).**
   Through winewayland, vkd3d-proton waits for each vsync'd frame to be
   shown before the game may start the next one, so a game that could not

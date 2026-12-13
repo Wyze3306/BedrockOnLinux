@@ -234,8 +234,11 @@ class _Card(QFrame):
         self._box.setDirection(QBoxLayout.TopToBottom if compact
                                else QBoxLayout.LeftToRight)
         self.flow._align_right = not compact
+        # AlignmentFlag(0), not Alignment(): from Python 3.15 an enum called
+        # without a value raises, and the page stopped half-built.
         self._box.setAlignment(self.actions,
-                               Qt.Alignment() if compact else Qt.AlignVCenter)
+                               Qt.AlignmentFlag(0) if compact
+                               else Qt.AlignVCenter)
         self.flow.invalidate()
 
 
