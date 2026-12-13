@@ -1030,9 +1030,9 @@ class ModsPage(QFrame):
         self.count_label.setText("Loading the catalogue from levimc.org…")
         self._loading_cat = True
         self._skeleton_timer.start()
-        # Offline, the page said "<urlopen error [Errno -3] …>".
-        self._run("mods-catalogue",
-                  said_plainly(lambda: mods.catalogue(refresh)),
+        # Offline, the page said "<urlopen error [Errno -3] …>": _run says
+        # it plainly.
+        self._run("mods-catalogue", lambda: mods.catalogue(refresh),
                   self._catalogue_loaded, quiet=True)
 
     def _clear_grid(self):
@@ -1363,9 +1363,14 @@ class ModsPage(QFrame):
 
     # ------------------------------------------------------------ actions
     def _run(self, slot, fn, then, quiet=False, label=None, on_fail=None):
-        """Run ``fn`` in a worker; ``then(result)`` on the UI thread."""
+        """Run ``fn`` in a worker; ``then(result)`` on the UI thread.
+
+        A connection that failed is said in plain words, whatever the work:
+        offline, with the catalogue cached, Install said "<urlopen error
+        [Errno -3] Temporary failure in name resolution>".
+        """
         from .gui import Worker  # noqa: PLC0415
-        worker = Worker(fn)
+        worker = Worker(said_plainly(fn))
         worker.done.connect(then)
         worker.failed.connect(on_fail or (
             lambda message: self._failed(message, quiet)))
