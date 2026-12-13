@@ -621,3 +621,125 @@ class LauncherDescriptionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(prefix._launcher_description(7, proc=Path(td)),
                              "")
+
+
+class _Clock:
+    """time.monotonic and time.sleep for a wait replayed in no time."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.slept = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.slept += seconds
+
+
+class Report431Tests(unittest.TestCase):
+    """#431 (3.0.0), replayed against this launcher.
+
+    PLAY of an installed build said "Other games are running: starting the
+    installed 1.26.65.1 beside them.", waited for another profile "preparing
+    the shared game files", and 90 seconds later gave up with "shared
+    Minecraft files are in use by another BedrockOnLinux profile or are
+    being updated." -- twice, with no game running. The shared files were
+    held exclusively the whole time, by something that held no lock of
+    this profile. In 3.0.0 only a launcher installing or preparing a game
+    held them that way: another profile's, or a second launcher's (the
+    report does not show which). Since 3.0.1 the launch says which
+    process it is, where it was started from, and how to end it; and a
+    session nothing is left of but Wine's leftovers is ended instead
+    (OtherProfilesSessionTests).
+    """
+
+    APPIMAGE = "/home/u/Applications/BedrockOnLinux-3.0.0-x86_64.AppImage"
+    GENERIC = ("shared Minecraft files are in use by another BedrockOnLinux "
+               "profile or are being updated.")
+
+    def _another_profiles_launcher(self, profile):
+        """Another profile's launcher, its own lock and the shared files
+        held exclusively, as an installation or a game being prepared
+        holds them."""
+        other = _other_profile(profile).parent.parent
+        profile.shared.parent.mkdir(parents=True, exist_ok=True)
+        with mock.patch.dict(os.environ, {"APPIMAGE": self.APPIMAGE}):
+            holder = profile.spawn("bol", in_prefix=False, code=(
+                "import fcntl\n"
+                "import os\n"
+                "import time\n"
+                f"own = os.open({str(other / '.launch.lock')!r}, os.O_RDWR)\n"
+                "fcntl.flock(own, fcntl.LOCK_EX)\n"
+                f"fd = os.open({str(profile.shared)!r}, "
+                "os.O_CREAT | os.O_RDWR)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+                "time.sleep(60)\n"))
+        _wait_until(self, lambda: prefix.shared_assets_holder() == "update")
+        return holder
+
+    def test_play_names_what_holds_the_shared_files(self):
+        profile = _Profile(self)
+        holder = self._another_profiles_launcher(profile)
+        # PLAY, with 1.26.65.1 installed: no longer "other games running".
+        with mock.patch.object(gamesetup, "_game_root",
+                               return_value=profile.tmp), \
+                mock.patch.object(gamesetup, "use_game_dir") as use, \
+                mock.patch.object(gamesetup, "do_setup") as setup, \
+                mock.patch.object(gamesetup, "info") as said:
+            gamesetup.setup_or_join(EDITION, "1.26.65.1")
+        setup.assert_not_called()
+        use.assert_called_once()
+        told = said.call_args.args[0]
+        self.assertNotIn("Other games are running", told)
+        self.assertIn("Another profile is installing or preparing the "
+                      "shared game files: starting the installed 1.26.65.1 "
+                      "once it lets them go.", told)
+        # The launch then waits its 90 seconds, replayed here at once.
+        clock = _Clock()
+        with mock.patch.object(prefix.time, "monotonic", clock.monotonic), \
+                mock.patch.object(prefix.time, "sleep", clock.sleep), \
+                mock.patch.object(prefix, "info") as waiting, \
+                self.assertRaises(BolError) as raised:
+            with prefix.launch_lock(join=True):
+                self.fail("the shared files were held exclusively")
+        self.assertGreaterEqual(clock.slept, prefix.SHARED_FILES_WAIT_S)
+        waiting.assert_called_once_with(
+            "Another profile is preparing the shared game files; waiting "
+            "for it …")
+        refusal = str(raised.exception)
+        self.assertNotIn(self.GENERIC, refusal)
+        self.assertRegex(
+            refusal,
+            r"^Cannot start Minecraft: shared Minecraft files are in use by "
+            r"another BedrockOnLinux window or command "
+            rf"\(PID {holder.pid}: BedrockOnLinux-3\.0\.0-x86_64\.AppImage, "
+            r"started (at|on) [^)]*\), which is installing, updating or "
+            r"playing Minecraft\. Wait for it to finish, or close it, then "
+            r"try again\. If none of its windows is open, end it with "
+            rf"'kill {holder.pid}' in a terminal\.$")
+        # Nothing of another launcher is ever stopped from here.
+        self.assertTrue(_alive(holder))
+        # Once it lets them go, the same PLAY has them to itself.
+        holder.kill()
+        holder.wait()
+        with mock.patch.object(prefix, "info") as waiting:
+            with prefix.launch_lock(join=True) as locks:
+                self.assertTrue(locks.sole)
+        waiting.assert_not_called()
+
+    def test_the_300_wait_ended_on_the_generic_refusal(self):
+        # What the report showed, from the same hold: 3.0.0's probe and
+        # message, kept here to show the replay is that sequence.
+        profile = _Profile(self)
+        self._another_profiles_launcher(profile)
+        fd = os.open(profile.shared, os.O_RDWR)
+        self.addCleanup(_close, fd)
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # "games running"
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # "waiting …"
+        # This profile's own lock was free all along.
+        with prefix.prefix_operation_lock("start Minecraft"):
+            pass
