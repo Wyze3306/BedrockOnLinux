@@ -69,8 +69,12 @@ class ProblemTests(unittest.TestCase):
                              "OK (x86_64)")
 
     def test_arm_without_an_emulator_is_told_what_to_install(self):
+        # The x86-64 engine, chosen: Automatic would take the ARM one, which
+        # needs no emulator for Wine (#455).
         with mock.patch.object(hostarch.platform, "machine",
-                               return_value="aarch64"):
+                               return_value="aarch64"), \
+                mock.patch.dict(hostarch.os.environ,
+                                {"BOL_ENGINE_ARCH": "x86_64"}):
             problem = hostarch.problem(Path("/nonexistent"))
             summary = hostarch.summary(Path("/nonexistent"))
         self.assertIn("aarch64", problem)
@@ -80,7 +84,9 @@ class ProblemTests(unittest.TestCase):
     def test_arm_with_fex_goes_ahead(self):
         with tempfile.TemporaryDirectory() as td, \
                 mock.patch.object(hostarch.platform, "machine",
-                                  return_value="aarch64"):
+                                  return_value="aarch64"), \
+                mock.patch.dict(hostarch.os.environ,
+                                {"BOL_ENGINE_ARCH": "x86_64"}):
             binfmt = _binfmt(td, **{"FEX-x86_64": _FEX})
             self.assertIsNone(hostarch.problem(binfmt))
             self.assertIn("FEXInterpreter", hostarch.summary(binfmt))

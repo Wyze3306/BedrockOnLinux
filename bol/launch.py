@@ -80,6 +80,7 @@ from .gamesetup import (
     LICENCE_UNREACHABLE,
     STORE_SESSION_REFUSED,
     UWP_ENGINE_LINE,
+    boot_prefix_or_x86,
     diagnose,
     licence_blocked_message,
 )
@@ -1633,7 +1634,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # until the Xbox pre-auth: it runs while the prefix is prepared.
     refresh = _start_msa_refresh(tok, client_id=app_id)
     try:
-        if not boot_prefix():
+        # The ARM engine that cannot create the prefix gives way to the
+        # x86-64 one (#455), prepared as the first one was.
+        if not boot_prefix_or_x86(
+                lambda: _prepare_launch_engine(engine_in_use=joined),
+                boot=boot_prefix,
+                engine=lambda: managed_engine(proton_path())):
             die(boot_failure_message("Minecraft was not started"),
                 fixable=prefix_mod.LAST_BOOT_FIXABLE)
         wine_apply_winegdk_prereqs()

@@ -24,7 +24,8 @@ class ReadyLaunchHarness:
                                extra_settings=None, environ=None,
                                diagnosis=(), swap_guard=False,
                                signed_out=False, notices=None,
-                               editor=False, manifest=None):
+                               editor=False, manifest=None, boot=None,
+                               prepare_engine=None):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -75,7 +76,8 @@ class ReadyLaunchHarness:
                               return_value=not managed_engine),
             mock.patch.object(launch, "require_safe_graphics_session"),
             mock.patch.object(launch, "retire_idle_current_boot_marker"),
-            mock.patch.object(launch, "_prepare_launch_engine"),
+            mock.patch.object(launch, "_prepare_launch_engine",
+                              side_effect=prepare_engine),
             mock.patch.object(
                 launch, "msa_session_snapshot",
                 return_value=(
@@ -87,7 +89,9 @@ class ReadyLaunchHarness:
                               return_value=True),
             mock.patch.object(launch, "account_epoch_is_current",
                               return_value=True),
-            mock.patch.object(launch, "boot_prefix", return_value=True),
+            mock.patch.object(launch, "boot_prefix",
+                              **({"side_effect": boot} if boot
+                                 else {"return_value": True})),
             mock.patch.object(launch, "wine_apply_winegdk_prereqs"),
             mock.patch.object(launch, "_install_cryptbase_in_prefix"),
             mock.patch.object(launch, "install_gameinput"),
