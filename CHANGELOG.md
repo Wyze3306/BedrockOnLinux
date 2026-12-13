@@ -101,6 +101,15 @@
   aside, as `<file>.bol-invalid-<date>`, and Wine builds a new one.
 - **An AMD GPU ring the driver soft-recovered no longer blocks PLAY until
   a reboot (#484).**
+- **After RADV lost the GPU, the next launches run it fully synchronised
+  (#484, #464).** Every GPUVM fault reported so far came from Mesa 26.3.1,
+  whose RADV changed how it orders the GPU's work, and other Direct3D 12
+  games have faulted on it too. When a session ends on RADV's "GPUVM fault
+  detected" or a context found guilty, the launcher says so, and the
+  launches after it on the same Mesa version run with
+  RADV_DEBUG=syncshaders and radv_wait_for_vm_map_updates, at some cost in
+  frame rate. A Mesa update turns that off by itself; BOL_RADV_GUARD=0 in
+  the custom environment turns it off at once.
 - **A licence request that lost the network is made again (#491).** When
   the licence could not be fetched for want of a network and the launcher
   reaches Microsoft right after, the game is started once more. If that
@@ -112,12 +121,14 @@
 - **A first sign-in says what it downloads, and can be stopped (#481).**
   Before its window opens, a first Microsoft sign-in downloads xodus-cli
   and, where the system has no WebKitGTK, its runtime. The Play online row
-  and the status line now show how far that is ("Downloading what the
+  and the status line now say where it connects before the first byte
+  ("Connecting to github.com…"), how far it is ("Downloading what the
   sign-in needs… 1.2 of 7.3 MB") and each new try, and the button is a
   Cancel that works at once, even on a dead network, where it used to be a
   "Loading…" that ignored clicks for minutes. A Store sign-in cancelled
   before its window no longer opens it a minute later, and KILL stops these
-  downloads too.
+  downloads too. When PLAY itself downloads xodus-cli, its bar says so
+  ("Downloading the sign-in helper (xodus-cli)…").
 - **A sign-in and PLAY started together on a first run no longer fail
   (#481).** Both downloaded xodus-cli into the same file, and PLAY stopped
   on "No such file or directory". The second one now waits for the first
@@ -151,6 +162,9 @@
 - **The DLL injection warning names what turned Legacy on (#465):**
   PROTON_USE_WINED3D in the custom environment, the Renderer setting, or
   both.
+- **The notice after a UWP build crashed at start has its own title
+  (#441).** It was shown under "Your worlds are safe"; it now reads
+  "Minecraft crashed while starting".
 - **Windows 10 Edition Beta builds are named by their version (#441).**
   Reports, start messages and imports called 0.14.2.1 "0.142.1".
 - **Problem reports keep the Minecraft build in their title (#441, #444).**
@@ -172,6 +186,15 @@
 
 ### Changed
 
+- **On ARM computers, Automatic picks the ARM engine for a new setup
+  (#455).** Where the ARM engine can run (aarch64 with 4 KiB pages, as
+  inside muvm), a profile with no Wine prefix yet, or one the x86-64 engine
+  never brought up, now gets it: Wine runs natively, and only the game goes
+  through FEX-Emu. A Wine prefix the x86-64 engine made keeps that engine,
+  repairs included. When the ARM engine cannot create the prefix, the
+  launcher goes on with the x86-64 engine by itself. Settings ▸ Advanced ▸
+  ARM engine offers Automatic, ARM or x86-64, and can try the ARM engine
+  again.
 - **Less work on the disk (#488, #489, #490, thanks MyKineID).** The
   Store build list no longer walks the whole game folder when the manifest
   is at its top, the Gamescope check reads only the start of
