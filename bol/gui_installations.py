@@ -176,6 +176,9 @@ class NewInstallationDialog(QDialog):
         self.chosen_label: str = ""
         self._edition_filter = "all"
         self._rows: list[tuple[str, dict]] = []
+        # Builds taken off the list here, until the list beside PLAY is read
+        # again without them.
+        self._forgotten: set[tuple[str, str]] = set()
 
         self.setModal(True)
         self.resize(540, 560)
@@ -244,7 +247,23 @@ class NewInstallationDialog(QDialog):
 
         self.note_lbl = QLabel("")
         self.note_lbl.setObjectName("Muted")
-        body.addWidget(self.note_lbl)
+        note_row = QHBoxLayout()
+        note_row.setSpacing(10)
+        note_row.addWidget(self.note_lbl, 1)
+        # The way back for a build added by its link: it stays in the list
+        # until the index lists it, and `versions --forget` was the only
+        # other way to take it off.
+        self.forget_btn = QPushButton(tr("Take off the list"))
+        self.forget_btn.setObjectName("GhostSmall")
+        self.forget_btn.setCursor(Qt.PointingHandCursor)
+        self.forget_btn.setFixedHeight(28)
+        self.forget_btn.setToolTip(tr(
+            "Forget this build you added by its link. If it is installed, "
+            "it stays installed."))
+        self.forget_btn.clicked.connect(self._forget_version)
+        self.forget_btn.setVisible(False)
+        note_row.addWidget(self.forget_btn)
+        body.addLayout(note_row)
 
         # Bottom action buttons
         foot = QHBoxLayout()
@@ -315,10 +334,11 @@ class NewInstallationDialog(QDialog):
 
         for lab, ver in zip(labels, versions):
             ed = ver.get("edition")
-            ed_id = ed.get("id") if isinstance(ed, dict) else (
-                ed if isinstance(ed, str) else ("preview" if ver.get("beta") else "release")
-            )
+            ed_id = _entry_edition_id(ver)
             if self._edition_filter != "all" and ed_id != self._edition_filter:
+                continue
+            if ver.get("source") == "added" and \
+                    (ed_id, str(ver.get("tag") or "")) in self._forgotten:
                 continue
             is_beta = bool(ver.get("beta")) or ed_id == "preview"
             if is_beta:
@@ -374,6 +394,10 @@ class NewInstallationDialog(QDialog):
         self._on_selection(self.list.currentItem(), None)
 
     def _on_selection(self, current, _prev):
+        data = current.data(Qt.UserRole + 10) if current is not None else None
+        self.forget_btn.setVisible(bool(
+            data and not current.isHidden()
+            and data[1].get("source") == "added"))
         if current is None or current.isHidden():
             self.install_btn.setEnabled(False)
             return
@@ -390,6 +414,51 @@ class NewInstallationDialog(QDialog):
             return
         self.chosen_label, self.chosen_version = data
         self.accept()
+
+    def _forget_version(self):
+        """Take the build picked, one the player added by its link, off the
+        list (extrabuilds.forget_build, as `versions --forget`)."""
+        from . import extrabuilds  # noqa: PLC0415
+
+        it = self.list.currentItem()
+        data = it.data(Qt.UserRole + 10) if it is not None else None
+        if not data or data[1].get("source") != "added":
+            return
+        ver = data[1]
+        ed_id = _entry_edition_id(ver)
+        tag = str(ver.get("tag") or "")
+        try:
+            extrabuilds.forget_build(ed_id, tag)
+        except OSError as exc:
+            self.note_lbl.setText(tr(
+                "{version} could not be taken off the list: {why}",
+                version=tag, why=exc.strerror or exc))
+            return
+        self._forgotten.add((ed_id, tag))
+        said = tr("{version} was taken off the list. If it is installed, it "
+                  "stays installed.", version=tag)
+        self._populate()
+        self.note_lbl.setText(said)
+
+        def _after():
+            try:
+                self._populate()
+                self.note_lbl.setText(said)
+            except RuntimeError:
+                pass
+
+        # The list beside PLAY, without it: from the index already read.
+        self.win.refresh_versions(on_done=_after)
+
+
+def _entry_edition_id(ver):
+    """The edition id of one entry of the list beside PLAY."""
+    ed = ver.get("edition")
+    if isinstance(ed, dict):
+        return ed.get("id") or "release"
+    if isinstance(ed, str) and ed:
+        return ed
+    return "preview" if ver.get("beta") else "release"
 
 
 def build_source_label(source):

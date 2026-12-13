@@ -2,13 +2,17 @@
 what they offer to do with it."""
 # SPDX-License-Identifier: MIT
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from bol import gui  # noqa: E402
@@ -80,6 +84,63 @@ class BuildRowTests(unittest.TestCase):
         # The facts come before the path, which gives way first.
         self.assertLess(legacy.index("installed before"),
                         legacy.index("/games/1.21.51.2"))
+
+
+class ForgetAddedBuildTests(unittest.TestCase):
+    """New installation: a build the player added by its link."""
+
+    LINK = ("http://assets1.xboxlive.com/8/19ef2a46-d048-420e-93f1-"
+            "1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/"
+            "1.26.6601.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/"
+            "Microsoft.MinecraftUWP_1.26.6601.0_x64__8wekyb3d8bbwe.msixvc")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_a_build_added_by_its_link_can_be_taken_off_the_list(self):
+        """Only `versions --forget` could take it off: the window offered
+        no way back from "Add a version"."""
+        from bol import extrabuilds, gui_installations, xodus  # noqa: PLC0415
+        release = xodus.edition("release")
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(extrabuilds, "FILE",
+                                  Path(td) / "extra-builds.json"), \
+                headless_window() as window, \
+                mock.patch.object(window, "refresh_versions") as refresh:
+            extrabuilds.FILE.write_text(json.dumps({"builds": {"release": {
+                "1.26.66.1": {"urls": [self.LINK], "source": "added",
+                              "added": 1}}}}))
+            window.ui_state["labels"] = ["26.66", "26.60"]
+            window.ui_state["versions"] = [
+                {"tag": "1.26.66.1", "beta": False, "edition": release,
+                 "source": "added"},
+                {"tag": "1.26.60.5", "beta": False, "edition": release}]
+            dialog = gui_installations.NewInstallationDialog(window)
+            dialog._set_edition("all")
+
+            def rows():
+                return {dialog.list.item(i).data(Qt.UserRole + 10)[1]["tag"]:
+                        dialog.list.item(i)
+                        for i in range(dialog.list.count())}
+
+            dialog.list.setCurrentItem(rows()["1.26.60.5"])
+            offered_for_listed = dialog.forget_btn.isVisibleTo(dialog)
+            dialog.list.setCurrentItem(rows()["1.26.66.1"])
+            offered_for_added = dialog.forget_btn.isVisibleTo(dialog)
+            dialog.forget_btn.click()
+            left, note = sorted(rows()), dialog.note_lbl.text()
+            kept = extrabuilds.load()["builds"].get("release", {})
+            dialog.reject()
+        self.assertFalse(offered_for_listed)
+        self.assertTrue(offered_for_added)
+        self.assertEqual(left, ["1.26.60.5"])
+        self.assertEqual(kept, {})
+        self.assertEqual(note, "1.26.66.1 was taken off the list. If it is "
+                               "installed, it stays installed.")
+        # The list beside PLAY is read again, from the index already read.
+        self.assertEqual(refresh.call_args.kwargs.get("ignore_cache", False),
+                         False)
 
 
 if __name__ == "__main__":
