@@ -10823,6 +10823,14 @@ class _StallWatchdog:
     def stop(self):
         self._stop.set()
         self._timer.stop()
+        # Wait here for the watch thread to end. It holds this watchdog
+        # through its target, so left to end on its own it could drop the
+        # last reference itself and free the QTimer and the signal receivers
+        # away from the UI thread -- which crashed, or deadlocked a connect()
+        # running on the UI thread at that moment.
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2)
 
     def _pulse(self):
         self._beat = time.monotonic()
