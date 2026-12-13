@@ -64,6 +64,19 @@
 
 ### Fixed
 
+- **Preparing a UWP build says which step it is on.** PLAY's bar read
+  "Downloading Minecraft…" for wine-uwp, the Windows files, the DirectX
+  runtimes, the debug symbols and the Microsoft Store framework, as if
+  the game came down again, and stayed for minutes on "Downloading
+  Minecraft… 100%" while the Wine prefix was built. Each step now names
+  itself; the prefix shows a sweeping bar, having nothing to count.
+- **Find engines in Settings ▸ Advanced says what it found in its own
+  card.** The answer went to the line under PLAY, which is not on that
+  page, so offline nothing showed; the button also came back in English.
+- **Minecraft Education says in plain words when Windows Update is out of
+  reach**, naming the host, in PLAY's notice and in `versions`.
+- **`versions` exits with status 1 when no list of builds could be
+  read**, and still 0 when at least one was.
 - **Profile names can be written in any language.** "Élodie 1", "Игрок"
   and "テスト" were refused, although the message asked for letters. The
   folder stays ASCII: accents are dropped (`elodie-1`), and a name with
