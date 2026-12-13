@@ -1377,6 +1377,8 @@ class ModsPage(QFrame):
         if hasattr(self, "_skeleton_timer"):
             self._skeleton_timer.stop()
         if not self.catalogue and not self._cards:
+            # No longer loading: the line above said so until a restart.
+            self.count_label.setText("")
             self._clear_grid()
             err_lbl = QLabel(f"Could not load mods: {message}")
             err_lbl.setObjectName("Sub")

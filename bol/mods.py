@@ -113,11 +113,13 @@ def _cached(name, ttl, fetch, refresh=False):
             pass
     try:
         value = fetch()
-    except Exception:
+    except Exception as error:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            raise
+            # Nothing to fall back on: why the fetch failed, not that the
+            # copy is missing too ("No such file or directory: …").
+            raise error from None
     try:
         MOD_CACHE.mkdir(parents=True, exist_ok=True)
         fd, staged = tempfile.mkstemp(dir=MOD_CACHE, prefix=".cache-")
