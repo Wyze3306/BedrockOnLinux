@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Λήψη όσων χρειάζεται η σύνδεση… {done} από {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Λήψη όσων χρειάζεται η σύνδεση… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Δεν ήταν δυνατή η πρόσβαση στο {host}. Νέα προσπάθεια ({attempt} από {attempts})…",
-  "Microsoft sign-in cancelled.": "Η σύνδεση Microsoft ακυρώθηκε."
+  "Microsoft sign-in cancelled.": "Η σύνδεση Microsoft ακυρώθηκε.",
+  "Connecting to {host}…": "Σύνδεση με {host}…"
 }

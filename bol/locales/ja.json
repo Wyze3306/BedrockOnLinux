@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "サインインに必要なファイルをダウンロード中… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "サインインに必要なファイルをダウンロード中… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} に接続できません。再試行中（{attempt}/{attempts}）…",
-  "Microsoft sign-in cancelled.": "Microsoft サインインをキャンセルしました。"
+  "Microsoft sign-in cancelled.": "Microsoft サインインをキャンセルしました。",
+  "Connecting to {host}…": "{host} に接続中…"
 }

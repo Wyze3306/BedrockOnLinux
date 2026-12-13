@@ -654,7 +654,8 @@ class NativeAuth:
                 with download_hooks(
                         cancelled=stopped,
                         on_progress=status.progress if status else None,
-                        on_retry=status.retry if status else None):
+                        on_retry=status.retry if status else None,
+                        on_connect=status.connect if status else None):
                     binary, env = run_until_cancelled(_prepare_xbl_window)
             except Exception as exc:
                 xodus.sign_in_never_opened(exc, _record_xbl_login)

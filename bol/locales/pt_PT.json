@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "A transferir o que o início de sessão precisa… {done} de {size} MB",
   "Downloading what the sign-in needs… {done} MB": "A transferir o que o início de sessão precisa… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Não foi possível contactar {host}. A tentar novamente ({attempt} de {attempts})…",
-  "Microsoft sign-in cancelled.": "Início de sessão Microsoft cancelado."
+  "Microsoft sign-in cancelled.": "Início de sessão Microsoft cancelado.",
+  "Connecting to {host}…": "A ligar a {host}…"
 }

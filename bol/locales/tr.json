@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} adresine ulaşılamadı. Yeniden deneniyor ({attempt}/{attempts})…",
-  "Microsoft sign-in cancelled.": "Microsoft oturum açma işlemi iptal edildi."
+  "Microsoft sign-in cancelled.": "Microsoft oturum açma işlemi iptal edildi.",
+  "Connecting to {host}…": "{host} adresine bağlanılıyor…"
 }

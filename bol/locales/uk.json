@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Завантаження файлів, потрібних для входу… {done} з {size} МБ",
   "Downloading what the sign-in needs… {done} MB": "Завантаження файлів, потрібних для входу… {done} МБ",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Не вдається звʼязатися з {host}. Повторна спроба ({attempt} з {attempts})…",
-  "Microsoft sign-in cancelled.": "Вхід до Microsoft скасовано."
+  "Microsoft sign-in cancelled.": "Вхід до Microsoft скасовано.",
+  "Connecting to {host}…": "Підключення до {host}…"
 }

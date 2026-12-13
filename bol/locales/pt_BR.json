@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Baixando o que o login precisa… {done} de {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Baixando o que o login precisa… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Não foi possível acessar {host}. Tentando de novo ({attempt} de {attempts})…",
-  "Microsoft sign-in cancelled.": "Login da Microsoft cancelado."
+  "Microsoft sign-in cancelled.": "Login da Microsoft cancelado.",
+  "Connecting to {host}…": "Conectando a {host}…"
 }

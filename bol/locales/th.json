@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} จาก {size} MB",
   "Downloading what the sign-in needs… {done} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "ติดต่อ {host} ไม่ได้ กำลังลองอีกครั้ง ({attempt} จาก {attempts})…",
-  "Microsoft sign-in cancelled.": "ยกเลิกการลงชื่อเข้าใช้ Microsoft แล้ว"
+  "Microsoft sign-in cancelled.": "ยกเลิกการลงชื่อเข้าใช้ Microsoft แล้ว",
+  "Connecting to {host}…": "กำลังเชื่อมต่อกับ {host}…"
 }

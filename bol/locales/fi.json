@@ -461,5 +461,6 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} / {size} Mt",
   "Downloading what the sign-in needs… {done} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} Mt",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Palvelimeen {host} ei saatu yhteyttä. Yritetään uudelleen ({attempt}/{attempts})…",
-  "Microsoft sign-in cancelled.": "Microsoft-kirjautuminen peruutettu."
+  "Microsoft sign-in cancelled.": "Microsoft-kirjautuminen peruutettu.",
+  "Connecting to {host}…": "Yhdistetään palvelimeen {host}…"
 }
