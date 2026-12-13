@@ -8395,7 +8395,8 @@ class MainWindow(QMainWindow):
         (bol.engine_arch). Everywhere else there is nothing to choose.
 
         Automatic is the ARM engine wherever nothing keeps it from running,
-        a failure of its own to create the Wine prefix included (#455)."""
+        a failure of its own to create the Wine prefix included (#455), and
+        no Wine prefix made by the x86-64 engine is there already (#442)."""
         if not engine_arch.offered():
             return None
         hard = engine_arch.problem(environ={}, failures=False)
@@ -8404,9 +8405,10 @@ class MainWindow(QMainWindow):
             hard or "With the ARM engine, Wine and the graphics run natively "
             "on this ARM computer, and FEX-Emu translates only the game. "
             "With the x86-64 engine, all of it runs through the x86-64 "
-            "emulator. Automatic takes the ARM engine wherever it can run, "
-            "and goes on with the x86-64 one when it cannot create the Wine "
-            "prefix.")
+            "emulator. Automatic takes the ARM engine for a new setup, and "
+            "keeps the x86-64 engine for a Wine prefix the x86-64 engine "
+            "already made. The x86-64 engine also takes over when the ARM "
+            "one cannot create the Wine prefix.")
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("Engine:")))
         combo = SettingComboBox()
@@ -8467,7 +8469,13 @@ class MainWindow(QMainWindow):
         self._update_engine_arch_note()
 
     def _retry_arm_engine(self):
+        # Trying it again is choosing it: Automatic keeps the x86-64 engine
+        # once that one has made the Wine prefix.
         engine_arch.forget_arm_failure()
+        combo = self.engine_arch_combo
+        arm = combo.findData(engine_arch.ARM64EC)
+        if combo.currentIndex() != arm:
+            combo.setCurrentIndex(arm)   # saved by _save_engine_arch
         self._fill_engine_arch_choices()
         self._update_engine_arch_note()
 

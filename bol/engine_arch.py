@@ -19,14 +19,19 @@ x86-64 engine runs, so a player is never left without one.
 
 The setting is ``engine_arch``: none (or "auto") for Automatic, "arm64ec" or
 "x86_64"; ``BOL_ENGINE_ARCH`` overrides it for one run, any of the three.
-Automatic runs the ARM engine where it is offered and nothing is known to
-keep it from running (#455): there the x86-64 engine runs all of Wine
-through an x86-64 emulator, which is slower, and box64 cannot run its
-wineserver at all on a Raspberry Pi's Debian 13. When the ARM engine cannot
-create the Wine prefix, the launch goes on with the x86-64 engine
-(bol.gamesetup.boot_prefix_or_x86) and the failure is recorded for that ARM
-build: the x86-64 engine runs until a new ARM engine, or until the player
-tries it again from Settings.
+Automatic runs the ARM engine for a new setup, where it is offered and
+nothing is known to keep it from running (#455): there the x86-64 engine
+runs all of Wine through an x86-64 emulator, which is slower, and box64
+cannot run its wineserver at all on a Raspberry Pi's Debian 13. A Wine
+prefix the x86-64 engine made keeps the x86-64 engine (#442,
+bol.prefix.prefix_made_by): a setup that works is not moved onto an engine
+few ARM computers have run, which a prefix that boots does not prove right.
+One that never came up is no such setup. When the ARM engine cannot create
+the Wine prefix, the launch goes on with the x86-64 engine
+(bol.gamesetup.boot_prefix_or_x86), which has then made it; the failure is
+recorded for that ARM build, so that the ARM engine chosen in Settings is
+not tried at every launch either, until a new build or until the player
+tries it again.
 
 Which revision of the x86-64 engine runs is the launcher's own pin unless
 the player chose another one in Settings ▸ Advanced ▸ Game engine: the
@@ -114,8 +119,27 @@ def requested(settings=None, environ=None):
 
 def automatic(environ=None):
     """Automatic's engine: the ARM one wherever it is offered and nothing,
-    a failure of its own included, is known to keep it from running."""
-    return ARM64EC if offered() and problem(environ) is None else X86_64
+    a failure of its own included, is known to keep it from running --
+    unless the x86-64 engine already made this profile's Wine prefix."""
+    if not offered() or problem(environ) is not None:
+        return X86_64
+    return X86_64 if prefix_maker() == X86_64 else ARM64EC
+
+
+def prefix_maker():
+    """Which kind of engine made the Wine prefix this profile plays in
+    (bol.prefix.prefix_made_by): X86_64, ARM64EC, or None for none yet.
+    X86_64 when it cannot be looked at: what runs is not moved."""
+    try:
+        from .prefix import active_prefix, prefix_made_by
+        return prefix_made_by(active_prefix())
+    except Exception:  # noqa: BLE001 - keep the engine that runs
+        return X86_64
+
+
+def arch_of_rev(rev):
+    """The kind of engine a revision names: the ARM builds are arm64ec-*."""
+    return ARM64EC if str(rev or "").startswith("arm64ec") else X86_64
 
 
 def host_supports_arm64ec():
@@ -223,8 +247,8 @@ def failure_problem():
     reason = failed.get("reason") or "wineboot failed."
     return (f"The ARM engine ({failed['rev']}) could not create the Wine "
             f"prefix on {failed.get('date') or 'an earlier launch'}: "
-            f"{reason} The x86-64 engine runs until a new ARM engine, or "
-            "until it is tried again from Settings ▸ Advanced ▸ ARM engine.")
+            f"{reason} The x86-64 engine runs instead; Settings ▸ "
+            "Advanced ▸ ARM engine can try the ARM engine again.")
 
 
 def problem(environ=None, failures=True):
@@ -422,26 +446,33 @@ def summary(settings=None, environ=None):
                else "umu and Steam Linux Runtime 4 (arm64)")
         return (f"ARM64EC {config.WINEGDK_ARM64_BUILD_REV} (experimental): "
                 f"native Wine, FEX-Emu inside the prefix; started through {how}")
-    chosen = chosen_rev(settings, environ)
-    text = (f"x86-64 {chosen}, chosen in Settings instead of "
-            f"{config.WINEGDK_BUILD_REV}" if chosen
+    rev = chosen_rev(settings, environ)
+    text = (f"x86-64 {rev}, chosen in Settings instead of "
+            f"{config.WINEGDK_BUILD_REV}" if rev
             else f"x86-64 {config.WINEGDK_BUILD_REV}")
     if hostarch.machine() in _ARM_MACHINES:
         text += ", all of it through the x86-64 emulator"
         if offered():
             reason = problem(environ)
-            text += (f" (ARM engine unavailable: {reason})" if reason
-                     else " (x86-64 chosen; the ARM engine can run here)")
+            if reason:
+                text += f" (ARM engine unavailable: {reason})"
+            elif chosen(settings, environ) == X86_64:
+                text += " (x86-64 chosen; the ARM engine can run here)"
+            else:
+                text += (" (Automatic keeps the x86-64 engine that made this "
+                         "Wine prefix; the ARM engine can run here and be "
+                         "chosen in Settings)")
     return text
 
 
 def arm_engine_hint(settings=None, environ=None):
     """For a Wine prefix the x86-64 engine could not create on an ARM
-    computer, chosen over the ARM engine that can run here: the way out.
-    None anywhere else."""
+    computer where the ARM engine can run: the way out. The x86-64 engine
+    was chosen, or Automatic kept the one that made the prefix. None
+    anywhere else."""
     if (hostarch.machine() not in _ARM_MACHINES or not offered()
-            or chosen(settings, environ) != X86_64 or problem(environ)):
+            or problem(environ) or requested(settings, environ) != X86_64):
         return None
     return ("This computer can run the ARM engine, whose Wine runs natively "
-            "instead of through the x86-64 emulator: choose Automatic in "
-            "Settings ▸ Advanced ▸ ARM engine.")
+            "instead of through the x86-64 emulator: choose it in Settings "
+            "▸ Advanced ▸ ARM engine.")

@@ -58,7 +58,8 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
     with nothing when that happens: the failure is recorded for that ARM
     build, which bol.engine_arch then stops choosing until a new one or
     until the player tries it again, ``prepare_engine`` installs and wires
-    the x86-64 engine in its place, and the prefix is made with that.
+    the x86-64 engine in its place, and the prefix is made with that --
+    which Automatic then keeps (bol.prefix.prefix_made_by).
 
     The x86-64 engine failing where the ARM one could run instead -- box64
     could not run its wineserver in #455 -- says so with the error.
@@ -80,9 +81,8 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
     engine_arch.remember_arm_failure(eng.build_rev, reason)
     warn(f"The ARM engine ({eng.build_rev}) could not create the Wine "
          f"prefix: {reason} Going on with the x86-64 engine, which runs "
-         "through the x86-64 emulator; it stays the engine until a new ARM "
-         "engine, or until the ARM one is tried again from Settings ▸ "
-         "Advanced ▸ ARM engine.")
+         "through the x86-64 emulator; Settings ▸ Advanced ▸ ARM engine can "
+         "try the ARM engine again.")
     prepare_engine()
     again = engine()
     if again is None or again.arch == engine_arch.ARM64EC:

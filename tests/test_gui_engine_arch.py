@@ -22,6 +22,11 @@ class EngineChoiceTests(unittest.TestCase):
         patcher = mock.patch.object(config, "DATA", self.data)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # No Wine prefix made yet, unless a test says otherwise (#442).
+        maker = mock.patch.object(engine_arch, "prefix_maker",
+                                  return_value=None)
+        self.prefix_maker = maker.start()
+        self.addCleanup(maker.stop)
 
     def _choices(self, window):
         combo = window.engine_arch_combo
@@ -45,6 +50,17 @@ class EngineChoiceTests(unittest.TestCase):
             self.assertEqual(combo.currentData(), engine_arch.AUTO)
             self.assertIn("ARM engine", combo.currentText())
             self.assertTrue(window.engine_arch_note.isHidden())
+
+    def test_a_prefix_the_x86_engine_made_keeps_it_on_automatic(self):
+        self.prefix_maker.return_value = engine_arch.X86_64
+        with mock.patch.object(engine_arch, "offered", return_value=True), \
+                mock.patch.object(engine_arch, "problem", return_value=None), \
+                headless_window() as window:
+            _ = window.settings_page
+            combo = window.engine_arch_combo
+            self.assertEqual(combo.currentData(), engine_arch.AUTO)
+            self.assertEqual(combo.currentText(), "Automatic — x86-64 engine")
+            self.assertTrue(combo.model().item(1).isEnabled())
 
     def test_the_choice_is_saved_and_automatic_saves_nothing(self):
         with mock.patch.object(engine_arch, "offered", return_value=True), \
@@ -106,8 +122,15 @@ class EngineChoiceTests(unittest.TestCase):
                 self.assertIn("could not create the Wine prefix",
                               note.text())
                 self.assertFalse(window.engine_arch_retry_btn.isHidden())
-                window.engine_arch_retry_btn.click()
+                self.prefix_maker.return_value = engine_arch.X86_64
+                with mock.patch.object(gui, "save_settings") as save:
+                    window.engine_arch_retry_btn.click()
                 self.assertIsNone(engine_arch.arm_failure())
+                # Trying it again chooses it: Automatic keeps the x86-64
+                # engine that made the prefix in the meantime.
+                self.assertEqual(combo.currentData(), engine_arch.ARM64EC)
+                self.assertEqual(save.call_args.args[0][engine_arch.SETTING],
+                                 engine_arch.ARM64EC)
                 self.assertIn("ARM engine", combo.currentText())
                 self.assertTrue(note.isHidden())
                 self.assertTrue(window.engine_arch_retry_btn.isHidden())
