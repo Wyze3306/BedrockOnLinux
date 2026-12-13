@@ -66,7 +66,23 @@ class StallWatchdogTests(unittest.TestCase):
         qWarning("ordinary warning")
         self.assertNotIn("ordinary warning", text)
 
+    def test_stop_waits_for_its_thread_to_end(self):
+        # The thread holds the watchdog through its target. Still running
+        # once stop() returned, it could free the watchdog's QTimer and
+        # signal receivers off the UI thread: CI on 1a86a0b hung in
+        # test_armed_only_by_the_env (f60d8a9's hang stopped in the same
+        # stretch of tests), and that test run 400 times in one process
+        # crashed one run in two.
+        dog = gui._StallWatchdog(self.app, 0.3, stream=self.out)
+        dog.start()
+        dog.stop()
+        self.assertFalse(dog._thread.is_alive())
+
     def test_armed_only_by_the_env(self):
+        # Uninstalled first (cleanups run last first): Qt does not own the
+        # handler, and _STALL_WATCH is what keeps it alive.
+        self.addCleanup(gui._STALL_WATCH.clear)
+        self.addCleanup(gui.qInstallMessageHandler, None)
         env = {k: v for k, v in os.environ.items()
                if k != gui._DEBUG_STALL_ENV}
         with mock.patch.dict(os.environ, env, clear=True):
