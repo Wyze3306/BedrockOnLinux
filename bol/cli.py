@@ -127,6 +127,36 @@ def _add_build(links, edition_id=None):
          "Minecraft: the download asks Microsoft for its licence.")
 
 
+def _known_edition(name):
+    """The edition ``name`` (an id such as "preview") stands for, or a
+    refusal that lists the ids there are."""
+    editions = list_editions(True)
+    wanted = name.strip().lower()
+    found = next((e for e in editions if e["id"] == wanted), None)
+    if found is None:
+        die(f"Unknown Minecraft edition '{name}'; expected "
+            + " or ".join(e["id"] for e in editions) + ".")
+    return found
+
+
+def _versions_edition(a):
+    """The edition 'versions --mc' names, checked, or None without one.
+
+    A name that is no edition was ignored without a word by the list and
+    --installed, and --remove or --forget then said no build matched it.
+    An edition beside the list or --installed does not narrow it: --mc only
+    says which edition --remove, --forget or --add means, and the player is
+    told so instead of being left to think the list was narrowed.
+    """
+    if not (a.mc or "").strip():
+        return None
+    edition_id = _known_edition(a.mc)["id"]
+    if not (a.add or a.forget or a.remove):
+        warn("--mc only goes with --remove, --forget or --add, to say "
+             "which edition they mean; every edition is listed.")
+    return edition_id
+
+
 def _forget_build(version, edition_id=None):
     """'versions --forget': drop a build added with --add."""
     from . import extrabuilds  # noqa: PLC0415
@@ -1008,14 +1038,7 @@ def main():
         if a.cmd in ("setup", "play") or playing:
             _before_network_command(a.cmd)
         if a.cmd == "setup":
-            mc = None
-            if a.mc:
-                mc = next((v for v in list_editions(True)
-                           if v["id"] == a.mc.strip().lower()), None)
-                if not mc:
-                    die(f"Unknown Minecraft edition '{a.mc}'; expected "
-                        + " or ".join(v["id"] for v in list_editions(True))
-                        + ".")
+            mc = _known_edition(a.mc) if a.mc else None
             do_setup(mc_edition=mc, mc_version=a.version, force=a.force)
             ok(f"Done. Run:  {APP} play")
         elif a.cmd == "play":
@@ -1078,13 +1101,13 @@ def main():
             for pending in ([] if profile else direct_launch_readiness()):
                 warn(pending)
         elif a.cmd == "versions":
+            edition_id = _versions_edition(a)
             if a.add:
-                _add_build(a.add, (a.mc or "").strip().lower() or None)
+                _add_build(a.add, edition_id)
             elif a.forget:
-                _forget_build(a.forget.strip(),
-                              (a.mc or "").strip().lower() or None)
+                _forget_build(a.forget.strip(), edition_id)
             elif a.remove:
-                _remove_installed_build(a.remove, a.mc)
+                _remove_installed_build(a.remove, edition_id)
             elif a.installed:
                 _list_installed_builds()
             else:

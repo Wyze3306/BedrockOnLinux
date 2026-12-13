@@ -421,6 +421,56 @@ class OfflineCommandTests(unittest.TestCase):
         self.assertIn("Minecraft Education: the builds could not be "
                       "listed.", said)
 
+    def test_versions_refuses_an_edition_that_does_not_exist(self):
+        """'versions --mc nope' listed every edition without a word, and
+        '--remove 1.21.0 --mc nope' answered that no build matched."""
+        with mock.patch.object(cli, "list_versions") as listed, \
+                mock.patch.object(cli, "_remove_installed_build") as removed:
+            code, said = self._run("versions", "--mc", "nope")
+            self.assertEqual(code, 1)
+            self.assertIn("Unknown Minecraft edition 'nope'; expected "
+                          "release or preview", said)
+            code, said = self._run("versions", "--remove", "1.21.0",
+                                   "--mc", "nope")
+            self.assertEqual(code, 1)
+            self.assertIn("Unknown Minecraft edition 'nope'", said)
+        listed.assert_not_called()
+        removed.assert_not_called()
+
+    def test_setup_still_refuses_an_edition_that_does_not_exist(self):
+        with mock.patch.object(cli, "_before_network_command"), \
+                mock.patch.object(cli, "do_setup") as setup:
+            code, said = self._run("setup", "--mc", "nope")
+            self.assertEqual(code, 1)
+            self.assertIn("Unknown Minecraft edition 'nope'; expected "
+                          "release or preview", said)
+            setup.assert_not_called()
+            code, _said = self._run("setup", "--mc", " Preview ")
+        self.assertEqual(code, 0)
+        self.assertEqual(setup.call_args.kwargs["mc_edition"]["id"],
+                         "preview")
+
+    def test_versions_says_that_mc_does_not_narrow_the_list(self):
+        editions = [{"name": "Minecraft for Windows", "id": "release",
+                     "catalogue": "index"}]
+        with mock.patch.object(cli, "list_versions", return_value=[
+                {"version": "1.26.52.3", "installed": False}]), \
+                mock.patch.object(cli, "list_editions",
+                                  return_value=editions):
+            code, said = self._run("versions", "--mc", "release")
+        self.assertEqual(code, 0)
+        self.assertIn("--mc only goes with --remove, --forget or --add", said)
+        self.assertIn("1.26.52.3", said)
+
+    def test_versions_remove_reads_the_edition_whatever_its_case(self):
+        """--add and --forget lowered the edition, --remove did not: its
+        "--mc Preview" matched no build."""
+        with mock.patch.object(cli, "_remove_installed_build") as removed:
+            code, _said = self._run("versions", "--remove", "1.21.0",
+                                    "--mc", " Preview ")
+        self.assertEqual(code, 0)
+        removed.assert_called_once_with("1.21.0", "preview")
+
     def test_versions_succeeds_when_one_list_was_read(self):
         code, said = self._versions_offline(readable={"release"})
         self.assertEqual(code, 0)

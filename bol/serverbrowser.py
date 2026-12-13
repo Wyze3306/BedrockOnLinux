@@ -67,6 +67,7 @@ from pathlib import Path
 from . import serverbrowser_i18n
 from .config import APP, CACHE, VERSION
 from .log import warn
+from .neterrors import unreachable
 
 SETTING = "server_browser"
 LIST_URL = ("https://raw.githubusercontent.com/Wyze3306/bedrock-servers-list/"
@@ -282,7 +283,11 @@ def fetch_list(cache=LIST_CACHE, now=None, timeout=_LIST_TIMEOUT,
         return entries
     except (OSError, ValueError, urllib.error.URLError) as e:
         if cached is None:
-            warn(f"The community server list could not be downloaded: {e}")
+            # Offline, the log said "…: <urlopen error [Errno -3] Temporary
+            # failure in name resolution>" at every PLAY.
+            why = unreachable(e, urllib.parse.urlsplit(LIST_URL).hostname)
+            warn(f"The community server list could not be downloaded: "
+                 f"{why or e}")
         else:
             try:  # retried at the next refresh window, not every launch
                 path.touch()

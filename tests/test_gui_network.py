@@ -67,6 +67,34 @@ class FirstRunTests(_Base):
         self.assertEqual(border("off"), QColor(theme.accent).name())
         self.assertEqual(border("auto"), QColor(theme.border).name())
 
+    def test_the_notice_speaks_the_players_language(self):
+        """The first window a new player sees, and every word of it was
+        English whatever their language: title, cards, privacy line and
+        buttons."""
+        from bol import i18n  # noqa: PLC0415
+        window = self.window()
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+        notice = gui.NetworkChoiceDialog(window, window.theme)
+        self.addCleanup(notice.deleteLater)
+        said = _texts(notice, QLabel)
+        self.assertEqual(notice.windowTitle(),
+                         "BedrockOnLinux\u00a0: mises à jour")
+        self.assertIn("Comment BedrockOnLinux doit-il aller en ligne\u00a0?",
+                      said)
+        intro, = [t for t in said if t.startswith("Rien n'a encore")]
+        self.assertIn("Le lanceur peut consulter GitHub", intro)
+        self.assertEqual(notice.cards["ask"].title.text(),
+                         "Seulement quand je le demande")
+        self.assertTrue(notice.cards["off"].help.text().startswith(
+            "Ne jamais vérifier"))
+        self.assertIn("Recommandé", said)
+        self.assertTrue(any(t.startswith("Aucune télémétrie") for t in said))
+        self.assertEqual([t for t in _texts(notice, QPushButton) if t],
+                         ["Ce qui est contacté…", "Continuer"])
+        notice.details_btn.click()
+        self.assertEqual(notice.details_btn.text(), "Masquer la liste")
+
     def test_the_notice_is_a_dialog_over_the_window(self):
         window = self.window(network_updates=None)
         notice = window._network_notice

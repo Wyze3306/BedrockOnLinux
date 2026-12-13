@@ -201,6 +201,31 @@ class ModsPageTests(unittest.TestCase):
             self.assertEqual(args[:2], (BUILD, ["github.com/A/Fast"]))
             self.assertIn("Installed Fast", page.op_label.text())
 
+    def test_an_install_out_of_reach_says_why_in_plain_words(self):
+        """Offline with the catalogue cached, Install said "<urlopen error
+        [Errno -3] Temporary failure in name resolution>"."""
+        import socket  # noqa: PLC0415
+        offline = urllib.error.URLError(socket.gaierror(
+            socket.EAI_AGAIN, "Temporary failure in name resolution"))
+
+        def install(game_dir, package_ids, progress=None, log=None):
+            return mods._get("https://github.com/A/Fast/releases/download/"
+                             "v1/Fast.zip")
+
+        with headless_window() as window, \
+                mock.patch.object(mods, "install", install), \
+                mock.patch("urllib.request.urlopen", side_effect=offline), \
+                mock.patch.object(gui_mods.OreMessageBox,
+                                  "warning") as warned, \
+                mock.patch("bol.log._print"):
+            page = self._page(window, _state())
+            page._cards[0].action.click()
+            self.assertTrue(_wait(lambda: warned.called and not page.busy))
+            self.assertNotIn("urlopen", page.op_label.text())
+        self.assertEqual(warned.call_args.args[2],
+                         "github.com could not be found, so this computer "
+                         "looks offline.")
+
     def test_an_unsupported_build_says_why_and_offers_no_install(self):
         with headless_window() as window:
             page = self._page(window, _state(supported=False))

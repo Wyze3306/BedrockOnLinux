@@ -212,6 +212,24 @@ class RelayRouteTests(DialogCase):
         self.assertEqual(dialog.send_btn.text(), "Send")
         self.assertFalse(dialog.browser_btn.isHidden())
 
+    def test_the_send_button_stays_in_the_players_language(self):
+        """Made with tr("Send"), the button read "Send", "Sending…" or
+        "Send with my browser" in English at its first update."""
+        from bol import i18n  # noqa: PLC0415
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+        dialog = self.ready()
+        dialog.title_edit.setText("Le jeu se fige au menu")
+        self.assertEqual(dialog.send_btn.text(), "Envoyer")
+        dialog._sending = True
+        dialog._sync_buttons()
+        self.assertEqual(dialog.send_btn.text(), "Envoi…")
+        dialog._sending = False
+        dialog.relay = None
+        dialog._sync_buttons()
+        self.assertEqual(dialog.send_btn.text(),
+                         "Envoyer avec mon navigateur")
+
     def test_send_files_the_report_and_shows_the_link(self):
         dialog = self.ready()
         dialog.title_edit.setText("FPS drops when breaking blocks")

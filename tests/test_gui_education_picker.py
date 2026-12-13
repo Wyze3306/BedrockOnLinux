@@ -1,7 +1,9 @@
 """The edition toggle next to PLAY offers Minecraft Education (#351)."""
 # SPDX-License-Identifier: MIT
 
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from bol import gui, xodus
@@ -109,6 +111,101 @@ class ToggleTests(unittest.TestCase):
             self.assertEqual(window.selected_version()["edition"]["id"],
                              "education")
             self.assertFalse(window.select_build("1.26.33.0", True))
+
+
+class InstallationsPlayTests(unittest.TestCase):
+    """PLAY on a row of the Installations page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    @staticmethod
+    def _build(edition, version, folder=None):
+        return {"edition": edition, "name": xodus.edition(edition)["name"],
+                "version": version, "managed": True, "beta": False,
+                "path": Path("/games") / edition / (folder or version)}
+
+    def test_play_on_an_education_row_starts_education(self):
+        """The row's build was looked up as a Bedrock one, was not found,
+        and PLAY started the Bedrock build picked beside it."""
+        with headless_window() as window:
+            window._on_versions_loaded(_versions())
+            started = []
+            with mock.patch.object(
+                    window, "do_play",
+                    side_effect=lambda: started.append(
+                        window.selected_version())):
+                window.installations_page._play_build(
+                    self._build("education", "1.26.33.0"))
+        picked, = started
+        self.assertEqual(picked["edition"]["id"], "education")
+        self.assertEqual(picked["tag"], "1.26.33.0")
+
+    def test_a_store_title_is_found_by_its_folder(self):
+        """A Store title's folder is "current"; its row shows the build
+        number inside, which the picker does not list."""
+        dungeons = xodus.edition("dungeons")
+        versions = _versions() + [{"tag": xodus.STORE_BUILD, "beta": False,
+                                   "edition": dungeons, "installed": True}]
+        with headless_window() as window:
+            window._on_versions_loaded(versions)
+            with mock.patch.object(window, "do_play") as play:
+                window.installations_page._play_build(self._build(
+                    "dungeons", "1.17.0.0", folder=xodus.STORE_BUILD))
+            play.assert_called_once()
+            self.assertEqual(window.selected_version()["edition"]["id"],
+                             "dungeons")
+
+    def test_a_build_missing_from_the_list_starts_nothing_else(self):
+        with headless_window() as window:
+            window._on_versions_loaded(_versions())
+            with mock.patch.object(window, "do_play") as play, \
+                    mock.patch.object(window, "warn_box") as warned:
+                window.installations_page._play_build(
+                    self._build("uwp", "1.21.51.0"))
+        play.assert_not_called()
+        warned.assert_called_once()
+        self.assertIn("1.21.51.0", warned.call_args.args[1])
+
+
+class AddVersionDialogTests(unittest.TestCase):
+    """Installations ▸ Add a version."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_the_reason_a_link_was_refused_stays_on_screen(self):
+        """It was replaced at once by the links' own green verdict ("… — 1
+        link(s)"), so the player never saw why nothing was added."""
+        from bol import extrabuilds, gui_installations  # noqa: PLC0415
+        link = ("http://assets1.xboxlive.com/8/19ef2a46-d048-420e-93f1-"
+                "1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/"
+                "1.26.6601.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/"
+                "Microsoft.MinecraftUWP_1.26.6601.0_x64__8wekyb3d8bbwe"
+                ".msixvc")
+        why = ("Microsoft's package server did not answer that link. "
+               "assets1.xboxlive.com could not be found, so this computer "
+               "looks offline.")
+        with headless_window() as window, \
+                mock.patch.object(extrabuilds, "add_build",
+                                  side_effect=extrabuilds.ExtraBuildError(
+                                      why)):
+            dialog = gui_installations.AddVersionDialog(window)
+            dialog.links.setPlainText(link)
+            self.assertTrue(dialog.add_btn.isEnabled())
+            dialog._add()
+            deadline = time.monotonic() + 5
+            while (dialog._busy or "Checking" in dialog.verdict.text()) \
+                    and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.app.processEvents()
+            said, can_add = dialog.verdict.text(), dialog.add_btn.isEnabled()
+            dialog.reject()
+        self.assertEqual(said, why)
+        self.assertTrue(can_add)
 
 
 if __name__ == "__main__":

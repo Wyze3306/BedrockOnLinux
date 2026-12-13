@@ -818,6 +818,25 @@ class SendTests(CollectionCase):
             report.send(self.report, "http://127.0.0.1:9/v1/report", timeout=2)
         self.assertIn("could not be reached", str(caught.exception))
 
+    def test_an_offline_computer_is_told_so_in_plain_words(self):
+        """Offline, the window said "The report relay could not be reached
+        (<urlopen error [Errno -3] Temporary failure in name
+        resolution>)."."""
+        import socket  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        def offline(_request, timeout):
+            raise urllib.error.URLError(socket.gaierror(
+                -3, "Temporary failure in name resolution"))
+
+        with self.assertRaises(report.ReportError) as caught:
+            report.send(self.report, "https://reports.example/v1/report",
+                        opener=offline)
+        said = str(caught.exception)
+        self.assertEqual(said, "The report relay could not be reached. "
+                               "reports.example could not be found, so this "
+                               "computer looks offline.")
+
     def test_a_report_without_a_title_is_not_sent(self):
         self.report.set_message("", "x")
         with self.assertRaises(report.ReportError):

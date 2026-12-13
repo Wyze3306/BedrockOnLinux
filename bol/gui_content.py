@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import catalog
+from .gui_profiles import ElidedLabel
 from .i18n import tr
 from .mc_style import (
     OreAsyncImage,
@@ -327,7 +328,9 @@ class LibraryRow(QFrame):
         row.addWidget(icon)
         body = QVBoxLayout()
         body.setSpacing(1)
-        name = QLabel(entry["name"])
+        # Elided: a plain label was as wide as the name, and a long one was
+        # cut at the row's edge with no "…".
+        name = ElidedLabel(entry["name"], Qt.ElideRight)
         name.setStyleSheet("font-weight:700;")
         body.addWidget(name)
         detail = entry["kind"]

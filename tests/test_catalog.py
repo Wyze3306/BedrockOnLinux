@@ -420,6 +420,44 @@ def test_remove_refuses_anything_but_an_item_folder(store, tmp_path,
     assert folder.exists()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+def test_old_trash_holding_read_only_folders_is_emptied(store, tmp_path):
+    """A world copied from a read-only folder kept that mode, and
+    rmtree(ignore_errors=True) could not empty it: the entry stayed in the
+    trash for good. What a link inside it points to is never touched."""
+    trash = store / "trash"
+    old = trash / "old-world"
+    (old / "db" / "locked").mkdir(parents=True)
+    (old / "level.dat").write_bytes(b"save")
+    (old / "db" / "CURRENT").write_bytes(b"MANIFEST-000004")
+    (old / "db" / "locked" / "000005.ldb").write_bytes(b"data")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep.txt").write_text("mine")
+    (old / "db" / "link").symlink_to(elsewhere, target_is_directory=True)
+    recent = trash / "recent-world"
+    recent.mkdir()
+    (recent / "level.dat").write_bytes(b"save")
+    for folder in (old / "db" / "locked", old / "db", old, recent, elsewhere):
+        folder.chmod(0o555)
+    (old / "db" / "locked").chmod(0o000)
+    ancient = time.time() - 40 * 86400
+    os.utime(old, (ancient, ancient), follow_symlinks=False)
+    try:
+        catalog._prune_trash()
+
+        assert not old.exists()
+        assert (recent / "level.dat").read_bytes() == b"save"
+        assert recent.stat().st_mode & 0o777 == 0o555
+        assert elsewhere.stat().st_mode & 0o777 == 0o555
+        assert (elsewhere / "keep.txt").read_text() == "mine"
+    finally:
+        for folder in (elsewhere, recent, old, old / "db",
+                       old / "db" / "locked"):
+            if folder.exists() and not folder.is_symlink():
+                folder.chmod(0o755)
+
+
 def test_old_trash_is_emptied(store):
     trash = store / "trash"
     old = trash / "old"

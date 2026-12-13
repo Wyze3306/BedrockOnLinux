@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from . import reportsig, scrub
+from . import neterrors, reportsig, scrub
 from .config import (
     APP,
     CACHE,
@@ -1134,6 +1134,13 @@ def send(report, url=None, timeout=30, opener=None):
         raise ReportError(detail or f"The report relay answered {exc.code}."
                           ) from exc
     except (OSError, ValueError) as exc:
+        # Why, as a sentence of its own: offline, refused, too slow. The
+        # player was shown "(<urlopen error [Errno -3] Temporary failure in
+        # name resolution>)".
+        said = neterrors.unreachable(exc, urlsplit(url).hostname)
+        if said:
+            raise ReportError(f"The report relay could not be reached. "
+                              f"{said}") from exc
         raise ReportError(f"The report relay could not be reached ({exc}).") \
             from exc
     issue = str(answer.get("url") or "") if isinstance(answer, dict) else ""

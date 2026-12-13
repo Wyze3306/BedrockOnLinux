@@ -8,6 +8,7 @@ their own top-level Installations destination (no box-in-box, strict Ore UI).
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor
@@ -552,8 +553,11 @@ class AddVersionDialog(QDialog):
             self.accept()
 
         def failed(message):
+            # Why, kept on screen. _check() was called here to let Add be
+            # pressed again, and it said the links' own green verdict over
+            # the reason at once: the player never saw why nothing was added.
             self._say(message, good=False)
-            self._check()
+            self.add_btn.setEnabled(bool(self.links.toPlainText().strip()))
 
         self._run("add-version", lambda: extrabuilds.add_build(text),
                   done, failed)
@@ -994,9 +998,27 @@ class InstallationsPage(QWidget):
         return row
 
     def _play_build(self, build: dict):
-        if hasattr(self.win, "select_build"):
-            is_beta = bool(build.get("beta", False)) or build.get("edition") == "preview"
-            self.win.select_build(build.get("version", ""), is_beta)
+        """PLAY on this row's build.
+
+        It was looked up by version alone, as a Bedrock or Preview build: an
+        Education, UWP or Store title's row found nothing, and PLAY started
+        whatever was picked beside it, another game.
+        """
+        edition = build.get("edition")
+        is_beta = bool(build.get("beta", False)) or edition == "preview"
+        # The picker names a downloaded build by its folder: a Store
+        # title's is "current", whatever build number it holds.
+        tag = (Path(build["path"]).name if build.get("managed") and edition
+               else build.get("version", ""))
+        if not self.win.select_build(tag, is_beta, edition):
+            self.win.warn_box(
+                tr("Not in the version list"),
+                tr("{name} {version} is not in the list of versions next "
+                   "to PLAY yet. Wait for the list to finish loading, or "
+                   "pick it there.",
+                   name=build.get("name") or "Minecraft",
+                   version=build.get("version", "")))
+            return
         self.win.go_home()
         self.win.do_play()
 

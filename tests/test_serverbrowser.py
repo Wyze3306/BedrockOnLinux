@@ -14,10 +14,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -307,6 +309,21 @@ class ListCache(unittest.TestCase):
         # ... and is not retried at every launch.
         sb.fetch_list(self.dir, getter=self._getter(fail=True))
         self.assertEqual(self.calls, 1)
+
+    def test_an_offline_computer_is_told_so_in_plain_words(self):
+        """Offline with no list ever downloaded, every PLAY logged "The
+        community server list could not be downloaded: <urlopen error
+        [Errno -3] Temporary failure in name resolution>"."""
+        def offline(url, limit, timeout):
+            raise urllib.error.URLError(socket.gaierror(
+                -3, "Temporary failure in name resolution"))
+
+        with mock.patch.object(sb, "warn") as warned:
+            self.assertEqual(sb.fetch_list(self.dir, getter=offline), [])
+        warned.assert_called_once_with(
+            "The community server list could not be downloaded: "
+            "raw.githubusercontent.com could not be found, so this computer "
+            "looks offline.")
 
     def test_nothing_at_all_is_an_empty_list(self):
         self.assertEqual(sb.fetch_list(self.dir, getter=self._getter(

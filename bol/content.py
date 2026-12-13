@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 from . import ziparchive
@@ -439,13 +440,7 @@ def _import_unpacked(tmp: Path, name: str, ext: str, prefix, destinations):
         if mods:
             die(f"{name}{ext} is a LeviLamina mod, not an add-on: install it "
                 "on the Mods page (Installed ▸ Import mod…).")
-        if any(tmp.rglob("*.jar")):
-            die(f"{name}{ext} holds Java Edition mods (.jar files). They only "
-                "run on Minecraft: Java Edition, not on Bedrock.")
-        die(f"{name}{ext} holds no Minecraft pack or world: no manifest.json "
-            "and no level.dat. It may be a mod for another program (Java "
-            "Edition, LeviLamina: see the Mods page) or need extracting "
-            "first.")
+        _nothing_to_import(f"{name}{ext}", any(tmp.rglob("*.jar")))
     for folder in world_dirs:
         label = folder.name if folder != tmp else name
         results.append(_install_world(folder, label, _is_template(folder),
@@ -458,6 +453,60 @@ def _import_unpacked(tmp: Path, name: str, ext: str, prefix, destinations):
         results.append(f"{label}: {dest.name}")
         ok(f"Imported {label} → {dest}")
     return results
+
+
+def _nothing_to_import(label, java_mods):
+    if java_mods:
+        die(f"{label} holds Java Edition mods (.jar files). They only "
+            "run on Minecraft: Java Edition, not on Bedrock.")
+    die(f"{label} holds no Minecraft pack or world: no manifest.json "
+        "and no level.dat. It may be a mod for another program (Java "
+        "Edition, LeviLamina: see the Mods page) or need extracting "
+        "first.")
+
+
+def _archive_names(path):
+    """The names of the files a zip holds, or None when this cannot list
+    them (an odd zip, which the import reads its own way)."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return archive.namelist()
+    except Exception:  # noqa: BLE001 - any unreadable list
+        return None
+
+
+def _check_folder(folder: Path):
+    """Refuse a folder that holds nothing the import takes, before it is
+    copied: it was copied whole first, the player's Downloads say, and
+    only then found to hold no pack or world.
+
+    What the import takes, as _import_unpacked finds it: a world's
+    level.dat, a pack's manifest.json, or an archive (a .mcpack, a .mcworld,
+    a .zip of them) whose list of files names one. An archive whose list
+    cannot be read here is left to the import.
+    """
+    java_mods = False
+    nested = _NESTED_PACKS + _NESTED_WORLDS
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != "__MACOSX"]
+        for name in files:
+            if name in ("level.dat", "manifest.json"):
+                return
+            java_mods = java_mods or name.endswith(".jar")
+            path = os.path.join(root, name)
+            if os.path.splitext(name)[1].lower() not in nested or \
+                    not ziparchive.looks_like_zip(path):
+                continue
+            names = _archive_names(path)
+            if names is None:
+                return
+            for inner in names:
+                base = inner.rstrip("/").rsplit("/", 1)[-1]
+                if base in ("level.dat", "manifest.json") or \
+                        os.path.splitext(base)[1].lower() in nested:
+                    return
+                java_mods = java_mods or base.endswith(".jar")
+    _nothing_to_import(folder.name, java_mods)
 
 
 def import_content(src, prefix=None, destinations=None):
@@ -486,6 +535,8 @@ def import_content(src, prefix=None, destinations=None):
         return [f"Minecraft build: Minecraft for Windows (UWP) {dest.name}"]
     ext = "" if src.is_dir() else src.suffix.lower()
     name = src.name if src.is_dir() else src.stem
+    if src.is_dir():
+        _check_folder(src)
     base = _mojang_dir(prefix)
     base.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=base))
