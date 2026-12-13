@@ -222,6 +222,51 @@ class ShapeTests(unittest.TestCase):
         self.assertScrubbed("GET https://a.example/b?c=d#e",
                             "GET https://a.example/b?<query>")
 
+    def test_microsoft_sign_in_cookies_are_masked_wherever_they_are(self):
+        """Each of these cookies alone signs the account in. Only a
+        Cookie: or Set-Cookie: header lost its value: written as
+        name=value, in a cookie jar or in a JSON cookie, they went into the
+        report whole."""
+        auth = "Disk2xH8!Qm*3vZ$abcdefgHIJKLmnop0123456789"
+        cases = {
+            f"MSPAuth={auth}; MSPProf=Disk2Prof!a*b$c01234; path=/":
+                "MSPAuth=<redacted>; MSPProf=<redacted>; path=/",
+            "cookies: WLSSC=EgBnAQMAAAAEgAAACwABa1b2c3d4e5f6g7h8; Secure":
+                "cookies: WLSSC=<redacted>; Secure",
+            "__Host-MSAAUTH=11-M.C104_BAY.0.U.CkNabcdefghij0123456789;":
+                "__Host-MSAAUTH=<redacted>;",
+            "ESTSAUTHPERSISTENT=0.AXYAabcdefghijklmnop-_xyz; "
+            "ESTSAUTH=1.Abcdefghij0123; ESTSAUTHLIGHT=+abcdef0123":
+                "ESTSAUTHPERSISTENT=<redacted>; ESTSAUTH=<redacted>; "
+                "ESTSAUTHLIGHT=<redacted>",
+            ".login.live.com\tTRUE\t/\tTRUE\t0\tWLSSC\tEgBnAQMAAAAEgAAACw":
+                ".login.live.com\tTRUE\t/\tTRUE\t0\tWLSSC\t<redacted>",
+            f'{{"name": "MSPAuth", "value": "{auth}", "domain": ".live.com"}}':
+                '{"name": "MSPAuth", "value": "<redacted>", '
+                '"domain": ".live.com"}',
+            '{"value": "1.Abcdefghij0123", "name": "ESTSAUTH"}':
+                '{"value": "<redacted>", "name": "ESTSAUTH"}',
+            "{'MSPAuth': 'abc123secret', 'MSPProf': 'def456secret'}":
+                "{'MSPAuth': '<redacted>', 'MSPProf': '<redacted>'}",
+            'MSPAuth="quoted!value*123"': 'MSPAuth="<redacted>"',
+            "Set-Cookie: ESTSAUTH=1.Abcdef0123; domain=.microsoftonline.com":
+                "Set-Cookie: <redacted>",
+            # A sentence about one keeps its words.
+            "the MSPAuth cookie expired": "the MSPAuth cookie expired",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertScrubbed(raw, expected)
+        # A JSON cookie over several lines, its value after its name; the
+        # next cookie's value is not touched.
+        self.assertScrubbed(
+            '  {\n    "name": "MSPProf",\n    "path": "/",\n'
+            '    "value": "Disk2Prof!a*b$c0123"\n  },\n'
+            '  {\n    "name": "theme",\n    "value": "dark"\n  }',
+            '  {\n    "name": "MSPProf",\n    "path": "/",\n'
+            '    "value": "<redacted>"\n  },\n'
+            '  {\n    "name": "theme",\n    "value": "dark"\n  }')
+
     def test_private_folders_under_home_are_not_named(self):
         self.assertScrubbed(
             "--- inject /home/alice/Bureau/Velyx/build/Velyx.dll ---",
