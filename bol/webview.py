@@ -64,9 +64,11 @@ from .log import BolError, info, ok, warn
 from .util import (
     AssetMissing,
     download,
+    download_failure_reason,
     download_first,
     env_flag,
     files_url,
+    https_proxy_in_use,
     install_lock,
     release_asset_url,
 )
@@ -811,6 +813,18 @@ def _fetch(pin=None):
                 raise BolError(
                     f"The WebKitGTK runtime '{ASSET}' has not been published "
                     "yet.") from exc
+            except BolError as exc:
+                # download()'s own words stay in the activity log (#481).
+                reason = download_failure_reason(str(exc), "github.com") \
+                    or "the download failed"
+                proxy = (" This session sends its connections through a "
+                         "proxy (https_proxy): check that it is running and "
+                         "lets github.com through."
+                         if https_proxy_in_use() else "")
+                raise BolError(
+                    "The WebKitGTK runtime the Microsoft sign-in window needs "
+                    f"could not be downloaded: {reason}. It is downloaded "
+                    f"once, from github.com (about 80 MB).{proxy}") from exc
 
     actual = hashlib.sha256(archive.read_bytes()).hexdigest()
     if actual != expected:

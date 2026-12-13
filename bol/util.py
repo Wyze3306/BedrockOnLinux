@@ -517,6 +517,58 @@ def install_lock(path):
         os.close(fd)
 
 
+# Why a connection failed, in plain words, from the error text it ended on
+# (bol.prefix reads umu-launcher's log with these too, #492).
+NETWORK_FAILURE_REASONS = (
+    (re.compile(r"Temporary failure in name resolution|Name or service not "
+                r"known|No address associated with hostname|Failed to "
+                r"resolve"),
+     "{host} could not be found, so this computer looks offline"),
+    (re.compile(r"Network is unreachable|No route to host"),
+     "the network is unreachable"),
+    (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
+     "the secure connection to {host} failed its certificate check, so "
+     "something on this network intercepts it"),
+    (re.compile(r"Connection refused"),
+     "{host} refused the connection"),
+    (re.compile(r"[Tt]imed out|[Tt]imeout"),
+     "the connection to {host} timed out"),
+    (re.compile(r"Connection reset|Connection broken|Connection aborted|"
+                r"RemoteDisconnected|Remote end closed"),
+     "the connection to {host} was cut"),
+)
+# What only urllib says of a download: a proxy that refused to open the
+# tunnel, and the HTTP status a server answered with.
+_DOWNLOAD_FAILURE_REASONS = (
+    (re.compile(r"Tunnel connection failed"),
+     "the proxy this session uses refused to connect to {host}"),
+    (re.compile(r"HTTP Error (\d{3})"),
+     "{host} answered with HTTP error {code}"),
+) + NETWORK_FAILURE_REASONS
+
+
+def download_failure_reason(text, host):
+    """Why a download from ``host`` failed, in plain words, from the error
+    ``text`` it ended on; None when it names no cause known here. The last
+    cause named is the one that ended it."""
+    reason, where = None, -1
+    for pattern, said in _DOWNLOAD_FAILURE_REASONS:
+        for match in pattern.finditer(text or ""):
+            if match.start() > where:
+                code = match.group(1) if pattern.groups else ""
+                reason, where = said.format(host=host, code=code), \
+                    match.start()
+    return reason
+
+
+def https_proxy_in_use():
+    """Whether this session sends HTTPS through a proxy (https_proxy)."""
+    try:
+        return bool(urllib.request.getproxies().get("https"))
+    except Exception:  # noqa: BLE001 - only a hint
+        return False
+
+
 class AssetMissing(BolError):
     """The server has no file at this address (HTTP 404)."""
 

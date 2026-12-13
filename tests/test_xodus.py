@@ -227,6 +227,35 @@ class EnsureCliTests(unittest.TestCase):
 
             self.assertFalse((target / "xodus-cli").exists())
 
+    def test_a_download_that_fails_its_digest_is_fetched_afresh(self):
+        # And the player is told to try again, which then downloads it anew:
+        # a sign-in that stopped on this said only "SHA-256 mismatch" (#481).
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "xodus"
+            cached = base / "cache" / "xodus-cli-testrev.tar.gz"
+
+            def bad_download(url, dest, *args, **kwargs):
+                Path(dest).parent.mkdir(parents=True, exist_ok=True)
+                Path(dest).write_bytes(b"not the archive")
+                return dest
+
+            with mock.patch.object(xodus, "XODUS_REV", "testrev"), \
+                    mock.patch.object(xodus, "XODUS_ARCHIVE_SHA256", "00" * 32), \
+                    mock.patch.object(xodus, "XODUS_DIR", target), \
+                    mock.patch.object(xodus, "XODUS_BIN", target / "xodus-cli"), \
+                    mock.patch.object(xodus, "CACHE", base / "cache"), \
+                    mock.patch.object(xodus, "download", bad_download), \
+                    mock.patch.object(xodus.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, {"APPIMAGE": ""}), \
+                    self.assertRaises(xodus.XodusError) as raised:
+                xodus.ensure_cli()
+
+            self.assertIn("Try again: it is downloaded afresh",
+                          str(raised.exception))
+            self.assertFalse(cached.exists())
+
     def test_unset_pin_refuses_to_install_anything(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

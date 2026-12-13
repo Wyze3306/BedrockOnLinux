@@ -56,9 +56,11 @@ from .util import (
     AssetMissing,
     _fetch_with_fallback,
     download,
+    download_failure_reason,
     download_first,
     download_hooks,
     files_url,
+    https_proxy_in_use,
     install_lock,
     release_asset_url,
     run_until_cancelled,
@@ -487,6 +489,30 @@ def _ensure_cli(rev, pinned_sha256, urls, attempts=5, asset=None):
         return _install_cli(rev, pinned_sha256, urls, attempts, asset, marker)
 
 
+def _cli_download_failed(exc):
+    """What to say when xodus-cli could not be downloaded (#481).
+
+    download() ends on "Download failed after 5 attempts: <url>" and
+    urllib's own words, "<urlopen error [Errno -3] Temporary failure in
+    name resolution>", which is what the sign-in showed as its error. Those
+    stay in the activity log; the player is told what they mean, and what
+    the download is.
+    """
+    reason = download_failure_reason(str(exc), "github.com")
+    if not reason:
+        lines = [line.strip() for line in str(exc).splitlines()
+                 if line.strip()]
+        reason = ("the download failed ("
+                  + (lines[-1] if lines else type(exc).__name__) + ")")
+    proxy = (" This session sends its connections through a proxy "
+             "(https_proxy): check that it is running and lets github.com "
+             "through." if https_proxy_in_use() else "")
+    return ("xodus-cli, the program that signs in to Microsoft and downloads "
+            f"Minecraft, could not be downloaded: {reason}. It is downloaded "
+            f"once, from github.com.{proxy} Check the internet connection, "
+            "then try again.")
+
+
 def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
     asset = asset or f"xodus-cli-{rev}.tar.gz"
     # Unreleased candidates carry the reviewed asset beside the launcher, like
@@ -515,6 +541,8 @@ def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
                 raise XodusError(
                     f"The Xodus downloader '{asset}' has not been published "
                     "yet.") from exc
+            except BolError as exc:
+                raise fixable(XodusError(_cli_download_failed(exc))) from exc
 
     expected = pinned_sha256.strip().lower()
     if not expected:
@@ -530,7 +558,11 @@ def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
             tar.unlink(missing_ok=True)
         raise XodusError(
             f"Xodus downloader SHA-256 mismatch (expected {expected}, got "
-            f"{actual}); it was not installed.")
+            f"{actual}); it was not installed."
+            + ("" if local_archive else
+               " Try again: it is downloaded afresh. If this happens again, "
+               "something on this network or computer changes downloads, "
+               "such as a proxy or an antivirus."))
 
     XODUS_DIR.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".xodus-dl-", dir=XODUS_DIR.parent))

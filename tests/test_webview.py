@@ -255,6 +255,29 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(results, [target] * 2)
 
+    def test_a_download_that_fails_says_what_it_was_and_why(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            patched, _target = self._install(base, "ab" * 32)
+            with patched, \
+                    mock.patch.object(webview, "CACHE", base / "cache"), \
+                    mock.patch.object(webview.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, {"APPIMAGE": "",
+                                                 "https_proxy": "",
+                                                 "HTTPS_PROXY": ""}), \
+                    mock.patch.object(webview, "download", side_effect=(
+                        webview.BolError("Download failed after 5 attempts: "
+                                         "https://x/y\n<urlopen error timed "
+                                         "out>"))), \
+                    self.assertRaises(webview.BolError) as raised:
+                webview.ensure_runtime()
+        self.assertEqual(
+            str(raised.exception),
+            "The WebKitGTK runtime the Microsoft sign-in window needs could "
+            "not be downloaded: the connection to github.com timed out. It is "
+            "downloaded once, from github.com (about 80 MB).")
+
     def test_an_archive_without_webkitgtk_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

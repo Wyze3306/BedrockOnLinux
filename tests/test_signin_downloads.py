@@ -11,6 +11,7 @@ stop is heard, two of them at once, and what a failure says.
 # SPDX-License-Identifier: MIT
 
 import io
+import os
 import tempfile
 import threading
 import time
@@ -20,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import auth, util, xodus
-from bol.log import BolError, Cancelled
+from bol.log import BolError, Cancelled, is_fixable
 
 
 class _Body:
@@ -45,6 +46,10 @@ class _Body:
 
 
 URL = "https://github.com/Wyze3306/BedrockOnLinux/releases/download/files/x.tgz"
+DNS = ("Download failed after 5 attempts: " + URL + "\n<urlopen error "
+       "[Errno -3] Temporary failure in name resolution>")
+
+
 class DownloadHooksTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -221,6 +226,71 @@ class RunUntilCancelledTests(unittest.TestCase):
             util.run_until_cancelled(
                 lambda: util._download_hooks()[1](1, 2))
         self.assertEqual(heard, [(1, 2)])
+
+
+class FailureReasonTests(unittest.TestCase):
+    def test_reasons_are_said_in_plain_words(self):
+        for text, said in (
+                (DNS, "github.com could not be found, so this computer looks "
+                      "offline"),
+                ("<urlopen error [Errno 101] Network is unreachable>",
+                 "the network is unreachable"),
+                ("<urlopen error timed out>",
+                 "the connection to github.com timed out"),
+                ("<urlopen error Tunnel connection failed: 502 Bad Gateway>",
+                 "the proxy this session uses refused to connect to "
+                 "github.com"),
+                ("HTTP Error 503: Service Unavailable",
+                 "github.com answered with HTTP error 503")):
+            self.assertEqual(util.download_failure_reason(text, "github.com"),
+                             said, text)
+
+    def test_the_last_cause_named_is_the_one_that_ended_it(self):
+        text = ("connection dropped (timed out)\n<urlopen error [Errno -3] "
+                "Temporary failure in name resolution>")
+        self.assertIn("could not be found",
+                      util.download_failure_reason(text, "github.com"))
+
+    def test_an_unknown_cause_is_not_guessed(self):
+        self.assertIsNone(util.download_failure_reason("odd", "github.com"))
+
+
+class HelperDownloadFailureTests(unittest.TestCase):
+    """What the sign-in's error box said: download()'s last words, a URL and
+    urllib's "<urlopen error [Errno -3] ...>"."""
+
+    def _failure(self, environ=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "xodus"
+            with mock.patch.object(xodus, "XODUS_REV", "testrev"), \
+                    mock.patch.object(xodus, "XODUS_ARCHIVE_SHA256", "ab" * 32), \
+                    mock.patch.object(xodus, "XODUS_DIR", target), \
+                    mock.patch.object(xodus, "XODUS_BIN", target / "xodus-cli"), \
+                    mock.patch.object(xodus, "CACHE", base / "cache"), \
+                    mock.patch.object(xodus.sys, "argv",
+                                      [str(base / "none" / "launcher")]), \
+                    mock.patch.dict(os.environ, environ or {}, clear=False), \
+                    mock.patch.object(xodus, "download",
+                                      side_effect=BolError(DNS)), \
+                    self.assertRaises(xodus.XodusError) as raised:
+                os.environ.pop("APPIMAGE", None)
+                xodus.ensure_cli()
+            return raised.exception
+
+    def test_the_player_is_told_what_failed_and_why(self):
+        exc = self._failure({"https_proxy": "", "HTTPS_PROXY": ""})
+        message = str(exc)
+        self.assertTrue(message.startswith(
+            "xodus-cli, the program that signs in to Microsoft and downloads "
+            "Minecraft, could not be downloaded: github.com could not be "
+            "found, so this computer looks offline."), message)
+        self.assertNotIn("urlopen", message)
+        self.assertTrue(is_fixable(exc))
+
+    def test_a_proxy_in_the_way_is_named(self):
+        exc = self._failure({"https_proxy": "http://127.0.0.1:9"})
+        self.assertIn("proxy (https_proxy)", str(exc))
 
 
 class StoreSignInBeforeItsWindowTests(unittest.TestCase):

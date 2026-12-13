@@ -40,7 +40,12 @@ from .config import (
 from .log import BolError, die, info, ok, warn
 from .perfcheck import find_game_data_dirs, find_options_files
 from .proton import proton_path
-from .util import download, sha256_file, steam_app_id
+from .util import (
+    NETWORK_FAILURE_REASONS,
+    download,
+    sha256_file,
+    steam_app_id,
+)
 
 # Records the engine revision a managed prefix was last built/refreshed with,
 # so an engine upgrade can refresh the prefix's cached Windows system DLLs
@@ -1301,24 +1306,7 @@ _UMU_RUNTIME_UNSET = re.compile(
     r"An internet connection is required to setup umu")
 # The network errors under it. The last one in the section is the one that
 # ended the download: a read timeout often comes before the DNS failure.
-_RUNTIME_NETWORK_REASONS = (
-    (re.compile(r"Temporary failure in name resolution|Name or service not "
-                r"known|No address associated with hostname|Failed to "
-                r"resolve"),
-     "{host} could not be found, so this computer looks offline"),
-    (re.compile(r"Network is unreachable|No route to host"),
-     "the network is unreachable"),
-    (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
-     "the secure connection to {host} failed its certificate check, so "
-     "something on this network intercepts it"),
-    (re.compile(r"Connection refused"),
-     "{host} refused the connection"),
-    (re.compile(r"[Tt]imed out|[Tt]imeout"),
-     "the connection to {host} timed out"),
-    (re.compile(r"Connection reset|Connection broken|Connection aborted|"
-                r"RemoteDisconnected|Remote end closed"),
-     "the connection to {host} was cut"),
-)
+_RUNTIME_NETWORK_REASONS = NETWORK_FAILURE_REASONS
 _RUNTIME_HOST = re.compile(r"host='([^'\s]+)'")
 # How many times a failed runtime download is resumed within one PLAY.
 # umu-launcher keeps what it downloaded and resumes from there, so each try
