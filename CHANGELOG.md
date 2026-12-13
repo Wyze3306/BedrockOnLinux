@@ -64,6 +64,47 @@
 
 ### Fixed
 
+- **The launcher fits a 1920 × 1080 screen at 200 % and half of a
+  screen.** Its least size was 1000 × 640, 1132 px wide in French: at
+  200 % PLAY was below the bottom of the screen, and a window snapped to
+  half of a 1920 px screen was cut off. It now goes down to 960 × 460 in
+  all 28 languages. The Play bar's boxes narrow and shorten their text with
+  "…", the key art makes room for PLAY, the editions in the rail scroll,
+  page subtitles and the Mods page's buttons wrap, and a screen too small
+  for the opening size opens the window maximized. Nothing changes where
+  the window has room.
+- **A settings file edited by hand no longer stops the launcher.** A value
+  of the wrong kind (a number for the accent colour, a list for the game's
+  folder, `true` for Gamescope's options) kept the window or the Settings
+  page from opening, stopped `versions --installed` and `doctor` on a
+  traceback, or made PLAY fail. Such a value is now ignored, with one line
+  in the log, and its default applies; a switch written `1`, `"off"` or
+  `"yes"` keeps its meaning.
+- **The injection delay stays within what Settings shows.** A delay of an
+  hour written in settings.json showed as 60 s in Settings while the
+  launch waited the hour. It is now held to 0–60 s.
+- **Reports name no private folder in Wine's paths.** Folders under the
+  Wine profile (`C:\users\<name>\Documents\…`) and under
+  `\\?\unix\home\<name>\…` kept their names, and a gamertag shorter than
+  six characters was not recognised, so a comment such as "I play as
+  Zed42" went out with it.
+- **Tab goes through the Play page in reading order**: account, rail,
+  What's New, Settings, Report, GitHub, the page tabs (one stop, the arrow
+  keys between them), the version, PLAY, the profile, the activity log. PLAY came after
+  the log, and Settings was never reached. The log button is named in the
+  player's language, for screen readers and in its tooltip, and a second
+  click on the open page's tile in the rail no longer puts it out.
+- **The first-run question scrolls in one area.** With its list of what is
+  contacted open, the list scrolled in a 200 px box of its own inside the
+  dialog, which scrolled too. It now scrolls with the rest, its first
+  lines in sight.
+- **Badges draw their text inside their padding.** The Profiles page's
+  "RUNNING NOW" badge showed "[0    ]": its count touched the left border,
+  with empty room on the right.
+- **The CLI's network checks say FAIL**, in English like the rest of the
+  CLI, where they said "ÉCHEC" in every language, and `engine list`
+  offline says the computer looks offline instead of printing
+  `<urlopen error [Errno -3] …>`.
 - **Installations offers no Remove on a folder of the player's own.** The
   launcher refuses to delete such a folder, yet its row offered Remove,
   and the confirmation said the folder would be deleted. Each row says
