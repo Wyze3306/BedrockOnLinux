@@ -9,6 +9,9 @@
  * Env: LAT_VSYNC=1|0  LAT_WAITABLE=1|0  LAT_MAXLAT=n  LAT_CPU_MS=x (busy work
  *      per frame)  LAT_CLIP=1|0 (hide + ClipCursor like a game in mouse look)
  *      LAT_INFLIGHT=n (GPU frames in flight)  LAT_BUFFERS=n  LAT_WINDOWED=1
+ *      LAT_GPU_MS=x (GPU work per frame: buffer copies, sized against timestamp
+ *      queries at start, so a fast GPU can stand in for a slow one that the
+ *      game keeps busy, an integrated GPU at 50 FPS)  LAT_GPU_MB=n (copy size)
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -103,6 +106,78 @@ int main(void)
             cw, ch, vsync, waitable, maxlat, tearing, cpu_ms, inflight, nbuf, clip);
     fflush(stderr);
 
+    double gpu_ms = envf("LAT_GPU_MS", 0);
+    UINT64 copy_bytes = (UINT64)envi("LAT_GPU_MB", 64) << 20;
+    ID3D12Resource *copy_src = NULL, *copy_dst = NULL;
+    int copies = 0;
+    if (gpu_ms > 0)
+    {
+        D3D12_HEAP_PROPERTIES hp = {D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_HEAP_PROPERTIES rp = {D3D12_HEAP_TYPE_READBACK};
+        D3D12_RESOURCE_DESC rd = {0};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        rd.Width = copy_bytes;
+        rd.Height = 1;
+        rd.DepthOrArraySize = 1;
+        rd.MipLevels = 1;
+        rd.SampleDesc.Count = 1;
+        rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        CK(ID3D12Device_CreateCommittedResource(dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, NULL,
+                &IID_ID3D12Resource, (void **)&copy_src));
+        CK(ID3D12Device_CreateCommittedResource(dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, NULL,
+                &IID_ID3D12Resource, (void **)&copy_dst));
+        rd.Width = 2 * sizeof(UINT64);
+        ID3D12Resource *readback;
+        CK(ID3D12Device_CreateCommittedResource(dev, &rp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, NULL,
+                &IID_ID3D12Resource, (void **)&readback));
+        D3D12_QUERY_HEAP_DESC qhd = {D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2, 0};
+        ID3D12QueryHeap *qh;
+        CK(ID3D12Device_CreateQueryHeap(dev, &qhd, &IID_ID3D12QueryHeap, (void **)&qh));
+        ID3D12CommandAllocator *ca;
+        ID3D12GraphicsCommandList *cl;
+        ID3D12Fence *cf;
+        CK(ID3D12Device_CreateCommandAllocator(dev, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator, (void **)&ca));
+        CK(ID3D12Device_CreateFence(dev, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence, (void **)&cf));
+        HANDLE cev = CreateEventW(NULL, FALSE, FALSE, NULL);
+        UINT64 freq = 0;
+        ID3D12CommandQueue_GetTimestampFrequency(queue, &freq);
+        double per_copy = 0;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            CK(ID3D12Device_CreateCommandList(dev, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, ca, NULL,
+                    &IID_ID3D12GraphicsCommandList, (void **)&cl));
+            ID3D12GraphicsCommandList_EndQuery(cl, qh, D3D12_QUERY_TYPE_TIMESTAMP, 0);
+            for (int i = 0; i < 8; i++)
+                ID3D12GraphicsCommandList_CopyBufferRegion(cl, copy_dst, 0, copy_src, 0, copy_bytes);
+            ID3D12GraphicsCommandList_EndQuery(cl, qh, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+            ID3D12GraphicsCommandList_ResolveQueryData(cl, qh, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, readback, 0);
+            ID3D12GraphicsCommandList_Close(cl);
+            ID3D12CommandList *one[] = {(ID3D12CommandList *)cl};
+            ID3D12CommandQueue_ExecuteCommandLists(queue, 1, one);
+            ID3D12CommandQueue_Signal(queue, cf, pass + 1);
+            ID3D12Fence_SetEventOnCompletion(cf, pass + 1, cev);
+            WaitForSingleObject(cev, INFINITE);
+            UINT64 *ts;
+            D3D12_RANGE rr = {0, 2 * sizeof(UINT64)};
+            CK(ID3D12Resource_Map(readback, 0, &rr, (void **)&ts));
+            if (freq && ts[1] > ts[0])
+                per_copy = (double)(ts[1] - ts[0]) * 1000.0 / (double)freq / 8.0;
+            ID3D12Resource_Unmap(readback, 0, NULL);
+            ID3D12GraphicsCommandList_Release(cl);
+            ID3D12CommandAllocator_Reset(ca);
+        }
+        copies = per_copy > 0 ? (int)(gpu_ms / per_copy + 0.5) : 1;
+        if (copies < 1) copies = 1;
+        CloseHandle(cev);
+        ID3D12Fence_Release(cf);
+        ID3D12CommandAllocator_Release(ca);
+        ID3D12QueryHeap_Release(qh);
+        ID3D12Resource_Release(readback);
+        fprintf(stderr, "gpu load: %.3f ms per %llu MiB copy, %d copies per frame for %.1f ms\n",
+                per_copy, (unsigned long long)(copy_bytes >> 20), copies, gpu_ms);
+        fflush(stderr);
+    }
+
     D3D12_DESCRIPTOR_HEAP_DESC hd = {D3D12_DESCRIPTOR_HEAP_TYPE_RTV, (UINT)nbuf, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
     ID3D12DescriptorHeap *heap;
     CK(ID3D12Device_CreateDescriptorHeap(dev, &hd, &IID_ID3D12DescriptorHeap, (void **)&heap));
@@ -164,6 +239,8 @@ int main(void)
         }
         ID3D12CommandAllocator_Reset(alloc[slot]);
         ID3D12GraphicsCommandList_Reset(list, alloc[slot], NULL);
+        for (int i = 0; i < copies; i++)
+            ID3D12GraphicsCommandList_CopyBufferRegion(list, copy_dst, 0, copy_src, 0, copy_bytes);
         UINT bi = IDXGISwapChain3_GetCurrentBackBufferIndex(sc);
         D3D12_RESOURCE_BARRIER b = {0};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -182,7 +259,16 @@ int main(void)
         ID3D12CommandList *lists[] = {(ID3D12CommandList *)list};
         ID3D12CommandQueue_ExecuteCommandLists(queue, 1, lists);
         IDXGISwapChain3_Present(sc, vsync ? 1 : 0, (!vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
-        if (frame % 120 == 0) { fprintf(stderr, "frame %llu\n", (unsigned long long)frame); fflush(stderr); }
+        if (frame % 120 == 0)
+        {
+            static LARGE_INTEGER last;
+            LARGE_INTEGER t;
+            QueryPerformanceCounter(&t);
+            fprintf(stderr, "frame %llu %.2f ms/frame\n", (unsigned long long)frame,
+                    frame && last.QuadPart ? (t.QuadPart - last.QuadPart) * 1000.0 / qf.QuadPart / 120.0 : 0.0);
+            fflush(stderr);
+            last = t;
+        }
         fval[slot] = next++;
         ID3D12CommandQueue_Signal(queue, fence, fval[slot]);
     }

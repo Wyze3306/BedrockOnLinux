@@ -478,5 +478,61 @@ class RenderedOnTests(unittest.TestCase):
                              "NVIDIA GeForce RTX 4060 [10de:2882]")
 
 
+class LastRenderTests(unittest.TestCase):
+    """The card the last session really drew on, read back as advice (#493)."""
+
+    def _advice(self, cards, rendered, settings=None, include_choice=True):
+        with tempfile.TemporaryDirectory() as td:
+            drm, ids = _sysfs(td, cards)
+            found = gpus.list_gpus(drm, ids)
+        return gpus.last_render_problem(settings or {}, gpus=found,
+                                        rendered=rendered,
+                                        include_choice=include_choice)
+
+    INTEL = ("Intel(R) UHD Graphics 630 (CFL GT2)", "8086:3e9b")
+    GEFORCE = ("NVIDIA GeForce RTX 3050 Laptop GPU", "10de:25a2")
+
+    def test_a_session_drawn_in_software_is_named(self):
+        advice = self._advice(_DESKTOP, [
+            ("llvmpipe (LLVM 19.1.7, 256 bits)", "10005:0000")])
+        self.assertIn("in software", advice)
+        self.assertIn("llvmpipe", advice)
+        self.assertIn("NVIDIA GeForce RTX 4060", advice)
+        # A software device beside a real one is not the frame's renderer.
+        self.assertIsNone(self._advice(_DESKTOP, [
+            ("llvmpipe (LLVM 19.1.7, 256 bits)", "10005:0000"),
+            ("NVIDIA GeForce RTX 4060", "10de:2882")]))
+
+    def test_a_laptop_that_drew_on_its_igpu_is_told_where_the_choice_is(self):
+        advice = self._advice(_OPTIMUS, [self.INTEL])
+        self.assertIn("Intel UHD Graphics 630", advice)
+        self.assertIn("not on the NVIDIA GeForce RTX 3050 Mobile", advice)
+        self.assertIn("Settings ▸ Advanced ▸ Graphics card", advice)
+        self.assertIsNotNone(self._advice(_AMD_LAPTOP, [
+            ("AMD Radeon Graphics (RADV RENOIR)", "1002:1638")]))
+
+    def test_a_session_on_the_discrete_card_is_left_alone(self):
+        self.assertIsNone(self._advice(_OPTIMUS, [self.GEFORCE]))
+        self.assertIsNone(self._advice(_OPTIMUS, [self.INTEL, self.GEFORCE]))
+        self.assertIsNone(self._advice(_DESKTOP_WITH_IGPU, [
+            ("AMD Radeon RX 6600 (RADV NAVI23)", "1002:73ff")]))
+
+    def test_a_chosen_card_the_game_did_not_reach_is_a_missing_driver(self):
+        settings = {"gpu": "0000:01:00.0"}
+        advice = self._advice(_OPTIMUS, [self.INTEL], settings)
+        self.assertIn("names the NVIDIA GeForce RTX 3050 Mobile", advice)
+        self.assertIn("NVIDIA's driver", advice)
+        self.assertIsNone(self._advice(_OPTIMUS, [self.INTEL], settings,
+                                       include_choice=False))
+        self.assertIsNone(self._advice(_OPTIMUS, [self.GEFORCE], settings))
+
+    def test_the_players_choice_of_the_igpu_is_not_questioned(self):
+        self.assertIsNone(self._advice(_OPTIMUS, [self.INTEL],
+                                       {"gpu": "0000:00:02.0"}))
+
+    def test_no_log_says_nothing(self):
+        self.assertIsNone(self._advice(_OPTIMUS, []))
+
+
 if __name__ == "__main__":
     unittest.main()

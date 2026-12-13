@@ -25,7 +25,7 @@ from .gpu_safety import (
 from .hidraw import summary as hidraw_summary
 from .log import BolError, info, ok, warn
 from .ntsync import inproc_sync_problem, inproc_sync_summary
-from .perfcheck import performance_problems, performance_summary
+from .perfcheck import performance_problems, problems_summary
 from .raytracing import ray_tracing_problem, ray_tracing_summary
 from .util import custom_env_map, load_settings
 from .waylanddrv import wayland_driver_summary
@@ -279,9 +279,16 @@ def doctor(acknowledge_gpu_crash=False):
     # thread. Prefix-scoped, so it is imported next to the other Wine module.
     from .prefix import active_prefix
 
+    # With the settings it also names the card the last session drew on, a
+    # cap of 30 FPS or less, the Legacy renderer and a power-saving mode.
+    from .util import _screen_refresh_hz
+
     prefix = active_prefix()
-    print(f"  {'performance':12} : {performance_summary(prefix, DATA)}")
-    for perf_problem in performance_problems(prefix, DATA):
+    perf_problems = performance_problems(
+        prefix, DATA, settings=load_settings(),
+        refresh_probe=_screen_refresh_hz)
+    print(f"  {'performance':12} : {problems_summary(perf_problems)}")
+    for perf_problem in perf_problems:
         warn(perf_problem)
     # What Discord shows while you play. Nothing here can keep the game from
     # starting, but "my friends do not see it" has three separate answers --

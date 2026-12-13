@@ -117,5 +117,35 @@ class DisplayBackendSettingWidgetTests(unittest.TestCase):
             self.assertTrue(win.backend_restart_btn.isHidden())
 
 
+class GameWindowSettingWidgetTests(unittest.TestCase):
+    """The game's own Wayland choice, apart from the launcher's (#494)."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def test_the_game_window_is_chosen_apart_from_the_launchers(self):
+        saved = {}
+        with headless_window(gui_display_backend="wayland") as win, \
+                mock.patch("bol.gui.load_settings", lambda: dict(saved)), \
+                mock.patch("bol.gui.save_settings", saved.update):
+            _ = win.settings_page
+            # Automatic is XWayland, whatever the launcher's window uses.
+            self.assertTrue(win.game_window_xwayland_btn.isChecked())
+            self.assertFalse(win.game_window_wayland_btn.isChecked())
+            win.game_window_wayland_btn.click()
+            self.assertEqual(saved["input_backend"], "wayland")
+            self.assertNotIn("gui_display_backend", saved)
+            self.assertTrue(win.backend_restart_btn.isHidden())
+            win.game_window_xwayland_btn.click()
+            self.assertEqual(saved["input_backend"], "x11")
+
+    def test_a_saved_wayland_choice_is_shown(self):
+        with headless_window(input_backend="wayland") as win:
+            _ = win.settings_page
+            self.assertTrue(win.game_window_wayland_btn.isChecked())
+            self.assertFalse(win.game_window_xwayland_btn.isChecked())
+
+
 if __name__ == "__main__":
     unittest.main()

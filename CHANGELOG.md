@@ -4,6 +4,24 @@
 
 ### Added
 
+- **"Only 30 FPS" gets an answer before PLAY (#493).** The launcher now
+  says when Minecraft's last session drew on the slower of two graphics
+  cards, or in software; when something holds the game at 30 FPS or less
+  (BOL_FRAME_RATE or VKD3D_FRAME_RATE, the game's own Max Framerate,
+  MangoHud's fps_limit, or vsync on a display driven under 50 Hz); when
+  the Legacy renderer is on, from its switch or from PROTON_USE_WINED3D in
+  the custom environment; and when the computer saves power at the game's
+  expense: a power-saver profile, a powersave governor that pins the clock,
+  turbo turned off, or graphics held to their lowest clocks. Doctor and
+  problem reports show the same notices.
+- **Minecraft's own window can use Wayland from Settings (#494).**
+  Settings ▸ Advanced ▸ Graphics now has *Game window*: XWayland, the
+  default, or Wayland (experimental), which draws through winewayland
+  without XWayland in between. Until now only BOL_INPUT=wayland reached it,
+  and the *Launcher display backend* switch just below, which changes the
+  launcher's window and nothing else, read as the game's. Its Russian label
+  now says so too, and the launch log names the game's window: XWayland,
+  Wayland or gamescope.
 - **A crash leaves crash.txt in the logs folder (#444, #449, #462, #483,
   #485).** Wine's debugger used to print where Minecraft stopped into a
   console no log kept. It now writes a small crash dump, which the launcher
@@ -27,6 +45,17 @@
 
 ### Fixed
 
+- **A Wayland game window keeps its frame rate with vsync on (#494).**
+  Through winewayland, vkd3d-proton waits for each vsync'd frame to be
+  shown before the game may start the next one, so a game that could not
+  hold the display's refresh rate fell to half of it: 30 FPS at 60 Hz for
+  frames of 18 ms. With *Game window* on Wayland and vsync on, the launcher
+  now presents in mailbox, which does not tear either, paced just under
+  the display's rate, or under Minecraft's own Max Framerate when that is
+  lower. In a test application whose frames take 18 ms, that kept 54 FPS
+  instead of 30, and the moved picture showed in 40 ms instead of 47
+  (docs/INPUT-LATENCY.md). *Limit frame rate to the display* in Settings ▸
+  Advanced turns it off.
 - **A fast download no longer trusts a wrong or short answer (#487, thanks
   MyKineID).** A mirror that answers for another range than the one asked
   for, or closes before the end of it, is dropped for another one instead

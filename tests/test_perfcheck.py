@@ -415,7 +415,7 @@ class FrameRateLimitTests(unittest.TestCase):
     """The cap the launcher hands vkd3d-proton, and when it declines to."""
 
     def _apply(self, environ=None, refresh_hz=143.85, env=None,
-               settings=None, xwayland=False, **options):
+               settings=None, xwayland=False, winewayland=False, **options):
         with tempfile.TemporaryDirectory() as td:
             prefix = _prefix(td, **options) if options else None
             with mock.patch.object(launch, "info"), \
@@ -425,7 +425,7 @@ class FrameRateLimitTests(unittest.TestCase):
                     {} if settings is None else settings, prefix,
                     environ=environ or {},
                     refresh_probe=lambda: refresh_hz,
-                    xwayland=xwayland)
+                    xwayland=xwayland, winewayland=winewayland)
         return applied, warned
 
     def test_an_unpaced_loop_is_capped_at_the_display(self):
@@ -879,6 +879,83 @@ class FrameRateLimitTests(unittest.TestCase):
         self.assertIsNone(applied)
         self.assertNotIn("VKD3D_FRAME_RATE", env)
 
+    # #494: through winewayland the present-wait means shown, and vkd3d-proton
+    # waits on it under FIFO only. With the game's frame latency of one, an
+    # 18 ms frame at 60 Hz then waits for the refresh after next: 30 FPS,
+    # measured. Mailbox paced under the display kept 55.
+
+    def test_winewayland_presents_a_vsync_game_in_paced_mailbox(self):
+        env = {}
+        applied, warned = self._apply(env=env, refresh_hz=60.0,
+                                      winewayland=True,
+                                      gfx_vsync="1", gfx_max_framerate="0")
+        self.assertEqual(applied, 59.88)
+        self.assertEqual(env["VKD3D_FRAME_RATE"], "59.88")
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+        self.assertFalse(warned.called)
+
+    def test_winewayland_paces_mailbox_under_a_lower_own_limit(self):
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="30")
+        self.assertEqual(applied, 29.94)
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="144")
+        self.assertEqual(applied, 59.88)
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+
+    def test_winewayland_without_vsync_keeps_its_present_mode(self):
+        # vkd3d-proton already presents an unsynced game in mailbox or
+        # immediate, without waiting on the present.
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="0", gfx_max_framerate="0")
+        self.assertEqual(applied, 60)
+        self.assertNotIn("VKD3D_SWAPCHAIN_PRESENT_MODE", env)
+
+    def test_the_switch_leaves_vsync_alone_under_winewayland(self):
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 settings={"limit_frame_rate": False},
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+
+    def test_a_present_mode_set_by_hand_is_left_alone(self):
+        env = {}
+        applied, _ = self._apply(
+            env=env, refresh_hz=60.0, winewayland=True,
+            environ={"VKD3D_SWAPCHAIN_PRESENT_MODE": "FIFO"},
+            gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+
+    def test_winewayland_keeps_fifo_on_an_unmeasured_display(self):
+        # Mailbox without a pace would draw as fast as the GPU goes.
+        env = {}
+        applied, warned = self._apply(env=env, refresh_hz=None,
+                                      winewayland=True,
+                                      gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+        self.assertFalse(warned.called)
+
+    def test_an_explicit_rate_or_the_legacy_renderer_keep_fifo(self):
+        env = {}
+        applied, _ = self._apply(env=env, environ={"BOL_FRAME_RATE": "90"},
+                                 refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertEqual(applied, 90)
+        self.assertNotIn("VKD3D_SWAPCHAIN_PRESENT_MODE", env)
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 settings={"renderer": "opengl"},
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+
     def test_a_display_probe_that_raises_never_fails_a_launch(self):
         env = {}
         with tempfile.TemporaryDirectory() as td:
@@ -927,6 +1004,38 @@ class XwaylandDetectionTests(unittest.TestCase):
             self.assertFalse(launch._draws_through_xwayland(
                 "x11", None, False, {"DISPLAY": ":0"}))
         probed.assert_called_once_with({"DISPLAY": ":0"})
+
+
+class GameWindowNoteTests(unittest.TestCase):
+    """The launch log names the game's window (#494)."""
+
+    def note(self, backend, wl, disp, own_gamescope=False, environ=None):
+        return launch._game_window_note(backend, wl, disp, own_gamescope,
+                                        {} if environ is None else environ)
+
+    def test_an_x11_game_on_a_wayland_desktop_is_named_xwayland(self):
+        note = self.note("x11", "wayland-0", ":0")
+        self.assertTrue(note.startswith("Game window: XWayland"))
+        self.assertIn("Settings ▸ Advanced ▸ Game window", note)
+
+    def test_winewayland_is_named(self):
+        note = self.note("wayland", "wayland-0", None)
+        self.assertTrue(note.startswith("Game window: Wayland"))
+        self.assertIn("winewayland", note)
+
+    def test_gamescope_is_named_whoever_started_it(self):
+        self.assertEqual(self.note("x11", "wayland-0", ":1", True),
+                         "Game window: X11, in gamescope.")
+        self.assertEqual(
+            self.note("x11", None, ":1",
+                      environ={"GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0"}),
+            "Game window: X11, in gamescope.")
+
+    def test_a_plain_x11_server_has_nothing_to_choose(self):
+        self.assertIsNone(self.note("x11", None, ":0"))
+
+    def test_wayland_asked_without_a_compositor_is_not_named_wayland(self):
+        self.assertIsNone(self.note("wayland", None, ":0"))
 
 
 class FrameRateDeliveryTests(unittest.TestCase):
@@ -1052,6 +1161,21 @@ class LaunchWiringTests(unittest.TestCase):
         self.assertEqual(detected.call_args[0][0], Path("/pfx"))
         self.assertEqual(detected.call_args[0][1], launch.DATA)
 
+    def test_the_launch_passes_its_settings_and_says_it_is_launching(self):
+        settings = {"renderer": "opengl"}
+        with mock.patch.object(launch, "performance_problems",
+                               return_value=[]) as detected, \
+                mock.patch.object(launch, "active_prefix",
+                                  return_value=Path("/pfx")), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            launch._warn_if_performance_degraded(settings=settings)
+        kwargs = detected.call_args[1]
+        self.assertIs(kwargs["settings"], settings)
+        self.assertTrue(kwargs["launching"])
+        self.assertIs(kwargs["refresh_probe"], launch._screen_refresh_hz)
+        source = inspect.getsource(launch._launch_once)
+        self.assertIn("_warn_if_performance_degraded(settings=s)", source)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -1110,3 +1234,317 @@ class ContainerLocaleTests(unittest.TestCase):
         self.assertIn(_real_locale_available("xx_NOWHERE.UTF-8"),
                       (False, None))
         self.assertEqual(locale.setlocale(locale.LC_CTYPE), before)
+
+
+def _sys(root, files):
+    """A fake /sys holding ``files`` ({relative path: content})."""
+    root = Path(root) / "sys"
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content + "\n")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _policies(count=2, **fields):
+    """cpufreq policy files, the same fields in every policy."""
+    return {"devices/system/cpu/cpufreq/policy%d/%s" % (n, name): value
+            for n in range(count) for name, value in fields.items()}
+
+
+_EPP_DESKTOP = _policies(scaling_driver="amd-pstate-epp",
+                         scaling_governor="powersave",
+                         energy_performance_preference="balance_performance",
+                         scaling_max_freq="5000000",
+                         cpuinfo_max_freq="5000000")
+
+
+class PowerSavingTests(unittest.TestCase):
+    """A power-saving mode halves a laptop's frame rate silently (#493)."""
+
+    def _reasons(self, files):
+        with tempfile.TemporaryDirectory() as td:
+            return perfcheck.power_saving_reasons(_sys(td, files))
+
+    def test_a_desktop_on_its_default_governor_is_left_alone(self):
+        # amd-pstate-epp and intel_pstate run "powersave" by default, and it
+        # still raises the clock under load.
+        self.assertEqual(self._reasons(_EPP_DESKTOP), [])
+        self.assertEqual(self._reasons(_policies(
+            scaling_driver="intel_pstate", scaling_governor="powersave",
+            energy_performance_preference="balance_power")), [])
+        self.assertEqual(self._reasons({}), [])
+
+    def test_the_power_saver_profile_is_named(self):
+        files = dict(_EPP_DESKTOP)
+        files["firmware/acpi/platform_profile"] = "low-power"
+        self.assertEqual(self._reasons(files),
+                         ['the power profile is "low-power"'])
+        files["firmware/acpi/platform_profile"] = "balanced"
+        self.assertEqual(self._reasons(files), [])
+
+    def test_an_energy_preference_of_power_on_every_core_is_named(self):
+        files = dict(_EPP_DESKTOP)
+        files.update(_policies(energy_performance_preference="power"))
+        self.assertIn("energy preference", self._reasons(files)[0])
+        # One core left on another preference is not a mode.
+        files["devices/system/cpu/cpufreq/policy0/"
+              "energy_performance_preference"] = "balance_performance"
+        self.assertEqual(self._reasons(files), [])
+
+    def test_a_generic_powersave_governor_pins_the_clock(self):
+        reasons = self._reasons(_policies(scaling_driver="acpi-cpufreq",
+                                          scaling_governor="powersave"))
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("acpi-cpufreq", reasons[0])
+        self.assertEqual(self._reasons(_policies(
+            scaling_driver="acpi-cpufreq", scaling_governor="schedutil")), [])
+
+    def test_turbo_turned_off_is_named(self):
+        for files in ({"devices/system/cpu/intel_pstate/no_turbo": "1"},
+                      {"devices/system/cpu/cpufreq/boost": "0"}):
+            self.assertEqual(self._reasons(files),
+                             ["the processor's turbo boost is turned off"])
+        self.assertEqual(self._reasons(
+            {"devices/system/cpu/intel_pstate/no_turbo": "0",
+             "devices/system/cpu/cpufreq/boost": "1"}), [])
+
+    def test_a_clock_ceiling_far_under_the_top_is_named(self):
+        files = dict(_EPP_DESKTOP)
+        files.update(_policies(scaling_max_freq="2000000"))
+        self.assertEqual(self._reasons(files),
+                         ["the processor is held to 40% of its top clock"])
+        self.assertEqual(self._reasons(
+            {"devices/system/cpu/intel_pstate/max_perf_pct": "30"}),
+            ["the processor is held to 30% of its top clock"])
+        files.update(_policies(scaling_max_freq="4500000"))
+        self.assertEqual(self._reasons(files), [])
+
+    def test_graphics_held_to_their_lowest_clocks_are_named(self):
+        amd = self._reasons({
+            "class/drm/card0/device/power_dpm_force_performance_level": "low",
+            "class/drm/card0-eDP-1/status": "connected"})
+        self.assertEqual(amd, ["the AMD graphics card is forced to its "
+                               "lowest clocks"])
+        self.assertEqual(self._reasons({
+            "class/drm/card0/device/power_dpm_force_performance_level":
+                "auto"}), [])
+        intel = self._reasons({"class/drm/card1/gt_max_freq_mhz": "300",
+                               "class/drm/card1/gt_RP0_freq_mhz": "1300"})
+        self.assertEqual(intel, ["the Intel graphics are held to 300 of "
+                                 "their 1300 MHz"])
+        xe = self._reasons({
+            "class/drm/card1/device/tile0/gt0/freq0/max_freq": "400",
+            "class/drm/card1/device/tile0/gt0/freq0/rp0_freq": "1500"})
+        self.assertEqual(len(xe), 1)
+
+    def test_the_advice_says_how_to_leave_the_mode_and_mentions_battery(self):
+        files = {"firmware/acpi/platform_profile": "low-power",
+                 "class/power_supply/BAT0/type": "Battery",
+                 "class/power_supply/BAT0/status": "Discharging",
+                 "class/power_supply/hidpp_battery_0/type": "Battery",
+                 "class/power_supply/hidpp_battery_0/scope": "Device",
+                 "class/power_supply/hidpp_battery_0/status": "Discharging"}
+        with tempfile.TemporaryDirectory() as td:
+            root = _sys(td, files)
+            problem = perfcheck.power_saving_problem(root)
+            self.assertTrue(perfcheck.on_battery(root))
+        self.assertIn("on battery", problem)
+        self.assertIn("Balanced or Performance", problem)
+        self.assertIn("BOL_SKIP_PERF_CHECK=1", problem)
+
+    def test_a_mouse_battery_is_not_the_laptops(self):
+        files = {"class/power_supply/hidpp_battery_0/type": "Battery",
+                 "class/power_supply/hidpp_battery_0/scope": "Device",
+                 "class/power_supply/hidpp_battery_0/status": "Discharging",
+                 "class/power_supply/AC/type": "Mains"}
+        with tempfile.TemporaryDirectory() as td:
+            self.assertIsNone(perfcheck.on_battery(_sys(td, files)))
+            self.assertIsNone(perfcheck.power_saving_problem(_sys(td, {})))
+
+
+class LowFrameCapTests(unittest.TestCase):
+    """"30 FPS whatever I lower" is usually a limit someone set (#493)."""
+
+    def _problem(self, options=None, settings=None, environ=None,
+                 refresh=None, files=None):
+        probe = mock.Mock(return_value=refresh)
+        with tempfile.TemporaryDirectory() as td:
+            for name, text in (files or {}).items():
+                path = Path(td) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            problem = perfcheck.low_frame_cap_problem(
+                options or {}, settings or {}, environ or {}, probe,
+                config_home=td)
+        return problem, probe
+
+    def test_a_frame_rate_variable_of_30_is_named_where_it_was_set(self):
+        problem, _ = self._problem(environ={"BOL_FRAME_RATE": "30"})
+        self.assertIn("BOL_FRAME_RATE=30 in the launcher's environment",
+                      problem)
+        problem, _ = self._problem(
+            settings={"custom_env": "VKD3D_FRAME_RATE=24 DXVK_HUD=fps"})
+        self.assertIn("VKD3D_FRAME_RATE=24 in the custom environment",
+                      problem)
+
+    def test_ordinary_limits_are_not_reported(self):
+        for environ in ({"BOL_FRAME_RATE": "60"}, {"BOL_FRAME_RATE": "0"},
+                        {"BOL_FRAME_RATE": "off"},
+                        {"VKD3D_FRAME_RATE": "59.88"}):
+            self.assertIsNone(self._problem(environ=environ)[0], environ)
+        for limit in ("0", "60", "", "junk"):
+            self.assertIsNone(self._problem(
+                {"gfx_max_framerate": limit, "gfx_vsync": "0"})[0], limit)
+
+    def test_the_games_own_slider_is_named(self):
+        problem, _ = self._problem({"gfx_max_framerate": "30"})
+        self.assertIn("Max Framerate of 30 FPS", problem)
+        self.assertIn("cannot raise the frame rate past it", problem)
+
+    def test_mangohud_fps_limit_counts_only_while_mangohud_is_on(self):
+        inline = {"MANGOHUD": "1", "MANGOHUD_CONFIG": "fps,fps_limit=30"}
+        self.assertIn("MangoHud's fps_limit of 30 FPS",
+                      self._problem(environ=inline)[0])
+        self.assertIsNone(self._problem(
+            environ={"MANGOHUD_CONFIG": "fps_limit=30"})[0])
+        conf = {"MangoHud/MangoHud.conf": "# fps_limit=60\nfps_limit=25+60\n"}
+        self.assertIn("fps_limit of 25 FPS", self._problem(
+            environ={"MANGOHUD": "1"}, files=conf)[0])
+        self.assertIn("fps_limit of 25 FPS", self._problem(
+            environ={"MANGOHUD": "1", "MANGOHUD_CONFIG": "read_cfg,fps"},
+            files=conf)[0])
+        # Without read_cfg, MANGOHUD_CONFIG replaces the file.
+        self.assertIsNone(self._problem(
+            environ={"MANGOHUD": "1", "MANGOHUD_CONFIG": "fps"},
+            files=conf)[0])
+
+    def test_a_30_hz_display_holds_a_vsynced_game(self):
+        problem, probe = self._problem({"gfx_vsync": "1"}, refresh=30.0)
+        self.assertIn("cannot draw more than 30 frames per second", problem)
+        self.assertIn("vsync holds it to", problem)
+        self.assertIn("60 Hz or more", problem)
+        self.assertIsNone(self._problem({"gfx_vsync": "1"}, refresh=59.95)[0])
+
+    def test_and_so_does_the_launchers_cap_at_its_rate(self):
+        unlimited = {"gfx_vsync": "0", "gfx_max_framerate": "0"}
+        problem, _ = self._problem(unlimited, refresh=30.0)
+        self.assertIn("the launcher caps it at", problem)
+        # Where the launcher does not cap, the display does not bind.
+        for settings, environ in (({"limit_frame_rate": False}, {}),
+                                  ({"renderer": "opengl"}, {}),
+                                  ({}, {"BOL_FRAME_RATE": "0"}),
+                                  ({}, {"VKD3D_FRAME_RATE": "144"})):
+            self.assertIsNone(self._problem(
+                unlimited, settings, environ, refresh=30.0)[0], settings)
+
+    def test_the_display_is_not_asked_when_its_rate_cannot_bind(self):
+        _, probe = self._problem({"gfx_vsync": "0", "gfx_max_framerate": "90"},
+                                 refresh=30.0)
+        self.assertFalse(probe.called)
+        _, probe = self._problem({"gfx_vsync": "1",
+                                  "gfx_max_framerate": "20"}, refresh=30.0)
+        self.assertFalse(probe.called)
+
+    def test_a_display_that_cannot_be_read_says_nothing(self):
+        probe = mock.Mock(side_effect=OSError("no display"))
+        self.assertIsNone(perfcheck.low_frame_cap_problem(
+            {"gfx_vsync": "1"}, {}, {}, probe))
+
+
+class LegacyRendererTests(unittest.TestCase):
+    """Legacy copied from an old issue costs a card with Vulkan 1.3 (#493)."""
+
+    CASES = (
+        ({"renderer": "auto"}, ()),
+        ({"renderer": "opengl"}, ("setting",)),
+        ({"custom_env": "PROTON_USE_WINED3D=1"}, ("custom",)),
+        ({"renderer": "legacy", "custom_env": "PROTON_USE_WINED3D=1"},
+         ("custom", "setting")),
+        ({"renderer": "opengl", "custom_env": "PROTON_USE_WINED3D=0"}, ()),
+        ({"renderer": "opengl", "custom_env": "PROTON_USE_WINED3D="}, ()),
+        (None, ()),
+    )
+
+    def test_what_turns_it_on_matches_what_the_launch_does(self):
+        for settings, sources in self.CASES:
+            self.assertEqual(perfcheck.legacy_renderer_sources(settings),
+                             sources, settings)
+            self.assertEqual(launch._renders_through_wined3d(settings),
+                             bool(sources), settings)
+
+    def test_the_advice_names_the_place_to_turn_it_off(self):
+        setting = perfcheck.legacy_renderer_problem({"renderer": "opengl"})
+        self.assertIn("turn that switch off", setting)
+        # The switch sits in the Graphics section, not on the card row.
+        self.assertIn("Settings ▸ Advanced ▸ Graphics turns", setting)
+        custom = perfcheck.legacy_renderer_problem(
+            {"custom_env": "PROTON_USE_WINED3D=1"})
+        self.assertIn("remove PROTON_USE_WINED3D", custom)
+        self.assertNotIn("switch", custom)
+        both = perfcheck.legacy_renderer_problem(
+            {"renderer": "opengl", "custom_env": "PROTON_USE_WINED3D=1"})
+        self.assertIn("both its switch", both)
+        self.assertIsNone(perfcheck.legacy_renderer_problem({}))
+
+
+class SettingsAwareReportTests(unittest.TestCase):
+    """The launcher-side checks run only for callers passing the settings."""
+
+    def _problems(self, settings, files=None, launching=False, gpus=(),
+                  rendered=None):
+        with tempfile.TemporaryDirectory() as td:
+            prefix = _prefix(td, gfx_viewdistance="256", gfx_vsync="0",
+                             gfx_max_framerate="60")
+            with mock.patch("bol.gpus.rendered_on",
+                            return_value=rendered or []):
+                return perfcheck.performance_problems(
+                    prefix, None, environ={},
+                    meminfo_path=_meminfo(td, 9000), settings=settings,
+                    sys_root=_sys(td, files or {}), gpus=list(gpus),
+                    logs_dir=td, launching=launching,
+                    refresh_probe=lambda: 60.0)
+
+    def test_a_healthy_machine_still_reports_nothing(self):
+        self.assertEqual(self._problems({}), [])
+
+    def test_legacy_and_a_power_saving_mode_are_both_reported(self):
+        problems = self._problems(
+            {"renderer": "opengl"},
+            {"firmware/acpi/platform_profile": "low-power"})
+        self.assertEqual(len(problems), 2)
+        self.assertIn("Legacy compatibility renderer", problems[0])
+        self.assertIn("low-power", problems[1])
+
+    def test_without_settings_the_launcher_side_is_not_looked_at(self):
+        with tempfile.TemporaryDirectory() as td:
+            prefix = _prefix(td, gfx_max_framerate="30")
+            with mock.patch.object(perfcheck, "power_saving_problem") as p:
+                self.assertEqual(perfcheck.performance_problems(
+                    prefix, None, environ={},
+                    meminfo_path=_meminfo(td, 9000)), [])
+        self.assertFalse(p.called)
+
+    def test_a_check_that_breaks_costs_only_its_own_notice(self):
+        with mock.patch.object(perfcheck, "power_saving_problem",
+                               side_effect=RuntimeError("sysfs")):
+            problems = self._problems({"renderer": "opengl"})
+        self.assertEqual(len(problems), 1)
+
+    def test_a_launch_leaves_out_a_card_choice_the_log_predates(self):
+        from bol import gpus as gpu_module
+        cards = [gpu_module.Gpu("0000:00:02.0", "8086", "3e9b", "i915", True,
+                                "Intel UHD Graphics 630"),
+                 gpu_module.Gpu("0000:01:00.0", "10de", "25a2", "nvidia",
+                                False, "NVIDIA GeForce RTX 3050 Mobile")]
+        settings = {"gpu": "0000:01:00.0"}
+        drew = [("Intel(R) UHD Graphics 630 (CFL GT2)", "8086:3e9b")]
+        later = self._problems(settings, gpus=cards, rendered=drew)
+        self.assertEqual(len(later), 1)
+        self.assertIn("could not reach the chosen card", later[0])
+        self.assertEqual(self._problems(settings, gpus=cards, rendered=drew,
+                                        launching=True), [])
+        # With the system's choice the log answers at launch too.
+        auto = self._problems({}, gpus=cards, rendered=drew, launching=True)
+        self.assertIn("not on the NVIDIA GeForce RTX 3050 Mobile", auto[0])

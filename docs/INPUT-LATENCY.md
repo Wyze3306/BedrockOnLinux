@@ -1,4 +1,4 @@
-# Input latency: mouse to screen (#202)
+# Input latency: mouse to screen (#202, #494)
 
 A player on 2.3.1 reported a camera that trails the mouse. This is what the
 time from a mouse movement to the moved picture is made of, measured on the
@@ -139,10 +139,12 @@ own latency limit of 1 already bounds what it would.
 ## Not changed, for a decision
 
 winewayland by default on Wayland desktops would halve the delay without the
-limiter's cost. It was measured in cage nested in gamescope only, where its
-full-screen popup window stalled after one frame in the test application and
-only rightward motions reached the game. It needs a run on a real GNOME or KDE
-session first.
+limiter's cost. It was measured in cage only, nested in gamescope with the
+game and headless with the test application, where its full-screen popup
+window stalls after one frame and, nested, only rightward motions reached the
+game. It needs a run of the game on a real GNOME or KDE session first, and on
+an Intel or AMD card. Since #494 it is one click away, in Settings ▸ Advanced
+▸ Graphics ▸ *Game window*.
 
 ## Measured again on 3.0.0 (2026-11-28)
 
@@ -179,6 +181,128 @@ the configurations were measured back to back under the same load.
   desktop): the picture fills the screen, with no white band and the
   hotbar on screen (d608b6f).
 
+## The game's window on a Wayland desktop (#494, 2026-12-13)
+
+A player on an i7-1370P (Iris Xe, Mesa's ANV driver), KDE Plasma 6.7 on
+Wayland, reported 48–52 FPS in a world with vsync off and a heavy delay
+between the mouse and the picture, "with wayland mode on in the launcher".
+That switch is *Launcher display backend*, which sets `QT_QPA_PLATFORM` for
+the launcher's own window and nothing else. The game's window is the
+`input_backend` setting (`BOL_INPUT`), which had no switch in Settings, and
+Automatic is XWayland: the game most likely drew through XWayland all
+along.
+
+The test application, in cage 0.2.0 (wlroots 0.18) running headless on the
+RTX 4060 (NVIDIA 550.163) at 1280x720 and 60 Hz, under the engine's Wine
+(native32), DXVK dxgi and vkd3d-proton 3.0.1; windowed, since winewayland's
+full-screen popup stalls in cage. Motions went through cage's virtual
+pointer (`wlinj`), and *shown* is the first composited frame that moved
+(`wlcap`). 40 motions per row, milliseconds after the motion, mean
+[10th–90th percentile], then the time per frame. *GPU 18 ms* loads the
+GPU so that each frame takes 18 ms, a card that cannot hold 60 Hz as the
+player's makes 50 FPS; *CPU 18 ms* spends the same time on the CPU instead.
+
+| Load, configuration | XWayland | winewayland |
+|---|---|---|
+| light, vsync on | 89.9 [84.5–96.5], 16.3 ms | 25.7 [19.8–30.6], 16.6 ms |
+| light, vsync on, paced at 59.88 FPS | 33.4 [18.1–46.5] | 23.4 [16.6–30.5] |
+| light, vsync off, the launcher's 60 FPS cap | 26.9 [13.8–39.0] | 17.1 [5.2–31.4] |
+| light, vsync off, paced at 59.88 FPS | 30.2 [22.5–37.8], 16.7 ms | 17.9 [10.4–27.1], 16.7 ms |
+| light, vsync off, uncapped | 25.2 [19.5–31.9], 0.7 ms | 10.2 [4.6–16.8], 0.3 ms |
+| GPU 18 ms, vsync on | 56.5 [46.2–67.2], 18.3 ms | 46.8 [35.2–58.8], **32.5 ms** |
+| GPU 18 ms, vsync off, 60 FPS cap | 56.0 [44.9–67.7], 18.0 ms | 40.2 [29.8–48.6], 18.5 ms |
+| GPU 18 ms, vsync off, uncapped | 65.2 [55.5–76.7], 20.4 ms | 39.0 [30.0–49.6], 19.0 ms |
+| CPU 18 ms, vsync on | 39.2 [26.0–51.2], 18.8 ms | 51.5 [39.8–63.0], **32.6 ms** |
+| CPU 18 ms, vsync off, 60 FPS cap | 42.7 [31.3–61.6], 19.0 ms | 38.8 [28.0–49.3], 18.9 ms |
+| CPU 18 ms, vsync off, uncapped | 40.0 [29.6–50.6], 19.1 ms | 45.3 [35.2–53.9], 19.9 ms |
+
+What the launcher now does through winewayland with vsync on, against FIFO
+before. The *now* column is the matching vsync-off row above, paced or
+capped at the display's rate (a cap that frames of 18 ms never reach):
+vkd3d-proton picks mailbox with vsync off, and keeps it whatever the game's
+sync interval once `VKD3D_SWAPCHAIN_PRESENT_MODE` asks for it. Checked with
+vsync on in the application, 10 motions at nice 19 while the machine ran a
+game (so a check, not a measurement): mailbox paced at 59.88 FPS held 16.70
+ms a frame with a light load, and 18.6 ms with the CPU loaded, shown in 39
+ms; FIFO beside it fell to 32.5 ms a frame, shown in 55.
+
+| winewayland, vsync on | FIFO (before) | mailbox, paced (now) |
+|---|---|---|
+| light | 25.7 [19.8–30.6], 16.6 ms | 17.9 [10.4–27.1], 16.7 ms |
+| GPU 18 ms | 46.8 [35.2–58.8], **32.5 ms** | 40.2 [29.8–48.6], 18.5 ms |
+| CPU 18 ms | 51.5 [39.8–63.0], **32.6 ms** | 38.8 [28.0–49.3], 18.9 ms |
+
+Two more series were ready, caps below what the loaded GPU can hold and
+FIFO without present-wait; they did not run, since a game was being played
+on the machine by then.
+
+What the numbers say:
+
+- **winewayland shows the picture sooner in all but two rows**, a third
+  sooner in the player's case (GPU-bound near 50 FPS, vsync off: 40 ms
+  against 56), but it is still experimental: XWayland stays the default,
+  and Settings ▸ Advanced ▸ Graphics ▸ *Game window* now offers it.
+- **With vsync on, winewayland halved the frame rate of a game that cannot
+  hold the refresh rate**: 32.5 ms a frame, 30 FPS, where XWayland kept
+  18.3. vkd3d-proton waits on the present (`vkWaitForPresentKHR`) only
+  under FIFO, which is vsync; through winewayland that wait ends when the
+  compositor shows the frame, and the game's frame latency of one then
+  starts each frame only once the one before it is on screen. A frame that
+  takes longer than a refresh misses the next one and is shown at the one
+  after: a second refresh lost every frame, whether the time goes to the
+  GPU or to the CPU. Without vsync, vkd3d-proton presents in mailbox or
+  immediate and paces the game by the GPU's progress instead, and the
+  frame rate stays whole (18.5 ms).
+- **Mailbox keeps the frame rate whole, and does not tear.** The
+  vsync-off rows through winewayland ran in mailbox (the layer logs the
+  mode each swap chain is made with: immediate under XWayland, mailbox
+  under winewayland), and capped at 60 FPS they kept 18.5 ms a frame with
+  the GPU loaded and 18.9 with the CPU loaded, the moved picture shown in
+  40 and 39 ms where FIFO took 47 and 52; with a light load, 17 ms against
+  26. A compositor shows whole frames only, so mailbox is still vsync to
+  the eye.
+
+What is Intel's (ANV, Mesa) and what is not:
+
+- **General**: the launcher's switch read as the game's; the halving under
+  FIFO, which comes from vkd3d-proton waiting on the present, and Mesa's
+  Wayland driver completes that wait on the compositor's presentation
+  feedback in every present mode (`wsi_common_wayland.c`), as NVIDIA's did
+  here; and vkd3d-proton's choice of mailbox or immediate without that
+  wait when vsync is off.
+- **Intel's (Mesa's)**: through Xwayland, Mesa's X11 driver presents an
+  unsynced frame with `PresentOptionAsync`, tearing only where Xwayland
+  and the compositor allow it, so Xwayland shows the newest frame at the
+  compositor's next repaint. NVIDIA's X11 driver is its own, and the
+  XWayland column above is NVIDIA's: how long the player's frames wait
+  through XWayland, this machine cannot measure. With vsync on, Mesa's X11
+  driver completes the present-wait when Xwayland completes the present,
+  at the compositor's frame callback, so the halving above may well reach
+  Intel and AMD cards through XWayland too; not measured. Through
+  winewayland, Mesa offers immediate only when the compositor has the
+  tearing-control protocol (KDE has it).
+- **Not measured**: an Iris Xe, KDE or GNOME themselves, and the real game
+  through winewayland outside cage.
+
+## What changed for #494
+
+- Settings ▸ Advanced ▸ Graphics has a *Game window* row: XWayland, the
+  default, or Wayland (experimental), right above *Launcher display
+  backend*, and each tooltip says which window it changes. The launch log
+  names the game's window on every launch where it could be either:
+  "Game window: XWayland, on this Wayland desktop", "… Wayland, through
+  winewayland" or "… X11, in gamescope".
+- Through winewayland with vsync on, the launcher presents in mailbox
+  (`VKD3D_SWAPCHAIN_PRESENT_MODE=MAILBOX`) and paces the game just under
+  the display's rate, or just under Minecraft's own Max Framerate when that
+  is lower, as in the capped vsync-off rows above. *Limit frame rate to the
+  display* turns it off; a `VKD3D_SWAPCHAIN_PRESENT_MODE` set by hand,
+  `BOL_FRAME_RATE` and the Legacy renderer keep FIFO, and so does a display
+  whose refresh rate cannot be read, since mailbox without a pace would draw
+  as fast as the GPU goes.
+- XWayland stays the default, and its pace (#202) as it was. Mailbox is not
+  for XWayland: on NVIDIA it hangs the swap chain there (above).
+
 ## How it was measured
 
 - `tools/inputlat/inputlat_layer.c` — a Vulkan layer. At each
@@ -198,6 +322,23 @@ the configurations were measured back to back under the same load.
 - `tools/inputlat/analyze.py` pairs each motion with the first frame that
   moved, after a still frame; motions while the scene moved on its own are
   dropped.
+- `tools/inputlat/wlinj.c` and `tools/inputlat/wlcap.c` — the same pair for
+  a wlroots compositor (cage). `wlinj` takes `inj`'s commands and sends them
+  through `zwlr_virtual_pointer_v1`, so motions reach an Xwayland client and
+  a winewayland one by the same road; `wlcap` copies a small region of the
+  compositor's output with `zwlr_screencopy_v1`, one copy per repaint, and
+  compares it on the same grid. In cage the composited frame is the shown
+  one, so it stands in for `pwcap.py`.
+- `latd3d.c` can load the GPU (`LAT_GPU_MS`: buffer copies per frame, sized
+  against timestamp queries at start, so the RTX 4060 can stand in for a
+  GPU that cannot hold the refresh rate) and logs its frame time. The layer
+  logs the present mode each swap chain is made with (`S` lines) and each
+  present that switches it (`M` lines; vkd3d-proton switches per present
+  with swapchain_maintenance1, which it leaves off on NVIDIA drivers before
+  595).
+- `tools/inputlat/cage-run.sh` — one row of the cage bench: the test
+  application in a headless cage, through XWayland or winewayland, the
+  motions, the capture and the analysis.
 - Checked first on known cases: `latapp.c` (X11 + Vulkan) logs its own
   presents and present-waits, and the probe picks exactly its flipped frame
   (present times within 1 µs, present-waits within 25 µs, `crosscheck.py`); an
@@ -219,3 +360,34 @@ VK_ADD_LAYER_PATH=tools/inputlat VK_INSTANCE_LAYERS=VK_LAYER_BOL_inputlat INPUTL
 
 then feed `inj` on stdin (`t 40 450 200`) and run
 `analyze.py inj.log layer.log.<pid> - --pw pw.log`.
+
+The cage tools need the two wlroots protocols, from
+[wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols):
+
+```bash
+for p in virtual-pointer screencopy; do curl -fsSLO "https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/raw/master/unstable/wlr-$p-unstable-v1.xml" && wayland-scanner client-header "wlr-$p-unstable-v1.xml" "wlr-$p-unstable-v1-client-protocol.h" && wayland-scanner private-code "wlr-$p-unstable-v1.xml" "wlr-$p-unstable-v1-protocol.c"; done
+```
+
+```bash
+gcc -std=gnu11 -O2 -I. -o wlinj tools/inputlat/wlinj.c wlr-virtual-pointer-unstable-v1-protocol.c -lwayland-client
+```
+
+```bash
+gcc -std=gnu11 -O2 -I. -o wlcap tools/inputlat/wlcap.c wlr-screencopy-unstable-v1-protocol.c -lwayland-client
+```
+
+```bash
+x86_64-w64-mingw32-gcc -O2 -o latd3d.exe tools/inputlat/latd3d.c -ld3d12 -ldxgi -luser32 -lgdi32 -ldxguid
+```
+
+cage then runs headless on the GPU (`WLR_BACKENDS=headless
+WLR_HEADLESS_OUTPUTS=1 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 cage --
+<app>`, with its own `XDG_RUNTIME_DIR`); `wlinj` and `wlcap` connect to its
+`wayland-0`, and `analyze.py inj.log layer.log.<pid> - --pw cap.log` reads
+`wlcap`'s log like `pwcap.py`'s. `cage-run.sh` does all of it for one row,
+with `BENCH` naming a work folder that holds the binaries (its header says
+which) and `ENGINE` an engine folder; the #494 rows are, for instance:
+
+```bash
+BENCH=~/bench ENGINE=~/bench/engine tools/inputlat/cage-run.sh gpu-vs1-mbx wayland 21 LAT_WINDOWED=1 LAT_VSYNC=1 LAT_GPU_MS=18 VKD3D_SWAPCHAIN_PRESENT_MODE=MAILBOX VKD3D_FRAME_RATE=59.88
+```

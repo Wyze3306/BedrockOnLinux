@@ -106,8 +106,10 @@ from .leftovers import LeftoverReaper
 from .log import BolError, die, info, ok, warn
 from .ntsync import inproc_sync_problem
 from .perfcheck import (
+    WINED3D_RENDERERS,
     find_options_file,
     frame_rate_is_unlimited,
+    legacy_renderer_sources,
     performance_problems,
     read_game_options,
     vsync_is_on,
@@ -417,7 +419,7 @@ def _configure_ray_tracing(env, settings):
 
 
 # Renderer setting values that hand Direct3D to WineD3D.
-_WINED3D_RENDERERS = {"opengl", "wined3d", "legacy"}
+_WINED3D_RENDERERS = WINED3D_RENDERERS
 
 
 def _renders_through_wined3d(settings, env=None):
@@ -429,15 +431,16 @@ def _renders_through_wined3d(settings, env=None):
     empty or "0" turns it on. An inherited variable does not count, since
     _configure_runtime_compat drops it; what that function put in ``env``,
     the launch's environment, does: it is where a launch on Automatic is
-    moved to Legacy on its own (_automatic_legacy).
+    moved to Legacy on its own (_automatic_legacy). The pre-launch notice
+    reads the same answer from the settings
+    (bol.perfcheck.legacy_renderer_sources).
     """
-    settings = settings or {}
-    custom = custom_env_map(settings.get("custom_env") or "")
-    if "PROTON_USE_WINED3D" in custom:
-        return custom["PROTON_USE_WINED3D"] not in ("", "0")
-    renderer = str(settings.get("renderer", "auto")).strip().lower()
-    if renderer in _WINED3D_RENDERERS:
+    if legacy_renderer_sources(settings):
         return True
+    custom = custom_env_map((settings or {}).get("custom_env") or "")
+    if "PROTON_USE_WINED3D" in custom:
+        # Its "0" has the last word, over the launch's own choice too.
+        return False
     return env is not None and env.get("PROTON_USE_WINED3D") == "1"
 
 
@@ -572,7 +575,8 @@ def _rate_under_refresh(refresh):
 
 
 def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
-                                refresh_probe=None, xwayland=False):
+                                refresh_probe=None, xwayland=False,
+                                winewayland=False):
     """Pace Minecraft's frames with a limiter that sleeps instead of spinning.
 
     Minecraft's own *Max Framerate* waits for each frame's deadline by polling
@@ -617,6 +621,22 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     the display's rate); the *Limit frame rate to the display* switch in
     Settings turns that off. On a plain X11 server, where that queue was not
     measured, vsync keeps the game alone as before (docs/INPUT-LATENCY.md).
+
+    Through winewayland the present-wait means *shown*, and that brings the
+    opposite trouble (#494). vkd3d-proton waits on it under FIFO only, and
+    with the game's frame latency of one each frame then starts once the one
+    before is on screen; a frame that takes longer than a refresh misses
+    the next one and is shown at the one after, so a game that cannot hold
+    the display's rate falls to half of it: 30 FPS at 60 Hz for frames of
+    18 ms, measured on the GPU and on the CPU alike. Mailbox never tears on
+    a Wayland desktop either, and vkd3d-proton paces it by the GPU's
+    progress instead, so under winewayland, with vsync on, the launcher
+    presents in mailbox and paces the game just under the display's rate
+    (or under the player's own limit, when that is lower). Mesa's Vulkan
+    drivers complete a present-wait on the same presentation feedback, so
+    this is not NVIDIA's alone. The *Limit frame rate to the display*
+    switch turns that off too, and a VKD3D_SWAPCHAIN_PRESENT_MODE set by
+    hand is left alone.
 
     With no limit at all — vsync off and *Max Framerate* on Unlimited —
     nothing paces the render loop, and the main menu, the cheapest frame in
@@ -678,7 +698,12 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
         return _pace_under_own_limit(env, own)
 
     options = read_game_options(options_path)
-    pace = xwayland and (settings or {}).get("limit_frame_rate", True)
+    switch = (settings or {}).get("limit_frame_rate", True)
+    if winewayland and switch and vsync_is_on(options):
+        rate = _mailbox_under_refresh(env, source, own, refresh_probe)
+        if rate:
+            return rate
+    pace = xwayland and switch
     if own:
         refresh = _vsync_holds_limit(own, options, refresh_probe)
         if refresh and pace:
@@ -746,6 +771,29 @@ def _draws_through_xwayland(backend, wayland_display, own_gamescope,
         in_gamescope_session(os.environ if environ is None else environ)
 
 
+def _game_window_note(backend, wayland_display, x_display, own_gamescope,
+                      environ=None):
+    """The launch log's answer to "which window did the game draw in".
+
+    The launcher's own Wayland switch reads like the game's, and a report
+    of a slow game "in wayland mode" was one through XWayland after all
+    (#494). So the log names the game's window on every launch where it
+    could have been either.
+    """
+    if backend == "wayland" and wayland_display:
+        return ("Game window: Wayland, through winewayland (experimental). "
+                "XWayland is the default in Settings ▸ Advanced ▸ Game "
+                "window.")
+    if own_gamescope or in_gamescope_session(
+            os.environ if environ is None else environ):
+        return "Game window: X11, in gamescope."
+    if wayland_display and x_display:
+        return ("Game window: XWayland, on this Wayland desktop. Settings ▸ "
+                "Advanced ▸ Game window can draw it through Wayland instead "
+                "(experimental).")
+    return None
+
+
 def _pace_under_refresh(env, refresh, own=None):
     """Pace a vsync'd game just under ``refresh`` (see the caller)."""
     rate = _rate_under_refresh(refresh)
@@ -760,6 +808,37 @@ def _pace_under_refresh(env, refresh, own=None):
          "60 ms less between moving the mouse and seeing it at 60 Hz.%s Turn "
          "off 'Limit frame rate to the display' in Settings ▸ Advanced to "
          "leave it to vsync." % (refresh, rate, aside))
+    env["VKD3D_FRAME_RATE"] = "%.2f" % rate
+    return rate
+
+
+def _mailbox_under_refresh(env, environ, own=None, refresh_probe=None):
+    """Under winewayland, trade vsync's FIFO for paced mailbox (see the
+    caller). Returns the pace, or None to leave vsync as it is."""
+    if (str(env.get("VKD3D_SWAPCHAIN_PRESENT_MODE", "")).strip()
+            or str(environ.get("VKD3D_SWAPCHAIN_PRESENT_MODE", "")).strip()):
+        return None
+    probe = _screen_refresh_hz if refresh_probe is None else refresh_probe
+    try:
+        refresh = probe()
+    except Exception:
+        refresh = None
+    # Mailbox needs the pace: without a display rate to pace at, FIFO stays.
+    if not refresh or refresh <= 0:
+        return None
+    target = min(refresh, own) if own else refresh
+    rate = _rate_under_refresh(target)
+    aside = ""
+    if own and own < refresh:
+        aside = (" Your own Max Framerate of %d FPS is lower, so the game is "
+                 "paced just under it." % own)
+    info("Vsync on, through winewayland: a frame that takes longer than a "
+         "refresh of this %.2f Hz display would be shown a refresh late and "
+         "hold the next one back, halving the frame rate. The launcher "
+         "presents in mailbox instead, which does not tear either, at "
+         "%.2f FPS.%s Turn off 'Limit frame rate to the display' in "
+         "Settings ▸ Advanced to leave it to vsync." % (refresh, rate, aside))
+    env["VKD3D_SWAPCHAIN_PRESENT_MODE"] = "MAILBOX"
     env["VKD3D_FRAME_RATE"] = "%.2f" % rate
     return rate
 
@@ -991,20 +1070,25 @@ def _warn_if_inproc_sync_unavailable(settings, environ=None):
         warn(problem)
 
 
-def _warn_if_performance_degraded(environ=None):
+def _warn_if_performance_degraded(environ=None, settings=None):
     """Pre-launch heads-up for the ordinary causes of "the game lags".
 
     Exhausted memory, a full data directory, windowed vsync on a compositing
     desktop and an extreme render distance all cost frame rate without
     leaving anything in a Wine or vkd3d log, so they get reported as engine
-    or GPU faults. Naming them here costs two /proc reads, one statvfs and a
-    parse of Minecraft's own options.txt — no Wine process, no GPU.
-    Advisory, not a block; BOL_SKIP_PERF_CHECK=1 silences it.
+    or GPU faults. With the settings, so do the slower card in the last
+    session, a cap of 30 FPS or less, the Legacy renderer and a power-saving
+    mode (#493). Naming them here costs a few /proc and /sys reads, one
+    statvfs, the head of the last launch log and a parse of Minecraft's own
+    options.txt — no Wine process, no GPU. Advisory, not a block;
+    BOL_SKIP_PERF_CHECK=1 silences it.
     """
     source = os.environ if environ is None else environ
     if source.get("BOL_SKIP_PERF_CHECK") == "1":
         return
-    for problem in performance_problems(active_prefix(), DATA, environ=source):
+    for problem in performance_problems(
+            active_prefix(), DATA, environ=source, settings=settings,
+            refresh_probe=_screen_refresh_hz, launching=True):
         warn(problem)
 
 
@@ -1680,7 +1764,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _warn_if_inproc_sync_unavailable(s)
     # And for the causes that are not the engine at all: no memory left, no
     # disk left, windowed vsync, a render distance past the main thread.
-    _warn_if_performance_degraded()
+    _warn_if_performance_degraded(settings=s)
     # Only completed, idle wrappers can retire a current-boot marker.
     retire_idle_current_boot_marker()
     require_safe_graphics_session()
@@ -1909,7 +1993,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             env, s, active_prefix(),
             environ={**os.environ,
                      **custom_env_map(s.get("custom_env") or "")},
-            xwayland=_draws_through_xwayland(backend, wl, use_gamescope))
+            xwayland=_draws_through_xwayland(backend, wl, use_gamescope),
+            winewayland=backend == "wayland" and bool(wl))
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
@@ -1918,6 +2003,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             env, s, environ={**os.environ,
                              **custom_env_map(s.get("custom_env") or "")})
     disp = os.environ.get("DISPLAY")
+    window_note = _game_window_note(backend, wl, disp, use_gamescope)
+    if window_note:
+        info(window_note)
     if backend == "wayland" and wl:
         env["PROTON_ENABLE_WAYLAND"] = "1"
         env["WAYLAND_DISPLAY"] = wl
@@ -1929,13 +2017,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                or os.environ.get("WAYLANDDRV_PRIMARY_MONITOR"))
         if mon:
             env["WAYLANDDRV_PRIMARY_MONITOR"] = mon
-        warn("BOL_INPUT=wayland → winewayland (experimental). If it can't "
-             "open a window no automatic GPU relaunch is attempted; "
-             "to help winewayland connect first try BOL_WAYLAND_MONITOR=<output> "
-             "(e.g. eDP-1).")
+        warn("winewayland is experimental. If it can't open a window no "
+             "automatic GPU relaunch is attempted; to help winewayland "
+             "connect first try BOL_WAYLAND_MONITOR=<output> (e.g. eDP-1).")
     else:
         if backend == "wayland":
-            warn("BOL_INPUT=wayland but no WAYLAND_DISPLAY found — using X11.")
+            warn("The game window was set to Wayland, but no WAYLAND_DISPLAY "
+                 "was found — using X11.")
         if disp:
             env["DISPLAY"] = disp
             for cand in (os.environ.get("XAUTHORITY"), str(HOME / ".Xauthority"),
@@ -1944,8 +2032,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     env["XAUTHORITY"] = cand
                     break
         elif wl:
-            warn("Wayland session without X DISPLAY — install XWayland (or set "
-                 "BOL_INPUT=wayland to use winewayland).")
+            warn("Wayland session without X DISPLAY — install XWayland (or "
+                 "choose Wayland in Settings ▸ Advanced ▸ Game window).")
     game_args = [EDITOR_URI] if editor else []
     if editor:
         info("Opening Bedrock Editor instead of the game.")

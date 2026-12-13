@@ -281,9 +281,26 @@ def hybrid_gpu_problem(settings, environ=None, gpus=None, renderer=None):
         return None
     if any(str(source.get(key, "")).strip() for key in GPU_ENV_KEYS):
         return None
+    boot, discrete = display_and_discrete(gpus)
+    if discrete is None:
+        return None
+    return (f"This computer has two graphics cards, and the Legacy renderer "
+            f"starts Minecraft on the one your desktop runs on: the "
+            f"{boot.name}. Settings ▸ Advanced ▸ Graphics card puts it on the "
+            f"{discrete.name} instead.")
+
+
+def display_and_discrete(gpus):
+    """The card the display runs on, and the faster one beside it, or None.
+
+    Only the unambiguous pairs: a display on a card that is not NVIDIA's
+    with an NVIDIA card beside it (Intel or AMD laptops with a GeForce), or
+    a display on an Intel iGPU beside an AMD or Intel Arc card. An AMD APU
+    cannot be told from a Radeon card in sysfs, so two AMD GPUs say nothing.
+    """
     boot = next((g for g in gpus if g.boot_vga), None)
     if boot is None:
-        return None
+        return None, None
     others = [g for g in gpus if not g.boot_vga]
     discrete = None
     if not boot.nvidia:
@@ -291,12 +308,73 @@ def hybrid_gpu_problem(settings, environ=None, gpus=None, renderer=None):
     if discrete is None and boot.integrated:
         discrete = next((g for g in others if not g.integrated
                          and g.driver in ("amdgpu", "xe", "i915")), None)
+    return boot, discrete
+
+
+# Mesa's software rasterisers report VK_VENDOR_ID_MESA; the names cover
+# SwiftShader and an engine that logs no vendor.
+_SOFTWARE_VENDOR = "10005"
+_SOFTWARE_NAMES = ("llvmpipe", "lavapipe", "swiftshader")
+
+
+def _software(name, ids):
+    lowered = name.lower()
+    return (ids.split(":")[0] == _SOFTWARE_VENDOR
+            or any(word in lowered for word in _SOFTWARE_NAMES))
+
+
+def last_render_problem(settings, logs_dir=None, gpus=None, rendered=None,
+                        include_choice=True):
+    """Advice when the last session drew on the slower card, or the CPU.
+
+    Read from the engine's own record of the devices the game created
+    (``rendered_on``), so it says what happened rather than what was meant
+    to: "30 FPS where Windows makes far more" is often a game that never
+    reached the graphics card it was bought for (#493). Three cases are
+    worth a word. A session with no hardware device at all drew in software.
+    A card chosen in Settings that the game did not use has no working
+    Vulkan driver. And with the system's choice, a session that drew on the
+    card the display runs on while a faster one sits beside it ran on the
+    slower card. ``include_choice=False`` leaves the second case out, for
+    a launch: the choice may have changed since the session the log tells.
+    """
+    devices = rendered_on(logs_dir) if rendered is None else rendered
+    if not devices:
+        return None
+    gpus = list_gpus() if gpus is None else gpus
+    hardware = [(name, ids) for name, ids in devices
+                if not _software(name, ids)]
+    if not hardware:
+        cards = ", ".join(g.name for g in gpus) or "this computer's card"
+        return (f"Minecraft's last session drew every frame in software "
+                f"({devices[0][0]}): no graphics card's Vulkan driver "
+                f"reached the game, so the processor did the graphics card's "
+                f"work, a few frames per second at best. Install the Vulkan "
+                f"driver for {cards} (Mesa's Vulkan drivers, or the Vulkan "
+                f"part of NVIDIA's driver), then play again.")
+    used = {ids for _, ids in hardware}
+    chosen = chosen_gpu(settings, gpus)
+    if chosen is not None:
+        if not include_choice or f"{chosen.vendor}:{chosen.device}" in used:
+            return None
+        driver = ("NVIDIA's driver with its Vulkan part (in the Flatpak, "
+                  "the GL extension of the same version as the system's "
+                  "driver)" if chosen.nvidia else "Mesa's Vulkan driver")
+        return (f"Settings ▸ Advanced ▸ Graphics card names the "
+                f"{chosen.name}, but Minecraft's last session rendered on "
+                f"the {hardware[0][0]}: the game could not reach the chosen "
+                f"card's Vulkan driver. Check that {driver} is installed, "
+                f"then play again.")
+    boot, discrete = display_and_discrete(gpus)
     if discrete is None:
         return None
-    return (f"This computer has two graphics cards, and the Legacy renderer "
-            f"starts Minecraft on the one your desktop runs on: the "
-            f"{boot.name}. Settings ▸ Advanced ▸ Graphics card puts it on the "
-            f"{discrete.name} instead.")
+    if (f"{discrete.vendor}:{discrete.device}" in used
+            or f"{boot.vendor}:{boot.device}" not in used):
+        return None
+    return (f"Minecraft's last session rendered on the {boot.name}, the card "
+            f"the display runs on, and not on the {discrete.name} beside it, "
+            f"which is usually several times faster. Choose it in Settings ▸ "
+            f"Advanced ▸ Graphics card.")
 
 
 # The Vulkan loader's driver lists: VK_DRIVER_FILES and its older name
