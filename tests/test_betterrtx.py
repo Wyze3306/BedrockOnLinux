@@ -87,6 +87,62 @@ class PresetListTests(unittest.TestCase):
             betterrtx.list_presets(fetch=offline)
 
 
+class ListCommandTests(unittest.TestCase):
+    """`betterrtx list`: the presets are bedrock.graphics', not the
+    build's. Without a build the command stopped on "No Minecraft version is
+    installed yet" and listed none; with a build whose format could not be
+    read, the presets that announce none were marked as made for it, and
+    the format was given as "None"."""
+
+    PRESETS = [_api_entry("default", version=25), _api_entry("old", None)]
+
+    def _list(self, settings, game=None):
+        printed, said = [], []
+        with mock.patch.object(betterrtx, "load_settings",
+                               return_value=settings), \
+                mock.patch.object(betterrtx, "http_json",
+                                  return_value=self.PRESETS), \
+                mock.patch("builtins.print",
+                           lambda *a, **_k: printed.append(" ".join(a))), \
+                mock.patch.object(betterrtx, "info",
+                                  lambda m: said.append(m)):
+            betterrtx.cli("list")
+        marked = [line.split()[1] for line in printed
+                  if line.lstrip().startswith("*")]
+        return printed, marked, said
+
+    def test_the_presets_are_listed_without_a_build(self):
+        printed, marked, said = self._list({})
+        self.assertEqual(len(printed), 2)
+        self.assertEqual(marked, [])
+        self.assertEqual(said, [
+            "No Minecraft version is installed yet, so none is marked: pick "
+            "one and press PLAY once, then list again to see the presets "
+            "made for it."])
+
+    def test_a_format_that_cannot_be_read_marks_none(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            printed, marked, said = self._list({"game_dir": td})
+        self.assertEqual(len(printed), 2)
+        self.assertEqual(marked, [])
+        self.assertNotIn("None", " ".join(said))
+        self.assertIn("could not be read", " ".join(said))
+
+    def test_the_presets_made_for_the_build_are_marked(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            materials = Path(td) / betterrtx.MATERIALS_DIR
+            materials.mkdir(parents=True)
+            (materials / betterrtx.MATERIALS["stub"]).write_bytes(
+                _material(25))
+            printed, marked, said = self._list({"game_dir": td})
+        self.assertEqual(marked, ["default"])
+        self.assertEqual(said, [
+            "* marks the presets made for this Minecraft (materials format "
+            "25)."])
+
+
 class InstallTests(BuildCase):
     def _preset(self, version=25):
         return betterrtx.list_presets(
@@ -174,6 +230,43 @@ class RtpackTests(BuildCase):
         pack = self._pack({"RTXStub.material.bin": _material(26)})
         with self.assertRaisesRegex(BolError, "format 26"):
             betterrtx.install_rtpack(pack, self.game)
+        self.assertEqual(self._current(), self.originals)
+
+    def test_a_locked_pack_is_said_in_a_sentence(self):
+        """zipfile's RuntimeError ("File <ZipInfo ...> is encrypted,
+        password required for extraction") stopped the install."""
+        import subprocess  # noqa: PLC0415
+        folder = Path(self.tmp.name) / "locked"
+        folder.mkdir()
+        stub = betterrtx.MATERIALS["stub"]
+        (folder / stub).write_bytes(_material(25))
+        pack = Path(self.tmp.name) / "locked.rtpack"
+        subprocess.run(["zip", "-q", "-P", "secret", str(pack), stub],
+                       cwd=folder, check=True)
+        with self.assertRaises(BolError) as raised:
+            betterrtx.install_rtpack(pack, game_dir=self.game)
+        self.assertEqual(str(raised.exception),
+                         "locked.rtpack is locked with a password, which no "
+                         "BetterRTX pack is: get it again from where it is "
+                         "published.")
+        self.assertEqual(self._current(), self.originals)
+
+    def test_a_member_too_big_for_a_material_is_not_read(self):
+        """A pack whose material said it held gigabytes was read whole into
+        memory before its header was checked."""
+        pack = Path(self.tmp.name) / "big.rtpack"
+        with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(betterrtx.MATERIALS["stub"],
+                             _material(25) + bytes(4096))
+        read = mock.Mock(side_effect=AssertionError("read whole"))
+        with mock.patch.object(betterrtx, "_MATERIAL_MAX", 1024), \
+                mock.patch.object(zipfile.ZipFile, "read", read), \
+                self.assertRaises(BolError) as raised:
+            betterrtx.install_rtpack(pack, game_dir=self.game)
+        self.assertIn("big.rtpack is not a BetterRTX pack: its "
+                      "RTXStub.material.bin says it takes",
+                      str(raised.exception))
+        read.assert_not_called()
         self.assertEqual(self._current(), self.originals)
 
     def test_something_that_is_not_a_pack_is_named(self):

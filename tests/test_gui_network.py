@@ -326,6 +326,27 @@ class NetworkTabTests(_Base):
         window._choose_network_mode("ask")
         self.assertEqual(window.network_mode_combo.currentData(), "ask")
 
+    def test_a_choice_not_made_yet_says_so(self):
+        """The box stood empty: "Not chosen yet" was set as its placeholder,
+        which the box's own painting never drew. A value the launcher does
+        not know counts as no choice, like none at all."""
+        for value in (None, "maybe"):
+            with self.subTest(value=value):
+                window = self.window(network_updates=value)
+                self.assertFalse(netpolicy.decided(window.settings))
+                _ = window.settings_page
+                combo = window.network_mode_combo
+                self.assertEqual(combo.currentIndex(), -1)
+                self.assertEqual(combo.placeholderText(),
+                                 gui.tr("Not chosen yet"))
+                # Something is written where the box shows its text: more
+                # than the one colour of its face.
+                image = combo.grab().toImage()
+                colours = {image.pixel(x, y)
+                           for x in range(12, combo.width() - 26)
+                           for y in range(4, combo.height() - 7)}
+                self.assertGreater(len(colours), 1)
+
     def test_incident_notices_show_once_and_can_be_dismissed(self):
         window = self.window(network_updates="auto")
         notice = {"id": "down", "level": "critical",

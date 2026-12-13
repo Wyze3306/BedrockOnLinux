@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .archive import copy_picked_folder
 from .config import CACHE, CONTENT, DATA
 from .log import BolError, info, ok, warn
 from .util import download, env_flag, sudo_invoker
@@ -288,7 +289,7 @@ def _install_payload_from(source: Path) -> None:
         staged = Path(tmp)
         if source.is_dir():
             root = _payload_root(source)
-            shutil.copytree(root, staged / "payload", dirs_exist_ok=True)
+            copy_picked_folder(root, staged / "payload", dirs_exist_ok=True)
         else:
             extracted = staged / "extract"
             extracted.mkdir()

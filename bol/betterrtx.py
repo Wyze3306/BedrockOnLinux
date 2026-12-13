@@ -26,6 +26,7 @@ import struct
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from .log import BolError, info, ok
@@ -45,6 +46,10 @@ _ORIGINALS = "original"
 
 # u64 magic, then the definition's name as a u32-length string, then a u64
 # format version.
+# Far more than any material a preset holds (a few megabytes): a pack whose
+# member says it is bigger is not read into memory, where all of it went.
+_MATERIAL_MAX = 256 << 20
+
 _MAGIC = 0x0A11DA1A
 _DEFINITION = b"RenderDragon.CompiledMaterialDefinition"
 
@@ -220,8 +225,23 @@ def install_rtpack(path, game_dir=None):
             for member in archive.infolist():
                 name = Path(member.filename).name
                 if name in MATERIALS.values() and not member.is_dir():
+                    if member.file_size > _MATERIAL_MAX:
+                        raise BolError(
+                            f"{pack.name} is not a BetterRTX pack: its "
+                            f"{name} says it takes "
+                            f"{member.file_size / (1 << 30):.1f} GB, and a "
+                            "material takes a few megabytes.")
                     files[name] = archive.read(member)
-    except (OSError, zipfile.BadZipFile) as exc:
+    except RuntimeError:
+        # zipfile's word for a member that needs a password.
+        raise BolError(f"{pack.name} is locked with a password, which no "
+                       "BetterRTX pack is: get it again from where it is "
+                       "published.") from None
+    except NotImplementedError:
+        raise BolError(f"{pack.name} uses a compression that cannot be "
+                       "unpacked here: get it again as a plain .rtpack."
+                       ) from None
+    except (OSError, zipfile.BadZipFile, EOFError, zlib.error) as exc:
         raise BolError(f"{pack.name} is not a BetterRTX pack: {exc}") from exc
     if not files:
         raise BolError(f"{pack.name} holds none of the materials BetterRTX "
@@ -267,9 +287,16 @@ def cli(action, target=None):
              f"{current['material_version'] or 'unknown'}")
         info(f"BetterRTX: {current['installed'] or 'not installed'}")
     elif action == "list":
-        version = game_material_version()
+        # The presets are the site's, not the build's: they are listed
+        # without a build too. Only the * needs one, whose format is known.
+        try:
+            game = _game_dir()
+        except BolError:
+            game = None
+        version = game_material_version(game) if game else None
         presets = list_presets()
-        usable = [p for p in presets if p["material_version"] == version]
+        usable = [p for p in presets
+                  if version is not None and p["material_version"] == version]
         for preset in presets:
             mark = "*" if preset in usable else " "
             made_for = (f"Minecraft {preset['game_version']}, format "
@@ -278,9 +305,20 @@ def cli(action, target=None):
                         else "format checked on install")
             print(f" {mark} {preset['uuid']:<40} {preset['name']} "
                   f"({made_for})")
-        if not usable:
+        if game is None:
+            info("No Minecraft version is installed yet, so none is marked: "
+                 "pick one and press PLAY once, then list again to see the "
+                 "presets made for it.")
+        elif version is None:
+            info("The materials format of this Minecraft could not be read, "
+                 "so none is marked: each preset is checked when it is "
+                 "installed.")
+        elif usable:
+            info(f"* marks the presets made for this Minecraft (materials "
+                 f"format {version}).")
+        else:
             info(f"No preset is made for this Minecraft (materials format "
-                 f"{version}) yet; * marks the ones that are.")
+                 f"{version}) yet.")
     elif action == "install":
         if target and Path(target).suffix.lower() in (".rtpack", ".zip"):
             install_rtpack(target)

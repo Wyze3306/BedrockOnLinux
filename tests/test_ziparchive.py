@@ -8,9 +8,11 @@ still be refused, and say where it stops.
 """
 # SPDX-License-Identifier: MIT
 
+import errno
 import io
 import json
 import re
+import shutil
 import struct
 import zipfile
 
@@ -276,6 +278,110 @@ def test_a_full_disk_is_not_called_a_damaged_archive(tmp_path, monkeypatch):
     with pytest.raises(OSError) as raised:
         ziparchive.unpack(archive, dest)
     assert raised.value.errno == errno.ENOSPC
+
+
+def _named(*names):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        package.writestr("manifest.json", "{}")
+        for name in names:
+            package.writestr(name, b"x")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("names, why", [
+    (["textures/" + "n" * 300 + ".png"], "has a name too long for this drive"),
+    (["/".join(["d"] * 2100) + "/f"], "has a name too long for this drive"),
+    (["textures", "textures/a.png"], "“textures/a.png” (file 3 in it) and "
+                                     "another of its files take the same "
+                                     "place"),
+    (["textures/a.png/", "textures/a.png"], "“textures/a.png” (file 3 in "
+                                            "it) and another of its files "
+                                            "take the same place"),
+], ids=["long-name", "deep-path", "file-then-folder", "folder-then-file"])
+def test_a_name_that_cannot_be_written_is_said_in_a_sentence(
+        tmp_path, names, why):
+    """The import ended on OSError ("[Errno 36] File name too long",
+    "[Errno 17] File exists") with the whole path in it."""
+    archive = tmp_path / "odd.mcpack"
+    archive.write_bytes(_named(*names))
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(ziparchive.ZipProblem) as raised:
+        ziparchive.unpack(archive, dest)
+    message = str(raised.value)
+    assert message.startswith("odd.mcpack cannot be unpacked: ")
+    assert why in message
+    assert message.endswith("Get it again from where it is published.")
+    assert len(message) < 300
+
+
+def test_an_import_with_such_a_name_stops_in_a_sentence(tmp_path):
+    archive = tmp_path / "odd.mcpack"
+    archive.write_bytes(_named("textures", "textures/a.png"))
+    prefix = tmp_path / "prefix"
+    with pytest.raises(BolError, match="odd.mcpack cannot be unpacked: "
+                                       "“textures/a.png” .* take the same "
+                                       "place"):
+        content.import_content(archive, prefix=prefix)
+    left = [p.name for p in content._mojang_dir(prefix).iterdir()]
+    assert left == []
+
+
+def _bomb(megabytes=64):
+    """A pack that says it holds ``megabytes`` of zeros, in a few KB."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED,
+                         compresslevel=9) as package:
+        package.writestr("manifest.json", "{}")
+        with package.open("textures/zeros.bin", "w") as member:
+            for _ in range(megabytes):
+                member.write(bytes(1 << 20))
+    return buffer.getvalue()
+
+
+def test_an_archive_bigger_than_the_free_room_is_refused_first(
+        tmp_path, monkeypatch):
+    """A "zip bomb" filled the drive to its last byte before the import
+    stopped on "[Errno 28] No space left on device"."""
+    archive = tmp_path / "bomb.mcpack"
+    archive.write_bytes(_bomb())
+    dest = tmp_path / "out"
+    dest.mkdir()
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(ziparchive.shutil, "disk_usage",
+                        lambda _path: usage._replace(free=80 << 20))
+    with pytest.raises(ziparchive.ZipProblem) as raised:
+        ziparchive.unpack(archive, dest)
+    assert raised.value.kind == "no-room"
+    assert str(raised.value) == (
+        "bomb.mcpack takes 64 MB once unpacked, and the drive it goes to "
+        "has 80 MB free. Free some space, then import it again.")
+    assert list(dest.iterdir()) == []
+
+
+def test_a_drive_that_fills_up_on_the_way_stops_the_import_in_a_sentence(
+        tmp_path, monkeypatch):
+    archive = tmp_path / "pack.mcpack"
+    archive.write_bytes(_pack_bytes())
+    prefix = tmp_path / "prefix"
+    real_move = shutil.move
+
+    def full(source, target, *args, **kwargs):
+        if "resource_packs" in str(target):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_move(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(content.shutil, "move", full)
+    with pytest.raises(BolError) as raised:
+        content.import_content(archive, prefix=prefix)
+    assert str(raised.value) == (
+        "pack.mcpack was not imported: the drive holding Minecraft's data "
+        "is full. Free some space, then import it again.")
+    # Nothing unpacked is left, and no pack half in place.
+    left = sorted(str(p.relative_to(content._mojang_dir(prefix)))
+                  for p in content._mojang_dir(prefix).rglob("*"))
+    assert left == ["resource_packs"]
 
 
 # ------------------------------------------------------- through the import

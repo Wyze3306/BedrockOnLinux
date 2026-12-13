@@ -15,6 +15,7 @@ last file does is called cut short; any other refusal names what is wrong.
 """
 # SPDX-License-Identifier: MIT
 
+import errno
 import mmap
 import shutil
 import struct
@@ -52,13 +53,41 @@ _METHODS = {
 class ZipProblem(Exception):
     """Why an archive cannot be unpacked, in words for the player.
 
-    ``kind`` is "truncated", "damaged", "encrypted" or "unsupported": the
-    caller may hand an unsupported compression to a system tool instead.
+    ``kind`` is "truncated", "damaged", "encrypted", "unsupported" or
+    "no-room": the caller may hand an unsupported compression to a system
+    tool instead.
     """
 
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
+
+
+# Kept free on the drive besides what an archive takes once unpacked: one
+# filled to its last byte breaks the game's saves and the launcher's files.
+_HEADROOM = 64 << 20
+
+
+def _size(count):
+    if count >= 1 << 30:
+        return f"{count / (1 << 30):.1f} GB"
+    return f"{max(1, round(count / (1 << 20)))} MB"
+
+
+def require_room(dest, size, label):
+    """Refuse, before anything is written, an archive that takes more room
+    once unpacked than the drive holding ``dest`` has: one that said it
+    held gigabytes of zeros (a "zip bomb") filled the drive to its last
+    byte before the unpacking failed."""
+    try:
+        free = shutil.disk_usage(dest).free
+    except OSError:
+        return
+    if size + _HEADROOM > free:
+        raise ZipProblem("no-room", (
+            f"{label} takes {_size(size)} once unpacked, and the drive it "
+            f"goes to has {_size(free)} free. Free some space, then import "
+            "it again."))
 
 
 class UnsafePath(ValueError):
@@ -121,6 +150,8 @@ def unpack(src, dest, label=None):
         with archive:
             members = archive.infolist()
             check_names(i.filename for i in members)
+            # zipfile writes no more of a member than its size says.
+            require_room(dest, sum(i.file_size for i in members), label)
             try:
                 if _lists_everything(src, len(members)):
                     archive.extractall(dest)
@@ -414,7 +445,44 @@ def _read_entries(data, label):
     return _from_headers(data, label), "has no readable list of its files"
 
 
+def _short(name, room=80):
+    """``name`` cut in its middle when it is too long to be read."""
+    if len(name) <= room:
+        return name
+    half = (room - 1) // 2
+    return f"{name[:half]}…{name[-half:]}"
+
+
+def unwritable(exc, name, label, number):
+    """The ZipProblem for a member whose own name cannot be written here, or
+    None when ``exc`` is the disk's (full, read-only): those go on as they
+    are. Such names raised OSError with the whole path in it."""
+    where = f"“{_short(name)}” (file {number} in it)"
+    if exc.errno == errno.ENAMETOOLONG:
+        why = f"{where} has a name too long for this drive"
+    elif exc.errno in (errno.EEXIST, errno.ENOTDIR, errno.EISDIR):
+        # A file and a folder of the same name: "textures", then
+        # "textures/a.png", or the other way round.
+        why = f"{where} and another of its files take the same place"
+    elif exc.errno in (errno.EILSEQ, errno.EINVAL):
+        why = f"{where} has a name this drive cannot store"
+    else:
+        return None
+    return ZipProblem("damaged", f"{label} cannot be unpacked: {why}. Get it "
+                                 "again from where it is published.")
+
+
 def _write_entry(data, entry, dest, label, number):
+    try:
+        _write_entry_to(data, entry, dest, label, number)
+    except OSError as exc:
+        problem = unwritable(exc, entry.name, label, number)
+        if problem is None:
+            raise
+        raise problem from None
+
+
+def _write_entry_to(data, entry, dest, label, number):
     name = entry.name.replace("\\", "/")
     target = dest.joinpath(*[p for p in PurePosixPath(name).parts
                              if p not in ("", ".")])

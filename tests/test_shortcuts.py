@@ -98,6 +98,23 @@ class DesktopFileTests(_Isolated):
         self.assertTrue(path.stat().st_mode & stat.S_IXUSR)
         self.assertFalse(self.apps.exists() and list(self.apps.iterdir()))
 
+    def test_a_long_name_in_another_script_still_makes_its_file(self):
+        """Eighty letters of Arabic or emoji are more bytes than a file name
+        takes (143 on an eCryptfs home, 255 elsewhere): the shortcut was not
+        made, on "[Errno 36] File name too long"."""
+        for name in ("🎮" * 80, ("ماين كرافت " * 8)[:80],
+                     ("Mon monde 👨‍👩‍👧 " * 6)[:80]):
+            with self.subTest(name=name[:12]):
+                item = self.make(desktop=True, name=name)
+                path = Path(item["desktop_file"])
+                self.assertTrue(path.is_file())
+                self.assertLessEqual(len(path.name.encode("utf-8")), 143)
+                self.assertTrue(path.name.endswith("….desktop"))
+                self.assertFalse(path.stem.rstrip("…").endswith(
+                    ("\u200d", " ")))
+                self.assertIn(f"Name={item['name']}\n",
+                              path.read_text(encoding="utf-8"))
+
     def test_a_desktop_file_someone_else_owns_is_never_overwritten(self):
         theirs = self.desktop / "Minecraft Bedrock (Latest).desktop"
         theirs.write_text("[Desktop Entry]\nName=theirs\n")
@@ -119,6 +136,23 @@ class DesktopFileTests(_Isolated):
         self.assertEqual(
             shortcuts.exec_line(item, ["/usr/bin/bedrock-on-linux"]),
             "/usr/bin/bedrock-on-linux shortcuts run 0123abcd")
+
+    def test_a_line_break_in_the_launchers_path_stays_in_its_exec_line(self):
+        """Written as it was, a line break in the path ended the Exec line,
+        and the rest of the path was read as a key of its own: here a
+        second Exec that ran something else."""
+        argv = ["/home/me/Games\nExec=touch /tmp/pwned/Bedrock\tOn\rLinux"]
+        self.argv = argv
+        item = self.make(desktop=True)
+        for path in (shortcuts.menu_file(item), Path(item["desktop_file"])):
+            lines = path.read_text(encoding="utf-8").split("\n")
+            execs = [line for line in lines if line.startswith("Exec=")]
+            self.assertEqual(execs, [
+                "Exec=\"/home/me/Games\\nExec=touch "
+                "/tmp/pwned/Bedrock\\tOn\\rLinux\" shortcuts run "
+                + item["id"]])
+            self.assertFalse(any(line.startswith(("Exec=touch", "/tmp"))
+                                 for line in lines))
 
     def test_strings_are_escaped(self):
         self.assertEqual(shortcuts._string(" a\\b\nc"), "\\sa\\\\b\\nc")

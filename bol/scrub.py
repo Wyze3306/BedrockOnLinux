@@ -65,6 +65,24 @@ _HEADER = re.compile(
     r"(?P<key>(?<![A-Za-z0-9])(?:proxy-)?(?:authorization|cookie|set-cookie"
     r"|x-[a-z-]*(?:token|auth|signature)[a-z-]*)[\"']?)"
     r"(?P<sep>\s*[:=]\s*).+", re.I)
+# Microsoft's sign-in cookies (login.live.com, login.microsoftonline.com):
+# each one alone signs the account in. A Cookie: or Set-Cookie: header loses
+# its whole value above; these are the same cookies written anywhere else,
+# as name=value, as a cookie-jar line (name, a tab, the value) or in a JSON
+# cookie, whose value is masked below.
+_MS_COOKIE_NAME = (r"(?:__(?:Host|Secure)-)?(?:MSP[A-Z][A-Za-z]*|WLSSC"
+                   r"|MSAAUTH[A-Za-z]*|ESTSAUTH[A-Za-z]*|ESTSSC)")
+_MS_COOKIE = re.compile(
+    r"(?P<key>[\"']?(?<![A-Za-z0-9_-])" + _MS_COOKIE_NAME
+    + r"[\"']?)(?P<sep>\s*[:=]\s*|\t)"
+    r"(?P<value>\"[^\"]*\"|'[^']*'|[^\s;,\"'\\]+)")
+# {"name": "MSPAuth", ...}: the object's "value" is the cookie, on the same
+# line or on one of the lines after, until the object closes.
+_MS_COOKIE_NAMED = re.compile(
+    r"[\"']name[\"']\s*:\s*[\"']" + _MS_COOKIE_NAME + r"[\"']")
+_COOKIE_VALUE_FIELD = re.compile(
+    r"(?P<key>[\"']value[\"']\s*:\s*)(?P<quote>[\"'])(?!<[a-z-]+>(?P=quote))"
+    r"(?:(?!(?P=quote)).)*(?P=quote)")
 _TOKEN_SHAPES = (
     re.compile(r"eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*)?"),
     re.compile(r"XBL3\.0\s+x=\S+", re.I),
@@ -307,7 +325,9 @@ class Scrubber:
                 if _called_a_build(line, match):
                     self._builds.add(match[0])
         out, dropped = [], 0
+        cookie_named = False
         for line in lines:
+            line, cookie_named = self._cookie_object(line, cookie_named)
             clean = self._line(line, prose)
             if clean is None:
                 dropped += 1
@@ -328,6 +348,21 @@ class Scrubber:
                        self._known_pattern.finditer(text)})
 
     # ----------------------------------------------------------- private
+    def _cookie_object(self, line, named):
+        """``line`` with the value of a JSON cookie named after one of
+        Microsoft's sign-in cookies masked, and whether such an object is
+        still open after it: its "value" can come on a later line."""
+        if _MS_COOKIE_NAMED.search(line):
+            named = True
+        if named:
+            line = self._count(
+                "tokens", _COOKIE_VALUE_FIELD,
+                lambda m: m["key"] + m["quote"] + "<redacted>" + m["quote"],
+                line)
+            if "}" in line:
+                named = False
+        return line, named
+
     def _drop_marker(self, count):
         self.stats["lines removed"] += count
         return DROPPED if count == 1 else _DROPPED_MANY.format(count)
@@ -359,6 +394,8 @@ class Scrubber:
         line = self._count("urls", _URL_QUERY, r"\g<url>?<query>", line)
         line = self._count("tokens", _HEADER,
                            lambda m: m["key"] + m["sep"] + "<redacted>", line)
+        # Before the token shapes, which would leave half of one.
+        line = self._count("tokens", _MS_COOKIE, self._key_value, line)
         line = self._count("tokens", _KEY_VALUE, self._key_value, line)
         for shape in _TOKEN_SHAPES:
             line = self._count("tokens", shape, "<redacted>", line)

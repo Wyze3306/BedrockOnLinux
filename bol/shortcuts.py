@@ -498,8 +498,12 @@ def exec_line(shortcut, argv=None):
     args = list(argv or launcher_argv()) + ["shortcuts", "run",
                                              shortcut["id"]]
     # The string escapes apply on top of the quoting: a backslash inside a
-    # quoted argument is four in the file.
-    return " ".join(_exec_arg(a) for a in args).replace("\\", "\\\\")
+    # quoted argument is four in the file, and a line break or a tab is
+    # written as \n or \t. Written as it was, a line break in the
+    # launcher's path ended the Exec line there, and what followed it in
+    # the path ("Exec=...") was read as a key of its own.
+    return " ".join(_exec_arg(a) for a in args).replace("\\", "\\\\") \
+        .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
 
 
 def launcher_signature(argv=None):
@@ -573,10 +577,32 @@ def _trust(path):
         pass
 
 
+# The longest file name every home folder takes: eCryptfs, which encrypts
+# the names of a home folder, keeps 143 bytes of the usual 255.
+_FILE_NAME_BYTES = 143
+
+
+def _fit(stem, room):
+    """``stem`` cut to at most ``room`` bytes, ending in "…" when it was."""
+    if len(stem.encode("utf-8")) <= room:
+        return stem
+    room -= len("…".encode("utf-8"))
+    while stem and len(stem.encode("utf-8")) > room:
+        stem = stem[:-1]
+    # Nothing left hanging from a cut emoji or word.
+    return stem.rstrip(" .\u200d\ufe0f") + "…"
+
+
 def _desktop_name(name, desktop, shortcut_id):
     """A desktop file named after the shortcut, which is what a desktop
-    whose launchers are not trusted yet shows."""
+    whose launchers are not trusted yet shows.
+
+    Eighty letters of a name are more bytes than a file name takes in
+    Arabic or emoji: the shortcut was not made, on "[Errno 36] File name
+    too long". The name is cut to fit, " (99).desktop" included.
+    """
     stem = re.sub(r"[/\\\0]", "-", name).strip(" .") or "Minecraft"
+    stem = _fit(stem, _FILE_NAME_BYTES - len(" (99).desktop"))
     for count in range(1, 100):
         candidate = desktop / (stem + (f" ({count})" if count > 1 else "")
                                + ".desktop")

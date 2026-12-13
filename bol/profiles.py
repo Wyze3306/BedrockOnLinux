@@ -47,20 +47,39 @@ def name_key(name):
     return unicodedata.normalize("NFKC", folded)
 
 
-def _valid_name(display):
-    """Letters and digits of any language, then spaces, '.', '_' and '-'.
+def _name_problem(display):
+    """Why a profile cannot be called ``display``, in a sentence; None
+    when it can.
 
+    Letters and digits of any language, then spaces, '.', '_' and '-'.
     The marks some scripts write letters with (Devanagari's vowel signs,
     say) count with their letter. Nothing a path, a shell or a desktop
-    entry gives a meaning to gets in.
+    entry gives a meaning to gets in. Each rule says itself: one sentence
+    for all of them told someone who typed ".minecraft" or "-me-" to use
+    only letters, numbers, '.', '_' or '-', which is what they had done.
     """
-    if not 1 <= len(display) <= _NAME_LENGTH or ".." in display:
-        return False
+    if not display:
+        return "A profile needs a name."
+    if len(display) > _NAME_LENGTH:
+        return f"A profile name is at most {_NAME_LENGTH} characters long."
+    for ch in display:
+        if not (ch.isalnum() or ch in _NAME_PUNCTUATION
+                or unicodedata.category(ch).startswith("M")):
+            if ch in "\r\n":
+                shown = "A line break"
+            elif ch == "\t":
+                shown = "A tab"
+            elif ch.isprintable() and not ch.isspace():
+                shown = f"'{ch}'"
+            else:
+                shown = f"The character U+{ord(ch):04X}"
+            return (f"{shown} cannot be in a profile name: use letters, "
+                    "numbers, spaces, '.', '_' or '-'.")
     if not display[0].isalnum():
-        return False
-    return all(ch.isalnum() or ch in _NAME_PUNCTUATION
-               or unicodedata.category(ch).startswith("M")
-               for ch in display)
+        return "A profile name starts with a letter or a number."
+    if ".." in display:
+        return "A profile name cannot have two dots in a row."
+    return None
 
 
 def profile_slug(name):
@@ -73,11 +92,9 @@ def profile_slug(name):
     two such profiles never share a folder: "Игрок" is profile-<digest>.
     """
     display = _display_name(name)
-    if not _valid_name(display):
-        raise BolError(
-            "Profile names must be 1–40 characters and use only letters, "
-            "numbers, spaces, '.', '_' or '-'."
-        )
+    problem = _name_problem(display)
+    if problem:
+        raise BolError(problem)
     decomposed = unicodedata.normalize("NFKD", display.casefold())
     kept = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     slug = re.sub(r"[^a-z0-9]+", "-",
@@ -324,6 +341,44 @@ def find_profile(name, base_data=None):
                    f"are: {names}.")
 
 
+def _let_owner_change(path):
+    try:
+        mode = os.lstat(path).st_mode
+        if (mode & 0o700) != 0o700:
+            os.chmod(path, (mode & 0o7777) | 0o700)
+    except OSError:
+        pass
+
+
+def _remove_profile_folder(profile_dir):
+    """Remove a profile's folder, its metadata last.
+
+    A read-only folder in it (a world copied from a read-only drive, say)
+    stopped shutil.rmtree half-way on "[Errno 13] Permission denied", with
+    profile.json already gone: the profile left the list while most of it
+    stayed on the drive, out of reach. Its folders are made the owner's to
+    change first, never through a link, and the metadata goes last, so
+    that a profile something still holds stays listed, to be deleted again.
+    """
+    profile_dir = Path(profile_dir)
+    _let_owner_change(profile_dir)
+    for folder, subfolders, _files in os.walk(profile_dir):
+        for name in subfolders:
+            path = os.path.join(folder, name)
+            if not os.path.islink(path):
+                _let_owner_change(path)
+    metadata = _metadata_path(profile_dir)
+    for item in profile_dir.iterdir():
+        if item == metadata:
+            continue
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+    metadata.unlink(missing_ok=True)
+    profile_dir.rmdir()
+
+
 def delete_profile(name, base_data=None, applications_dir=None):
     """Delete an isolated profile directory and its shortcuts."""
     display = _display_name(name)
@@ -345,7 +400,14 @@ def delete_profile(name, base_data=None, applications_dir=None):
             except OSError:
                 pass
 
-    shutil.rmtree(profile_dir)
+    try:
+        _remove_profile_folder(profile_dir)
+    except OSError as exc:
+        where = exc.filename or profile_dir
+        raise BolError(
+            f"Profile '{display}' was not deleted entirely: {where} cannot "
+            f"be removed ({exc.strerror or exc}). It is still listed: close "
+            "what uses it, then delete it again.") from exc
 
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
     for pattern in (f"{APP}-profile-{slug}.desktop", f"{APP}-play-{slug}.desktop"):
@@ -554,6 +616,20 @@ def _shell_command(argument, profile_dir=None, executable=None):
             + " " + argument)
 
 
+def _exec_string(command):
+    """``command``, quoted for Exec, written as a desktop entry string.
+
+    The string escapes come on top of the quoting, as the Desktop Entry
+    specification has it: a backslash the quoting wrote is two in the
+    file, and a line break or a tab is \\n or \\t. Written as it was,
+    a '$' or '"' in the launcher's path left a menu entry GIO could not
+    run, and a line break ended the Exec line there: what followed it in
+    the path ("Exec=...") was read as a key of its own.
+    """
+    return (str(command).replace("\\", "\\\\").replace("\n", "\\n")
+            .replace("\t", "\\t").replace("\r", "\\r"))
+
+
 def _write_desktop_entry(entry, name, comment, command):
     def one_line(value):
         return str(value).replace("\n", " ").replace("\r", " ")
@@ -563,7 +639,7 @@ def _write_desktop_entry(entry, name, comment, command):
         "Type=Application\n"
         f"Name={one_line(name)}\n"
         f"Comment={one_line(comment)}\n"
-        f"Exec={command}\n"
+        f"Exec={_exec_string(command)}\n"
         "Icon=bedrock-on-linux\n"
         "Terminal=false\n"
         "Categories=Game;\n",

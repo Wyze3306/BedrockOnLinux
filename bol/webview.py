@@ -63,6 +63,7 @@ from .config import (
 from .log import BolError, info, ok, warn
 from .util import (
     AssetMissing,
+    DownloadNotSaved,
     download,
     download_failure_reason,
     download_first,
@@ -813,6 +814,8 @@ def _fetch(pin=None):
                 raise BolError(
                     f"The WebKitGTK runtime '{ASSET}' has not been published "
                     "yet.") from exc
+            except DownloadNotSaved:
+                raise
             except BolError as exc:
                 # download()'s own words stay in the activity log (#481).
                 reason = download_failure_reason(str(exc), "github.com") \

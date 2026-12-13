@@ -30,6 +30,7 @@ from .pe import apply_patch
 from .prefix import active_prefix
 from .util import (
     AssetMissing,
+    DownloadNotSaved,
     download,
     download_first,
     files_url,
@@ -75,6 +76,21 @@ def _system_ca_bundle():
     return None
 
 
+def _holds_certificates(path):
+    """Whether ``path`` is a bundle of certificates.
+
+    What came back from curl.se was kept and given to the game whatever it
+    was: a Wi-Fi sign-in page, or an empty answer, saved as cacert.pem was
+    found by every launch after it, and nothing the game opens over TLS
+    worked again. A cached file that holds no certificate is fetched anew.
+    """
+    try:
+        with open(path, "rb") as stream:
+            return b"-----BEGIN CERTIFICATE-----" in stream.read(1 << 18)
+    except OSError:
+        return False
+
+
 def _ca_bundle():
     """The CA bundle to give the game: curl.se's, else this machine's (#374).
 
@@ -84,10 +100,16 @@ def _ca_bundle():
     cache, so the download is tried again next time.
     """
     cacert = CACHE / "cacert.pem"
-    if cacert.exists():
+    if _holds_certificates(cacert):
         return cacert
     try:
         download(CACERT_URL, cacert, "SSL certificates")
+        if not _holds_certificates(cacert):
+            raise BolError(
+                "The certificate bundle downloaded from curl.se holds no "
+                "certificate: something answered in its place (a Wi-Fi "
+                "sign-in page or a filtering proxy, say). Sign in to the "
+                "network in a web browser, then press PLAY again.")
         return cacert
     except Exception as exc:
         cacert.unlink(missing_ok=True)
@@ -505,6 +527,8 @@ def _ensure_openssl_xcurl_set(rev, pinned_sha256, direct_url, exact=False):
             except AssetMissing:
                 warn(f"OpenSSL XCurl set asset '{asset}' not published yet.")
                 return have
+            except DownloadNotSaved:
+                raise
             except BolError:
                 return have
 

@@ -939,7 +939,7 @@ class ContentPage(QFrame):
         hv.addWidget(self.more_btn, 0, Qt.AlignHCenter)
         hv.addStretch(1)
         self.area.setWidget(host)
-        self.area.viewport_resized.connect(lambda _vw: self._schedule_relayout())
+        self.area.viewport_resized.connect(lambda _size: self._schedule_relayout())
         self._relayout_pending = False
         v.addWidget(self.area, 1)
 

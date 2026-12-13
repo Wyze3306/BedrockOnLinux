@@ -147,6 +147,60 @@ def test_invalid_profile_name_is_rejected(name):
         profile_slug(name)
 
 
+@pytest.mark.parametrize("folder", [
+    "My Games", "a$b", 'say "hi"', "back\\slash", "Games\nExec=touch x",
+])
+def test_a_profile_shortcut_runs_the_launcher_wherever_it_is(tmp_path,
+                                                              folder):
+    """The Exec line was quoted but not written as a desktop entry string:
+    a '$' or '"' in the launcher's path left an entry nothing could run,
+    a backslash an unclosed quote, and a line break a second Exec key."""
+    from bol.profiles import _desktop_command, _write_desktop_entry
+    launcher = f"/opt/{folder}/bedrock-on-linux"
+    profile = "/home/me/.local/share/bedrock-on-linux/profiles/alice"
+    entry = _write_desktop_entry(
+        tmp_path / "entry.desktop", "Alice", "Play",
+        _desktop_command("play", profile_dir=profile, executable=launcher))
+    lines = entry.read_text(encoding="utf-8").split("\n")
+    execs = [line for line in lines if line.startswith("Exec=")]
+    assert len(execs) == 1 and not any(
+        line.startswith(("Exec=touch", "x/")) for line in lines)
+    assert _desktop_exec_argv(execs[0][len("Exec="):]) == [
+        "env", f"BOL_HOME={profile}", launcher, "play"]
+
+
+def _desktop_exec_argv(value):
+    """Exec read back as the Desktop Entry specification reads it: string
+    escapes first, then quoted arguments with their own escapes."""
+    unescaped, chars = [], iter(value)
+    for ch in chars:
+        if ch == "\\":
+            nxt = next(chars)
+            unescaped.append({"s": " ", "n": "\n", "t": "\t", "r": "\r",
+                              "\\": "\\"}[nxt])
+        else:
+            unescaped.append(ch)
+    text, argv, current, quoted, i = "".join(unescaped), [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if quoted and ch == "\\" and text[i + 1] in '"`$\\':
+            current.append(text[i + 1])
+            i += 2
+            continue
+        if ch == '"':
+            quoted = not quoted
+        elif ch == " " and not quoted:
+            if current:
+                argv.append("".join(current))
+                current = []
+        else:
+            current.append(ch)
+        i += 1
+    assert not quoted, "a quote is not closed"
+    argv.append("".join(current))
+    return [arg.replace("%%", "%") for arg in argv]
+
+
 def test_profiles_are_listed_from_metadata(tmp_path):
     create_profile("Zeta", tmp_path)
     create_profile("alpha", tmp_path)
@@ -374,6 +428,52 @@ def test_delete_profile_removes_folder_and_shortcuts(tmp_path):
     delete_profile("To Delete", base)
     assert not profile.exists()
     assert (base / "games").is_dir()  # Shared assets must remain intact
+
+
+def _read_only_world(profile):
+    world = (profile / "compatdata" / "pfx" / "drive_c" / "users"
+             / "steamuser" / "minecraftWorlds" / "copied")
+    (world / "db").mkdir(parents=True)
+    (world / "level.dat").write_bytes(b"level")
+    (world / "db" / "000001.ldb").write_bytes(b"chunks")
+    for folder in (world / "db", world):
+        folder.chmod(0o555)
+    return world
+
+
+def test_a_profile_with_a_read_only_folder_is_deleted_whole(tmp_path):
+    """A read-only folder in it stopped the deletion half-way on a raw
+    "[Errno 13] Permission denied", profile.json already gone: the profile
+    left the list while its worlds stayed on the drive."""
+    base = tmp_path / "data"
+    (base / "games").mkdir(parents=True)
+    (base / "games" / "kept").write_text("shared")
+    profile = create_profile("Copied World", base)
+    _read_only_world(profile)
+
+    assert delete_profile("Copied World", base) is True
+    assert not profile.exists()
+    assert list_profiles(base) == []
+    assert (base / "games" / "kept").read_text() == "shared"
+
+
+def test_a_profile_something_still_holds_stays_listed_to_delete_again(
+        tmp_path):
+    base = tmp_path / "data"
+    profile = create_profile("Held", base)
+    (profile / "compatdata").mkdir()
+    busy = OSError(16, "Device or resource busy", str(profile / "compatdata"))
+    with mock.patch("bol.profiles.shutil.rmtree", side_effect=busy):
+        with pytest.raises(BolError) as refusal:
+            delete_profile("Held", base)
+    message = str(refusal.value)
+    assert "was not deleted entirely" in message
+    assert "Device or resource busy" in message
+    assert "delete it again" in message
+    assert [item["name"] for item in list_profiles(base)] == ["Held"]
+
+    assert delete_profile("Held", base) is True
+    assert not profile.exists()
 
 
 def test_rename_profile_renames_folder_and_shortcuts(tmp_path):
@@ -706,6 +806,26 @@ def test_a_shortcut_names_the_profile_but_runs_its_ascii_folder(tmp_path):
 def test_what_is_not_a_letter_digit_or_the_four_marks_is_refused(name):
     with pytest.raises(BolError):
         profile_slug(name)
+
+
+@pytest.mark.parametrize("name, reason", [
+    (".minecraft", "starts with a letter or a number"),
+    ("-me-", "starts with a letter or a number"),
+    ("_under", "starts with a letter or a number"),
+    ("a..b", "two dots in a row"),
+    ("bad/name", "'/' cannot be in a profile name"),
+    ("😀 smile", "'😀' cannot be in a profile name"),
+    ("new\nline", "A line break cannot be"),
+    ("tab\tname", "A tab cannot be"),
+    ("no\u200bspace", "U+200B cannot be"),
+    ("a" * 41, "at most 40 characters"),
+])
+def test_a_refused_name_says_which_rule_it_breaks(name, reason):
+    """One sentence for every rule told someone who typed ".minecraft" to
+    use only letters, numbers, '.', '_' or '-', which they had done."""
+    with pytest.raises(BolError) as caught:
+        profile_slug(name)
+    assert reason in str(caught.value)
 
 
 def test_the_dialog_check_refuses_what_create_and_rename_refuse(tmp_path):

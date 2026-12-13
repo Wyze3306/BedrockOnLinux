@@ -971,7 +971,7 @@ class ModsPage(QFrame):
         self.grid.setVerticalSpacing(14)
         self.grid.setAlignment(Qt.AlignTop)
         self.browse_area.setWidget(self.grid_host)
-        self.browse_area.viewport_resized.connect(lambda _vw: self._sync_columns())
+        self.browse_area.viewport_resized.connect(lambda _size: self._sync_columns())
         v.addWidget(self.browse_area, 1)
 
         self._filter_timer = QTimer(self)

@@ -703,6 +703,27 @@ class AssetMissing(BolError):
     """The server has no file at this address (HTTP 404)."""
 
 
+class DownloadNotSaved(BolError, OSError):
+    """A download that could not be written where it goes: its drive is
+    full, or this account may not write there. Not the network's doing, so
+    no caller words it as a connection that failed."""
+
+
+def _not_saved(exc, label, folder):
+    """The DownloadNotSaved for ``exc``, an error writing a download into
+    ``folder``, or None when it is not one of those."""
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        said = (f"the drive holding {folder} is full. Free some space, then "
+                "try again: the download goes on from where it stopped")
+    elif exc.errno == errno.EROFS:
+        said = f"{folder} is on a drive that is read-only"
+    elif exc.errno in (errno.EACCES, errno.EPERM):
+        said = f"this account may not write in {exc.filename or folder}"
+    else:
+        return None
+    return DownloadNotSaved(f"{label} could not be saved: {said}.")
+
+
 def release_asset_url(tag, asset):
     """Where release `tag` of the launcher's repository serves `asset`."""
     return (f"https://github.com/{WINEGDK_PREBUILT_REPO}/releases/download/"
@@ -749,7 +770,10 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     label = label or dest.name
     _cancelled, on_progress, on_retry, on_connect = _download_hooks()
     host = urllib.parse.urlsplit(url).hostname or url
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise _not_saved(e, label, dest.parent) or e from e
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_err = None
     for attempt in range(1, attempts + 1):
@@ -809,6 +833,14 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                 last_err = e
         except _RETRYABLE as e:
             last_err = e
+        except OSError as e:
+            # Writing it, not fetching it: a full drive or a folder this
+            # account may not write in was "[Errno 28] No space left on
+            # device", with no word of which drive, or what to do.
+            not_saved = _not_saved(e, label, dest.parent)
+            if not_saved is None:
+                raise
+            raise not_saved from e
         stop_if_cancelled()
         if attempt < attempts:
             wait = min(2 ** attempt, 15)
