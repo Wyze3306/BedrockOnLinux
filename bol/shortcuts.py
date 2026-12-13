@@ -1179,6 +1179,15 @@ def play(shortcut, launch=None, update=None):
     from .games import is_bedrock, use_game_dir
     from .prefix import _mc_running, prefix_operation_lock
     from .util import load_settings
+    wanted = edition(shortcut["edition"])
+    from . import steamlaunch
+    if wanted is not None and steamlaunch.enabled(load_settings(),
+                                                  wanted["id"]):
+        # Steam starts this game, whichever build the shortcut names (#467).
+        info(f"Starting '{shortcut['name']}': {game_name(wanted['id'])} "
+             "through Steam …")
+        steamlaunch.open_game(wanted["id"])
+        return None
     entry, version, folder = resolve(shortcut)
     os.environ.pop(_HOP_ENV, None)
     os.environ.update(environment(shortcut))

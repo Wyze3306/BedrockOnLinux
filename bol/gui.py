@@ -102,6 +102,7 @@ from . import (
     proxy,
     rollback,
     saves,
+    steamlaunch,
     supervision,
 )
 from .auth import (
@@ -4535,6 +4536,23 @@ class MainWindow(QMainWindow):
         icl.addLayout(info_actions, 0)
 
         eb.addWidget(info_card)
+
+        # Launch through Steam (#467), for the games Steam sells too.
+        self._steam_card = QFrame()
+        self._steam_card.setObjectName("Card")
+        scl = QVBoxLayout(self._steam_card)
+        scl.setContentsMargins(20, 12, 20, 12)
+        scl.setSpacing(6)
+        self._steam_switch = self._switch(tr("Launch through Steam"))
+        self._steam_switch.toggled.connect(self._set_steam_launch)
+        scl.addWidget(self._steam_switch)
+        self._steam_note = QLabel("")
+        self._steam_note.setObjectName("Sub")
+        self._steam_note.setWordWrap(True)
+        self._steam_note.setStyleSheet("font-size:11.5px;")
+        scl.addWidget(self._steam_note)
+        self._steam_card.hide()
+        eb.addWidget(self._steam_card)
         eb.addStretch(1)
         self.edition_info_band.hide()
         col.addWidget(self.edition_info_band, 1)
@@ -4641,8 +4659,43 @@ class MainWindow(QMainWindow):
             )
             self._edition_info_tags_row.addWidget(chip)
         self._edition_info_tags_row.addStretch(1)
+        self._sync_steam_card(eid)
         if info_band.isHidden():
             info_band.show()
+
+    def _sync_steam_card(self, eid: str):
+        """The "Launch through Steam" switch of a game Steam sells (#467)."""
+        card = getattr(self, "_steam_card", None)
+        if not _alive(card):
+            return
+        number = steamlaunch.app_id(eid)
+        card.setVisible(number is not None)
+        if number is None:
+            return
+        self._steam_switch.switch.blockSignals(True)
+        self._steam_switch.switch.setChecked(
+            steamlaunch.enabled(self.settings, eid))
+        self._steam_switch.switch.blockSignals(False)
+        self._steam_note.setText(tr(
+            "For a copy you own on Steam: PLAY opens it in Steam "
+            "(steam://rungameid/{app_id}), with no Microsoft Store download "
+            "and no Microsoft licence. Steam runs the game from there, so "
+            "the launcher does not follow the session: no KILL button, no "
+            "Discord or Xbox presence, and its engine and graphics settings "
+            "do not apply. If Steam is not installed, PLAY says so; in "
+            "Flatpak, your desktop says no app can open the link."
+        ).format(app_id=number))
+
+    def _set_steam_launch(self, on):
+        eid = self._checked_edition_id()
+        if steamlaunch.app_id(eid) is None:
+            return
+        self._flush_pending_settings()
+        self.settings = load_settings()
+        steamlaunch.set_enabled(self.settings, eid, bool(on))
+        save_settings(self.settings)
+        if _alive(getattr(self, "ver_sub_label", None)):
+            self.ver_sub_label.setText(self._edition_sub_text(eid))
 
     def _home_tile(self, glyph, name, hint, slot) -> QFrame:
         tile = QFrame(); tile.setObjectName("Tile")
@@ -5465,9 +5518,15 @@ class MainWindow(QMainWindow):
                 self.theme.beta = want_beta
                 self.apply_theme()
             if getattr(self, "ver_sub_label", None) is not None:
-                self.ver_sub_label.setText(self._edition_sub_label(eid))
+                self.ver_sub_label.setText(self._edition_sub_text(eid))
             if self._network_started:
                 self.refresh_hero_artwork("", is_beta=want_beta, edition_id=eid)
+
+    def _edition_sub_text(self, edition_id: str) -> str:
+        """The line under the version beside PLAY: where PLAY goes."""
+        if steamlaunch.enabled(self.settings, edition_id):
+            return tr("Through Steam")
+        return self._edition_sub_label(edition_id)
 
     @staticmethod
     def _edition_sub_label(edition_id: str) -> str:
@@ -5528,7 +5587,7 @@ class MainWindow(QMainWindow):
                   else "  ·  EDU" if edition_id == "education" else "")
         self.selected_chip.setText(f"  {display}{suffix}  ")
         if getattr(self, "ver_sub_label", None) is not None:
-            self.ver_sub_label.setText(self._edition_sub_label(edition_id))
+            self.ver_sub_label.setText(self._edition_sub_text(edition_id))
         btn_ed = self.edition_buttons.get(edition_id, self.stable_btn)
         if not btn_ed.isChecked():
             btn_ed.setChecked(True)
@@ -6890,6 +6949,8 @@ class MainWindow(QMainWindow):
     def do_play(self, *, editor=False, hidden=False):
         if self.ui_state["busy"]:
             return
+        if self._play_through_steam():
+            return
         ver = self.selected_version()
         if ver is None:
             edition_id = self._checked_edition_id()
@@ -6954,6 +7015,32 @@ class MainWindow(QMainWindow):
             self.ui_state["launch_active"] = False
             self.end_progress()
             self._set_busy(False)
+
+    def _play_through_steam(self) -> bool:
+        """PLAY for a game Steam starts (#467): no build, no sign-in, no
+        download, nothing to watch. True when the game was one."""
+        eid = self._checked_edition_id()
+        if not steamlaunch.enabled(self.settings, eid):
+            return False
+        from . import xodus  # noqa: PLC0415
+        game = (xodus.edition(eid) or {}).get("name") or eid
+        try:
+            uri = steamlaunch.open_game(eid)
+        except steamlaunch.SteamMissing:
+            self.warn_box(
+                tr("Steam is not available"),
+                tr("Steam is not installed, or nothing on this computer "
+                   "opens steam:// links. Install Steam, or turn off "
+                   "“Launch through Steam” on this game's page to play the "
+                   "Microsoft Store copy."))
+            return True
+        except BolError as exc:
+            self.warn_box(tr("Steam is not available"), str(exc))
+            return True
+        log.ok(f"{game}: handed to Steam ({uri})")
+        self.set_status(tr("Steam was asked to start {game}.").format(
+            game=game))
+        return True
 
     def _preview_data_settled(self, ver) -> bool:
         """Ask, the first time, whether Preview starts from the stable game's
@@ -8567,7 +8654,7 @@ class MainWindow(QMainWindow):
 
     def _build_storage_card(self, v):
         storage = card_section(v, tr("Storage"),
-            tr("Where the engine, downloaded Minecraft versions, saves and settings are stored. Changing this requires a restart."))
+            tr("Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart."))
 
         path_row = QHBoxLayout()
         path_row.setSpacing(8)

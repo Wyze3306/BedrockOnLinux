@@ -1001,6 +1001,16 @@ def main():
             do_setup(mc_edition=mc, mc_version=a.version, force=a.force)
             ok(f"Done. Run:  {APP} play")
         elif a.cmd == "play":
+            # A game the player has Steam start hands Steam the link, and
+            # nothing else: no build, no sign-in, no session (#467).
+            from . import steamlaunch
+            edition = selected_edition() or {}
+            if steamlaunch.enabled(load_settings(), edition.get("id")):
+                uri = steamlaunch.open_game(edition["id"])
+                ok(f"Steam was asked to start {edition.get('name')} ({uri}). "
+                   "Steam runs it from here: this launcher does not follow "
+                   "it.")
+                return
             # Offline is a real way to play, so this warns and carries on --
             # but it says so here rather than letting Realms, servers and
             # friends come up missing in-game with nothing having mentioned

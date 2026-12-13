@@ -277,6 +277,96 @@ class SparseRowTests(unittest.TestCase):
             self.assertNotIn("sparse resources", self._graphics(answer))
 
 
+class ContentLogTests(unittest.TestCase):
+    """The game's content log says what it made of a server's packs (#476):
+    the newest one goes in, dated and scrubbed, from either prefix."""
+
+    ROAMING = "drive_c/users/steamuser/AppData/Roaming"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.logs = root / "logs"
+        self.logs.mkdir()
+        (self.logs / "minecraft.log").write_text("ntsync: up and running.\n",
+                                                 encoding="utf-8")
+        self.pfx = root / "pfx"
+        self.uwp = root / "wine-uwp-prefix"
+        self.pfx.mkdir()
+        self.uwp.mkdir()
+
+    def write(self, folder, name, text, age=0, prefix=None):
+        path = (prefix or self.pfx) / folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        when = 1_765_000_000 - age
+        os.utime(path, (when, when))
+        return path
+
+    def collect(self):
+        with mock.patch("bol.prefix.active_prefix", return_value=self.pfx), \
+                mock.patch.object(report, "WINE_UWP_PREFIX", self.uwp), \
+                mock.patch.object(report, "nvidia_driver_version",
+                                  return_value=None), \
+                mock.patch.object(report, "mesa_version",
+                                  return_value="26.1.2"):
+            return report.collect(settings={}, logs_dir=self.logs,
+                                  identity=list(KNOWN))
+
+    def test_the_newest_content_log_is_attached_scrubbed(self):
+        logs = self.ROAMING + "/Minecraft Bedrock/logs"
+        self.write(logs, "ContentLog__Mon_Dec_08_2026__20_01_10.txt",
+                   "[Texture][error]-an older session\n", age=86_400)
+        self.write(self.ROAMING + "/Minecraft Bedrock Preview/logs",
+                   "ContentLog__Tue_Dec_09_2026__18_00_00.txt",
+                   "[Texture][error]-a preview session\n", age=3_600)
+        self.write(logs, "ClientCorrelation2535416128702156.dat", "{}")
+        self.write(logs, "ContentLog__Thu_Dec_11_2026__15_20_01.txt",
+                   "[Pack][error]-textures/blocks/nationsglory_ore.png not "
+                   "found in the pack La Ferme de Mamie\n" + TRAPPED)
+        piece = self.collect().piece("log:content-log")
+        self.assertIsNotNone(piece)
+        self.assertTrue(piece.included)
+        self.assertEqual(piece.kind, "log")
+        self.assertTrue(piece.title.startswith("Minecraft content log ("),
+                        piece.title)
+        self.assertIn("nationsglory_ore.png not found", piece.text)
+        self.assertNotIn("an older session", piece.text)
+        self.assertNotIn("a preview session", piece.text)
+        outgoing = piece.text.lower()
+        leaked = {what: value for what, value in SECRETS.items()
+                  if value.lower() in outgoing and what != "private folder"}
+        self.assertEqual(leaked, {})
+
+    def test_a_uwp_builds_content_log_is_found_in_its_own_prefix(self):
+        self.write("drive_c/users/user/AppData/Local/Packages/"
+                   "Microsoft.MinecraftUWP_8wekyb3d8bbwe/LocalState/logs",
+                   "ContentLog__Wed_Dec_10_2026__12_00_00.txt",
+                   "[Json][error]-a UWP session\n", prefix=self.uwp)
+        piece = self.collect().piece("log:content-log")
+        self.assertIn("a UWP session", piece.text)
+
+    def test_no_content_log_adds_nothing(self):
+        self.write(self.ROAMING + "/Minecraft Bedrock/logs",
+                   "ClientCorrelation2535416128702156.dat", "{}")
+        self.assertIsNone(self.collect().piece("log:content-log"))
+
+    def test_the_summary_says_whether_the_game_keeps_one(self):
+        options = (self.ROAMING + "/Minecraft Bedrock/Users/Shared/games/"
+                   "com.mojang/minecraftpe")
+        for value, expected in (
+                ("0", "content log file : off (Creator settings: Enable "
+                      "Content Log File)"),
+                ("1", "content log file : on")):
+            with self.subTest(content_log_file=value):
+                self.write(options, "options.txt",
+                           f"gfx_viewdistance:256\ncontent_log_file:{value}\n")
+                piece = self.collect().piece("options")
+                self.assertEqual(piece.title, "In-game settings")
+                self.assertIn(expected, piece.text)
+
+
 class CollectionTests(CollectionCase):
     def outgoing(self):
         """Every form the report can leave in, joined."""

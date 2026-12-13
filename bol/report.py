@@ -52,6 +52,7 @@ from .config import (
     SELF_REPO,
     UMU_VERSION,
     VERSION,
+    WINE_UWP_PREFIX,
     WINEGDK_BUILD_REV,
     XODUS_DIR,
     XODUS_REV,
@@ -101,6 +102,18 @@ LOG_FILES = (
     ("wine-uwp-prefix.log", "UWP prefix log", 16_000, True),
     ("wine-uwp-install.log", "UWP install log", 16_000, True),
 )
+# The game's own content log (#476): what Minecraft made of the packs a world
+# or a server sent -- a texture it could not find, a file it could not read.
+# The game writes one a session, and only while "Enable Content Log File" is on
+# in its Creator settings, into the logs folder beside its data: Roaming for
+# the GDK builds, the package's LocalState for the UWP ones (wine-uwp).
+_CONTENT_LOG_FOLDERS = (
+    "drive_c/users/*/AppData/Roaming/Minecraft Bedrock/logs",
+    "drive_c/users/*/AppData/Roaming/Minecraft Bedrock Preview/logs",
+    "drive_c/users/*/AppData/Local/Packages/"
+    "Microsoft.MinecraftUWP_8wekyb3d8bbwe/LocalState/logs",
+)
+CONTENT_LOG_LIMIT = 32_000
 # wineuwp-install's progress, a line per block written: thousands of lines
 # that would push what it said out of the part of its log a report keeps.
 _PROGRESS_LINE = re.compile(r"^PROGRESS \d+ \d+$")
@@ -701,7 +714,8 @@ def _collect_game(settings):
 
 
 def _collect_game_options():
-    """The few in-game video settings a performance report turns on."""
+    """The few in-game settings a report turns on: the video ones a
+    performance problem needs, and whether the game keeps a content log."""
     from . import perfcheck
     from .prefix import active_prefix
     path = perfcheck.find_options_file(active_prefix())
@@ -714,6 +728,10 @@ def _collect_game_options():
         ("vsync", "on" if perfcheck.vsync_is_on(options) else "off"),
         ("max framerate", {None: "not set", 0: "unlimited"}.get(
             limit, f"{limit} FPS")),
+        ("content log file", {
+            "1": "on",
+            "0": "off (Creator settings: Enable Content Log File)",
+        }.get(str(options.get("content_log_file", "")).strip(), "")),
     ])
 
 
@@ -918,6 +936,59 @@ def read_log(path, limit):
             f"{size} bytes ...]\n" + kept)
 
 
+def content_logs(prefixes=None):
+    """The game's content log files, newest first: the GDK builds' in the
+    launcher's prefix and the UWP builds' in wine-uwp's."""
+    if prefixes is None:
+        prefixes = [WINE_UWP_PREFIX]
+        try:
+            from .prefix import active_prefix
+            prefixes.insert(0, active_prefix())
+        except Exception:  # noqa: BLE001
+            pass
+    found = []
+    for prefix in prefixes:
+        for pattern in _CONTENT_LOG_FOLDERS:
+            try:
+                folders = list(Path(prefix).glob(pattern))
+            except OSError:
+                continue
+            for folder in folders:
+                try:
+                    entries = list(folder.iterdir())
+                except OSError:
+                    continue
+                found.extend(
+                    entry for entry in entries
+                    if entry.name.lower().startswith("contentlog")
+                    and entry.suffix.lower() == ".txt" and entry.is_file())
+
+    def written(path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0
+
+    return sorted(found, key=written, reverse=True)
+
+
+def _attach_content_log(report):
+    """The newest content log, dated: one from an older session, when the
+    setting has since been turned off, must not pass for this one's."""
+    for path in content_logs():
+        text = read_log(path, CONTENT_LOG_LIMIT)
+        if not text.strip():
+            continue
+        try:
+            when = time.strftime("%Y-%m-%d %H:%M",
+                                 time.localtime(path.stat().st_mtime))
+        except OSError:
+            when = "date unknown"
+        report.add("log:content-log", f"Minecraft content log ({when})",
+                   text, kind="log")
+        return
+
+
 def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
             environ=None):
     """Read this machine and return a Report, every piece already scrubbed.
@@ -941,7 +1012,7 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
             ("graphics", "Graphics", _collect_graphics, (settings, logs_dir)),
             ("components", "Components", _collect_components, (settings,)),
             ("game", "Minecraft", _collect_game, (settings,)),
-            ("options", "In-game video settings", _collect_game_options, ()),
+            ("options", "In-game settings", _collect_game_options, ()),
             ("settings", "Launcher settings", _collect_settings, (settings,)),
             ("checks", "System check", _collect_checks, (settings,)),
             ("diagnosis", "Launcher's reading of the last launch",
@@ -981,6 +1052,7 @@ def collect(activity_log=None, settings=None, logs_dir=None, identity=None,
         if text.strip():
             report.add("log:" + name, title, text, kind="log",
                        included=included)
+    _safely(_attach_content_log, report)
     return report
 
 

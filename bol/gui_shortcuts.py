@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, shortcuts
+from . import icons, shortcuts, steamlaunch
 from .gui_profiles import (
     COMPACT_BELOW,
     ElidedLabel,
@@ -1007,6 +1007,12 @@ class _Starter:
         window = self.window
         if window.ui_state.get("busy") or window.ui_state.get("launch_active"):
             return self._wait_more()
+        if steamlaunch.enabled(window.settings, self.item["edition"]):
+            # Steam starts this game: there is no build to wait for (#467).
+            self.timer.stop()
+            window.select_edition(self.item["edition"])
+            window.do_play()
+            return None
         listed = self._listed(self.item["edition"])
         installed_here = shortcuts.installed(self.item["edition"])
         if not listed and not installed_here:
