@@ -4,6 +4,7 @@
 import tempfile
 import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -74,6 +75,34 @@ class ModsPageTests(unittest.TestCase):
         page = window.mods_page
         self.assertTrue(_wait(lambda: page.catalogue and page.state))
         return page
+
+    def test_a_catalogue_out_of_reach_says_why_and_stops_loading(self):
+        """Offline with nothing cached, the page said "[Errno 2] No such
+        file or directory: …/catalogue.json", under a "Loading the
+        catalogue from levimc.org…" that stayed."""
+        from PySide6.QtWidgets import QLabel  # noqa: PLC0415
+        unreachable = urllib.error.URLError(
+            OSError(101, "Network is unreachable"))
+        with tempfile.TemporaryDirectory() as tmp, \
+                headless_window() as window, \
+                mock.patch.object(mods, "MOD_CACHE", Path(tmp)), \
+                mock.patch.object(mods, "_get", side_effect=unreachable), \
+                mock.patch.object(gui_mods, "installed_builds",
+                                  return_value=[]), \
+                mock.patch.object(mods, "supported_builds",
+                                  lambda refresh=False: ["1.26.60.05"]):
+            window.toggle_mods()
+            page = window.mods_page
+
+            def said():
+                return [label.text() for label
+                        in page.grid_host.findChildren(QLabel)
+                        if label.text().startswith("Could not load mods")]
+
+            self.assertTrue(_wait(said))
+            self.assertIn("Network is unreachable", said()[0])
+            self.assertNotIn("catalogue.json", said()[0])
+            self.assertEqual(page.count_label.text(), "")
 
     def test_dll_settings_opens_the_prefix_folder_injected_dlls_write(self):
         # #399: ForceCloseOreUI's config.json is not under the build's mods

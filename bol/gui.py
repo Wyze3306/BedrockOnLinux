@@ -5455,6 +5455,12 @@ class MainWindow(QMainWindow):
                                          self.ui_state.get("versions") or [])
                       if self._edition_matches(v)]
         if not all_labels:
+            if self._checked_edition_id() in _VERSION_LIST_ERRORS:
+                # This game's list could not be read (offline at start,
+                # say), and PLAY's box sends the player here to read it
+                # again: the click did nothing, and the list stayed unread
+                # until a restart.
+                self._read_version_lists_again()
             return
         installed = self._installed_labels()
         # The builds on disk and the newest one (#474); older builds that
@@ -5546,6 +5552,11 @@ class MainWindow(QMainWindow):
             else:
                 self._update_selected_chip()
         else:
+            if self.selected_version() is not None:
+                # No build of this game is listed (its list could not be
+                # read), and the one beside PLAY is another game's: PLAY on
+                # this page started Dungeons after a visit there (#429).
+                self.ver_label.setText("")
             self.selected_chip.setText("")
             self._paint_edition_field(eid)
             if self.theme.edition != eid or self.theme.beta != want_beta:
@@ -5813,6 +5824,17 @@ class MainWindow(QMainWindow):
         appeared since was to restart the app after the cache expired.
         """
         self.refresh_versions(ignore_cache=True)
+
+    def _read_version_lists_again(self):
+        reading = tr("Refreshing Microsoft's build index…")
+        self.set_status(reading)
+
+        def after():
+            if _alive(self) and _alive(self.status_label) \
+                    and self.status_label.text() == reading:
+                self.set_status("")
+
+        self.refresh_versions(ignore_cache=True, on_done=after)
 
     def _on_versions_loaded(self, versions, merge: bool = False):
         if not _alive(self) or not _alive(self.ver_label):
@@ -7934,11 +7956,19 @@ class MainWindow(QMainWindow):
     def _set_auto_update_game(self, on):
         self._save_setting("auto_update_game", on)
         versions = self.ui_state.get("versions") or []
-        if on and versions and _alive(self.ver_label):
-            # Shown at once rather than at the next start: the version on
-            # the PLAY button is the one PLAY will download.
-            self.ver_label.setText(
-                self.ui_state["labels"][self._saved_version_index(versions)])
+        edition_id = self._checked_edition_id()
+        if not (on and versions and _alive(self.ver_label)
+                and keeps_up_to_date(edition_id, self.settings)):
+            return
+        # Shown at once rather than at the next start: the version on the
+        # PLAY button is the one PLAY will download. The newest build of
+        # the game on screen, and none when it has none listed: the first
+        # build listed was Dungeons' with Minecraft's own list out of
+        # reach, and PLAY then started Dungeons (#429).
+        newest = next((index for index, version in enumerate(versions)
+                       if _version_edition_id(version) == edition_id), None)
+        if newest is not None:
+            self.ver_label.setText(self.ui_state["labels"][newest])
             self._update_selected_chip()
 
     def _save_setting(self, key, value):

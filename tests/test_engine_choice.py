@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -282,6 +283,16 @@ class EngineCommandTests(unittest.TestCase):
         self.assertIn("wow64-archs-native99", said)
         self.assertIn("newer, not tested with this launcher, chosen", said)
         self.assertIn("recommended, what Automatic uses", said)
+
+    def test_list_offline_says_so_rather_than_a_traceback(self):
+        unreachable = urllib.error.URLError(
+            OSError(101, "Network is unreachable"))
+        with mock.patch.object(winegdk, "published_engines",
+                               side_effect=unreachable):
+            said, code = _run("engine", "list")
+        self.assertEqual(code, 1)
+        self.assertIn("Could not list the game engines", said)
+        self.assertIn("Network is unreachable", said)
 
 
 if __name__ == "__main__":

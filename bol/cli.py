@@ -547,7 +547,10 @@ def _cmd_engine(a):
     from .util import load_settings, save_settings
     if a.action == "list":
         from .winegdk import published_engines
-        engines = published_engines(ignore_cache=True)
+        try:
+            engines = published_engines(ignore_cache=True)
+        except (OSError, ValueError) as exc:   # offline, or GitHub down
+            die(f"Could not list the game engines: {exc}")
         if not engines:
             print("No published game engine found.")
         chosen = engine_arch.chosen_rev()

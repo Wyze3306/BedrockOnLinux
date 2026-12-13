@@ -3325,11 +3325,31 @@ def _resolve_theme(parent, theme=None):
     return None
 
 
+def _fit_dialog_size(dlg: QDialog):
+    """adjustSize(), then as tall as the dialog's wrapped text needs.
+
+    adjustSize() measures the height a word-wrapped text needs at the
+    width the dialog would like; its maximum width (or two thirds of the
+    screen's) then makes it narrower, the text wraps onto more lines than
+    were measured, and the last ones were cut off.
+    """
+    dlg.adjustSize()
+    layout = dlg.layout()
+    if layout is None or not layout.hasHeightForWidth():
+        return
+    needed = layout.totalHeightForWidth(dlg.width())
+    screen = dlg.screen()
+    if screen is not None:
+        needed = min(needed, screen.availableGeometry().height())
+    if needed > dlg.height():
+        dlg.resize(dlg.width(), needed)
+
+
 def _center_dialog_on_parent(dlg: QDialog):
     parent = dlg.parentWidget()
     if parent is not None and parent.isVisible():
         pg = parent.frameGeometry()
-        dlg.adjustSize()
+        _fit_dialog_size(dlg)
         x = pg.x() + (pg.width() - dlg.width()) // 2
         y = pg.y() + (pg.height() - dlg.height()) // 2
         dlg.move(max(0, x), max(0, y))
@@ -3677,6 +3697,7 @@ class OreMessageBox(QDialog):
         if self._btn_row.count() <= 1:
             self.setStandardButtons(QMessageBox.Ok)
             self.setDefaultButton(QMessageBox.Ok)
+        _fit_dialog_size(self)      # also with no window to centre it on
         _center_dialog_on_parent(self)
         super().exec()
         return self._result_code

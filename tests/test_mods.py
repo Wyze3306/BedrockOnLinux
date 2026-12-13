@@ -4,6 +4,7 @@
 import io
 import json
 import struct
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -870,3 +871,24 @@ def test_a_mod_missing_levilamina_functions_is_switched_off_at_launch(
     mods.set_enabled(game, "Old", True)
     assert {i["folder"]: i for i in mods.installed(game)}["Old"][
         "blocked"] is None
+
+
+def test_a_failed_fetch_says_why_or_falls_back_on_the_cache(tmp_path,
+                                                           monkeypatch):
+    """Offline with nothing cached, the Mods page said "[Errno 2] No such
+    file or directory: …/catalogue.json": the missing copy's error, raised
+    in place of the network's."""
+    monkeypatch.setattr(mods, "MOD_CACHE", tmp_path / "cache")
+    unreachable = urllib.error.URLError(OSError(101, "Network is unreachable"))
+
+    def offline():
+        raise unreachable
+
+    with pytest.raises(urllib.error.URLError) as raised:
+        mods._cached("catalogue.json", 3600, offline)
+    assert raised.value is unreachable
+
+    # Fetched once: a later failure gets that copy, however old.
+    assert mods._cached("catalogue.json", 0, lambda: {"mods": [1]}) == \
+        {"mods": [1]}
+    assert mods._cached("catalogue.json", 0, offline) == {"mods": [1]}

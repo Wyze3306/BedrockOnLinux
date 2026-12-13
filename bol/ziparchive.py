@@ -64,6 +64,10 @@ class ZipProblem(Exception):
 class UnsafePath(ValueError):
     """An entry that would be written outside the destination."""
 
+    def __init__(self, name):
+        super().__init__(f"unsafe path in zip archive: {name}")
+        self.name = name
+
 
 class _Entry:
     __slots__ = ("name", "flags", "method", "crc", "csize", "start")
@@ -88,7 +92,7 @@ def check_names(names):
     for name in names:
         p = PurePosixPath(name.replace("\\", "/"))
         if p.is_absolute() or ".." in p.parts:
-            raise UnsafePath(f"unsafe path in zip archive: {name}")
+            raise UnsafePath(name)
 
 
 def _clear(dest: Path):
@@ -121,9 +125,13 @@ def unpack(src, dest, label=None):
                 if _lists_everything(src, len(members)):
                     archive.extractall(dest)
                     return None
+            # OSError too: with the list's offset counted too far, zipfile
+            # seeks before the start of the file for every member (EINVAL).
+            # A disk that is full or read-only fails the reader below the
+            # same way, and that one lets it through.
             except (zipfile.BadZipFile, EOFError, zlib.error,
                     NotImplementedError, RuntimeError, struct.error,
-                    OverflowError):
+                    OverflowError, OSError):
                 pass
         _clear(dest)
     with open(src, "rb") as stream:
