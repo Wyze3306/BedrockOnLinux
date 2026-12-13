@@ -45,6 +45,17 @@
 
 ### Fixed
 
+- **A Wayland game window keeps its frame rate with vsync on (#494).**
+  Through winewayland, vkd3d-proton waits for each vsync'd frame to be
+  shown before the game may start the next one, so a game that could not
+  hold the display's refresh rate fell to half of it: 30 FPS at 60 Hz for
+  frames of 18 ms. With *Game window* on Wayland and vsync on, the launcher
+  now presents in mailbox, which does not tear either, paced just under
+  the display's rate, or under Minecraft's own Max Framerate when that is
+  lower. In a test application whose frames take 18 ms, that kept 54 FPS
+  instead of 30, and the moved picture showed in 40 ms instead of 47
+  (docs/INPUT-LATENCY.md). *Limit frame rate to the display* in Settings ▸
+  Advanced turns it off.
 - **A fast download no longer trusts a wrong or short answer (#487, thanks
   MyKineID).** A mirror that answers for another range than the one asked
   for, or closes before the end of it, is dropped for another one instead

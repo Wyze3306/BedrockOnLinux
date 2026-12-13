@@ -415,7 +415,7 @@ class FrameRateLimitTests(unittest.TestCase):
     """The cap the launcher hands vkd3d-proton, and when it declines to."""
 
     def _apply(self, environ=None, refresh_hz=143.85, env=None,
-               settings=None, xwayland=False, **options):
+               settings=None, xwayland=False, winewayland=False, **options):
         with tempfile.TemporaryDirectory() as td:
             prefix = _prefix(td, **options) if options else None
             with mock.patch.object(launch, "info"), \
@@ -425,7 +425,7 @@ class FrameRateLimitTests(unittest.TestCase):
                     {} if settings is None else settings, prefix,
                     environ=environ or {},
                     refresh_probe=lambda: refresh_hz,
-                    xwayland=xwayland)
+                    xwayland=xwayland, winewayland=winewayland)
         return applied, warned
 
     def test_an_unpaced_loop_is_capped_at_the_display(self):
@@ -870,6 +870,83 @@ class FrameRateLimitTests(unittest.TestCase):
                                  gfx_vsync="1", gfx_max_framerate="0")
         self.assertIsNone(applied)
         self.assertNotIn("VKD3D_FRAME_RATE", env)
+
+    # #494: through winewayland the present-wait means shown, and vkd3d-proton
+    # waits on it under FIFO only. With the game's frame latency of one, an
+    # 18 ms frame at 60 Hz then waits for the refresh after next: 30 FPS,
+    # measured. Mailbox paced under the display kept 55.
+
+    def test_winewayland_presents_a_vsync_game_in_paced_mailbox(self):
+        env = {}
+        applied, warned = self._apply(env=env, refresh_hz=60.0,
+                                      winewayland=True,
+                                      gfx_vsync="1", gfx_max_framerate="0")
+        self.assertEqual(applied, 59.88)
+        self.assertEqual(env["VKD3D_FRAME_RATE"], "59.88")
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+        self.assertFalse(warned.called)
+
+    def test_winewayland_paces_mailbox_under_a_lower_own_limit(self):
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="30")
+        self.assertEqual(applied, 29.94)
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="144")
+        self.assertEqual(applied, 59.88)
+        self.assertEqual(env["VKD3D_SWAPCHAIN_PRESENT_MODE"], "MAILBOX")
+
+    def test_winewayland_without_vsync_keeps_its_present_mode(self):
+        # vkd3d-proton already presents an unsynced game in mailbox or
+        # immediate, without waiting on the present.
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="0", gfx_max_framerate="0")
+        self.assertEqual(applied, 60)
+        self.assertNotIn("VKD3D_SWAPCHAIN_PRESENT_MODE", env)
+
+    def test_the_switch_leaves_vsync_alone_under_winewayland(self):
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 settings={"limit_frame_rate": False},
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+
+    def test_a_present_mode_set_by_hand_is_left_alone(self):
+        env = {}
+        applied, _ = self._apply(
+            env=env, refresh_hz=60.0, winewayland=True,
+            environ={"VKD3D_SWAPCHAIN_PRESENT_MODE": "FIFO"},
+            gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+
+    def test_winewayland_keeps_fifo_on_an_unmeasured_display(self):
+        # Mailbox without a pace would draw as fast as the GPU goes.
+        env = {}
+        applied, warned = self._apply(env=env, refresh_hz=None,
+                                      winewayland=True,
+                                      gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
+        self.assertFalse(warned.called)
+
+    def test_an_explicit_rate_or_the_legacy_renderer_keep_fifo(self):
+        env = {}
+        applied, _ = self._apply(env=env, environ={"BOL_FRAME_RATE": "90"},
+                                 refresh_hz=60.0, winewayland=True,
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertEqual(applied, 90)
+        self.assertNotIn("VKD3D_SWAPCHAIN_PRESENT_MODE", env)
+        env = {}
+        applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
+                                 settings={"renderer": "opengl"},
+                                 gfx_vsync="1", gfx_max_framerate="0")
+        self.assertIsNone(applied)
+        self.assertEqual(env, {})
 
     def test_a_display_probe_that_raises_never_fails_a_launch(self):
         env = {}

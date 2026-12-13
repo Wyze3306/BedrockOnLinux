@@ -518,7 +518,8 @@ def _rate_under_refresh(refresh):
 
 
 def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
-                                refresh_probe=None, xwayland=False):
+                                refresh_probe=None, xwayland=False,
+                                winewayland=False):
     """Pace Minecraft's frames with a limiter that sleeps instead of spinning.
 
     Minecraft's own *Max Framerate* waits for each frame's deadline by polling
@@ -563,6 +564,22 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     the display's rate); the *Limit frame rate to the display* switch in
     Settings turns that off. On a plain X11 server, where that queue was not
     measured, vsync keeps the game alone as before (docs/INPUT-LATENCY.md).
+
+    Through winewayland the present-wait means *shown*, and that brings the
+    opposite trouble (#494). vkd3d-proton waits on it under FIFO only, and
+    with the game's frame latency of one each frame then starts once the one
+    before is on screen; a frame that takes longer than a refresh misses
+    the next one and is shown at the one after, so a game that cannot hold
+    the display's rate falls to half of it: 30 FPS at 60 Hz for frames of
+    18 ms, measured on the GPU and on the CPU alike. Mailbox never tears on
+    a Wayland desktop either, and vkd3d-proton paces it by the GPU's
+    progress instead, so under winewayland, with vsync on, the launcher
+    presents in mailbox and paces the game just under the display's rate
+    (or under the player's own limit, when that is lower). Mesa's Vulkan
+    drivers complete a present-wait on the same presentation feedback, so
+    this is not NVIDIA's alone. The *Limit frame rate to the display*
+    switch turns that off too, and a VKD3D_SWAPCHAIN_PRESENT_MODE set by
+    hand is left alone.
 
     With no limit at all — vsync off and *Max Framerate* on Unlimited —
     nothing paces the render loop, and the main menu, the cheapest frame in
@@ -624,7 +641,12 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
         return _pace_under_own_limit(env, own)
 
     options = read_game_options(options_path)
-    pace = xwayland and (settings or {}).get("limit_frame_rate", True)
+    switch = (settings or {}).get("limit_frame_rate", True)
+    if winewayland and switch and vsync_is_on(options):
+        rate = _mailbox_under_refresh(env, source, own, refresh_probe)
+        if rate:
+            return rate
+    pace = xwayland and switch
     if own:
         refresh = _vsync_holds_limit(own, options, refresh_probe)
         if refresh and pace:
@@ -729,6 +751,37 @@ def _pace_under_refresh(env, refresh, own=None):
          "60 ms less between moving the mouse and seeing it at 60 Hz.%s Turn "
          "off 'Limit frame rate to the display' in Settings ▸ Advanced to "
          "leave it to vsync." % (refresh, rate, aside))
+    env["VKD3D_FRAME_RATE"] = "%.2f" % rate
+    return rate
+
+
+def _mailbox_under_refresh(env, environ, own=None, refresh_probe=None):
+    """Under winewayland, trade vsync's FIFO for paced mailbox (see the
+    caller). Returns the pace, or None to leave vsync as it is."""
+    if (str(env.get("VKD3D_SWAPCHAIN_PRESENT_MODE", "")).strip()
+            or str(environ.get("VKD3D_SWAPCHAIN_PRESENT_MODE", "")).strip()):
+        return None
+    probe = _screen_refresh_hz if refresh_probe is None else refresh_probe
+    try:
+        refresh = probe()
+    except Exception:
+        refresh = None
+    # Mailbox needs the pace: without a display rate to pace at, FIFO stays.
+    if not refresh or refresh <= 0:
+        return None
+    target = min(refresh, own) if own else refresh
+    rate = _rate_under_refresh(target)
+    aside = ""
+    if own and own < refresh:
+        aside = (" Your own Max Framerate of %d FPS is lower, so the game is "
+                 "paced just under it." % own)
+    info("Vsync on, through winewayland: a frame that takes longer than a "
+         "refresh of this %.2f Hz display would be shown a refresh late and "
+         "hold the next one back, halving the frame rate. The launcher "
+         "presents in mailbox instead, which does not tear either, at "
+         "%.2f FPS.%s Turn off 'Limit frame rate to the display' in "
+         "Settings ▸ Advanced to leave it to vsync." % (refresh, rate, aside))
+    env["VKD3D_SWAPCHAIN_PRESENT_MODE"] = "MAILBOX"
     env["VKD3D_FRAME_RATE"] = "%.2f" % rate
     return rate
 
@@ -1828,7 +1881,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             env, s, active_prefix(),
             environ={**os.environ,
                      **custom_env_map(s.get("custom_env") or "")},
-            xwayland=_draws_through_xwayland(backend, wl, use_gamescope))
+            xwayland=_draws_through_xwayland(backend, wl, use_gamescope),
+            winewayland=backend == "wayland" and bool(wl))
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
