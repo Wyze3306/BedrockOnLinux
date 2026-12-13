@@ -439,6 +439,27 @@ UNLOCATED_CRASH = (
     "fault), and no crash record says in which module. Report it with "
     "'Report a problem', which attaches the game log.")
 
+# DXVK can use none of the computer's Vulkan devices. It says why at info
+# level, which every launch asks for: Vulkan 1.3 missing, or less push data
+# than DXVK 3.0's 256 bytes, Intel's driver before Mesa 25.0 (#444, #449,
+# #462). The game then closes before drawing anything.
+DXVK_NO_ADAPTER = (
+    "DXVK found no Vulkan GPU it can use, so Minecraft closed at start: it "
+    "needs Vulkan 1.3 and 256 bytes of push data, which Intel's Vulkan "
+    "driver has from Mesa 25.0 on (and never for Intel's Gen7 and Gen8 "
+    "graphics). Update the GPU's Vulkan driver, or choose the Legacy "
+    "compatibility renderer (renderer=opengl) in Settings. It is a last "
+    "resort: it swaps the whole Direct3D stack, D3D12 included, to WineD3D, "
+    "so both DXVK and vkd3d-proton are dropped: expect visual artifacts and "
+    "no ray tracing.")
+_DXVK_REFUSED = (r"Skipping:\s*Device does not support (?:Vulkan 1\.3|"
+                 r"\d+ of push data)|A Vulkan 1\.3 capable setup is required")
+# What that leaves behind in DXVK 3.0.1, the engine's from native31 on, when
+# its log is not there: the game's second CreateDXGIFactory reads DXVK's
+# options through the null instance the first one left (bol.gpus).
+_DXVK_NO_ADAPTER_CRASH = re.compile(
+    r"\bin dxgi\.dll at \+0x1584c2\b.*\breading address 0x20\b", re.I)
+
 _DIAG_RULES = [
     (r"d3d12_command_signature_init_state_template_dgc_(?:ext|nv):.*"
      r"Cannot implement command signature|"
@@ -620,6 +641,8 @@ def diagnose(quiet=False):
     crash = crashdump.reading(LOGS)
     if crash:
         hits = [crash] + [h for h in hits if h != UNLOCATED_CRASH]
+        if _DXVK_NO_ADAPTER_CRASH.search(crash):
+            hits.insert(1, DXVK_NO_ADAPTER)
     # The game never ran: xodus-cli died fetching the licence, and its panic
     # names login.live.com right before "failed to lookup address", which
     # the in-game sign-in rule reads as a failed sign-in (#308).
@@ -661,13 +684,8 @@ def diagnose(quiet=False):
                     "Vulkan driver isn't active, so the game runs on the CPU "
                     "(slow, and the Play screen may render black). Reboot, or "
                     "(re)install/enable your GPU's Vulkan drivers.")
-    # WineD3D is relevant only when a real adapter lacks Vulkan 1.3.
-    lacks_vulkan_13 = re.search(
-        r"Skipping:\s*Device does not support Vulkan 1\.3|"
-        r"A Vulkan 1\.3 capable setup is required",
-        text,
-        re.I,
-    )
+    # WineD3D is relevant only when a real adapter was turned down.
+    dxvk_refused = re.search(_DXVK_REFUSED, text, re.I)
     no_dxvk_adapter = re.search(
         r"DXVK:\s*No adapters found|Failed to initialize DXVK",
         text,
@@ -685,15 +703,9 @@ def diagnose(quiet=False):
                     "Turn on Settings ▸ Advanced ▸ Legacy compatibility "
                     "renderer: on a Chromebook, that is what got the game "
                     "running. It costs visual quality and ray tracing.")
-    if lacks_vulkan_13 and no_dxvk_adapter and not software_only:
-        hits.append("DXVK found no usable Vulkan 1.3 adapter — choose the "
-                    "Legacy compatibility renderer (renderer=opengl) in "
-                    "Settings for GPUs whose Vulkan driver cannot provide "
-                    "Vulkan 1.3. It is a last resort: it swaps the whole "
-                    "Direct3D stack, D3D12 included, to WineD3D, so both "
-                    "DXVK and vkd3d-proton are dropped. Minecraft renders "
-                    "exclusively through D3D12, so expect visual artifacts "
-                    "and no ray tracing.")
+    if (dxvk_refused and no_dxvk_adapter and not software_only
+            and DXVK_NO_ADAPTER not in hits):
+        hits.append(DXVK_NO_ADAPTER)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which

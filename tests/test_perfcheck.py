@@ -734,6 +734,14 @@ class FrameRateLimitTests(unittest.TestCase):
         self.assertIsNone(applied)
         self.assertNotIn("VKD3D_FRAME_RATE", env)
 
+    def test_the_legacy_renderer_the_launcher_chose_counts_too(self):
+        # A GPU DXVK cannot use (#444): the launch put the switch in its env.
+        env = {"PROTON_USE_WINED3D": "1"}
+        applied, _ = self._apply(env=env, gfx_vsync="0",
+                                 gfx_max_framerate="60")
+        self.assertIsNone(applied)
+        self.assertNotIn("VKD3D_FRAME_RATE", env)
+
     def test_the_legacy_renderer_turned_off_by_hand_is_not_it(self):
         # Read the way Proton reads it: "0" turns it off, and the field has
         # the last word over the Renderer setting.

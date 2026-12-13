@@ -410,3 +410,93 @@ def rendered_on_summary(logs_dir=None, gpus=None):
                     else " — the discrete GPU")
         names.append(f"{name} [{ids}]{role}")
     return "; ".join(names)
+
+
+# What the default renderer can draw on. Minecraft's Direct3D 12 goes to
+# vkd3d-proton through DXVK's dxgi.dll, and DXVK 3.0 takes a Vulkan device
+# only with Vulkan 1.3 and 256 bytes of push data
+# (DxvkDeviceInfo::checkDeviceCompatibility). Mesa's Intel driver offered
+# 128 bytes until Mesa 25.0 (MAX_PUSH_CONSTANTS_SIZE in
+# src/intel/vulkan/anv_private.h), and the driver of Intel's Gen7 and Gen8
+# chips still does, with no Vulkan 1.3 either. On a computer with nothing
+# else, DXVK finds no adapter: the game's first CreateDXGIFactory fails and
+# the next one crashes inside dxgi.dll, because DXVK's Singleton keeps a
+# null instance after the first attempt threw and the factory reads its
+# options through it -- a read of 0x20 at dxgi.dll+0x1584c2 in DXVK 3.0.1
+# (#444, #449, #462).
+INTEL_FULL_PUSH_DATA_MESA = (25, 0)
+
+# Gen7, Gen7.5 and Gen8 by PCI ID, from Mesa's include/pci_ids: ivb, byt and
+# hsw in crocus_pci_ids.h, bdw and chv in iris_pci_ids.h. Their Vulkan
+# driver is hasvk (ANV before Mesa 22.3), which never got either.
+INTEL_GEN7_GEN8 = frozenset((
+    # Ivy Bridge
+    "0152 0156 015a 0162 0166 016a "
+    # Bay Trail
+    "0155 0157 0f31 0f32 0f33 "
+    # Haswell
+    "0402 0406 040a 040b 040e 0412 0416 041a 041b 041e 0422 0426 042a 042b "
+    "042e 0a02 0a06 0a0a 0a0b 0a0e 0a12 0a16 0a1a 0a1b 0a1e 0a22 0a26 0a2a "
+    "0a2b 0a2e 0c02 0c06 0c0a 0c0b 0c0e 0c12 0c16 0c1a 0c1b 0c1e 0c22 0c26 "
+    "0c2a 0c2b 0c2e 0d02 0d06 0d0a 0d0b 0d0e 0d12 0d16 0d1a 0d1b 0d1e 0d22 "
+    "0d26 0d2a 0d2b 0d2e "
+    # Broadwell
+    "1602 1606 160a 160b 160d 160e 1612 1616 161a 161b 161d 161e 1622 1626 "
+    "162a 162b 162d 162e "
+    # Cherry View and Braswell
+    "22b0 22b1 22b2 22b3").split())
+
+
+def mesa_release(version):
+    """(major, minor) of a Mesa version such as "23.2.1-1ubuntu3", or None."""
+    match = re.match(r"\s*(\d+)\.(\d+)", str(version or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def game_mesa_version():
+    """The version of the Mesa whose Vulkan drivers the game gets.
+
+    Read from files and the package manager, never by loading Mesa (see
+    bol.report.mesa_version). Inside the Flatpak that is the runtime's GL
+    extension, whatever the host has: pressure-vessel imports the drivers of
+    the system it runs on.
+    """
+    from .report import mesa_version
+    if os.path.exists("/.flatpak-info"):
+        return mesa_version(lib_dirs=(
+            "/usr/lib/x86_64-linux-gnu/GL/default/lib",
+            "/usr/lib/aarch64-linux-gnu/GL/default/lib"))
+    return mesa_version()
+
+
+def dxvk_refusal(settings=None, gpus=None, mesa=None):
+    """Why DXVK can use none of the cards the game would see, or None.
+
+    Judged only where sysfs and Mesa's version settle it: every card the
+    game sees is Intel's, and each is a Gen7 or Gen8 chip or runs on a Mesa
+    older than 25.0. A card of any other vendor, or a Mesa whose version
+    cannot be read, answers None, and the default renderer is tried as
+    before. A card chosen in Settings is the only one the game sees.
+    ``mesa`` returns Mesa's version, for tests.
+    """
+    cards = list_gpus() if gpus is None else list(gpus)
+    chosen = chosen_gpu(settings, cards)
+    if chosen is not None:
+        cards = [chosen]
+    if not cards or any(card.vendor != "8086" for card in cards):
+        return None
+    newer = [card for card in cards if card.device not in INTEL_GEN7_GEN8]
+    names = " and ".join(dict.fromkeys(card.name for card in cards))
+    if not newer:
+        return (f"the {names} has no Vulkan driver with Vulkan 1.3 and 256 "
+                "bytes of push data, which DXVK needs: Intel's Vulkan driver "
+                "for its Gen7 and Gen8 graphics never had either")
+    version = (mesa or game_mesa_version)()
+    release = mesa_release(version)
+    if release is None or release >= INTEL_FULL_PUSH_DATA_MESA:
+        return None
+    # "23.2.1", not the package's "23.2.1-1ubuntu3.1~22.04.2".
+    shown = re.match(r"\s*(\d+\.\d+(?:\.\d+)?)", str(version)).group(1)
+    return (f"Mesa {shown} gives the {names} 128 bytes of push data, and "
+            "DXVK needs 256, which Intel's Vulkan driver has from Mesa 25.0 "
+            "on")

@@ -555,6 +555,15 @@ def _collect_graphics(settings, logs_dir=None):
             or "not in the last launch log"))
     rows.append(("nvidia driver", _safely(nvidia_driver_version)))
     rows.append(("mesa version", _safely(mesa_version)))
+    # Where a launch on Automatic takes Legacy by itself (#444).
+    try:
+        refusal = gpus.dxvk_refusal(settings)
+    except Exception:
+        refusal = None
+    if refusal:
+        rows.append(("default renderer", f"DXVK cannot use the GPU: "
+                                         f"{refusal}; Automatic starts "
+                                         "Legacy"))
     caps = _safely(raytracing.graphics_capabilities, logs_dir)
     if isinstance(caps, dict) and caps.get("observed"):
         rows.append(("last launch", f"DXR tier {caps.get('tier') or 'none'}, "
