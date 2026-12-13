@@ -1831,11 +1831,23 @@ class NetworkChoiceDialog(QDialog):
             }}
         """)
 
+        # Everything above the buttons scrolls, so that Continue stays on
+        # screen: with the list open the dialog was 832 px tall, 912 in
+        # Greek or Indonesian, on screens of 800 (Steam Deck) or 768.
+        self.body_scroll = OreScrollArea()
+        body = QWidget()
+        content = QVBoxLayout(body)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(outer.spacing())
+        self.body_scroll.setWidget(body)
+        # It alone takes what height the dialog has; see _fit().
+        outer.addWidget(self.body_scroll, 1)
+
         title = QLabel(tr("How should {app} go online?", app=PRETTY))
         title.setObjectName("Title")
         title.setStyleSheet("font-size: 19px;")
         title.setWordWrap(True)
-        outer.addWidget(title)
+        content.addWidget(title)
 
         fetched = (tr("So far only the Qt interface was downloaded (from "
                       "files.pythonhosted.org).")
@@ -1850,8 +1862,8 @@ class NetworkChoiceDialog(QDialog):
         intro.setObjectName("Sub")
         intro.setWordWrap(True)
         intro.setTextFormat(Qt.PlainText)
-        outer.addWidget(intro)
-        outer.addSpacing(4)
+        content.addWidget(intro)
+        content.addSpacing(4)
 
         self.cards = {}
         # Wrapped labels in a fixed-width dialog get no height-for-width
@@ -1865,14 +1877,14 @@ class NetworkChoiceDialog(QDialog):
             card.help.setMinimumHeight(card.help.heightForWidth(help_width))
             card.picked.connect(lambda k=key: self._pick(k))
             self.cards[key] = card
-            outer.addWidget(card)
+            content.addWidget(card)
         self._pick("auto")
 
         privacy = QLabel(tr(netpolicy.NO_TELEMETRY))
         privacy.setObjectName("Privacy")
         privacy.setWordWrap(True)
-        outer.addSpacing(2)
-        outer.addWidget(privacy)
+        content.addSpacing(2)
+        content.addWidget(privacy)
 
         self.disclosure = QLabel(netpolicy.disclosure_html())
         self.disclosure.setObjectName("Sub")
@@ -1885,7 +1897,7 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure_box.setWidget(self.disclosure)
         self.disclosure_box.setFixedHeight(200)
         self.disclosure_box.hide()
-        outer.addWidget(self.disclosure_box)
+        content.addWidget(self.disclosure_box)
 
         outer.addSpacing(6)
         foot = QHBoxLayout()
@@ -1909,16 +1921,54 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure_box.setVisible(showing)
         self.details_btn.setText(tr("Hide the list") if showing
                                  else tr("What is contacted…"))
-        self._fit()
+        self._fit(self.frameGeometry().center().y())
+        if showing:
+            # Once the list has its place, and the scroll area its range.
+            QTimer.singleShot(0, self._show_disclosure)
 
-    def _fit(self):
-        layout = self.layout()
-        layout.activate()
-        self.setFixedHeight(layout.totalHeightForWidth(self.width()))
+    def _show_disclosure(self):
+        if _alive(self) and self.disclosure_box.isVisible():
+            self.body_scroll.ensureWidgetVisible(self.disclosure_box, 0, 0)
+
+    def _room(self):
+        """The height the screen has for the dialog, with a little air."""
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return 16777215
+        return max(240, screen.availableGeometry().height() - 24)
+
+    def _fit(self, middle=None):
+        """As tall as what it says, and no taller than the screen."""
+        scroll = self.body_scroll
+        self.layout().activate()
+        # What the title bar, the margins and the buttons take: the scroll
+        # area has all the rest.
+        chrome = self.height() - scroll.height()
+        # The wrapped lines get their height for the width they have; the
+        # scroll area has none of its own to give.
+        wanted = scroll.widget().layout().totalHeightForWidth(scroll.width())
+        self.setFixedHeight(chrome + min(wanted,
+                                         max(120, self._room() - chrome)))
+        self._keep_on_screen(middle)
+
+    def _keep_on_screen(self, middle=None):
+        """Centred on ``middle`` if given, and inside the screen: grown
+        downwards, the bottom with Continue could leave it."""
+        screen = self.screen()
+        if screen is None or not self.isVisible():
+            return
+        avail = screen.availableGeometry()
+        frame = self.frameGeometry()
+        top = frame.top() if middle is None else middle - frame.height() // 2
+        top = max(avail.top(), min(top, avail.bottom() + 1 - frame.height()))
+        if top != frame.top():
+            self.move(frame.left(), top)
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._fit()
+        parent = self.parentWidget()
+        self._fit(parent.frameGeometry().center().y()
+                  if parent is not None and parent.isVisible() else None)
 
     def _confirm(self):
         mode = self.mode
