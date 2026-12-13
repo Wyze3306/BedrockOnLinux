@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Αυτός ο φάκελος δεν υπάρχει: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Τίποτα σε αυτόν τον υπολογιστή δεν ανοίγει φακέλους. Εγκαταστήστε το xdg-utils ή ανοίξτε αυτόν τον φάκελο μόνοι σας: {path}",
   "Downloading the game engine…  {pct}%": "Λήψη της μηχανής του παιχνιδιού…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Λήψη της ενημέρωσης του εκκινητή…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Λήψη της ενημέρωσης του εκκινητή…  {pct}%",
+  "Show the activity log": "Εμφάνιση αρχείου δραστηριότητας",
+  "Hide the activity log": "Απόκρυψη αρχείου δραστηριότητας"
 }

@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Ten folder nie istnieje: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nic na tym komputerze nie otwiera folderów. Zainstaluj xdg-utils albo otwórz ten folder samodzielnie: {path}",
   "Downloading the game engine…  {pct}%": "Pobieranie silnika gry…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Pobieranie aktualizacji launchera…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Pobieranie aktualizacji launchera…  {pct}%",
+  "Show the activity log": "Pokaż dziennik aktywności",
+  "Hide the activity log": "Ukryj dziennik aktywności"
 }

@@ -4313,19 +4313,18 @@ class MainWindow(QMainWindow):
         col.addStretch(1)
 
         # Bottom rail destinations: WHAT'S NEW & SETTINGS (separate from Installations)
-        self.rail_group = QButtonGroup(self)
-        self.rail_group.setExclusive(True)
+        # Each its own Tab stop: in the header tabs' exclusive group, of the
+        # eight Tab reached only one, What's New, and Settings never;
+        # _sync_rail lights the open page's.
         self.rail_buttons = {}
 
         self.whats_new_btn = McRailActionButton(tr("WHAT'S NEW"), "news", self.theme)
         self.whats_new_btn.clicked.connect(self.open_changelog)
-        self.rail_group.addButton(self.whats_new_btn)
         self.rail_buttons["changelog"] = self.whats_new_btn
         col.addWidget(self.whats_new_btn)
 
         self.settings_btn = McRailActionButton(tr("SETTINGS"), "sliders", self.theme)
         self.settings_btn.clicked.connect(self.open_settings)
-        self.rail_group.addButton(self.settings_btn)
         self.rail_buttons["settings"] = self.settings_btn
         col.addWidget(self.settings_btn)
 
@@ -4429,11 +4428,15 @@ class MainWindow(QMainWindow):
         tabs = QHBoxLayout()
         tabs.setContentsMargins(0, 0, 0, 0)
         tabs.setSpacing(12)
+        # One Tab stop, the tab last focused, and the arrow keys from tab to
+        # tab, as in a tab bar.
+        self.header_tab_group = QButtonGroup(self)
+        self.header_tab_group.setExclusive(True)
 
         def add_tab(key, label, slot, _tip=""):
             tb = McHeaderTab(label, self.theme)
             tb.clicked.connect(lambda _=False: slot())
-            self.rail_group.addButton(tb)
+            self.header_tab_group.addButton(tb)
             self.rail_buttons[key] = tb
             tabs.addWidget(tb)
             return tb
@@ -4480,6 +4483,11 @@ class MainWindow(QMainWindow):
         is_standalone = key in self._STANDALONE_PAGES
         if getattr(self, "header_bar", None) is not None:
             self.header_bar.setVisible(not is_standalone)
+        # An exclusive group keeps its tab lit when What's New or Settings,
+        # which are in none, opens: let go of it for the time of the loop.
+        tabs = getattr(self, "header_tab_group", None)
+        if tabs is not None:
+            tabs.setExclusive(False)
         for k, button in getattr(self, "rail_buttons", {}).items():
             active = (k == key)
             if hasattr(button, "set_current"):
@@ -4488,6 +4496,8 @@ class MainWindow(QMainWindow):
                 button.set_active_page(active)
             elif button.isChecked() != active:
                 button.setChecked(active)
+        if tabs is not None:
+            tabs.setExclusive(True)
         if getattr(self, "_rail_edition_group", None) is not None:
             self._sync_edition_rail(self._checked_edition_id())
         if getattr(self, "page_title", None) is not None:
@@ -4621,6 +4631,9 @@ class MainWindow(QMainWindow):
     def _build_hero(self) -> QWidget:
         scroll = _PlayScroll()
         scroll.setObjectName("PlayScroll")
+        # No Tab stop of its own, where the focus showed nowhere: Tab to a
+        # box of the Play bar scrolls it into sight.
+        scroll.setFocusPolicy(Qt.NoFocus)
         scroll.viewport_height.connect(self._fit_hero_to_page)
         self._play_scroll = scroll
 
@@ -4679,6 +4692,11 @@ class MainWindow(QMainWindow):
 
         self._hero_play_wrap = _HeroPlayComposite(self.hero_stage, dock, self.play_btn)
         col.addWidget(self._hero_play_wrap)
+        # Tab as the bar reads: the version, PLAY, the profile, the log.
+        # Made last and laid over the bar, PLAY came after the log.
+        QWidget.setTabOrder(self.ver_field, self.play_btn)
+        QWidget.setTabOrder(self.play_btn, self.prof_card)
+        QWidget.setTabOrder(self.prof_card, self.details_btn)
         self._play_col = col
 
         # 3. Collapsible Activity Log drawer (toggled from the right-side logs button)
@@ -5347,8 +5365,10 @@ class MainWindow(QMainWindow):
         self.prof_card.clicked.connect(self.open_profile_menu)
         rw.addWidget(self.prof_card, 0, Qt.AlignVCenter)
 
+        # Its name, never drawn, is what a screen reader says, and its tip.
         self.details_btn = McIconToggleButton(
-            "Show Activity Logs", "terminal", self.theme, flat=True)
+            tr("Show the activity log"), "terminal", self.theme, flat=True)
+        self.details_btn.setToolTip(tr("Show the activity log"))
         self.details_btn.setFixedSize(46, 46)
         self.details_btn.clicked.connect(self.toggle_details)
         rw.addWidget(self.details_btn, 0, Qt.AlignVCenter)
@@ -5478,6 +5498,10 @@ class MainWindow(QMainWindow):
         self.log_drawer.setVisible(self.ui_state["details"])
         if hasattr(self.details_btn, "set_open_state"):
             self.details_btn.set_open_state(self.ui_state["details"])
+        said = (tr("Hide the activity log") if self.ui_state["details"]
+                else tr("Show the activity log"))
+        self.details_btn.setText(said)
+        self.details_btn.setToolTip(said)
 
     # ------------------------------------------------------------ logging
     _FRIENDLY = (

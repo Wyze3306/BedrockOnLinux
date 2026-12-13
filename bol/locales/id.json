@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Folder ini tidak ada: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Tidak ada apa pun di komputer ini yang membuka folder. Pasang xdg-utils, atau buka sendiri folder ini: {path}",
   "Downloading the game engine…  {pct}%": "Mengunduh mesin game…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Mengunduh pembaruan peluncur…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Mengunduh pembaruan peluncur…  {pct}%",
+  "Show the activity log": "Tampilkan log aktivitas",
+  "Hide the activity log": "Sembunyikan log aktivitas"
 }

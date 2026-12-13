@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Acest dosar nu există: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nimic de pe acest computer nu deschide dosarele. Instalează xdg-utils sau deschide manual acest dosar: {path}",
   "Downloading the game engine…  {pct}%": "Se descarcă motorul jocului…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Se descarcă actualizarea lansatorului…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Se descarcă actualizarea lansatorului…  {pct}%",
+  "Show the activity log": "Afișează jurnalul de activitate",
+  "Hide the activity log": "Ascunde jurnalul de activitate"
 }

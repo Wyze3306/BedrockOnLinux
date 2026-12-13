@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Deze map bestaat niet: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Niets op deze computer opent mappen. Installeer xdg-utils, of open deze map zelf: {path}",
   "Downloading the game engine…  {pct}%": "Game-engine downloaden…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Launcherupdate downloaden…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Launcherupdate downloaden…  {pct}%",
+  "Show the activity log": "Activiteitenlogboek tonen",
+  "Hide the activity log": "Activiteitenlogboek verbergen"
 }

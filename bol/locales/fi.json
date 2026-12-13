@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Tätä kansiota ei ole olemassa: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Mikään tällä tietokoneella ei avaa kansioita. Asenna xdg-utils tai avaa tämä kansio itse: {path}",
   "Downloading the game engine…  {pct}%": "Ladataan pelimoottoria…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Ladataan käynnistimen päivitystä…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Ladataan käynnistimen päivitystä…  {pct}%",
+  "Show the activity log": "Näytä toimintaloki",
+  "Hide the activity log": "Piilota toimintaloki"
 }
