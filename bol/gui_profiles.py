@@ -16,7 +16,6 @@ fit beside its text puts them under it.
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
@@ -234,8 +233,11 @@ class _Card(QFrame):
         self._box.setDirection(QBoxLayout.TopToBottom if compact
                                else QBoxLayout.LeftToRight)
         self.flow._align_right = not compact
+        # AlignmentFlag(0), not Alignment(): from Python 3.15 an enum called
+        # without a value raises, and the page stopped half-built.
         self._box.setAlignment(self.actions,
-                               Qt.Alignment() if compact else Qt.AlignVCenter)
+                               Qt.AlignmentFlag(0) if compact
+                               else Qt.AlignVCenter)
         self.flow.invalidate()
 
 
@@ -788,9 +790,4 @@ class ProfilesPage(QFrame):
         self.refresh()
 
     def open_folder(self, home):
-        try:
-            subprocess.Popen(["xdg-open", str(home)],
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            self.window_.error_box("Open folder", str(exc))
+        self.window_.open_target(home)

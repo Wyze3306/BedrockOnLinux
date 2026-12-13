@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import datetime
 import queue
-import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
@@ -1502,8 +1501,7 @@ class ContentPage(QFrame):
         self.open_path(catalog.TRASH)
 
     def open_path(self, path):
-        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        self.win.open_target(path)
 
     def open_url(self, url):
         if url and str(url).startswith("https://"):

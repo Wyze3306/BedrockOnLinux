@@ -4,13 +4,15 @@ game, no menu file outside a temporary folder, no second launcher."""
 # SPDX-License-Identifier: MIT
 
 import os
+import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import QDialog
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QDialog, QLabel
 
 from bol import gui_shortcuts, shortcuts
 from tests.guiharness import headless_window, qt_app
@@ -124,6 +126,19 @@ class PageTests(_Page):
             page.play(direct)
         self.assertEqual(spawn.call_args.args[0],
                          self.argv + ["shortcuts", "run", direct["id"]])
+
+    def test_show_file_names_the_folder_when_nothing_opens_one(self):
+        item = self.make()
+        page = self.page()
+        menu = shortcuts.menu_file(item)
+        with tempfile.TemporaryDirectory() as empty, \
+                mock.patch.dict(os.environ, {"PATH": empty}), \
+                mock.patch.object(QDesktopServices, "openUrl",
+                                  return_value=False):
+            page.show_file(menu)
+        said = self.window._unopened_bar.findChild(QLabel).text()
+        self.assertIn(str(menu.parent), said)
+        self.assertIn("Nothing on this computer opens folders", said)
 
     def test_copy_command(self):
         item = self.make()

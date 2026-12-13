@@ -568,12 +568,7 @@ class ShortcutsPage(QFrame):
             "word as Target, the rest as Launch Options.")
 
     def show_file(self, path):
-        try:
-            subprocess.Popen(["xdg-open", str(Path(path).parent)],
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            self.window_.error_box("Show file", str(exc))
+        self.window_.open_target(Path(path).parent)
 
     def play(self, item):
         """What the menu entry does. A shortcut that opens the launcher, in

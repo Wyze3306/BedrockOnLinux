@@ -15,7 +15,6 @@ import shutil
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
@@ -99,6 +98,7 @@ from . import (
     launcherwindow,
     log,
     netpolicy,
+    opener,
     proxy,
     rollback,
     saves,
@@ -4406,8 +4406,7 @@ class MainWindow(QMainWindow):
         return row
 
     def _open_github(self):
-        subprocess.Popen(["xdg-open", "https://github.com/Wyze3306/BedrockOnLinux"],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.open_target("https://github.com/Wyze3306/BedrockOnLinux")
 
     # ------------------------------------------------------------ hero (scrollable Play page)
     def _build_hero(self) -> QWidget:
@@ -6960,10 +6959,32 @@ class MainWindow(QMainWindow):
         step1 = QLabel("1. Open the sign-in page")
         step1.setStyleSheet("font-weight:700;")
         cv.addWidget(step1)
-        cv.addWidget(btn("Open Microsoft sign-in \u2197",
-                        lambda: subprocess.Popen(["xdg-open", full_url],
-                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-                        kind="primary", h=42))
+        # This dialog covers the window, so it says itself when no browser
+        # opens, with the link to copy into one.
+        unopened = QLabel("")
+        unopened.setWordWrap(True)
+        unopened.setTextFormat(Qt.PlainText)
+        unopened.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        unopened.setStyleSheet(f"color:{self.theme.gold};")
+        unopened.hide()
+        self._signin_unopened = unopened
+
+        open_signin = btn("Open Microsoft sign-in \u2197",
+                          lambda: opener.open_target(full_url, say=say),
+                          kind="primary", h=42)
+
+        def say(text):
+            unopened.setText(text)
+            unopened.show()
+            # A wrapped label is given the height of its size hint, worked
+            # out for another width, and the link at the end was cut off: it
+            # gets the height it needs at the button's width, and the dialog,
+            # sized before this line was there, grows to fit.
+            unopened.setMinimumHeight(
+                unopened.heightForWidth(open_signin.width()))
+            dlg.adjustSize()
+        cv.addWidget(open_signin)
+        cv.addWidget(unopened)
 
         step2 = QLabel("2. Enter this code")
         step2.setStyleSheet("font-weight:700; margin-top:4px;")
@@ -8161,8 +8182,7 @@ class MainWindow(QMainWindow):
         return row
 
     def _open_folder(self, path):
-        subprocess.Popen(["xdg-open", str(path)],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.open_target(path)
 
     def _open_backups(self):
         saves.BACKUPS.mkdir(parents=True, exist_ok=True)
@@ -8320,8 +8340,7 @@ class MainWindow(QMainWindow):
         return row
 
     def _open_build(self, build):
-        subprocess.Popen(["xdg-open", str(build["path"])],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.open_target(build["path"])
 
     def _remove_build(self, build):
         if self.ui_state.get("launch_active") or _mc_running():
@@ -8859,8 +8878,7 @@ class MainWindow(QMainWindow):
             )
 
     def _open_install_folder(self):
-        subprocess.Popen(["xdg-open", self.loc_label.text()],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.open_target(self.loc_label.text())
 
     def _relocate_blocked(self):
         if self.ui_state.get("launch_active") or _mc_running():
@@ -8994,8 +9012,7 @@ class MainWindow(QMainWindow):
         content.addWidget(tool_row(tr("Inject a client DLL…"), self._do_inject,
                                tip=tr("Load a client-side .dll into the running game. Native / AppImage only.")))
         content.addWidget(tool_row(tr("Open Minecraft folder"),
-                               lambda: subprocess.Popen(["xdg-open", str(game_content_dir())],
-                                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+                               lambda: self.open_target(game_content_dir()),
                                tip=tr("Open the folder holding your worlds, templates and screenshots in your file manager.")))
 
         injector_sec = card_section(v, tr("Injector Settings"))
@@ -9113,8 +9130,7 @@ class MainWindow(QMainWindow):
             tr("Report a problem…"), self.open_report,
             tip=tr("Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.")))
         maintenance.addWidget(tool_row(tr("Open logs folder"),
-                                   lambda: subprocess.Popen(["xdg-open", str(LOGS)],
-                                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+                                   lambda: self.open_target(LOGS),
                                    tip=tr("Open the folder with launch and activity logs, useful for bug reports.")))
         maintenance.addWidget(tool_row(tr("Repair (reset Wine prefix)"),
                                    lambda: threading.Thread(target=reset_prefix, daemon=True).start(),
@@ -9813,6 +9829,38 @@ class MainWindow(QMainWindow):
         self._outer.insertWidget(1, bar)
         return bar, row
 
+    def open_target(self, target) -> bool:
+        """Open a folder or a link on the desktop (bol.opener).
+
+        When nothing on this computer can, the window says so under its
+        title bar, where every page shows it. The status line next to PLAY
+        is not on screen from Settings or any other page with these buttons.
+        """
+        return opener.open_target(
+            target, say=lambda text: self._say_unopened(text, target))
+
+    def _say_unopened(self, text, target):
+        """The strip for a folder or a link nothing could open: the
+        sentence, selectable, and a button that copies the path."""
+        old = getattr(self, "_unopened_bar", None)
+        if _alive(old):
+            old.setParent(None)
+            old.deleteLater()
+        bar, row = self._banner(text, self.theme.gold)
+        label = bar.findChild(QLabel)
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        copy = btn(tr("Copy"), kind="flat", w=80, h=30)
+
+        def copied():
+            QApplication.clipboard().setText(str(target))
+            copy.setText(tr("Copied"))
+        copy.clicked.connect(copied)
+        row.addWidget(copy)
+        row.addWidget(btn(tr("Close"),
+                          lambda: (bar.setParent(None), bar.deleteLater()),
+                          kind="flat", w=80, h=30))
+        self._unopened_bar = bar
+
     def _show_network_notice(self):
         """The first-run question: what is contacted, before anything is.
 
@@ -10065,9 +10113,7 @@ class MainWindow(QMainWindow):
             url = notice.get("url")
             if url:
                 row.addWidget(btn(
-                    "Open", lambda _=False, u=url: subprocess.Popen(
-                        ["xdg-open", u], stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL),
+                    "Open", lambda _=False, u=url: self.open_target(u),
                     kind="flat", w=64, h=30))
             row.addWidget(btn(
                 "Dismiss", lambda _=False, b=bar, k=key:

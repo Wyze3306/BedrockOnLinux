@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Вхід до Microsoft скасовано.",
   "Connecting to {host}…": "Підключення до {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Завантаження помічника входу (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Завантаження…  {pct}%"
+  "Downloading…  {pct}%": "Завантаження…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "На цьому комп'ютері ніщо не відкриває посилання. Установіть xdg-utils або скопіюйте це посилання в браузер: {link}",
+  "This folder does not exist: {path}": "Цієї теки не існує: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "На цьому комп'ютері ніщо не відкриває теки. Установіть xdg-utils або відкрийте цю теку самостійно: {path}"
 }

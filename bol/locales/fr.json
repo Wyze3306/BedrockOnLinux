@@ -473,5 +473,8 @@
   "Microsoft sign-in cancelled.": "Connexion Microsoft annulée.",
   "Connecting to {host}…": "Connexion à {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Téléchargement de l'outil de connexion (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Téléchargement…  {pct}%"
+  "Downloading…  {pct}%": "Téléchargement…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Rien sur cet ordinateur n'ouvre les liens. Installez xdg-utils, ou copiez ce lien dans un navigateur : {link}",
+  "This folder does not exist: {path}": "Ce dossier n'existe pas : {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Rien sur cet ordinateur n'ouvre les dossiers. Installez xdg-utils, ou ouvrez ce dossier vous-même : {path}"
 }
