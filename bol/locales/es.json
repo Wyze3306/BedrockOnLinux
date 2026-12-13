@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Inicio de sesión de Microsoft cancelado.",
   "Connecting to {host}…": "Conectando con {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Descargando el asistente de inicio de sesión (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Descargando…  {pct}%"
+  "Downloading…  {pct}%": "Descargando…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Descargando el motor del juego…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Descargando la actualización del lanzador…  {pct}%"
 }

@@ -3414,16 +3414,18 @@ class LaunchWorker(QThread):
 
     def _download_progress(self, got, total, label=None):
         # A download that has no progress of its own: xodus-cli, most of all,
-        # which KILL could not stop (#481). Not the game's, so not on the
-        # signal that reads "Downloading Minecraft…": every one of them did.
+        # which KILL could not stop (#481), and the engine. Not the game's, so
+        # not on the signal that reads "Downloading Minecraft…": every one of
+        # them did.
         if not total:
             return
         if self._stop:
             from .xodus import DOWNLOAD_CANCELLED_MESSAGE
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        from .winegdk import ENGINE_LABEL
         from .xodus import CLI_LABEL
-        self.named_progress.emit("xodus-cli" if label == CLI_LABEL else "",
-                                 got, total)
+        what = {CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
+        self.named_progress.emit(what, got, total)
 
     def run(self):
         try:
@@ -5378,11 +5380,12 @@ class MainWindow(QMainWindow):
             self.set_status(tr("Downloading Minecraft…  {pct}%").format(pct=pct))
 
     def set_named_progress(self, what, got, total):
-        """A download ahead of the game's, under its own name (#481).
+        """A download other than the game's, under its own name (#481).
 
         The ones without a progress of their own report here: xodus-cli,
-        fetched the first time PLAY needs it, and smaller ones such as the
-        certificate bundle. All of them read "Downloading Minecraft…".
+        fetched the first time PLAY needs it, the game engine, and smaller
+        ones such as the certificate bundle; so does the launcher's own
+        update. All of them used to read "Downloading Minecraft…".
         """
         self._set_progress_phase(self.progress, "downloading")
         pct = self._fill_bar(got, total)
@@ -5390,6 +5393,10 @@ class MainWindow(QMainWindow):
             return
         if what == "xodus-cli":
             text = tr("Downloading the sign-in helper (xodus-cli)…  {pct}%")
+        elif what == "engine":
+            text = tr("Downloading the game engine…  {pct}%")
+        elif what == "update":
+            text = tr("Downloading the launcher update…  {pct}%")
         else:
             text = tr("Downloading…  {pct}%")
         self.set_status(text.format(pct=pct))
@@ -10177,7 +10184,7 @@ class MainWindow(QMainWindow):
         self._show_bar_busy()
 
         w = Worker(self_update, rel)
-        w.progress.connect(self.set_progress)
+        w.progress.connect(self._update_progress)
 
         def done(result):
             state, msg = result
@@ -10190,6 +10197,11 @@ class MainWindow(QMainWindow):
 
         w.done.connect(done)
         self._start_worker("update", w)
+
+    def _update_progress(self, got, total):
+        # The launcher's own download, which read "Downloading Minecraft…"
+        # on set_progress (#481).
+        self.set_named_progress("update", got, total)
 
     def _restart_prompt(self):
         """Offer the new version, but never while a launch is active.

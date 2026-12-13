@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft サインインをキャンセルしました。",
   "Connecting to {host}…": "{host} に接続中…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "サインイン用ヘルパー (xodus-cli) をダウンロード中…  {pct}%",
-  "Downloading…  {pct}%": "ダウンロード中…  {pct}%"
+  "Downloading…  {pct}%": "ダウンロード中…  {pct}%",
+  "Downloading the game engine…  {pct}%": "ゲームエンジンをダウンロード中…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "ランチャーのアップデートをダウンロード中…  {pct}%"
 }

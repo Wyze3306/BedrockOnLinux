@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Masuk Microsoft dibatalkan.",
   "Connecting to {host}…": "Menghubungkan ke {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Mengunduh pembantu proses masuk (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Mengunduh…  {pct}%"
+  "Downloading…  {pct}%": "Mengunduh…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Mengunduh mesin game…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Mengunduh pembaruan peluncur…  {pct}%"
 }

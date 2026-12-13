@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "ยกเลิกการลงชื่อเข้าใช้ Microsoft แล้ว",
   "Connecting to {host}…": "กำลังเชื่อมต่อกับ {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "กำลังดาวน์โหลดตัวช่วยลงชื่อเข้าใช้ (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "กำลังดาวน์โหลด…  {pct}%"
+  "Downloading…  {pct}%": "กำลังดาวน์โหลด…  {pct}%",
+  "Downloading the game engine…  {pct}%": "กำลังดาวน์โหลดเอนจินเกม…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "กำลังดาวน์โหลดอัปเดตของตัวเปิดเกม…  {pct}%"
 }

@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft-Anmeldung abgebrochen.",
   "Connecting to {host}…": "Verbindung zu {host} wird hergestellt…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Anmeldehilfe (xodus-cli) wird heruntergeladen…  {pct}%",
-  "Downloading…  {pct}%": "Wird heruntergeladen…  {pct}%"
+  "Downloading…  {pct}%": "Wird heruntergeladen…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Spiel-Engine wird heruntergeladen…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Launcher-Update wird heruntergeladen…  {pct}%"
 }

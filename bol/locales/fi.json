@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft-kirjautuminen peruutettu.",
   "Connecting to {host}…": "Yhdistetään palvelimeen {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Ladataan kirjautumisen apuohjelmaa (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Ladataan…  {pct}%"
+  "Downloading…  {pct}%": "Ladataan…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Ladataan pelimoottoria…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Ladataan käynnistimen päivitystä…  {pct}%"
 }

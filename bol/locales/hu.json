@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft-bejelentkezés megszakítva.",
   "Connecting to {host}…": "Kapcsolódás a(z) {host} kiszolgálóhoz…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "A bejelentkezési segédprogram (xodus-cli) letöltése…  {pct}%",
-  "Downloading…  {pct}%": "Letöltés…  {pct}%"
+  "Downloading…  {pct}%": "Letöltés…  {pct}%",
+  "Downloading the game engine…  {pct}%": "A játékmotor letöltése…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Az indító frissítésének letöltése…  {pct}%"
 }

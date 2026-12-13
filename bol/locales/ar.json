@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "تم إلغاء تسجيل الدخول إلى Microsoft.",
   "Connecting to {host}…": "جارٍ الاتصال بـ {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "جارٍ تنزيل مساعد تسجيل الدخول (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "جارٍ التنزيل…  {pct}%"
+  "Downloading…  {pct}%": "جارٍ التنزيل…  {pct}%",
+  "Downloading the game engine…  {pct}%": "جارٍ تنزيل محرك اللعبة…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "جارٍ تنزيل تحديث المشغّل…  {pct}%"
 }

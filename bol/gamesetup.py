@@ -287,18 +287,22 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
     # Education has neither XCurl nor Xbox Live to fix (#351).
     bedrock = is_bedrock(edition_for_dir(gd))
     xbox_live = uses_xbox_live(gd)
+    # ``progress`` is the game's, which PLAY's bar reads as "Downloading
+    # Minecraft…". The engine is downloaded without it and reports on
+    # download_hooks() under its own name: handed it, the engine's archive
+    # read as Minecraft too, as if the game's download started over (#481).
     if load_settings().get("proton_source") == "winegdk":
-        ensure_winegdk(force, progress)
+        ensure_winegdk(force)
         if bedrock:
             install_gdk_xbox_dlls(gd)
     else:
-        ensure_proton(proton_tag, force, progress)
+        ensure_proton(proton_tag, force)
     ensure_umu(force)
     if bedrock:
         fix_curl_ssl(gd)
     elif xbox_live:
         install_ca_bundle(gd)
-    if not boot_prefix_or_x86(lambda: ensure_winegdk(force, progress)):
+    if not boot_prefix_or_x86(lambda: ensure_winegdk(force)):
         exc = BolError(boot_failure_message(
             "setup stopped before installing GameInput"))
         exc.player_fixable = prefix_mod.LAST_BOOT_FIXABLE

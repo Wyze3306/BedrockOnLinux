@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Đã hủy đăng nhập Microsoft.",
   "Connecting to {host}…": "Đang kết nối tới {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Đang tải xuống trình hỗ trợ đăng nhập (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Đang tải xuống…  {pct}%"
+  "Downloading…  {pct}%": "Đang tải xuống…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Đang tải xuống engine trò chơi…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Đang tải xuống bản cập nhật trình khởi chạy…  {pct}%"
 }

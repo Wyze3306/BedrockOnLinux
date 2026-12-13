@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "已取消微軟帳號登入。",
   "Connecting to {host}…": "正在連線到 {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "正在下載登入小幫手 (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "正在下載…  {pct}%"
+  "Downloading…  {pct}%": "正在下載…  {pct}%",
+  "Downloading the game engine…  {pct}%": "正在下載遊戲引擎…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "正在下載啟動器更新…  {pct}%"
 }

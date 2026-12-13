@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft 로그인이 취소되었습니다.",
   "Connecting to {host}…": "{host}에 연결하는 중…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "로그인 도우미(xodus-cli) 다운로드 중…  {pct}%",
-  "Downloading…  {pct}%": "다운로드 중…  {pct}%"
+  "Downloading…  {pct}%": "다운로드 중…  {pct}%",
+  "Downloading the game engine…  {pct}%": "게임 엔진 다운로드 중…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "런처 업데이트 다운로드 중…  {pct}%"
 }

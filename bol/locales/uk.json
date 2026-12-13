@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Вхід до Microsoft скасовано.",
   "Connecting to {host}…": "Підключення до {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Завантаження помічника входу (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Завантаження…  {pct}%"
+  "Downloading…  {pct}%": "Завантаження…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Завантаження ігрового рушія…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Завантаження оновлення лаунчера…  {pct}%"
 }

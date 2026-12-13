@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft oturum açma işlemi iptal edildi.",
   "Connecting to {host}…": "{host} adresine bağlanılıyor…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Oturum açma yardımcısı (xodus-cli) indiriliyor…  {pct}%",
-  "Downloading…  {pct}%": "İndiriliyor…  {pct}%"
+  "Downloading…  {pct}%": "İndiriliyor…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Oyun motoru indiriliyor…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Başlatıcı güncellemesi indiriliyor…  {pct}%"
 }

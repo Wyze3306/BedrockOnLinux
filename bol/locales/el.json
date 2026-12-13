@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Η σύνδεση Microsoft ακυρώθηκε.",
   "Connecting to {host}…": "Σύνδεση με {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Λήψη του βοηθού σύνδεσης (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Λήψη…  {pct}%"
+  "Downloading…  {pct}%": "Λήψη…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Λήψη της μηχανής του παιχνιδιού…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Λήψη της ενημέρωσης του εκκινητή…  {pct}%"
 }

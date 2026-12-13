@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft-inloggningen avbröts.",
   "Connecting to {host}…": "Ansluter till {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Laddar ned inloggningshjälpen (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Laddar ned…  {pct}%"
+  "Downloading…  {pct}%": "Laddar ned…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Laddar ned spelmotorn…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Laddar ned uppdateringen av startprogrammet…  {pct}%"
 }

@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Přihlášení k Microsoftu bylo zrušeno.",
   "Connecting to {host}…": "Připojování k {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Stahování pomocníka pro přihlášení (xodus-cli)…  {pct}%",
-  "Downloading…  {pct}%": "Stahování…  {pct}%"
+  "Downloading…  {pct}%": "Stahování…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Stahování herního enginu…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Stahování aktualizace launcheru…  {pct}%"
 }

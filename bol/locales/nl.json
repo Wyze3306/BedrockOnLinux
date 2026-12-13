@@ -473,5 +473,7 @@
   "Microsoft sign-in cancelled.": "Microsoft-aanmelding geannuleerd.",
   "Connecting to {host}…": "Verbinden met {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Aanmeldhulp (xodus-cli) downloaden…  {pct}%",
-  "Downloading…  {pct}%": "Downloaden…  {pct}%"
+  "Downloading…  {pct}%": "Downloaden…  {pct}%",
+  "Downloading the game engine…  {pct}%": "Game-engine downloaden…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Launcherupdate downloaden…  {pct}%"
 }
