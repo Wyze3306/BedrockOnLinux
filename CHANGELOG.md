@@ -64,6 +64,26 @@
 
 ### Fixed
 
+- **Profile names can be written in any language.** "Élodie 1", "Игрок"
+  and "テスト" were refused, although the message asked for letters. The
+  folder stays ASCII: accents are dropped (`elodie-1`), and a name with
+  no Latin spelling gets a short code (`profile-a513fd45`). Existing
+  profiles keep their folders. A refused name is now said under the
+  field, and the Create, Shortcut and Rename dialogs stay open with what
+  was typed.
+- **A connection that failed is said in plain words**, naming the host
+  ("levimc.org could not be found, so this computer looks offline.")
+  on the Mods page, in What's new, on the engine list in Settings and in
+  PLAY's notice, rather than "<urlopen error [Errno -3] …>". The raw
+  error goes to the log.
+- **"Ready to play." only shows with a build beside PLAY to start.**
+  Offline at start, with no build listed, it showed all the same.
+- **PLAY's notice about an unread build list says to click the version
+  beside PLAY**, which reads the list again, instead of a ↻ button that
+  no longer exists. The notice is now translated.
+- **Offline, `changelog` fails with exit status 1** rather than printing
+  an error and exiting 0, and `versions` says why a list could not be
+  read without nested parentheses.
 - **PLAY's bar names the game engine and the launcher's update while they
   download (#481).** On a first PLAY, the engine's download read
   "Downloading Minecraft…", as if the game's download had started over
