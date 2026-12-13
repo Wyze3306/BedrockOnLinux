@@ -42,6 +42,25 @@
   to switch both sign-ins to the account that owns it, or to use that
   account for the download only. The account menu, minecraft.log and
   problem reports say when the download uses another Microsoft account.
+- **Dungeons, Dungeons II and Legends can start through Steam (#467).** A
+  player who owns a game's Steam copy turns on *Launch through Steam* on
+  its page: PLAY, `bedrock-on-linux play` and the game's shortcuts then
+  hand Steam its steam://rungameid link, through the desktop's portal in
+  the Flatpak, instead of downloading the Store package and asking
+  Microsoft for a licence. Steam installs, updates and runs the game with
+  its own Proton, so the launcher does not follow that session: no KILL,
+  no Discord or Xbox presence, and none of its engine or graphics settings
+  apply. Without Steam, PLAY says so.
+- **Problem reports carry the game's content log (#476).** The newest one,
+  dated and scrubbed like every log: what Minecraft made of the packs a
+  world or a server sent. The game writes it only with *Enable Content Log
+  File* on in its Creator settings, and the report says whether it is.
+- **Where the launcher keeps its files (#458).** docs/files.md lists the
+  data folder of each kind of install, what is in it, and how to remove
+  all of it. The Storage card says that the settings and logs are in that
+  folder too, and `doctor` prints it on its first line.
+  `~/.config/bedrock-on-linux` exists only when the folder was moved, and
+  holds only the pointer to it.
 
 ### Fixed
 
@@ -90,9 +109,45 @@
 - **When another BedrockOnLinux holds the locks, the error names it
   (#478).** It says what it was started from, since when, and how to end
   it when none of its windows is open.
-- **A sign-in whose window never opened says why (#481).** The reason is
-  logged and kept in the sign-in's own log, so a problem report carries
-  it.
+- **A first sign-in says what it downloads, and can be stopped (#481).**
+  Before its window opens, a first Microsoft sign-in downloads xodus-cli
+  and, where the system has no WebKitGTK, its runtime. The Play online row
+  and the status line now show how far that is ("Downloading what the
+  sign-in needs… 1.2 of 7.3 MB") and each new try, and the button is a
+  Cancel that works at once, even on a dead network, where it used to be a
+  "Loading…" that ignored clicks for minutes. A Store sign-in cancelled
+  before its window no longer opens it a minute later, and KILL stops these
+  downloads too.
+- **A sign-in and PLAY started together on a first run no longer fail
+  (#481).** Both downloaded xodus-cli into the same file, and PLAY stopped
+  on "No such file or directory". The second one now waits for the first
+  one's download; the WebKitGTK runtime had the same race.
+- **A sign-in whose window never opened says why (#481).** When xodus-cli
+  or the WebKitGTK runtime could not be downloaded, the player reads what
+  failed, the cause (offline, DNS, timeout, a proxy that refused, an HTTP
+  error) and what to do, instead of urllib's error, and the proxy is named
+  when the session uses one. The reason is kept in the sign-in's own log,
+  and a problem report also says when a first download of xodus-cli
+  stopped part-way.
+- **On Intel graphics whose Vulkan driver DXVK cannot use, Minecraft
+  starts on the Legacy renderer instead of closing (#444, #449, #462).**
+  DXVK 3.0 needs Vulkan 1.3 and 256 bytes of push data, which Intel's
+  driver has from Mesa 25.0 on, and never for Gen7 and Gen8 graphics.
+  There it found no GPU, and the game's second try crashed in dxgi.dll
+  (+0x1584c2). On Automatic the launcher now starts Legacy there and says
+  why; PROTON_USE_WINED3D=0 in the custom environment still tries the
+  default renderer. The diagnosis names that crash, and DXVK's own reasons
+  now reach minecraft.log.
+- **Intel Gen9 to Gen11 graphics keep Minecraft on Direct3D 12 (#482).**
+  vkd3d-proton grants feature level 12_0 only with sparse resources, which
+  Mesa's Intel driver has from Gen12 on, and Minecraft leaves Direct3D 12
+  below 12_0: it created six devices, then fell back to Direct3D 11. The
+  launcher sets the driver's fake_sparse=true there, as Mesa itself does
+  for Elden Ring; fake_sparse=false in the custom environment turns it off.
+- **The diagnosis names a rare crash in the engine's wait-on-address code
+  (#483).** A race in Wine 11.1's RtlWakeAddressSingle (ntdll.dll+0x3a2d5),
+  fixed upstream, can stop Minecraft after hours of play; starting the game
+  again is all it needs.
 - **The DLL injection warning names what turned Legacy on (#465):**
   PROTON_USE_WINED3D in the custom environment, the Renderer setting, or
   both.
