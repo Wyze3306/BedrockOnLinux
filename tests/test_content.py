@@ -199,6 +199,25 @@ def test_preview_imports_into_its_own_shared_folder(tmp_path):
             content._mojang_dir(tmp_path))
 
 
+def test_an_empty_name_imports_nothing_from_the_current_folder(
+        tmp_path, monkeypatch):
+    """Path("") is the current folder: `import ""` (an empty variable in a
+    script) copied all of it into the game, from the home folder the whole
+    of it, and imported whatever pack it held."""
+    here = tmp_path / "home"
+    (here / "Documents" / "Some Pack").mkdir(parents=True)
+    (here / "Documents" / "Some Pack" / "manifest.json").write_text(
+        json.dumps(_pack_manifest("Some Pack", "resources")))
+    monkeypatch.chdir(here)
+    prefix = tmp_path / "prefix"
+
+    for name in ("", "  "):
+        with pytest.raises(BolError, match="empty"):
+            content.import_content(name, prefix=prefix)
+
+    assert not (content._mojang_dir(prefix) / "resource_packs").exists()
+
+
 def _pack_manifest(name, module_type):
     return {
         "format_version": 2,

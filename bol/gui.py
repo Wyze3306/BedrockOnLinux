@@ -226,6 +226,24 @@ except ImportError:  # pragma: no cover - shiboken6 ships alongside PySide6
 # enough for a bar: one step is a tenth of a percent.
 BAR_STEPS = 1000
 
+# What a bar says while a download, or a step of a longer job, names itself:
+# xodus-cli, the engine and the launcher update on PLAY's bar (#481), and the
+# steps that prepare a UWP build (bol.util.progress_step), on PLAY's bar and
+# on the Installations page alike. English, translated where it is shown. A
+# text without {pct} is a step with nothing to count: it is said with the bar
+# sweeping.
+NAMED_PROGRESS = {
+    "xodus-cli": "Downloading the sign-in helper (xodus-cli)…  {pct}%",
+    "engine": "Downloading the game engine…  {pct}%",
+    "update": "Downloading the launcher update…  {pct}%",
+    "wine-uwp": "Downloading the UWP engine (wine-uwp)…  {pct}%",
+    "windows-files": "Downloading the Windows files for wine-uwp…  {pct}%",
+    "d3d-runtime": "Downloading the DirectX runtimes…  {pct}%",
+    "symbols": "Downloading the debug symbols for wine-uwp…  {pct}%",
+    "store-engagement": "Downloading the Microsoft Store framework…  {pct}%",
+    "prefix": "Building the Wine prefix for the UWP builds (a few minutes)…",
+}
+
 
 # The only link schemes a changelog may open. The text comes off the network
 # (feedback.minecraft.net articles, GitHub release notes), and a QTextBrowser
@@ -1784,7 +1802,10 @@ class NetworkChoiceDialog(QDialog):
         _frame, _tb, outer = wrap_ore_dialog(
             self, f"{PRETTY}: updates", theme
         )
-        self.setStyleSheet(theme.qss() + f"""
+        # On the body, not the dialog: wrap_ore_dialog has given the dialog
+        # its sheet already, and Qt kept using that one for the widgets made
+        # after a second one, so the cards were never drawn nor lit.
+        outer.parentWidget().setStyleSheet(f"""
             QFrame#ChoiceCard {{
                 background: {theme.card};
                 border: 1px solid {theme.border};
@@ -3427,7 +3448,8 @@ class LaunchWorker(QThread):
         # A download that has no progress of its own: xodus-cli, most of all,
         # which KILL could not stop (#481), and the engine. Not the game's, so
         # not on the signal that reads "Downloading Minecraft…": every one of
-        # them did.
+        # them did. Nor are those a UWP build makes as it starts, its DirectX
+        # runtimes: named by the step they are made in (progress_step).
         if not total:
             return
         if self._stop:
@@ -3435,7 +3457,8 @@ class LaunchWorker(QThread):
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
         from .winegdk import ENGINE_LABEL
         from .xodus import CLI_LABEL
-        what = {CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
+        what = progress_step_name() or {
+            CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
         self.named_progress.emit(what, got, total)
 
     def run(self):
@@ -3461,8 +3484,14 @@ class LaunchWorker(QThread):
                 # Passed only when asked for: a visible launch is the call
                 # it has always been.
                 options = {"hidden": True} if self._hidden else {}
-                launch(on_started=on_started, notices=notices,
-                       editor=self._editor, **options)
+                # What the start itself still downloads -- a UWP build's
+                # DirectX runtimes when its link to them is gone -- says how
+                # far it is on PLAY's bar, as setup's downloads do. KILL is
+                # Wine's from here (cancel()): nothing more is stopped.
+                with download_hooks(cancelled=lambda: self._stop,
+                                    on_progress=self._download_progress):
+                    launch(on_started=on_started, notices=notices,
+                           editor=self._editor, **options)
             finally:
                 self.come_back.emit()
             for notice in notices:
@@ -5415,36 +5444,20 @@ class MainWindow(QMainWindow):
         the steps that prepare a UWP build, which are handed the game's own
         progress and named where they run (bol.util.progress_step). The
         prefix, which wine-uwp's new-prefix.sh builds, has nothing to count:
-        it says what it is, with the bar sweeping.
+        it says what it is, with the bar sweeping. The words are
+        NAMED_PROGRESS's, which the Installations page says too.
         """
-        if what == "prefix":
+        named = NAMED_PROGRESS.get(what)
+        if named is not None and "{pct}" not in named:
             self._set_progress_phase(self.progress, "installing")
             self._fill_bar(got, total)
-            self.set_status(tr("Building the Wine prefix for the UWP builds "
-                               "(a few minutes)…"))
+            self.set_status(tr(named))
             return
         self._set_progress_phase(self.progress, "downloading")
         pct = self._fill_bar(got, total)
         if pct is None:
             return
-        if what == "xodus-cli":
-            text = tr("Downloading the sign-in helper (xodus-cli)…  {pct}%")
-        elif what == "engine":
-            text = tr("Downloading the game engine…  {pct}%")
-        elif what == "update":
-            text = tr("Downloading the launcher update…  {pct}%")
-        elif what == "wine-uwp":
-            text = tr("Downloading the UWP engine (wine-uwp)…  {pct}%")
-        elif what == "windows-files":
-            text = tr("Downloading the Windows files for wine-uwp…  {pct}%")
-        elif what == "d3d-runtime":
-            text = tr("Downloading the DirectX runtimes…  {pct}%")
-        elif what == "symbols":
-            text = tr("Downloading the debug symbols for wine-uwp…  {pct}%")
-        elif what == "store-engagement":
-            text = tr("Downloading the Microsoft Store framework…  {pct}%")
-        else:
-            text = tr("Downloading…  {pct}%")
+        text = tr(named) if named is not None else tr("Downloading…  {pct}%")
         self.set_status(text.format(pct=pct))
 
     def _fill_bar(self, got, total):
@@ -8775,7 +8788,7 @@ class MainWindow(QMainWindow):
         from .winegdk import published_engines
         find = self.engine_find_btn
         find.setEnabled(False)
-        find.setText("Looking…")
+        find.setText(tr("Looking…"))
         self._say_engines_found("")
 
         def finish():
@@ -8791,16 +8804,22 @@ class MainWindow(QMainWindow):
             finish()
             self._fill_engine_choices(engines)
             others = sum(1 for item in engines if not item["pinned"])
-            self._say_engines_found(
-                f"{others} other published game engine(s) found."
-                if others else "No other published game engine found.")
+            if others == 1:
+                found = tr("One other published game engine found.")
+            elif others:
+                found = tr("{count} other published game engines found.",
+                           count=others)
+            else:
+                found = tr("No other published game engine found.")
+            self._say_engines_found(found)
 
         def failed(message):
             if not _alive(self):
                 return
             finish()
             self._say_engines_found(
-                f"Could not list the game engines: {message}",
+                tr("Could not list the game engines: {message}",
+                   message=message),
                 self.theme.red)
 
         w = Worker(said_plainly(published_engines), ignore_cache=True)
@@ -9333,6 +9352,7 @@ class MainWindow(QMainWindow):
                        self._do_import)
             return
         self.tools_status_label.setText("Importing…")
+        from .gui_content import import_problem, import_summary  # noqa: PLC0415
 
         def work():
             done, errs = [], []
@@ -9340,11 +9360,10 @@ class MainWindow(QMainWindow):
                 try:
                     done.extend(import_content(f))
                 except Exception as e:
-                    errs.append(f"{Path(f).name}: {e}")
+                    errs.append(import_problem(f, e))
             return done, errs, bool(done) and _mc_running()
 
         def finished(result):
-            from .gui_content import import_summary  # noqa: PLC0415
             done, errs, running = result
             self.tools_status_label.setText("")
             if any(item.startswith("Minecraft build:") for item in done):

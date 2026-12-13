@@ -450,6 +450,162 @@ class PlayNamesTheUwpStepsTests(unittest.TestCase):
             "Downloading Minecraft…  25%"])
 
 
+class InstallationsPageNamesTheUwpStepsTests(unittest.TestCase):
+    """Installing a UWP build from the Installations page hands the same
+    steps the installation's progress, and the page read every one of them
+    as "Downloading <build>…", from 0% again each time. It says what PLAY's
+    bar says for them."""
+
+    LABEL = "1.21.51.1 (UWP)"
+
+    def setUp(self):
+        from tests.test_uwp import _Paths  # noqa: PLC0415
+        self.paths = _Paths(self)
+        (self.paths.share / "packaging" / "harvest").mkdir(parents=True)
+
+    def _texts(self, step, language=None):
+        """What the page's banner said while ``step`` ran, then while the
+        build's own download did."""
+        from PySide6.QtCore import QCoreApplication  # noqa: PLC0415
+
+        from bol import i18n  # noqa: PLC0415
+        qt_app()
+        texts = []
+
+        def setup(_edition, _tag, progress):
+            try:
+                step(progress)
+            except _Reached:
+                pass
+            progress(1, 4)  # the build's own download, after
+
+        with headless_window() as window, \
+                mock.patch("bol.gui_installations.setup_or_join", setup), \
+                mock.patch("bol.xodus.download_stage",
+                           return_value="downloading"), \
+                mock.patch.object(window, "set_version"), \
+                mock.patch.object(window, "refresh_builds"):
+            if language:
+                # After the window: it sets the language it was saved with.
+                i18n.set_language(language)
+                self.addCleanup(i18n.set_language, "en")
+            page = window.installations_page
+            banner = page.install_status
+            shown = banner.setText
+            banner.setText = lambda text: (texts.append(text), shown(text))
+            page._start_install_build({"edition": None, "tag": "1.21.51.1"},
+                                      self.LABEL)
+            self.assertTrue(window._workers["install-build"].wait(10000))
+            QCoreApplication.processEvents()
+        return texts
+
+    def test_wine_uwp_is_named(self):
+        from bol import uwp  # noqa: PLC0415
+        reports = PlayNamesTheUwpStepsTests._reports((1, 4), (2, 4))
+        with mock.patch.object(uwp, "_fetch_pinned", reports):
+            texts = self._texts(uwp.ensure_runtime)
+        self.assertEqual(texts, [
+            "Preparing 1.21.51.1 (UWP)…",
+            "Downloading the UWP engine (wine-uwp)…  25%",
+            "Downloading the UWP engine (wine-uwp)…  50%",
+            "Downloading 1.21.51.1 (UWP)…  25%"])
+
+    def test_the_directx_runtimes_are_named(self):
+        from bol import uwp  # noqa: PLC0415
+        reports = PlayNamesTheUwpStepsTests._reports((3, 4))
+        with mock.patch.object(uwp, "_fetch_pinned", reports):
+            texts = self._texts(uwp.ensure_d3d_runtime)
+        self.assertEqual(texts, [
+            "Preparing 1.21.51.1 (UWP)…",
+            "Downloading the DirectX runtimes…  75%",
+            "Downloading 1.21.51.1 (UWP)…  25%"])
+
+    def test_building_the_prefix_is_named_without_a_figure(self):
+        from bol import uwp  # noqa: PLC0415
+        reports = PlayNamesTheUwpStepsTests._reports((0, 0), (0, 0))
+        with mock.patch("bol.prefix.prefix_processes", return_value=[]), \
+                mock.patch.object(uwp, "download",
+                                  side_effect=AssertionError("no symbols")), \
+                mock.patch.object(uwp, "_run", reports):
+            texts = self._texts(uwp.ensure_prefix)
+        self.assertEqual(texts, [
+            "Preparing 1.21.51.1 (UWP)…",
+            "Building the Wine prefix for the UWP builds (a few minutes)…",
+            "Building the Wine prefix for the UWP builds (a few minutes)…",
+            "Downloading 1.21.51.1 (UWP)…  25%"])
+
+    def test_the_page_says_it_in_the_players_language(self):
+        from bol import uwp  # noqa: PLC0415
+        reports = PlayNamesTheUwpStepsTests._reports((1, 4))
+        with mock.patch.object(uwp, "_fetch_pinned", reports):
+            texts = self._texts(uwp.ensure_runtime, language="fr")
+        self.assertEqual(texts[1],
+                         "Téléchargement du moteur UWP (wine-uwp)…  25%")
+
+
+class DownloadsAtStartAreNamedTests(unittest.TestCase):
+    """A UWP build links DXVK beside itself before each start, and downloads
+    it again when the link is gone. That download was made outside the
+    download hooks PLAY's worker sets up, so PLAY's bar said nothing of it;
+    and under them it would have read "Downloading…", without saying
+    what."""
+
+    def setUp(self):
+        from tests.test_uwp import _Paths  # noqa: PLC0415
+        self.paths = _Paths(self)
+
+    def test_the_directx_runtimes_downloaded_at_start_are_named(self):
+        from bol import util, uwp  # noqa: PLC0415
+        qt_app()
+        statuses = []
+
+        class Body:
+            status = 200
+            headers = {"Content-Length": str(2 * 65536)}
+            reads = 0
+
+            def read(self, _size=-1):
+                Body.reads += 1
+                return b"x" * 65536 if Body.reads <= 2 else b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def start(**_kwargs):
+            # What launch() does for a UWP build whose DXVK link is gone.
+            with mock.patch.object(util.urllib.request, "urlopen",
+                                   return_value=Body()), \
+                    self.assertRaises(uwp.UwpError):
+                uwp.ensure_d3d_runtime()  # the made-up bytes are not DXVK
+
+        with headless_window() as window, \
+                mock.patch.object(gui, "setup_or_join"), \
+                mock.patch.object(gui, "launch", side_effect=start):
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.21.51.1"})
+            worker.named_progress.connect(window.set_named_progress)
+            worker.named_progress.connect(
+                lambda *_: statuses.append(window.status_label.text()))
+            worker.run()
+        self.assertEqual(statuses, [
+            "Downloading the DirectX runtimes…  50%",
+            "Downloading the DirectX runtimes…  100%"])
+
+    def test_a_download_without_a_progress_is_named_by_its_step(self):
+        from bol.util import progress_step  # noqa: PLC0415
+        qt_app()
+        worker = gui.LaunchWorker({"edition": None, "tag": "1.21.51.1"})
+        seen = []
+        worker.named_progress.connect(
+            lambda what, got, total: seen.append((what, got, total)))
+        with progress_step("d3d-runtime"):
+            worker._download_progress(1, 4, "dxvk 2.6.2")
+        worker._download_progress(1, 4, "something else")
+        self.assertEqual(seen, [("d3d-runtime", 1, 4), ("", 1, 4)])
+
+
 class KillStopsTheDownloadTests(unittest.TestCase):
     """KILL during PLAY's download stops the download (#202)."""
 

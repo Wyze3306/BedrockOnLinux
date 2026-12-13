@@ -1,6 +1,7 @@
 """The MCPEDL/CurseForge catalogue (bol/catalog.py), with no network."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import json
 import os
 import time
@@ -357,6 +358,53 @@ def test_remove_moves_a_world_to_the_trash(store, tmp_path):
     assert not world.exists()
     assert (target / "level.dat").read_bytes() == b"save"
     assert target.parent == store / "trash"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+def test_a_world_that_cannot_be_written_stays_whole_and_is_not_copied(
+        store, tmp_path):
+    """A read-only world (or another user's) was copied into the trash and
+    then failed to go from the game: a full copy was added at each try,
+    with a raw "[Errno 13] Permission denied" for an answer."""
+    world = tmp_path / "com.mojang" / "minecraftWorlds" / "w1"
+    (world / "db").mkdir(parents=True)
+    (world / "level.dat").write_bytes(b"save")
+    (world / "db" / "CURRENT").write_bytes(b"MANIFEST-000004")
+    world.chmod(0o555)
+    try:
+        for _attempt in range(2):
+            with pytest.raises(catalog.CatalogError,
+                               match="nothing was changed") as raised:
+                catalog.remove(world)
+            assert "Errno" not in str(raised.value)
+        assert (world / "level.dat").read_bytes() == b"save"
+        assert (world / "db" / "CURRENT").read_bytes() == b"MANIFEST-000004"
+        trash = store / "trash"
+        assert not trash.exists() or not any(trash.iterdir())
+    finally:
+        world.chmod(0o755)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+def test_a_world_on_another_disk_is_copied_only_when_all_of_it_can_go(
+        store, tmp_path):
+    world = tmp_path / "com.mojang" / "minecraftWorlds" / "w1"
+    (world / "db").mkdir(parents=True)
+    (world / "db" / "CURRENT").write_bytes(b"MANIFEST-000004")
+    other_disk = OSError(errno.EXDEV, "Invalid cross-device link")
+    with mock.patch.object(catalog.os, "rename", side_effect=other_disk):
+        (world / "db").chmod(0o555)
+        try:
+            with pytest.raises(catalog.CatalogError, match="db is read only"):
+                catalog.remove(world)
+        finally:
+            (world / "db").chmod(0o755)
+        assert (world / "db" / "CURRENT").is_file()
+        assert not any((store / "trash").iterdir())
+
+        target = catalog.remove(world)
+    assert not world.exists()
+    assert (target / "db" / "CURRENT").read_bytes() == b"MANIFEST-000004"
 
 
 @pytest.mark.parametrize("relative", [

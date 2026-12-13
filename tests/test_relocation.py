@@ -284,6 +284,42 @@ def test_migration_full_workflow(tmp_path, monkeypatch):
     assert install_file.read_text().strip() == str(new_dir)
 
 
+def test_migration_leaves_no_empty_folder_behind(tmp_path, monkeypatch):
+    """compatdata/pfx was moved and compatdata stayed behind, empty, in the
+    old location."""
+    install_file = tmp_path / ".config" / "bedrock-on-linux" / "install_location"
+    monkeypatch.setattr(config, "INSTALL_LOCATION_FILE", install_file)
+    monkeypatch.setattr(relocation, "INSTALL_LOCATION_FILE", install_file)
+    old_dir = tmp_path / "old_data"
+    old_dir.mkdir()
+    _make_user_data(old_dir)
+    (old_dir / "cache").mkdir()
+    (old_dir / "cache" / "engine.tar.gz").write_text("archive")
+
+    migrate_data(old_dir, tmp_path / "new_data")
+
+    assert not (old_dir / "compatdata").exists()
+    # What the move does not take is left as it was: an empty folder is the
+    # one thing removed.
+    assert (old_dir / "cache" / "engine.tar.gz").read_text() == "archive"
+
+
+def test_migration_keeps_a_folder_that_still_holds_something(tmp_path,
+                                                             monkeypatch):
+    install_file = tmp_path / ".config" / "bedrock-on-linux" / "install_location"
+    monkeypatch.setattr(config, "INSTALL_LOCATION_FILE", install_file)
+    monkeypatch.setattr(relocation, "INSTALL_LOCATION_FILE", install_file)
+    old_dir = tmp_path / "old_data"
+    old_dir.mkdir()
+    _make_user_data(old_dir)
+    (old_dir / "compatdata" / "notes.txt").write_text("mine")
+
+    migrate_data(old_dir, tmp_path / "new_data")
+
+    assert (old_dir / "compatdata" / "notes.txt").read_text() == "mine"
+    assert not (old_dir / "compatdata" / "pfx").exists()
+
+
 def test_migration_recreates_content_symlink(tmp_path, monkeypatch):
     install_file = tmp_path / ".config" / "bedrock-on-linux" / "install_location"
     monkeypatch.setattr(config, "INSTALL_LOCATION_FILE", install_file)

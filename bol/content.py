@@ -469,6 +469,11 @@ def import_content(src, prefix=None, destinations=None):
     receives the folder each item was unpacked into, for a caller that wants
     to take them out again (bol.catalog).
     """
+    if not str(src).strip():
+        # Path("") is the current folder: an empty name, such as an empty
+        # variable in a script, copied all of it into the game, from the
+        # home folder the whole of it.
+        die("No file to import was named: the name given is empty.")
     src = Path(src).expanduser()
     if not src.exists():
         die(f"File not found: {src}")

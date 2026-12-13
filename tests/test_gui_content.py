@@ -214,6 +214,58 @@ class ContentPageTests(unittest.TestCase):
             self.assertFalse(page.busy)
             self.assertIn("gone", page.op_label.text())
 
+    @staticmethod
+    def _not_a_pack(folder):
+        """A .mcpack that holds no pack: what a player gets who imports the
+        wrong download."""
+        import zipfile  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
+        path = Path(folder) / "Notes.mcpack"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("readme.txt", "not a pack")
+        return path
+
+    def test_an_import_names_a_refused_file_once(self):
+        # Most reasons start with the file's name, and the summary put it in
+        # front of each again: "Notes.mcpack: Notes.mcpack holds no…".
+        import tempfile  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as tmp, \
+                headless_window() as window:
+            notes = self._not_a_pack(tmp)
+            page = self._open(window, lambda *a, **k: _page([]))
+            with mock.patch.object(gui_content.OreMessageBox,
+                                   "information") as told:
+                page.import_files([str(notes)])
+                self.assertTrue(_wait(lambda: told.called))
+        summary = told.call_args[0][2]
+        self.assertIn("\n• Notes.mcpack holds no Minecraft pack or world",
+                      summary)
+        self.assertEqual(summary.count("Notes.mcpack"), 1)
+
+    def test_an_import_from_settings_names_a_refused_file_once(self):
+        import tempfile  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as tmp, \
+                headless_window() as window, \
+                mock.patch.object(window, "info_box") as told:
+            window.open_settings()  # Tools ▸ Import… is one of its tabs
+            window._do_import([str(self._not_a_pack(tmp))])
+            self.assertTrue(_wait(lambda: told.called))
+        summary = told.call_args[0][1]
+        self.assertIn("\n• Notes.mcpack holds no Minecraft pack or world",
+                      summary)
+        self.assertEqual(summary.count("Notes.mcpack"), 1)
+
+    def test_a_reason_that_does_not_name_the_file_is_given_its_name(self):
+        self.assertEqual(
+            gui_content.import_problem("/tmp/Pack.MCPACK",
+                                       OSError("No space left on device")),
+            "Pack.MCPACK: No space left on device")
+        # Said with the extension in lower case, as content.py says it.
+        self.assertEqual(
+            gui_content.import_problem("/tmp/Pack.MCPACK",
+                                       ValueError("Pack.mcpack is damaged")),
+            "Pack.mcpack is damaged")
+
     def test_library_lists_and_removes_after_asking(self):
         entries = [{"name": "My World", "kind": "World",
                     "sub": "minecraftWorlds", "path": "/x/com.mojang/"

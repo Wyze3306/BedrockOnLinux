@@ -252,7 +252,16 @@ class EngineCommandTests(unittest.TestCase):
     def _save(self, settings):
         self.settings = dict(settings)
 
+    def _published(self, *revs):
+        engines = [{"rev": rev, "date": "2026-12-02", "pinned": rev == PINNED,
+                    "newer": rev != PINNED} for rev in revs]
+        patch = mock.patch.object(winegdk, "published_engines",
+                                  return_value=engines)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_use_saves_the_choice_and_auto_removes_it(self):
+        self._published("wow64-archs-native99", PINNED)
         _run("engine", "use", "wow64-archs-native99")
         self.assertEqual(self.settings.get("engine_rev"),
                          "wow64-archs-native99")
@@ -268,6 +277,28 @@ class EngineCommandTests(unittest.TestCase):
             _said, code = _run("engine", "use", "../native5")
         self.assertNotEqual(code, None)
         self.assertNotIn("engine_rev", self.settings)
+
+    def test_use_refuses_an_engine_that_was_never_published(self):
+        """A typo was saved all the same, and the next PLAY failed to
+        download it, saying to check the network."""
+        self._published("wow64-archs-native99", PINNED)
+        with contextlib.redirect_stderr(io.StringIO()):
+            said, code = _run("engine", "use", "wow64-archs-native98")
+        self.assertNotEqual(code, None)
+        self.assertNotIn("engine_rev", self.settings)
+        self.assertIn("No published game engine is called "
+                      "wow64-archs-native98", said)
+
+    def test_use_offline_keeps_the_choice_and_says_it_was_not_checked(self):
+        unreachable = urllib.error.URLError(
+            OSError(101, "Network is unreachable"))
+        with mock.patch.object(winegdk, "published_engines",
+                               side_effect=unreachable):
+            said, _code = _run("engine", "use", "wow64-archs-native99")
+        self.assertEqual(self.settings.get("engine_rev"),
+                         "wow64-archs-native99")
+        self.assertIn("Could not check that wow64-archs-native99 is a "
+                      "published game engine", said)
 
     def test_list_marks_the_recommended_and_the_chosen(self):
         self.settings = {"engine_rev": "wow64-archs-native99"}

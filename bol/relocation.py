@@ -191,6 +191,23 @@ def _recreate_content_symlink(old_content_target, old_dir: Path, new_dir: Path) 
     new_content.symlink_to(target)
 
 
+def _remove_emptied_parents(old_dir: Path) -> None:
+    """The folders a move took the only content of, in the old location.
+
+    compatdata/pfx is moved and compatdata was left behind, empty. Each is
+    removed only when it is empty (rmdir): one that still holds anything,
+    or is a link, stays as it is.
+    """
+    for sub in DIRS_TO_MOVE:
+        parent = Path(sub).parent
+        if parent == Path("."):
+            continue
+        try:
+            (old_dir / parent).rmdir()
+        except OSError:
+            pass
+
+
 def migrate_data(old_dir, new_dir) -> None:
     """Move user data and persist the new location transactionally."""
     old_dir = Path(old_dir)
@@ -255,3 +272,4 @@ def migrate_data(old_dir, new_dir) -> None:
             except Exception:
                 pass
         raise RelocationError(str(e)) from e
+    _remove_emptied_parents(old_dir)

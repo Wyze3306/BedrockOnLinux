@@ -63,6 +63,7 @@ def dynamic_sources():
         texts.add(entry.get("short") or entry["name"])
     texts.update(msg for _needle, msg in gui.MainWindow._FRIENDLY if msg)
     texts.add(gui.DLL_SETTINGS_TIP)
+    texts.update(gui.NAMED_PROGRESS.values())
     texts.update(what for _key, what in gui.NAV_LEGEND)
     texts.update(netpolicy.MODE_LABELS.values())
     texts.update(netpolicy.MODE_HELP.values())
