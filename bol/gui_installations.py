@@ -553,8 +553,11 @@ class AddVersionDialog(QDialog):
             self.accept()
 
         def failed(message):
+            # Why, kept on screen. _check() was called here to let Add be
+            # pressed again, and it said the links' own green verdict over
+            # the reason at once: the player never saw why nothing was added.
             self._say(message, good=False)
-            self._check()
+            self.add_btn.setEnabled(bool(self.links.toPlainText().strip()))
 
         self._run("add-version", lambda: extrabuilds.add_build(text),
                   done, failed)

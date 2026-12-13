@@ -1,6 +1,7 @@
 """The edition toggle next to PLAY offers Minecraft Education (#351)."""
 # SPDX-License-Identifier: MIT
 
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -166,6 +167,45 @@ class InstallationsPlayTests(unittest.TestCase):
         play.assert_not_called()
         warned.assert_called_once()
         self.assertIn("1.21.51.0", warned.call_args.args[1])
+
+
+class AddVersionDialogTests(unittest.TestCase):
+    """Installations ▸ Add a version."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_the_reason_a_link_was_refused_stays_on_screen(self):
+        """It was replaced at once by the links' own green verdict ("… — 1
+        link(s)"), so the player never saw why nothing was added."""
+        from bol import extrabuilds, gui_installations  # noqa: PLC0415
+        link = ("http://assets1.xboxlive.com/8/19ef2a46-d048-420e-93f1-"
+                "1d386d81c65d/7792d9ce-355a-493c-afbd-768f4a77c3b0/"
+                "1.26.6601.0.2e8f9d04-0703-4a00-a3fd-2af9560248db/"
+                "Microsoft.MinecraftUWP_1.26.6601.0_x64__8wekyb3d8bbwe"
+                ".msixvc")
+        why = ("Microsoft's package server did not answer that link. "
+               "assets1.xboxlive.com could not be found, so this computer "
+               "looks offline.")
+        with headless_window() as window, \
+                mock.patch.object(extrabuilds, "add_build",
+                                  side_effect=extrabuilds.ExtraBuildError(
+                                      why)):
+            dialog = gui_installations.AddVersionDialog(window)
+            dialog.links.setPlainText(link)
+            self.assertTrue(dialog.add_btn.isEnabled())
+            dialog._add()
+            deadline = time.monotonic() + 5
+            while (dialog._busy or "Checking" in dialog.verdict.text()) \
+                    and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.app.processEvents()
+            said, can_add = dialog.verdict.text(), dialog.add_btn.isEnabled()
+            dialog.reject()
+        self.assertEqual(said, why)
+        self.assertTrue(can_add)
 
 
 if __name__ == "__main__":
