@@ -11,6 +11,7 @@ from pathlib import Path
 from . import uwp, wustore, xodus
 from .config import CACHE, CONTENT, GAMES
 from .log import BolError, die, info, ok, warn
+from .neterrors import unreachable
 from .util import load_settings, save_settings
 
 _INSTALL_METADATA = ".bedrock-on-linux-install.json"
@@ -128,8 +129,13 @@ def list_versions(edition_id, ignore_cache=False, offline_ok=True):
     except Exception as exc:
         if not (offline_ok and on_disk):
             raise
-        warn(f"The list of Minecraft builds could not be read ({exc}); "
-             "showing the builds already installed.")
+        # Why, as a sentence of its own: which host, and why. It was put in
+        # parentheses here, around the error's own: "could not be read
+        # (Could not read the list of Minecraft builds (<urlopen error
+        # …>).); showing…".
+        why = unreachable(exc) or str(exc) or type(exc).__name__
+        warn("The list of Minecraft builds could not be read, so only the "
+             f"builds already installed are listed. {why}")
         catalogue = []
     out = []
     for entry in catalogue:

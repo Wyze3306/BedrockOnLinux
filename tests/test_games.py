@@ -120,6 +120,40 @@ class VersionListingTests(unittest.TestCase):
                 with self.assertRaises(games.xodus.XodusError):
                     games.list_versions("release", offline_ok=False)
 
+    def test_an_index_out_of_reach_is_said_in_plain_words(self):
+        # Offline, the warning wrapped the error's own sentence and urllib's
+        # in parentheses: "(Could not read the list of Minecraft builds
+        # (<urlopen error [Errno -3] …>).)".
+        import socket  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        from bol import neterrors  # noqa: PLC0415
+
+        def offline(*_args, **_kwargs):
+            try:
+                raise neterrors.note_host(urllib.error.URLError(
+                    socket.gaierror(-3, "Temporary failure in name "
+                                        "resolution")),
+                    "https://raw.githubusercontent.com/gdk.json")
+            except OSError as exc:
+                raise games.xodus.XodusError(
+                    f"Could not read the list of Minecraft builds ({exc}).") \
+                    from exc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _write_store_game(base / "release" / "1.26.42.1")
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "version_catalogue",
+                                      side_effect=offline), \
+                    mock.patch.object(games, "warn") as warned:
+                builds = games.list_versions("release")
+        self.assertEqual([b["version"] for b in builds], ["1.26.42.1"])
+        warned.assert_called_once_with(
+            "The list of Minecraft builds could not be read, so only the "
+            "builds already installed are listed. raw.githubusercontent.com "
+            "could not be found, so this computer looks offline.")
+
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
