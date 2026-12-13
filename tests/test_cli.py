@@ -318,6 +318,71 @@ class CliTests(unittest.TestCase):
         self.assertEqual(exited.exception.code, 1)
 
 
+def _offline(url):
+    import socket  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+
+    from bol import neterrors  # noqa: PLC0415
+    return neterrors.note_host(urllib.error.URLError(socket.gaierror(
+        socket.EAI_AGAIN, "Temporary failure in name resolution")), url)
+
+
+class OfflineCommandTests(unittest.TestCase):
+    """Commands that read the network, run offline."""
+
+    def _run(self, *argv):
+        output = io.StringIO()
+        with mock.patch.object(sys, "argv", ["bedrock-on-linux", *argv]), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(output):
+            try:
+                cli.main()
+            except SystemExit as exited:
+                return exited.code, output.getvalue()
+        return 0, output.getvalue()
+
+    def test_changelog_out_of_reach_fails_and_says_why(self):
+        """It printed "Error fetching changelog: <urlopen error …>" and
+        exited 0, as if the changelog had been shown."""
+        with mock.patch("bol.util.gh_latest", side_effect=_offline(
+                "https://api.github.com/repos/a/b/releases/latest")):
+            code, said = self._run("changelog")
+        self.assertEqual(code, 1)
+        self.assertIn("Could not fetch the changelog: api.github.com could "
+                      "not be found, so this computer looks offline.", said)
+        self.assertNotIn("urlopen", said)
+
+    def test_versions_out_of_reach_says_why_in_one_sentence(self):
+        """It printed "the builds could not be listed (Could not read the
+        list of Minecraft builds (<urlopen error …>).)."."""
+        from bol.xodus import XodusError  # noqa: PLC0415
+
+        def list_versions(edition_id, ignore_cache=False):
+            if edition_id == "preview":
+                raise XodusError("The list of Minecraft builds has no "
+                                 "'preview' section.")
+            try:
+                raise _offline("https://raw.githubusercontent.com/gdk.json")
+            except OSError as exc:
+                raise XodusError("Could not read the list of Minecraft "
+                                 f"builds ({exc}).") from exc
+
+        editions = [{"name": "Minecraft: Bedrock Edition", "id": "release"},
+                    {"name": "Minecraft Preview", "id": "preview"}]
+        with mock.patch.object(cli, "list_editions", return_value=editions), \
+                mock.patch.object(cli, "list_versions", list_versions):
+            code, said = self._run("versions")
+        self.assertEqual(code, 0)
+        self.assertIn("Minecraft: Bedrock Edition: the builds could not be "
+                      "listed. raw.githubusercontent.com could not be found, "
+                      "so this computer looks offline.", said)
+        self.assertIn("Minecraft Preview: the builds could not be listed. "
+                      "The list of Minecraft builds has no 'preview' "
+                      "section.", said)
+        self.assertNotIn("urlopen", said)
+        self.assertNotIn("listed (", said)      # no sentence in another
+
+
 class ChromeOsWindowTests(unittest.TestCase):
     """Qt's Wayland backend crashed the window in ChromeOS's container (#302)."""
 
