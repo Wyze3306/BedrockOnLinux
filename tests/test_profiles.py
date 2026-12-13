@@ -376,6 +376,52 @@ def test_delete_profile_removes_folder_and_shortcuts(tmp_path):
     assert (base / "games").is_dir()  # Shared assets must remain intact
 
 
+def _read_only_world(profile):
+    world = (profile / "compatdata" / "pfx" / "drive_c" / "users"
+             / "steamuser" / "minecraftWorlds" / "copied")
+    (world / "db").mkdir(parents=True)
+    (world / "level.dat").write_bytes(b"level")
+    (world / "db" / "000001.ldb").write_bytes(b"chunks")
+    for folder in (world / "db", world):
+        folder.chmod(0o555)
+    return world
+
+
+def test_a_profile_with_a_read_only_folder_is_deleted_whole(tmp_path):
+    """A read-only folder in it stopped the deletion half-way on a raw
+    "[Errno 13] Permission denied", profile.json already gone: the profile
+    left the list while its worlds stayed on the drive."""
+    base = tmp_path / "data"
+    (base / "games").mkdir(parents=True)
+    (base / "games" / "kept").write_text("shared")
+    profile = create_profile("Copied World", base)
+    _read_only_world(profile)
+
+    assert delete_profile("Copied World", base) is True
+    assert not profile.exists()
+    assert list_profiles(base) == []
+    assert (base / "games" / "kept").read_text() == "shared"
+
+
+def test_a_profile_something_still_holds_stays_listed_to_delete_again(
+        tmp_path):
+    base = tmp_path / "data"
+    profile = create_profile("Held", base)
+    (profile / "compatdata").mkdir()
+    busy = OSError(16, "Device or resource busy", str(profile / "compatdata"))
+    with mock.patch("bol.profiles.shutil.rmtree", side_effect=busy):
+        with pytest.raises(BolError) as refusal:
+            delete_profile("Held", base)
+    message = str(refusal.value)
+    assert "was not deleted entirely" in message
+    assert "Device or resource busy" in message
+    assert "delete it again" in message
+    assert [item["name"] for item in list_profiles(base)] == ["Held"]
+
+    assert delete_profile("Held", base) is True
+    assert not profile.exists()
+
+
 def test_rename_profile_renames_folder_and_shortcuts(tmp_path):
     base = tmp_path / "data"
     apps = tmp_path / "applications"

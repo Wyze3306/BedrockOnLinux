@@ -341,6 +341,44 @@ def find_profile(name, base_data=None):
                    f"are: {names}.")
 
 
+def _let_owner_change(path):
+    try:
+        mode = os.lstat(path).st_mode
+        if (mode & 0o700) != 0o700:
+            os.chmod(path, (mode & 0o7777) | 0o700)
+    except OSError:
+        pass
+
+
+def _remove_profile_folder(profile_dir):
+    """Remove a profile's folder, its metadata last.
+
+    A read-only folder in it (a world copied from a read-only drive, say)
+    stopped shutil.rmtree half-way on "[Errno 13] Permission denied", with
+    profile.json already gone: the profile left the list while most of it
+    stayed on the drive, out of reach. Its folders are made the owner's to
+    change first, never through a link, and the metadata goes last, so
+    that a profile something still holds stays listed, to be deleted again.
+    """
+    profile_dir = Path(profile_dir)
+    _let_owner_change(profile_dir)
+    for folder, subfolders, _files in os.walk(profile_dir):
+        for name in subfolders:
+            path = os.path.join(folder, name)
+            if not os.path.islink(path):
+                _let_owner_change(path)
+    metadata = _metadata_path(profile_dir)
+    for item in profile_dir.iterdir():
+        if item == metadata:
+            continue
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+    metadata.unlink(missing_ok=True)
+    profile_dir.rmdir()
+
+
 def delete_profile(name, base_data=None, applications_dir=None):
     """Delete an isolated profile directory and its shortcuts."""
     display = _display_name(name)
@@ -362,7 +400,14 @@ def delete_profile(name, base_data=None, applications_dir=None):
             except OSError:
                 pass
 
-    shutil.rmtree(profile_dir)
+    try:
+        _remove_profile_folder(profile_dir)
+    except OSError as exc:
+        where = exc.filename or profile_dir
+        raise BolError(
+            f"Profile '{display}' was not deleted entirely: {where} cannot "
+            f"be removed ({exc.strerror or exc}). It is still listed: close "
+            "what uses it, then delete it again.") from exc
 
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
     for pattern in (f"{APP}-profile-{slug}.desktop", f"{APP}-play-{slug}.desktop"):
