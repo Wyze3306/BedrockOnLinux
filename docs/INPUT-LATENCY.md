@@ -207,8 +207,14 @@ the configurations were measured back to back under the same load.
   one, so it stands in for `pwcap.py`.
 - `latd3d.c` can load the GPU (`LAT_GPU_MS`: buffer copies per frame, sized
   against timestamp queries at start, so the RTX 4060 can stand in for a
-  GPU that cannot hold the refresh rate) and logs its frame time; the layer
-  logs the present mode each present asks for (`M` lines).
+  GPU that cannot hold the refresh rate) and logs its frame time. The layer
+  logs the present mode each swap chain is made with (`S` lines) and each
+  present that switches it (`M` lines; vkd3d-proton switches per present
+  with swapchain_maintenance1, which it leaves off on NVIDIA drivers before
+  595).
+- `tools/inputlat/cage-run.sh` — one row of the cage bench: the test
+  application in a headless cage, through XWayland or winewayland, the
+  motions, the capture and the analysis.
 - Checked first on known cases: `latapp.c` (X11 + Vulkan) logs its own
   presents and present-waits, and the probe picks exactly its flipped frame
   (present times within 1 µs, present-waits within 25 µs, `crosscheck.py`); an
@@ -254,4 +260,10 @@ cage then runs headless on the GPU (`WLR_BACKENDS=headless
 WLR_HEADLESS_OUTPUTS=1 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 cage --
 <app>`, with its own `XDG_RUNTIME_DIR`); `wlinj` and `wlcap` connect to its
 `wayland-0`, and `analyze.py inj.log layer.log.<pid> - --pw cap.log` reads
-`wlcap`'s log like `pwcap.py`'s.
+`wlcap`'s log like `pwcap.py`'s. `cage-run.sh` does all of it for one row,
+with `BENCH` naming a work folder that holds the binaries (its header says
+which) and `ENGINE` an engine folder; the #494 rows are, for instance:
+
+```bash
+BENCH=~/bench ENGINE=~/bench/engine tools/inputlat/cage-run.sh gpu-vs1-mbx wayland 21 LAT_WINDOWED=1 LAT_VSYNC=1 LAT_GPU_MS=18 VKD3D_SWAPCHAIN_PRESENT_MODE=MAILBOX VKD3D_FRAME_RATE=59.88
+```
