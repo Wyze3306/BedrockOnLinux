@@ -651,6 +651,9 @@ class ModsPage(QFrame):
         title_col.addWidget(page_title)
         sub = QLabel(tr("LeviLamina mods from levimc.org, installed per Minecraft build."))
         sub.setObjectName("Muted")
+        # It wraps rather than widen the window: a page 960 px wide has no
+        # room for it on one line in some languages.
+        sub.setWordWrap(True)
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
 

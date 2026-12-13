@@ -716,6 +716,9 @@ class InstallationsPage(QWidget):
         title_col.addWidget(page_title)
         sub = QLabel(tr("Manage downloaded Minecraft versions, install new builds, and restore world backups."))
         sub.setObjectName("Muted")
+        # It wraps rather than widen the window: a page 960 px wide has no
+        # room for it on one line in some languages.
+        sub.setWordWrap(True)
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
 
