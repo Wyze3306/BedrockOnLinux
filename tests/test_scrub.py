@@ -246,6 +246,33 @@ class ShapeTests(unittest.TestCase):
                          "x ~/<path>")
         self.assertEqual(scrubber.text("x ~/<path>"), "x ~/<path>")
 
+    def test_private_folders_in_wine_paths_are_not_named(self):
+        """Wine names the player's folders its own ways: the Windows
+        profile, whose Documents, Desktop and Downloads are the player's
+        own, and a Unix path no drive letter reaches. Both kept the names of
+        the folders under them, "Martin taxes" and all."""
+        self.assertScrubbed(
+            r"import C:\users\alice\Documents\Martin taxes\castle.mcworld "
+            r"failed",
+            r"import C:\users\<user>\<path>\castle.mcworld failed")
+        self.assertScrubbed(
+            r'Library X.dll (which is needed by L"C:\\users\\steamuser\\'
+            r'Desktop\\Mes Mods\\mod.dll") not found',
+            r'Library X.dll (which is needed by L"C:\\users\\<user>\\'
+            r'<path>\\mod.dll") not found')
+        self.assertScrubbed(
+            r"\\?\unix\home\alice\Documents\Martin taxes\notes.txt",
+            r"\\?\unix\home\<user>\<path>")
+        self.assertScrubbed(
+            r'L"\\??\\unix\\home\\alice\\Bureau\\Velyx\\Velyx.dll"',
+            r'L"\\??\\unix\\home\\<user>\\<path>\\Velyx.dll"')
+        # A Windows program's data stays, as a hidden folder does at home.
+        for kept in (
+                r"C:\users\<user>\AppData\Roaming\Minecraft Bedrock\logs",
+                r'L"C:\\users\\<user>\\AppData\\Local\\Temp\\x.dll"',
+                r"\\?\unix\home\<user>\.local\share\bedrock-on-linux"):
+            self.assertScrubbed(kept.replace("<user>", "alice"), kept)
+
     def test_a_minecraft_build_is_not_an_ip_address(self):
         for line in ("Minecraft 1.26.60.5", "version: 1.21.120.4",
                      "games/preview/1.26.70.24",
