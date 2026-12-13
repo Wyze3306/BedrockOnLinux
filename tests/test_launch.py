@@ -1411,6 +1411,56 @@ class SteamWindowTaggingDuringLaunchTests(ReadyLaunchHarness,
         self.assertEqual(self.tagger_calls, [])
 
 
+class GamescopeSourceTests(ReadyLaunchHarness, unittest.TestCase):
+    """The messages about gamescope name where its options came from: the
+    Settings field goes first, and they named BOL_GAMESCOPE regardless."""
+
+    def _said(self, settings, environ, installed):
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch.shutil, "which",
+                                  lambda name: "/usr/bin/gamescope"
+                                  if installed and name == "gamescope"
+                                  else None), \
+                mock.patch.object(launch, "in_gamescope_session",
+                                  return_value=False), \
+                mock.patch.object(launch, "_screen_wh", return_value=None):
+            self._exercise_ready_launch(
+                Path(td),
+                lambda *_a, **_kw: mock.Mock(**{"wait.return_value": 0}),
+                arm=lambda: "owned-token", disarm=lambda _token: True,
+                extra_settings=settings, environ=environ)
+        said = [str(call.args[0]) for name in ("warn", "info")
+                for call in self.launch_mocks[name].call_args_list
+                if call.args]
+        return [m for m in said if "gamescope" in m.lower()]
+
+    def test_the_settings_field_is_named_when_it_asked(self):
+        said = self._said({"gamescope": "-w 1280 -h 720"}, {}, installed=False)
+        self.assertEqual(said, [
+            "The Gamescope arguments field in Settings ▸ Advanced asks for "
+            "gamescope, which isn't installed — ignored."])
+
+    def test_the_variable_is_named_when_it_asked(self):
+        said = self._said({}, {"BOL_GAMESCOPE": "1"}, installed=False)
+        self.assertEqual(said, [
+            "BOL_GAMESCOPE asks for gamescope, which isn't installed — "
+            "ignored."])
+
+    def test_the_field_goes_before_the_variable(self):
+        said = self._said({"gamescope": "1"}, {"BOL_GAMESCOPE": "-f"},
+                          installed=True)
+        self.assertIn("Using gamescope, as the Gamescope arguments field in "
+                      "Settings ▸ Advanced asks.", said)
+        self.assertFalse([m for m in said if "BOL_GAMESCOPE" in m], said)
+
+    def test_how_to_turn_it_off_names_the_same_place(self):
+        self.assertEqual(
+            launch._gamescope_source({"gamescope": "1"})[1],
+            "empty the Gamescope arguments field in Settings ▸ Advanced")
+        self.assertEqual(launch._gamescope_source({})[1],
+                         "turn off BOL_GAMESCOPE")
+
+
 class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """#280: a launch Microsoft refused a licence for is a failed launch."""
 

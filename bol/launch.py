@@ -1769,6 +1769,16 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
     return rc
 
 
+def _gamescope_source(settings):
+    """Where gamescope's options came from, named as the player gave them,
+    and how to take them back: the field in Settings goes before
+    BOL_GAMESCOPE, so a warning about one named the other."""
+    if (settings or {}).get("gamescope"):
+        field = "the Gamescope arguments field in Settings ▸ Advanced"
+        return field, "empty " + field
+    return "BOL_GAMESCOPE", "turn off BOL_GAMESCOPE"
+
+
 def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                  hidden=False):
     s = load_settings()
@@ -2024,13 +2034,15 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if backend == "auto":
         backend = "x11"
     gs_opt = s.get("gamescope") or os.environ.get("BOL_GAMESCOPE")
+    gs_source, gs_undo = _gamescope_source(s)
     want_gamescope = bool(gs_opt) and \
         gs_opt.lower() not in ("0", "no", "off", "false")
     use_gamescope = want_gamescope and bool(shutil.which("gamescope"))
     if use_gamescope:
         backend = "x11"
     elif want_gamescope and not shutil.which("gamescope"):
-        warn("BOL_GAMESCOPE is set but gamescope isn't installed — ignored.")
+        warn(f"{gs_source[:1].upper()}{gs_source[1:]} asks for gamescope, "
+             "which isn't installed — ignored.")
     backend = _resolve_input_backend(backend, bool(wl), proton_path())
     _configure_runtime_compat(
         env, s, backend, bool(wl), diagnostics=diag,
@@ -2113,7 +2125,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             if wh:
                 gs_argv += ["-W", wh[0], "-H", wh[1], "-w", wh[0], "-h", wh[1]]
         cmd = gs_argv + ["--"] + cmd
-        info("Using gamescope (BOL_GAMESCOPE).")
+        info(f"Using gamescope, as {gs_source} asks.")
     if not account_epoch_is_current(account_epoch):
         die("The Microsoft account changed before the game process started. "
             "Minecraft was not started; click PLAY again.")
@@ -2437,8 +2449,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         ran = "umu-launcher" in head or "Proton: " in head
         if broken or not ran:
             warn("gamescope could not present the game. Automatic relaunch is "
-                 "disabled for GPU safety; turn off BOL_GAMESCOPE and click "
-                 "PLAY once after checking the logs.")
+                 f"disabled for GPU safety; {gs_undo} and click PLAY once "
+                 "after checking the logs.")
     if rng_abort:
         warn("The window failure came from the cryptbase RNG abort, not a broken "
              "prefix or GPU — relaunch (builtin cryptbase now provides "
