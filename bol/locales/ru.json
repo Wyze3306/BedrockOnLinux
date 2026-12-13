@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Загрузка файлов, нужных для входа… {done} из {size} МБ",
   "Downloading what the sign-in needs… {done} MB": "Загрузка файлов, нужных для входа… {done} МБ",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Не удаётся связаться с {host}. Повторная попытка ({attempt} из {attempts})…",
-  "Microsoft sign-in cancelled.": "Вход в учётную запись Microsoft отменён."
+  "Microsoft sign-in cancelled.": "Вход в учётную запись Microsoft отменён.",
+  "Connecting to {host}…": "Подключение к {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Загрузка помощника входа (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Загрузка…  {pct}%"
 }

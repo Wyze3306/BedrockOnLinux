@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Mengunduh yang dibutuhkan proses masuk… {done} dari {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Mengunduh yang dibutuhkan proses masuk… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Tidak dapat menjangkau {host}. Mencoba lagi ({attempt} dari {attempts})…",
-  "Microsoft sign-in cancelled.": "Masuk Microsoft dibatalkan."
+  "Microsoft sign-in cancelled.": "Masuk Microsoft dibatalkan.",
+  "Connecting to {host}…": "Menghubungkan ke {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Mengunduh pembantu proses masuk (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Mengunduh…  {pct}%"
 }

@@ -535,7 +535,7 @@ def _install_cli(rev, pinned_sha256, urls, attempts, asset, marker):
             info("Downloading the Minecraft downloader (one-time) …")
             try:
                 download_first(urls or _release_urls(rev, asset), tar,
-                               "Xodus downloader", attempts=attempts,
+                               CLI_LABEL, attempts=attempts,
                                fetch=download, missing_ok=True)
             except AssetMissing as exc:
                 raise XodusError(
@@ -876,6 +876,11 @@ def _record_login_output(lines, outcome):
         pass
 
 
+# download()'s label for xodus-cli, by which PLAY's bar tells it from the
+# game's own download (#481).
+CLI_LABEL = "Xodus downloader"
+
+
 class SignInDownloadStatus:
     """The line a sign-in shows while the downloads ahead of its window run.
 
@@ -890,7 +895,7 @@ class SignInDownloadStatus:
         self._emit = emit
         self._last = None
 
-    def progress(self, got, total):
+    def progress(self, got, total, label=None):
         now = time.monotonic()
         if self._last is not None and now - self._last < 0.25 \
                 and not (total and got >= total):
@@ -911,6 +916,12 @@ class SignInDownloadStatus:
         self._emit(tr("Could not reach {host}. Trying again ({attempt} of "
                       "{attempts})…", host=host, attempt=attempt,
                       attempts=attempts))
+
+    def connect(self, host):
+        # Said as the download starts: on a network that answers nothing,
+        # its first byte, or its first failure, is a minute away.
+        from .i18n import tr
+        self._emit(tr("Connecting to {host}…", host=host))
 
 
 def sign_in_never_opened(exc, record):
@@ -1077,7 +1088,8 @@ def _login(attempt, on_line, on_page, on_status):
         with download_hooks(
                 cancelled=lambda: attempt["cancelled"],
                 on_progress=status.progress if status else None,
-                on_retry=status.retry if status else None):
+                on_retry=status.retry if status else None,
+                on_connect=status.connect if status else None):
             binary, env = run_until_cancelled(_prepare_login_window)
     except Cancelled as exc:
         _record_login_output([], "cancelled before its window opened")

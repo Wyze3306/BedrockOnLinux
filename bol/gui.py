@@ -3368,6 +3368,9 @@ class LaunchWorker(QThread):
     # qint64: this is the signal that carries the Minecraft download, and that
     # package is well past the 2 GiB a Qt `int` holds (#216).
     progress = Signal("qint64", "qint64")
+    # A download ahead of the game's that has no progress of its own, with
+    # what it is: "xodus-cli", or "" for the rest (#481).
+    named_progress = Signal(str, "qint64", "qint64")
     close_window = Signal()
     step_aside = Signal()
     come_back = Signal()
@@ -3409,11 +3412,18 @@ class LaunchWorker(QThread):
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
         self.progress.emit(got, total)
 
-    def _download_progress(self, got, total):
+    def _download_progress(self, got, total, label=None):
         # A download that has no progress of its own: xodus-cli, most of all,
-        # which KILL could not stop (#481).
-        if total:
-            self._progress(got, total)
+        # which KILL could not stop (#481). Not the game's, so not on the
+        # signal that reads "Downloading Minecraft…": every one of them did.
+        if not total:
+            return
+        if self._stop:
+            from .xodus import DOWNLOAD_CANCELLED_MESSAGE
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        from .xodus import CLI_LABEL
+        self.named_progress.emit("xodus-cli" if label == CLI_LABEL else "",
+                                 got, total)
 
     def run(self):
         try:
@@ -5357,22 +5367,48 @@ class MainWindow(QMainWindow):
         installing = stage == "installing"
         self._set_progress_phase(
             self.progress, "installing" if installing else "downloading")
-        got, total = int(got), int(total)
-        if total <= 0:
-            # Nothing to measure against: sweep rather than invent a figure.
-            self._show_bar_busy()
+        pct = self._fill_bar(got, total)
+        if pct is None:
             if installing:
                 self.set_status(tr("Installing Minecraft…"))
             return
-        got = min(max(got, 0), total)
-        self.progress.show()
-        self.progress.setRange(0, BAR_STEPS)
-        self.progress.setValue(BAR_STEPS * got // total)
-        pct = 100 * got // total
         if installing:
             self.set_status(tr("Installing Minecraft…  {pct}%").format(pct=pct))
         else:
             self.set_status(tr("Downloading Minecraft…  {pct}%").format(pct=pct))
+
+    def set_named_progress(self, what, got, total):
+        """A download ahead of the game's, under its own name (#481).
+
+        The ones without a progress of their own report here: xodus-cli,
+        fetched the first time PLAY needs it, and smaller ones such as the
+        certificate bundle. All of them read "Downloading Minecraft…".
+        """
+        self._set_progress_phase(self.progress, "downloading")
+        pct = self._fill_bar(got, total)
+        if pct is None:
+            return
+        if what == "xodus-cli":
+            text = tr("Downloading the sign-in helper (xodus-cli)…  {pct}%")
+        else:
+            text = tr("Downloading…  {pct}%")
+        self.set_status(text.format(pct=pct))
+
+    def _fill_bar(self, got, total):
+        """Fill the bar to ``got`` of ``total``, and give the percentage.
+
+        None, with the bar sweeping, when there is nothing to measure
+        against: better than inventing a figure.
+        """
+        got, total = int(got), int(total)
+        if total <= 0:
+            self._show_bar_busy()
+            return None
+        got = min(max(got, 0), total)
+        self.progress.show()
+        self.progress.setRange(0, BAR_STEPS)
+        self.progress.setValue(BAR_STEPS * got // total)
+        return 100 * got // total
 
     def end_progress(self):
         self._set_progress_phase(self.progress, "")
@@ -6997,6 +7033,7 @@ class MainWindow(QMainWindow):
         self._launched_edition = (ver.get("edition") or {})
         w = LaunchWorker(ver, editor=editor, hidden=hidden)
         w.progress.connect(self.set_progress)
+        w.named_progress.connect(self.set_named_progress)
         w.done.connect(self._play_finished)
         w.failed.connect(self._play_failed)
         w.fixable_failure.connect(self._play_failed_fixable)

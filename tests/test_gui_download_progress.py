@@ -110,6 +110,93 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class PlayNamesWhatItDownloadsTests(unittest.TestCase):
+    """PLAY's bar read "Downloading Minecraft…" for whatever its setup
+    fetched without a progress of its own, xodus-cli included (#481)."""
+
+    def test_the_helper_is_named(self):
+        from bol import xodus
+        qt_app()
+        with headless_window() as window:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+            game = []
+            worker.progress.connect(lambda *a: game.append(a))
+            worker.named_progress.connect(window.set_named_progress)
+            worker._download_progress(1_000_000, 4_000_000, xodus.CLI_LABEL)
+            status = window.status_label.text()
+            fraction = (window.progress.value() /
+                        max(1, window.progress.maximum()))
+        self.assertEqual(status,
+                         "Downloading the sign-in helper (xodus-cli)…  25%")
+        self.assertAlmostEqual(fraction, 0.25, places=2)
+        self.assertEqual(game, [])
+
+    def test_the_other_downloads_are_not_called_minecraft(self):
+        qt_app()
+        with headless_window() as window:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+            worker.named_progress.connect(window.set_named_progress)
+            worker._download_progress(50, 100, "SSL certificates")
+            status = window.status_label.text()
+        self.assertEqual(status, "Downloading…  50%")
+
+    def test_the_game_download_keeps_its_name(self):
+        qt_app()
+        with headless_window() as window:
+            window.set_named_progress("xodus-cli", 1, 2)
+            window.set_progress(PART_WAY, PACKAGE_BYTES)
+            status = window.status_label.text()
+        self.assertEqual(status, "Downloading Minecraft…  9%")
+
+    def test_play_names_the_helper_it_downloads(self):
+        # The whole path: PLAY's setup fetches xodus-cli through download(),
+        # which has no progress of its own to hand on.
+        import tempfile
+        from pathlib import Path
+
+        from bol import util, xodus
+        qt_app()
+        statuses = []
+
+        class Body:
+            status = 200
+            headers = {"Content-Length": str(4 * 65536)}
+            chunks = [b"x" * 65536] * 4
+
+            def read(self, _size=-1):
+                return self.chunks.pop() if self.chunks else b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with headless_window() as window, \
+                tempfile.TemporaryDirectory() as tmp:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+            worker.progress.connect(window.set_progress)
+            worker.named_progress.connect(window.set_named_progress)
+            worker.named_progress.connect(
+                lambda *a: statuses.append(window.status_label.text()))
+
+            def setup(*args, **kwargs):
+                with mock.patch.object(util.urllib.request, "urlopen",
+                                       return_value=Body()):
+                    util.download("https://example.invalid/xodus-cli.tar.gz",
+                                  Path(tmp) / "xodus-cli.tar.gz",
+                                  xodus.CLI_LABEL)
+                raise xodus.NotSignedIn("No Microsoft account is linked.")
+
+            with mock.patch.object(gui, "setup_or_join", side_effect=setup), \
+                    mock.patch.object(gui, "launch") as launch:
+                worker.run()
+        launch.assert_not_called()
+        self.assertEqual(statuses, [
+            f"Downloading the sign-in helper (xodus-cli)…  {pct}%"
+            for pct in (25, 50, 75, 100)])
+
+
 class KillStopsTheDownloadTests(unittest.TestCase):
     """KILL during PLAY's download stops the download (#202)."""
 

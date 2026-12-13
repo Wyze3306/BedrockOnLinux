@@ -407,7 +407,8 @@ _HOOKS = threading.local()
 
 
 @contextlib.contextmanager
-def download_hooks(*, cancelled=None, on_progress=None, on_retry=None):
+def download_hooks(*, cancelled=None, on_progress=None, on_retry=None,
+                   on_connect=None):
     """What every download made on this thread inside the block reports to.
 
     The downloads ahead of the Microsoft sign-in window are several calls
@@ -417,12 +418,15 @@ def download_hooks(*, cancelled=None, on_progress=None, on_retry=None):
     they took, minutes on a slow or blocked network, and could not be
     stopped (#481). Here, ``cancelled()`` answering True stops the download
     with Cancelled, keeping what it has for the next one to resume;
-    ``on_progress(got, total)`` hears the bytes of a download that has no
-    progress of its own, and ``on_retry(host, attempt, attempts)`` each
-    retry. A block inside another replaces it until it ends.
+    ``on_progress(got, total, label)`` hears the bytes of a download that
+    has no progress of its own, with download()'s label for it, and
+    ``on_retry(host, attempt, attempts)`` each retry. ``on_connect(host)`` hears where a download goes as it starts,
+    before its first byte: on a network that answers nothing, the first
+    attempt takes a minute to fail, and nothing said what was being waited
+    for until then. A block inside another replaces it until it ends.
     """
     saved = getattr(_HOOKS, "current", None)
-    _HOOKS.current = (cancelled, on_progress, on_retry)
+    _HOOKS.current = (cancelled, on_progress, on_retry, on_connect)
     try:
         yield
     finally:
@@ -430,7 +434,7 @@ def download_hooks(*, cancelled=None, on_progress=None, on_retry=None):
 
 
 def _download_hooks():
-    return getattr(_HOOKS, "current", None) or (None, None, None)
+    return getattr(_HOOKS, "current", None) or (None, None, None, None)
 
 
 def stop_if_cancelled():
@@ -470,7 +474,7 @@ def run_until_cancelled(fn):
 
     def run():
         with download_hooks(cancelled=hooks[0], on_progress=hooks[1],
-                            on_retry=hooks[2]):
+                            on_retry=hooks[2], on_connect=hooks[3]):
             try:
                 outcome["value"] = fn()
             except BaseException as exc:  # noqa: BLE001 - handed back
@@ -613,15 +617,20 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     With `missing_ok`, a file the server does not have raises AssetMissing,
     quietly, for the caller to try another address (download_first). The
     caller's download_hooks() are heard throughout: a stop before each
-    attempt, after each chunk and through the wait between two attempts.
+    attempt, after each chunk and through the wait between two attempts,
+    and where the download goes before its first byte.
     """
     label = label or dest.name
-    _cancelled, on_progress, on_retry = _download_hooks()
+    _cancelled, on_progress, on_retry, on_connect = _download_hooks()
+    host = urllib.parse.urlsplit(url).hostname or url
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_err = None
     for attempt in range(1, attempts + 1):
         stop_if_cancelled()
+        if attempt == 1 and on_connect:
+            # Each later attempt is announced by on_retry instead.
+            on_connect(host)
         have = tmp.stat().st_size if tmp.exists() else 0
         headers = {"User-Agent": APP}
         if have:
@@ -651,7 +660,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                         if progress and total:
                             progress(got, total)
                         elif on_progress and not progress:
-                            on_progress(got, total)
+                            on_progress(got, total, label)
                         if IS_TTY and total and got - last > (1 << 21):
                             last = got
                             print(f"\r:: {label}: {got*100//total:3d}% "
@@ -680,8 +689,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             warn(f"{label}: connection dropped ({last_err}); resuming in "
                  f"{wait}s [{attempt}/{attempts - 1}] …")
             if on_retry:
-                on_retry(urllib.parse.urlsplit(url).hostname or url, attempt,
-                         attempts - 1)
+                on_retry(host, attempt, attempts - 1)
             _pause(wait)
     die(f"Download failed after {attempts} attempts: {url}\n{last_err}")
 

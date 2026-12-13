@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Lade herunter, was die Anmeldung braucht… {done} von {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Lade herunter, was die Anmeldung braucht… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} ist nicht erreichbar. Neuer Versuch ({attempt} von {attempts})…",
-  "Microsoft sign-in cancelled.": "Microsoft-Anmeldung abgebrochen."
+  "Microsoft sign-in cancelled.": "Microsoft-Anmeldung abgebrochen.",
+  "Connecting to {host}…": "Verbindung zu {host} wird hergestellt…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Anmeldehilfe (xodus-cli) wird heruntergeladen…  {pct}%",
+  "Downloading…  {pct}%": "Wird heruntergeladen…  {pct}%"
 }

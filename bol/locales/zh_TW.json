@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "正在下載登入所需的檔案… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "正在下載登入所需的檔案… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "無法連線到 {host}，正在重試（{attempt}/{attempts}）…",
-  "Microsoft sign-in cancelled.": "已取消微軟帳號登入。"
+  "Microsoft sign-in cancelled.": "已取消微軟帳號登入。",
+  "Connecting to {host}…": "正在連線到 {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "正在下載登入小幫手 (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "正在下載…  {pct}%"
 }

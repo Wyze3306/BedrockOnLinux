@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Downloaden wat de aanmelding nodig heeft… {done} van {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Downloaden wat de aanmelding nodig heeft… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} is niet bereikbaar. Opnieuw proberen ({attempt} van {attempts})…",
-  "Microsoft sign-in cancelled.": "Microsoft-aanmelding geannuleerd."
+  "Microsoft sign-in cancelled.": "Microsoft-aanmelding geannuleerd.",
+  "Connecting to {host}…": "Verbinden met {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Aanmeldhulp (xodus-cli) downloaden…  {pct}%",
+  "Downloading…  {pct}%": "Downloaden…  {pct}%"
 }

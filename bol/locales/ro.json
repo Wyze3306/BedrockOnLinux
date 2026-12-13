@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Se descarcă ce îi trebuie conectării… {done} din {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Se descarcă ce îi trebuie conectării… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} nu poate fi contactat. Se reîncearcă ({attempt} din {attempts})…",
-  "Microsoft sign-in cancelled.": "Conectarea Microsoft a fost anulată."
+  "Microsoft sign-in cancelled.": "Conectarea Microsoft a fost anulată.",
+  "Connecting to {host}…": "Se conectează la {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Se descarcă asistentul de conectare (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Se descarcă…  {pct}%"
 }

@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Téléchargement de ce dont la connexion a besoin… {done} sur {size} Mo",
   "Downloading what the sign-in needs… {done} MB": "Téléchargement de ce dont la connexion a besoin… {done} Mo",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Impossible de joindre {host}. Nouvel essai ({attempt} sur {attempts})…",
-  "Microsoft sign-in cancelled.": "Connexion Microsoft annulée."
+  "Microsoft sign-in cancelled.": "Connexion Microsoft annulée.",
+  "Connecting to {host}…": "Connexion à {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Téléchargement de l'outil de connexion (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Téléchargement…  {pct}%"
 }

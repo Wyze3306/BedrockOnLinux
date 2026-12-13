@@ -122,11 +122,46 @@ class DownloadHooksTests(unittest.TestCase):
                 mock.patch.object(util.time, "sleep"), \
                 mock.patch.object(util, "warn"), \
                 util.download_hooks(
-                    on_progress=lambda done, total: got.append((done, total)),
+                    on_progress=lambda *args: got.append(args),
                     on_retry=lambda *args: retried.append(args)):
             util.download(URL, self.dest, "Xodus downloader")
-        self.assertEqual(got, [(1000, 1500), (1500, 1500)])
+        # With what it is, for whoever shows it (#481).
+        self.assertEqual(got, [(1000, 1500, "Xodus downloader"),
+                               (1500, 1500, "Xodus downloader")])
         self.assertEqual(retried, [("github.com", 1, 4)])
+
+    def test_where_it_goes_is_said_before_the_first_byte(self):
+        # On a network that answers nothing, the first byte -- or the first
+        # failure -- is a minute away, and the line said nothing until then.
+        heard = []
+        attempts = [urllib.error.URLError(TimeoutError("timed out")),
+                    _Body([b"x" * 10])]
+
+        def urlopen(*args, **kwargs):
+            heard.append("open")
+            answer = attempts.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.object(util.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(util.time, "sleep"), \
+                mock.patch.object(util, "warn"), \
+                util.download_hooks(
+                    on_connect=lambda host: heard.append(("connect", host)),
+                    on_retry=lambda host, *a: heard.append(("retry", host))):
+            util.download(URL, self.dest, "Xodus downloader")
+        # Once, ahead of the first attempt: each later one is a retry.
+        self.assertEqual(heard, [("connect", "github.com"), "open",
+                                 ("retry", "github.com"), "open"])
+
+    def test_a_download_stopped_before_it_starts_goes_nowhere(self):
+        heard = []
+        with util.download_hooks(cancelled=lambda: True,
+                                 on_connect=heard.append), \
+                self.assertRaises(Cancelled):
+            util.download(URL, self.dest, "Xodus downloader")
+        self.assertEqual(heard, [])
 
     def test_a_download_with_a_progress_of_its_own_keeps_it(self):
         own, hooked = [], []
@@ -221,11 +256,18 @@ class RunUntilCancelledTests(unittest.TestCase):
 
     def test_the_call_hears_the_same_hooks(self):
         heard = []
+
+        def call():
+            _cancelled, on_progress, _on_retry, on_connect = \
+                util._download_hooks()
+            on_connect("github.com")
+            on_progress(1, 2)
+
         with util.download_hooks(cancelled=lambda: False,
-                                 on_progress=lambda *a: heard.append(a)):
-            util.run_until_cancelled(
-                lambda: util._download_hooks()[1](1, 2))
-        self.assertEqual(heard, [(1, 2)])
+                                 on_progress=lambda *a: heard.append(a),
+                                 on_connect=heard.append):
+            util.run_until_cancelled(call)
+        self.assertEqual(heard, ["github.com", (1, 2)])
 
 
 class FailureReasonTests(unittest.TestCase):
@@ -380,6 +422,7 @@ class StoreSignInBeforeItsWindowTests(unittest.TestCase):
                 self.assertRaises(xodus.XodusError):
             xodus.login(on_status=lines.append)
         self.assertEqual(lines, [
+            "Connecting to github.com…",
             "Downloading what the sign-in needs… 0.6 of 1.2 MB",
             "Downloading what the sign-in needs… 1.2 of 1.2 MB"])
 
@@ -460,8 +503,9 @@ class XboxLiveSignInBeforeItsWindowTests(unittest.TestCase):
         with mock.patch.object(xodus, "ensure_cli", ensure_cli):
             na._flow(None, None, account_epoch=0, on_failed=failed.append,
                      on_progress=lines.append)
-        self.assertEqual(lines,
-                         ["Downloading what the sign-in needs… 0.3 of 0.3 MB"])
+        self.assertEqual(lines, [
+            "Connecting to github.com…",
+            "Downloading what the sign-in needs… 0.3 of 0.3 MB"])
         self.assertEqual(failed, ["offline"])
 
 

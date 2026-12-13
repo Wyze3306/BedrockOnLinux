@@ -470,5 +470,8 @@
   "Downloading what the sign-in needs… {done} of {size} MB": "Download di ciò che serve all'accesso… {done} di {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Download di ciò che serve all'accesso… {done} MB",
   "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Impossibile raggiungere {host}. Nuovo tentativo ({attempt} di {attempts})…",
-  "Microsoft sign-in cancelled.": "Accesso a Microsoft annullato."
+  "Microsoft sign-in cancelled.": "Accesso a Microsoft annullato.",
+  "Connecting to {host}…": "Connessione a {host}…",
+  "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Download dell'assistente di accesso (xodus-cli)…  {pct}%",
+  "Downloading…  {pct}%": "Download in corso…  {pct}%"
 }
