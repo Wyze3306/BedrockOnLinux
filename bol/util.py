@@ -444,6 +444,36 @@ def _download_hooks():
     return getattr(_HOOKS, "current", None) or (None, None, None, None)
 
 
+# Which step of a longer job the progress callbacks called on one thread
+# hear, set by progress_step().
+_STEP = threading.local()
+
+
+@contextlib.contextmanager
+def progress_step(name):
+    """Name the step whose progress the callbacks called inside report.
+
+    One callback is handed down a whole job: preparing a UWP build gives
+    PLAY's to the download of wine-uwp, the reading of the Windows files,
+    the DirectX runtimes and the building of the prefix, and PLAY's bar read
+    every one of them as "Downloading Minecraft…". What shows the progress
+    asks progress_step_name(), on the thread the callback is called on;
+    None is the job's own work. Also a decorator, for a function that is the
+    same step wherever it is called from.
+    """
+    saved = getattr(_STEP, "name", None)
+    _STEP.name = name
+    try:
+        yield
+    finally:
+        _STEP.name = saved
+
+
+def progress_step_name():
+    """The step progress_step() named on this thread, or None."""
+    return getattr(_STEP, "name", None)
+
+
 def stop_if_cancelled():
     """Raise Cancelled when this thread's download hooks ask to stop."""
     cancelled = _download_hooks()[0]

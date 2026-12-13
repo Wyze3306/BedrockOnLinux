@@ -286,6 +286,29 @@ class CatalogueTests(unittest.TestCase):
                 wustore.version_catalogue(EDUCATION, ignore_cache=True,
                                           opener=down), listed)
 
+    def test_windows_update_out_of_reach_is_named_in_plain_words(self):
+        """PLAY's notice and "versions" said "Windows Update could not be
+        reached (<urlopen error [Errno -3] …>)." for Education."""
+        import socket  # noqa: PLC0415
+        import urllib.error  # noqa: PLC0415
+
+        from bol import neterrors  # noqa: PLC0415
+
+        def offline(_request):
+            raise urllib.error.URLError(socket.gaierror(
+                socket.EAI_AGAIN, "Temporary failure in name resolution"))
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(wustore, "CACHE", Path(td)), \
+                self.assertRaises(wustore.WindowsUpdateError) as raised:
+            wustore.version_catalogue(EDUCATION, opener=offline)
+        self.assertEqual(
+            neterrors.unreachable(raised.exception),
+            "fe3.delivery.mp.microsoft.com could not be found, so this "
+            "computer looks offline.")
+        # The raw error stays in the message the log keeps.
+        self.assertIn("name resolution", str(raised.exception))
+
     def test_no_package_of_the_family_is_said_so(self):
         sync = _sync_answer([], [])
         with self.assertRaisesRegex(wustore.WindowsUpdateError,

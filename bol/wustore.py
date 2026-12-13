@@ -50,6 +50,7 @@ from pathlib import Path, PurePosixPath
 
 from .config import APP, CACHE
 from .log import BolError, info, ok
+from .neterrors import note_host
 from .util import download
 
 FE3 = "https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx"
@@ -192,6 +193,10 @@ def _post(url, action, body, opener=None):
         with response:
             payload = response.read()
     except (urllib.error.URLError, OSError, ssl.SSLError) as exc:
+        # Where it was going: what the player reads names it in plain
+        # words (bol.neterrors.unreachable); this message, raw error and
+        # all, is the one the log keeps.
+        note_host(exc, url)
         raise WindowsUpdateError(
             f"Windows Update could not be reached ({exc}).") from exc
     try:

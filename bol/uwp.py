@@ -64,7 +64,12 @@ from .config import (
     WINE_UWP_URL,
 )
 from .log import BolError, info, ok, warn
-from .util import _fetch_with_fallback, download, sha256_file
+from .util import (
+    _fetch_with_fallback,
+    download,
+    progress_step,
+    sha256_file,
+)
 
 SOURCE = "wine-uwp"
 FAMILY = "Microsoft.MinecraftUWP_8wekyb3d8bbwe"
@@ -252,6 +257,10 @@ def _replace_dir(staged, target):
     shutil.rmtree(retired, ignore_errors=True)
 
 
+# Each step that prepares a build is named for whoever shows ``progress``:
+# PLAY's bar says which it is (bol.util.progress_step), where every one of
+# them read "Downloading Minecraft…", as if the game came down again.
+@progress_step("wine-uwp")
 def ensure_runtime(progress=None):
     """wine-uwp's release, unpacked once into the shared folder."""
     root = runtime_dir()
@@ -318,6 +327,7 @@ def windows_files_ready():
         .is_file())
 
 
+@progress_step("windows-files")
 def ensure_windows_files(progress=None):
     """The Windows files wine-uwp borrows, out of Microsoft's ISO."""
     out = windows_dir()
@@ -356,6 +366,7 @@ def ensure_windows_files(progress=None):
     return out
 
 
+@progress_step("d3d-runtime")
 def ensure_d3d_runtime(progress=None):
     """DXVK's dxgi/d3d11 and vkd3d-proton's d3d12/d3d12core, where
     wineuwp-install links them beside the game (install-d3d-runtime.sh)."""
@@ -409,6 +420,7 @@ def _extract_tarball(archive, dest):
         safe_extract_tar(tar, dest)
 
 
+@progress_step("store-engagement")
 def ensure_store_engagement(progress=None):
     """The Microsoft.Services.Store.Engagement framework (x64), from the
     Store Services SDK installer (fetch-store-engagement.sh, without 7z)."""
@@ -614,6 +626,7 @@ def symbol_cache():
 _SYMBOL_ATTEMPTS = 10
 
 
+@progress_step("symbols")
 def prefetch_symbols(progress=None):
     """The PDBs new-prefix.sh's symbol step needs, in its cache beforehand.
 
@@ -655,6 +668,7 @@ def prefetch_symbols(progress=None):
                 f"network connection, then try again.\n{exc}") from exc
 
 
+@progress_step("prefix")
 def ensure_prefix(progress=None):
     """The profile's wine-uwp prefix, built from the Windows files by
     wine-uwp's new-prefix.sh the first time."""

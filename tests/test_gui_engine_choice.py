@@ -100,6 +100,49 @@ class EngineChoiceTests(unittest.TestCase):
             self.assertEqual(window.engine_rev_combo.count(), 3)
             self.assertTrue(window.engine_find_btn.isEnabled())
 
+    def _search(self, window, published_engines):
+        with mock.patch.object(winegdk, "published_engines",
+                               published_engines):
+            window._find_engines()
+            window._workers["engine-list"].wait(5000)
+            for _ in range(20):
+                self.app.processEvents()
+
+    def test_the_answer_is_said_in_the_card_under_the_button(self):
+        """It went to the status line next to PLAY, which is not on the
+        Settings page: offline, the click seemed to do nothing."""
+        def offline(ignore_cache=False):
+            raise OSError("Network is unreachable")
+
+        with headless_window() as window:
+            _ = window.settings_page    # the settings tabs build lazily
+            before = window.status_label.text()
+            note = window.engine_find_note
+            self.assertTrue(note.isHidden())
+            self._search(window, lambda ignore_cache=False: ENGINES)
+            self.assertFalse(note.isHidden())
+            self.assertEqual(note.text(),
+                             "2 other published game engine(s) found.")
+            self._search(window, offline)
+            self.assertFalse(note.isHidden())
+            self.assertEqual(note.text(), "Could not list the game engines: "
+                             "Network is unreachable")
+            self.assertEqual(window.status_label.text(), before)
+
+    def test_the_button_keeps_its_label_in_the_players_language(self):
+        from bol import i18n
+        try:
+            with headless_window() as window:
+                i18n.set_language("fr")     # before the page is built
+                _ = window.settings_page
+                label = window.engine_find_btn.text()
+                self._search(window, lambda ignore_cache=False: ENGINES)
+                after = window.engine_find_btn.text()
+        finally:
+            i18n.set_language("en")
+        self.assertEqual(label, "Chercher des moteurs")
+        self.assertEqual(after, label)
+
 
 if __name__ == "__main__":
     unittest.main()
