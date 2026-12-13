@@ -26,6 +26,7 @@ _PCI_IDS = """\
 \t2882  AD107 [GeForce RTX 4060]
 8086  Intel Corporation
 \t0416  4th Gen Core Processor Integrated Graphics Controller
+\t3185  GeminiLake [UHD Graphics 600]
 \t3e9b  CoffeeLake-H GT2 [UHD Graphics 630]
 \t\t1028 0000  a subsystem line, never a device
 \t56a5  DG2 [Arc A380]
@@ -320,6 +321,58 @@ class DxvkRefusalTests(unittest.TestCase):
         self.assertEqual(folders[0],
                          "/usr/lib/x86_64-linux-gnu/GL/default/lib")
         self.assertFalse(any(f.startswith("/run/host") for f in folders))
+
+
+# Gemini Lake, the UHD Graphics 600 of #482.
+_GEMINI_LAKE = (("card0", "0000:00:02.0", "8086", "3185", "i915", True),)
+
+
+class IntelSparseTests(unittest.TestCase):
+    """The Intel chips where vkd3d-proton stops at feature level 11_1, and
+    Minecraft left Direct3D 12 after six devices (#482)."""
+
+    def _names(self, cards, settings=None):
+        with tempfile.TemporaryDirectory() as td:
+            drm, ids = _sysfs(td, cards)
+            found = gpus.list_gpus(drm, ids)
+        return gpus.intel_without_sparse(settings or {}, found)
+
+    def test_gen9_to_gen11_have_no_sparse(self):
+        self.assertEqual(self._names(_GEMINI_LAKE), "Intel UHD Graphics 600")
+        self.assertEqual(self._names((_OPTIMUS[0],)),
+                         "Intel UHD Graphics 630")
+        self.assertIsNotNone(self._names(_JASPER_LAKE))
+
+    def test_gen12_and_older_than_gen9_are_left_alone(self):
+        # Gen12 has sparse; Gen7 and Gen8 start on Legacy (dxvk_refusal).
+        for cards in (_ALDER_LAKE_N, _HASWELL, _IGPU_AND_ARC):
+            self.assertIsNone(self._names(cards), cards)
+
+    def test_beside_another_card_the_game_draws_on_that_one(self):
+        self.assertIsNone(self._names(_OPTIMUS))
+        self.assertIsNone(self._names(_DESKTOP_WITH_IGPU))
+        self.assertIsNone(self._names(_DESKTOP))
+
+    def test_the_card_chosen_in_settings_is_the_one_judged(self):
+        self.assertEqual(self._names(_OPTIMUS,
+                                     settings={"gpu": "0000:00:02.0"}),
+                         "Intel UHD Graphics 630")
+        self.assertIsNone(self._names(_OPTIMUS,
+                                      settings={"gpu": "0000:01:00.0"}))
+
+    def test_no_card_no_answer(self):
+        self.assertIsNone(gpus.intel_without_sparse({}, []))
+
+    def test_gen9_to_gen11_are_mesas_list(self):
+        # skl, bxt, kbl, glk, cfl, icl and ehl in iris_pci_ids.h, Mesa
+        # 26.2.4.
+        self.assertEqual(len(gpus.INTEL_GEN9_GEN11), 122)
+        for device in ("3185", "5917", "3e9b", "9bc4", "8a52", "4e55",
+                       "1916", "5a85", "87c0"):
+            self.assertIn(device, gpus.INTEL_GEN9_GEN11)
+        for device in ("46d0", "9a49", "56a5", "0416", "1616", "22b0"):
+            self.assertNotIn(device, gpus.INTEL_GEN9_GEN11)
+        self.assertFalse(gpus.INTEL_GEN9_GEN11 & gpus.INTEL_GEN7_GEN8)
 
 
 class DriverFileTests(unittest.TestCase):

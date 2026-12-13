@@ -500,3 +500,59 @@ def dxvk_refusal(settings=None, gpus=None, mesa=None):
     return (f"Mesa {shown} gives the {names} 128 bytes of push data, and "
             "DXVK needs 256, which Intel's Vulkan driver has from Mesa 25.0 "
             "on")
+
+
+# What keeps Minecraft on Direct3D 12 at all. Its BgfxContext asks
+# D3D12CreateDevice for feature levels 12_1, 12_0, 11_1 and 11_0 in turn,
+# reads D3D12_FEATURE_FEATURE_LEVELS back, and below 12_0 drops Direct3D 12
+# for Direct3D 11 (1.26.70.3). vkd3d-proton offers 12_0 only with tiled
+# resources tier 2, which takes sparse residency, and Mesa's Intel Vulkan
+# driver has no sparse before Gen12 (no TR-TT on i915). There every refused
+# level costs a whole Vulkan device: six of them, then Direct3D 11 (#482).
+# The driver's own fake_sparse option advertises sparse without backing
+# it. Mesa sets it itself for Elden Ring and Armored Core 6, two
+# vkd3d-proton games that need 12_0 the same way
+# (src/intel/vulkan/00-anv-defaults.conf), and reads it from the
+# environment as well (driParseOptionInfo). A driver with real sparse
+# ignores it.
+
+# Gen9, Gen9.5 and Gen11 by PCI ID, from Mesa's include/pci_ids/
+# iris_pci_ids.h: skl, bxt, kbl, glk, cfl, icl and ehl.
+INTEL_GEN9_GEN11 = frozenset((
+    # Skylake
+    "1902 1906 190a 190b 190e 1912 1913 1915 1916 1917 191a 191b 191d 191e "
+    "1921 1923 1926 1927 192a 192b 192d 1932 193a 193b 193d "
+    # Apollo Lake and Broxton
+    "0a84 1a84 1a85 5a84 5a85 "
+    # Kaby Lake and Amber Lake
+    "5902 5906 5908 590a 590b 590e 5912 5913 5915 5916 5917 591a 591b 591c "
+    "591d 591e 5921 5923 5926 5927 593b 87c0 "
+    # Gemini Lake
+    "3184 3185 "
+    # Coffee Lake, Whiskey Lake, Comet Lake and Amber Lake
+    "3e90 3e91 3e92 3e93 3e94 3e96 3e98 3e99 3e9a 3e9b 3e9c 3ea0 3ea1 3ea2 "
+    "3ea3 3ea4 3ea5 3ea6 3ea7 3ea8 3ea9 87ca 9b21 9b41 9ba0 9ba2 9ba4 9ba5 "
+    "9ba8 9baa 9bab 9bac 9bc0 9bc2 9bc4 9bc5 9bc6 9bc8 9bca 9bcb 9bcc 9be6 "
+    "9bf6 "
+    # Ice Lake
+    "8a50 8a51 8a52 8a53 8a54 8a56 8a57 8a58 8a59 8a5a 8a5b 8a5c 8a5d 8a71 "
+    # Elkhart Lake and Jasper Lake
+    "4541 4551 4555 4557 4570 4571 4e51 4e55 4e57 4e61 4e71").split())
+
+
+def intel_without_sparse(settings=None, gpus=None):
+    """The Intel cards without sparse that Minecraft would draw on, or None.
+
+    Only when every card the game sees is a Gen9 to Gen11 chip: beside any
+    other card, the game's Direct3D 12 goes to that one. A card chosen in
+    Settings is the only one the game sees.
+    """
+    cards = list_gpus() if gpus is None else list(gpus)
+    chosen = chosen_gpu(settings, cards)
+    if chosen is not None:
+        cards = [chosen]
+    if not cards or any(card.vendor != "8086"
+                        or card.device not in INTEL_GEN9_GEN11
+                        for card in cards):
+        return None
+    return " and ".join(dict.fromkeys(card.name for card in cards))

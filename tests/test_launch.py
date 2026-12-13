@@ -2184,6 +2184,71 @@ class InjectionOnWineD3DTests(unittest.TestCase):
                       "PROTON_USE_WINED3D", said)
 
 
+class FakeSparseTests(unittest.TestCase):
+    """Intel's Gen9 to Gen11 graphics keep Minecraft on Direct3D 12: without
+    sparse, vkd3d-proton refused it feature levels 12_1 and 12_0, and the
+    game tried six devices before falling back to Direct3D 11 (#482)."""
+
+    NAMES = "Intel UHD Graphics 600"
+
+    def _run(self, settings=None, env=None, environ=None, names=NAMES):
+        env = {} if env is None else env
+        with mock.patch.object(launch, "intel_without_sparse",
+                               return_value=names) as check, \
+                mock.patch.object(launch, "info") as said:
+            result = launch._configure_fake_sparse(
+                env, settings or {},
+                environ={} if environ is None else environ)
+        return result, env, said, check
+
+    def test_gen9_to_gen11_get_fake_sparse(self):
+        result, env, said, _ = self._run()
+        self.assertEqual(result, self.NAMES)
+        self.assertEqual(env["fake_sparse"], "true")
+        text = said.call_args.args[0]
+        self.assertIn("Intel UHD Graphics 600", text)
+        self.assertIn("feature level 12_0", text)
+        self.assertIn("fake_sparse=false", text)
+
+    def test_other_gpus_are_left_alone(self):
+        result, env, said, _ = self._run(names=None)
+        self.assertIsNone(result)
+        self.assertNotIn("fake_sparse", env)
+        said.assert_not_called()
+
+    def test_the_players_own_value_stays(self):
+        for env, environ in (({"fake_sparse": "false"}, {}),
+                             ({}, {"fake_sparse": "false"})):
+            result, out, said, check = self._run(env=dict(env),
+                                                 environ=environ)
+            self.assertIsNone(result)
+            self.assertEqual(out.get("fake_sparse"), env.get("fake_sparse"))
+            check.assert_not_called()
+            said.assert_not_called()
+
+    def test_legacy_is_left_alone(self):
+        for settings, env in (({"renderer": "opengl"}, {}),
+                              ({}, {"PROTON_USE_WINED3D": "1"}),
+                              ({"custom_env": "PROTON_USE_WINED3D=1"}, {})):
+            result, out, _, check = self._run(settings=settings,
+                                              env=dict(env))
+            self.assertIsNone(result, settings)
+            self.assertNotIn("fake_sparse", out)
+            check.assert_not_called()
+
+    def test_the_card_chosen_in_settings_reaches_the_check(self):
+        _, _, _, check = self._run(settings={"gpu": "0000:00:02.0"})
+        self.assertEqual(check.call_args.args[0]["gpu"], "0000:00:02.0")
+
+    def test_a_check_that_fails_changes_nothing(self):
+        env = {}
+        with mock.patch.object(launch, "intel_without_sparse",
+                               side_effect=OSError("sysfs")):
+            self.assertIsNone(
+                launch._configure_fake_sparse(env, {}, environ={}))
+        self.assertEqual(env, {})
+
+
 class AutomaticLegacyTests(unittest.TestCase):
     """A GPU the default renderer's DXVK cannot use starts on Legacy, where
     the game used to close at start on a read of 0x20 in dxgi.dll (#444,

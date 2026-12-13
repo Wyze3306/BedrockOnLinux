@@ -250,6 +250,33 @@ class DefaultRendererRowTests(unittest.TestCase):
             self.assertNotIn("default renderer", self._graphics(refusal))
 
 
+class SparseRowTests(unittest.TestCase):
+    """A report says when the launcher sets fake_sparse=true (#482)."""
+
+    def _graphics(self, answer):
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch("bol.gpus.list_gpus", return_value=[]), \
+                mock.patch("bol.gpus.platform_gpus", return_value=[]), \
+                mock.patch("bol.gpus.intel_without_sparse",
+                           side_effect=answer) as asked, \
+                mock.patch.object(report, "mesa_version",
+                                  return_value="26.2.7"), \
+                mock.patch.object(report, "nvidia_driver_version",
+                                  return_value=None):
+            text = report._collect_graphics({"gpu": "auto"}, Path(td))
+        self.assertEqual(asked.call_args.args[0], {"gpu": "auto"})
+        return text
+
+    def test_an_intel_chip_without_sparse_is_named(self):
+        text = self._graphics(lambda settings: "Intel UHD Graphics 600")
+        self.assertIn("none on the Intel UHD Graphics 600 before Gen12; the "
+                      "launcher sets fake_sparse=true", text)
+
+    def test_nothing_is_said_otherwise(self):
+        for answer in (lambda settings: None, OSError("sysfs")):
+            self.assertNotIn("sparse resources", self._graphics(answer))
+
+
 class CollectionTests(CollectionCase):
     def outgoing(self):
         """Every form the report can leave in, joined."""
