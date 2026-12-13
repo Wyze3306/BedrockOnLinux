@@ -13,7 +13,7 @@ import datetime
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QRect, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -29,12 +29,14 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QSizeGrip,
     QSizePolicy,
+    QStyle,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -62,6 +64,150 @@ LOGO_SIZE = 52
 class _Bridge(QObject):
     """Log lines from a worker thread, delivered on the UI thread."""
     line = Signal(str)
+
+
+class _ActionRow(QLayout):
+    """Two groups of controls on one row while it has room for both: the
+    first from the start, its stretchy item (a search field) taking what is
+    left, the second against the end, as a box layout with a stretch between
+    them draws them. On a narrow page each group takes rows of its own,
+    instead of squeezing its buttons until their text is cut off."""
+
+    def __init__(self, spacing, stretch_min=0):
+        super().__init__()
+        self._groups = ([], [])
+        self._current = 0
+        self._stretchy = None
+        self._spacing = spacing
+        self._stretch_min = stretch_min
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def add_stretchy(self, widget):
+        """`widget` takes the spare room of the row it is on."""
+        self.addWidget(widget)
+        self._stretchy = self._groups[0][-1]
+
+    def end_first_group(self):
+        self._current = 1
+
+    def addItem(self, item):
+        self._groups[self._current].append(item)
+
+    def _items(self):
+        return self._groups[0] + self._groups[1]
+
+    def count(self):
+        return len(self._items())
+
+    def itemAt(self, index):
+        items = self._items()
+        return items[index] if 0 <= index < len(items) else None
+
+    def takeAt(self, index):
+        for group in self._groups:
+            if 0 <= index < len(group):
+                item = group.pop(index)
+                if item is self._stretchy:
+                    self._stretchy = None
+                return item
+            index -= len(group)
+        return None
+
+    def expandingDirections(self):
+        return Qt.Horizontal
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(QRect(0, 0, width, 0), apply=False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._place(rect, apply=True)
+
+    def _width(self, item):
+        if item is self._stretchy:
+            return self._stretch_min
+        return item.sizeHint().width()
+
+    def _span(self, items):
+        return sum(self._width(item) for item in items) \
+            + self._spacing * max(0, len(items) - 1)
+
+    def _shown(self, items):
+        return [item for item in items if not item.isEmpty()]
+
+    def sizeHint(self):
+        items = self._shown(self._items())
+        return QSize(self._span(items),
+                     max((item.sizeHint().height() for item in items),
+                         default=0))
+
+    def minimumSize(self):
+        """The widest control: the row wraps down to one per line."""
+        size = QSize(0, 0)
+        for item in self._shown(self._items()):
+            least = item.minimumSize()
+            if item is self._stretchy:
+                least.setWidth(self._stretch_min)
+            size = size.expandedTo(least)
+        return size
+
+    def _rows(self, width):
+        """Each row as (items from the start, items against the end)."""
+        first, second = (self._shown(group) for group in self._groups)
+        if self._span(first + second) <= width:
+            return [(first, second)]
+        rows = []
+        for group in (first, second):
+            row = []
+            for item in group:
+                if row and self._span(row + [item]) > width:
+                    rows.append((row, []))
+                    row = []
+                row.append(item)
+            if row:
+                rows.append((row, []))
+        return rows
+
+    def _place(self, rect, apply):
+        parent = self.parentWidget()
+        rtl = parent is not None and \
+            parent.layoutDirection() == Qt.RightToLeft
+        y, placed = rect.y(), 0
+        for start, end in self._rows(rect.width()):
+            items = start + end
+            if not items:
+                continue
+            height = max(item.sizeHint().height() for item in items)
+            if apply:
+                widths = [item.sizeHint().width() for item in items]
+                if self._stretchy in start:
+                    index = items.index(self._stretchy)
+                    taken = sum(widths) - widths[index] \
+                        + self._spacing * (len(items) - 1)
+                    widths[index] = max(self._stretch_min,
+                                        rect.width() - taken)
+                cells = []
+                x = rect.x()
+                for width in widths[:len(start)]:
+                    cells.append(QRect(x, y, width, height))
+                    x += width + self._spacing
+                x = rect.x() + rect.width()
+                trailing = []
+                for width in reversed(widths[len(start):]):
+                    x -= width
+                    trailing.append(QRect(x, y, width, height))
+                    x -= self._spacing
+                cells.extend(reversed(trailing))
+                for item, cell in zip(items, cells):
+                    if rtl:
+                        cell = QStyle.visualRect(Qt.RightToLeft, rect, cell)
+                    item.setGeometry(cell)
+            y += height + self._spacing
+            placed += 1
+        return max(0, y - rect.y() - (self._spacing if placed else 0))
 
 
 class LogoLoader(QThread):
@@ -775,14 +921,16 @@ class ModsPage(QFrame):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 14, 0, 0)
         v.setSpacing(12)
-        bar = QHBoxLayout()
-        bar.setSpacing(10)
+        # On a narrow page the search takes a row of its own, the filters
+        # the next one.
+        bar = _ActionRow(spacing=10, stretch_min=160)
         self.search = QLineEdit()
         self.search.setFixedHeight(36)
         self.search.setPlaceholderText(tr("Search mods…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._filter_soon())
-        bar.addWidget(self.search, 1)
+        bar.add_stretchy(self.search)
+        bar.end_first_group()
         from .gui import SettingComboBox  # noqa: PLC0415
         self.category = SettingComboBox()
         self.category.setFixedHeight(36)
@@ -842,8 +990,9 @@ class ModsPage(QFrame):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 14, 0, 0)
         v.setSpacing(12)
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
+        # Adding mods at the start, the folder and the loader's tools
+        # against the end; on a narrow page each group takes its own row.
+        bar = _ActionRow(spacing=8)
         self.import_btn = self._small(tr("+ Import mod…"), "Primary",
                                       self._import, height=34)
         bar.addWidget(self.import_btn)
@@ -854,7 +1003,7 @@ class ModsPage(QFrame):
         self.update_btn = self._small(tr("Update all"), "Ghost", self._update_all,
                                       height=34)
         bar.addWidget(self.update_btn)
-        bar.addStretch(1)
+        bar.end_first_group()
         self.folder_btn = self._small(tr("Open mods folder"), "Ghost",
                                       self._open_mods, height=34)
         bar.addWidget(self.folder_btn)

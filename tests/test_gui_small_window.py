@@ -132,6 +132,66 @@ class PageWidthTests(unittest.TestCase):
                 with self.subTest(lang=lang, page=name):
                     self.assertLessEqual(width, PAGE_BUDGET)
 
+    def test_every_page_fits_a_window_960_px_wide(self):
+        """The Mods page kept its six buttons on one row and needed 1081 px
+        in French; on a narrow page they now wrap."""
+        def page_width(page):
+            return page.minimumSizeHint().width()
+
+        for lang in self.LANGUAGES:
+            for name, width in _measure_pages(lang, page_width).items():
+                with self.subTest(lang=lang, page=name):
+                    self.assertLessEqual(width, PAGE_BUDGET)
+
+
+class ModsButtonsTests(unittest.TestCase):
+    def setUp(self):
+        qt_app()
+        self.addCleanup(i18n.set_language, "en")
+
+    def _mods_page(self, window, tab):
+        window.open_mods()
+        _settle(window)
+        page = window.mods_page
+        page.tabs.setCurrentIndex(tab)
+        _pump(0.1)
+        return page
+
+    def test_no_mods_button_is_cut_off_at_the_opening_size(self):
+        """In French the Installed tab's six buttons were squeezed onto one
+        row at the window's opening size, their text cut off at both ends:
+        "mporter un dossier..", "vrir le dossier des m"."""
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                mock.patch.object(mods, "_get", side_effect=_unreachable), \
+                headless_window() as window:
+            window.show()
+            page = self._mods_page(window, 1)
+            buttons = [page.import_btn, page.import_dir_btn, page.update_btn,
+                       page.folder_btn, page.dll_settings_btn, page.log_btn]
+            for button in buttons:
+                with self.subTest(button=button.text()):
+                    self.assertTrue(button.isVisible())
+                    self.assertGreaterEqual(button.width(),
+                                            button.sizeHint().width())
+            _settle(window)
+
+    def test_the_mods_bars_keep_one_row_where_they_have_room(self):
+        with mock.patch.object(mods, "_get", side_effect=_unreachable), \
+                headless_window() as window:
+            window.show()
+            page = self._mods_page(window, 1)
+            tops = {button.y() for button in (
+                page.import_btn, page.update_btn, page.folder_btn,
+                page.log_btn)}
+            self.assertEqual(len(tops), 1)
+            # The first group from the start, the second against the end.
+            self.assertEqual(page.import_btn.x(), 0)
+            self.assertEqual(page.log_btn.geometry().right(),
+                             page.log_btn.parentWidget().width() - 1)
+            page = self._mods_page(window, 0)
+            self.assertEqual(page.search.y(), page.sort.y())
+            _settle(window)
+
 
 if __name__ == "__main__":
     unittest.main()
