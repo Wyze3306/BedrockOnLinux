@@ -1,0 +1,598 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 13 Dec 2026 12:22:45 +0100
+Subject: [PATCH 8/8] windows.system.profile.systemid: Add
+ HardwareIdentification.GetPackageSpecificToken.
+
+Minecraft for Windows 1.21.114 asks HardwareIdentification for a package
+specific token at start-up. Wine had no such class: RoGetActivationFactory
+failed with CLASS_E_CLASSNOTAVAILABLE (0x80040111), and the game stopped
+on a C++ exception (0xe06d7363) right after (BedrockOnLinux #472).
+
+GetPackageSpecificToken now returns a token whose Id is an ASHWID: the
+component types Windows reports (processor, memory, disk, network adapter,
+audio adapter, BIOS: 1, 2, 3, 4, 5, 9), each value a 16-bit hash of the
+machine GUID and the package family name. It stays the same for a package
+in a prefix and differs between packages, as on Windows. Signature and
+Certificate are empty: nothing here can sign it.
+---
+ .../Makefile.in                               |   2 +-
+ .../classes.idl                               |   1 +
+ dlls/windows.system.profile.systemid/main.c   | 320 ++++++++++++++++++
+ .../windows.system.profile.systemid/private.h |   4 +
+ .../tests/systemid.c                          |  92 +++++
+ include/windows.system.profile.idl            |  47 +++
+ 6 files changed, 465 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/windows.system.profile.systemid/Makefile.in b/dlls/windows.system.profile.systemid/Makefile.in
+index d6b490e..9d8a8ba 100644
+--- a/dlls/windows.system.profile.systemid/Makefile.in
++++ b/dlls/windows.system.profile.systemid/Makefile.in
+@@ -1,5 +1,5 @@
+ MODULE  = windows.system.profile.systemid.dll
+-IMPORTS = combase
++IMPORTS = combase advapi32
+ 
+ SOURCES = \
+ 	classes.idl \
+diff --git a/dlls/windows.system.profile.systemid/classes.idl b/dlls/windows.system.profile.systemid/classes.idl
+index 1ca3293..931436d 100644
+--- a/dlls/windows.system.profile.systemid/classes.idl
++++ b/dlls/windows.system.profile.systemid/classes.idl
+@@ -24,5 +24,6 @@
+ import "windows.system.profile.idl";
+ 
+ namespace Windows.System.Profile {
++    runtimeclass HardwareIdentification;
+     runtimeclass SystemIdentification;
+ }
+diff --git a/dlls/windows.system.profile.systemid/main.c b/dlls/windows.system.profile.systemid/main.c
+index b00cbc5..09c2e52 100644
+--- a/dlls/windows.system.profile.systemid/main.c
++++ b/dlls/windows.system.profile.systemid/main.c
+@@ -303,6 +303,324 @@ static struct system_id_statics system_id_statics =
+ 
+ static IActivationFactory *system_id_factory = &system_id_statics.IActivationFactory_iface;
+ 
++static HRESULT create_buffer( const BYTE *data, UINT32 size, IBuffer **out )
++{
++    static const WCHAR *buffer_statics_name = L"Windows.Storage.Streams.Buffer";
++    IBufferFactory *buffer_factory = NULL;
++    IActivationFactory *factory = NULL;
++    IBufferByteAccess *access;
++    HSTRING str = NULL;
++    BYTE *bytes;
++    HRESULT hr = WindowsCreateString( buffer_statics_name, wcslen( buffer_statics_name ), &str );
++
++    *out = NULL;
++    if (SUCCEEDED(hr)) hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
++    if (SUCCEEDED(hr)) hr = IActivationFactory_QueryInterface( factory, &IID_IBufferFactory, (void **)&buffer_factory );
++    if (SUCCEEDED(hr)) hr = IBufferFactory_Create( buffer_factory, size, out );
++    if (SUCCEEDED(hr) && size)
++    {
++        if (SUCCEEDED(hr = IBuffer_QueryInterface( *out, &IID_IBufferByteAccess, (void **)&access )))
++        {
++            if (SUCCEEDED(hr = IBufferByteAccess_Buffer( access, &bytes )))
++            {
++                memcpy( bytes, data, size );
++                hr = IBuffer_put_Length( *out, size );
++            }
++            IBufferByteAccess_Release( access );
++        }
++        if (FAILED(hr))
++        {
++            IBuffer_Release( *out );
++            *out = NULL;
++        }
++    }
++
++    if (buffer_factory) IBufferFactory_Release( buffer_factory );
++    if (factory) IActivationFactory_Release( factory );
++    WindowsDeleteString( str );
++    return hr;
++}
++
++struct hardware_token
++{
++    IHardwareToken IHardwareToken_iface;
++    LONG ref;
++
++    IBuffer *id;
++    IBuffer *signature;
++    IBuffer *certificate;
++};
++
++static inline struct hardware_token *impl_from_IHardwareToken( IHardwareToken *iface )
++{
++    return CONTAINING_RECORD( iface, struct hardware_token, IHardwareToken_iface );
++}
++
++static HRESULT WINAPI hardware_token_QueryInterface( IHardwareToken *iface, REFIID iid, void **out )
++{
++    struct hardware_token *impl = impl_from_IHardwareToken( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IHardwareToken ))
++    {
++        *out = &impl->IHardwareToken_iface;
++        IInspectable_AddRef( *out );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI hardware_token_AddRef( IHardwareToken *iface )
++{
++    struct hardware_token *impl = impl_from_IHardwareToken( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI hardware_token_Release( IHardwareToken *iface )
++{
++    struct hardware_token *impl = impl_from_IHardwareToken( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++
++    TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
++
++    if (!ref)
++    {
++        if (impl->id) IBuffer_Release( impl->id );
++        if (impl->signature) IBuffer_Release( impl->signature );
++        if (impl->certificate) IBuffer_Release( impl->certificate );
++        free( impl );
++    }
++    return ref;
++}
++
++static HRESULT WINAPI hardware_token_GetIids( IHardwareToken *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI hardware_token_GetRuntimeClassName( IHardwareToken *iface, HSTRING *class_name )
++{
++    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI hardware_token_GetTrustLevel( IHardwareToken *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT hardware_token_get_buffer( IBuffer *buffer, IBuffer **value )
++{
++    if (!value) return E_INVALIDARG;
++    *value = buffer;
++    IBuffer_AddRef( *value );
++    return S_OK;
++}
++
++static HRESULT WINAPI hardware_token_get_Id( IHardwareToken *iface, IBuffer **value )
++{
++    TRACE( "iface %p, value %p\n", iface, value );
++    return hardware_token_get_buffer( impl_from_IHardwareToken( iface )->id, value );
++}
++
++static HRESULT WINAPI hardware_token_get_Signature( IHardwareToken *iface, IBuffer **value )
++{
++    TRACE( "iface %p, value %p\n", iface, value );
++    return hardware_token_get_buffer( impl_from_IHardwareToken( iface )->signature, value );
++}
++
++static HRESULT WINAPI hardware_token_get_Certificate( IHardwareToken *iface, IBuffer **value )
++{
++    TRACE( "iface %p, value %p\n", iface, value );
++    return hardware_token_get_buffer( impl_from_IHardwareToken( iface )->certificate, value );
++}
++
++static const struct IHardwareTokenVtbl hardware_token_vtbl =
++{
++    hardware_token_QueryInterface,
++    hardware_token_AddRef,
++    hardware_token_Release,
++    /* IInspectable methods */
++    hardware_token_GetIids,
++    hardware_token_GetRuntimeClassName,
++    hardware_token_GetTrustLevel,
++    /* IHardwareToken methods */
++    hardware_token_get_Id,
++    hardware_token_get_Signature,
++    hardware_token_get_Certificate,
++};
++
++static UINT64 fnv1a( UINT64 hash, const void *data, SIZE_T size )
++{
++    const BYTE *bytes = data;
++    while (size--) hash = (hash ^ *bytes++) * 0x100000001b3ull;
++    return hash;
++}
++
++/* The id of a HardwareToken is an ASHWID: one (component type, value) pair of 16 bits each per
++ * hardware component - processor, memory, disk, network adapter, audio adapter, BIOS. Windows
++ * hashes each component's identity and the package's, so one package keeps one id on a machine
++ * and two packages never share one. Here every value comes from the prefix's MachineGuid and the
++ * package family name. The token carries no signature: nothing here can sign it the way
++ * Windows' hardware id service does, and an app sends the token to its own servers to check. */
++static void make_ashwid( BYTE *id, unsigned int count )
++{
++    static const WORD types[] = { 1, 2, 3, 4, 5, 9 };
++    WCHAR machine[64] = {0}, family[256] = {0};
++    DWORD size = sizeof(machine);
++    UINT32 len = ARRAY_SIZE(family);
++    UINT64 seed = 0xcbf29ce484222325ull;
++    unsigned int i;
++
++    if (RegGetValueW( HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Cryptography", L"MachineGuid",
++                      RRF_RT_REG_SZ, NULL, machine, &size ))
++        WARN( "no MachineGuid, the id is the package's alone\n" );
++    if (GetCurrentPackageFamilyName( &len, family )) family[0] = 0;
++    seed = fnv1a( seed, machine, wcslen( machine ) * sizeof(WCHAR) );
++    seed = fnv1a( seed, family, wcslen( family ) * sizeof(WCHAR) );
++
++    for (i = 0; i < count; i++)
++    {
++        UINT64 value = fnv1a( seed, &types[i], sizeof(types[i]) );
++        id[i * 4] = LOBYTE( types[i] );
++        id[i * 4 + 1] = HIBYTE( types[i] );
++        id[i * 4 + 2] = (BYTE)value;
++        id[i * 4 + 3] = (BYTE)(value >> 8);
++    }
++}
++
++struct hardware_id_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    IHardwareIdentificationStatics IHardwareIdentificationStatics_iface;
++    LONG ref;
++};
++
++static inline struct hardware_id_statics *hardware_id_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct hardware_id_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI hardware_id_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct hardware_id_statics *impl = hardware_id_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        *out = &impl->IActivationFactory_iface;
++        IInspectable_AddRef( *out );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IHardwareIdentificationStatics ))
++    {
++        *out = &impl->IHardwareIdentificationStatics_iface;
++        IInspectable_AddRef( *out );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI hardware_id_factory_AddRef( IActivationFactory *iface )
++{
++    struct hardware_id_statics *impl = hardware_id_from_IActivationFactory( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI hardware_id_factory_Release( IActivationFactory *iface )
++{
++    struct hardware_id_statics *impl = hardware_id_from_IActivationFactory( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static const struct IActivationFactoryVtbl hardware_id_factory_vtbl =
++{
++    hardware_id_factory_QueryInterface,
++    hardware_id_factory_AddRef,
++    hardware_id_factory_Release,
++    /* IInspectable methods */
++    factory_GetIids,
++    factory_GetRuntimeClassName,
++    factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( hardware_id_statics, IHardwareIdentificationStatics, struct hardware_id_statics, IActivationFactory_iface )
++
++static HRESULT WINAPI hardware_id_statics_GetPackageSpecificToken( IHardwareIdentificationStatics *iface, IBuffer *nonce,
++                                                                    IHardwareToken **value )
++{
++    struct hardware_token *impl;
++    BYTE id[6 * 4];
++    HRESULT hr;
++
++    FIXME( "iface %p, nonce %p, value %p semi-stub!\n", iface, nonce, value );
++
++    if (!value) return E_INVALIDARG;
++    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    impl->IHardwareToken_iface.lpVtbl = &hardware_token_vtbl;
++    impl->ref = 1;
++
++    make_ashwid( id, ARRAY_SIZE(id) / 4 );
++    if (FAILED(hr = create_buffer( id, sizeof(id), &impl->id )) ||
++        FAILED(hr = create_buffer( NULL, 0, &impl->signature )) ||
++        FAILED(hr = create_buffer( NULL, 0, &impl->certificate )))
++    {
++        IHardwareToken_Release( &impl->IHardwareToken_iface );
++        return hr;
++    }
++
++    *value = &impl->IHardwareToken_iface;
++    TRACE( "created IHardwareToken %p.\n", *value );
++    return S_OK;
++}
++
++static const struct IHardwareIdentificationStaticsVtbl hardware_id_statics_vtbl =
++{
++    hardware_id_statics_QueryInterface,
++    hardware_id_statics_AddRef,
++    hardware_id_statics_Release,
++    /* IInspectable methods */
++    hardware_id_statics_GetIids,
++    hardware_id_statics_GetRuntimeClassName,
++    hardware_id_statics_GetTrustLevel,
++    /* IHardwareIdentificationStatics methods */
++    hardware_id_statics_GetPackageSpecificToken,
++};
++
++static struct hardware_id_statics hardware_id_statics =
++{
++    {&hardware_id_factory_vtbl},
++    {&hardware_id_statics_vtbl},
++    1,
++};
++
++static IActivationFactory *hardware_id_factory = &hardware_id_statics.IActivationFactory_iface;
++
+ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
+ {
+     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );
+@@ -319,6 +637,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
+ 
+     if (!wcscmp( name, RuntimeClass_Windows_System_Profile_SystemIdentification ))
+         IActivationFactory_QueryInterface( system_id_factory, &IID_IActivationFactory, (void **)factory );
++    if (!wcscmp( name, RuntimeClass_Windows_System_Profile_HardwareIdentification ))
++        IActivationFactory_QueryInterface( hardware_id_factory, &IID_IActivationFactory, (void **)factory );
+ 
+     if (*factory) return S_OK;
+     return CLASS_E_CLASSNOTAVAILABLE;
+diff --git a/dlls/windows.system.profile.systemid/private.h b/dlls/windows.system.profile.systemid/private.h
+index d1bcd39..7e5f66b 100644
+--- a/dlls/windows.system.profile.systemid/private.h
++++ b/dlls/windows.system.profile.systemid/private.h
+@@ -23,6 +23,7 @@
+ #define COBJMACROS
+ #include "windef.h"
+ #include "winbase.h"
++#include "winreg.h"
+ #include "winstring.h"
+ 
+ #include "activation.h"
+@@ -34,6 +35,9 @@
+ #define WIDL_using_Windows_Storage_Streams
+ #include "windows.system.profile.h"
+ #include "windows.storage.streams.h"
++#include "robuffer.h"
++
++LONG WINAPI GetCurrentPackageFamilyName( UINT32 *length, WCHAR *name );
+ 
+ #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
+     static inline impl_type *impl_from( iface_type *iface )                                        \
+diff --git a/dlls/windows.system.profile.systemid/tests/systemid.c b/dlls/windows.system.profile.systemid/tests/systemid.c
+index 4141ecf..b4b78f0 100644
+--- a/dlls/windows.system.profile.systemid/tests/systemid.c
++++ b/dlls/windows.system.profile.systemid/tests/systemid.c
+@@ -144,6 +144,97 @@ static void test_SystemIdentification_Statics(void)
+     ok( ref == 1, "got ref %ld.\n", ref );
+ }
+ 
++static void get_token_id( IHardwareToken *token, BYTE *id, UINT32 *size )
++{
++    IBufferByteAccess *byte_access;
++    IBuffer *buffer;
++    BYTE *bytes;
++    HRESULT hr;
++
++    *size = 0;
++    hr = IHardwareToken_get_Id( token, &buffer );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (FAILED(hr)) return;
++    hr = IBuffer_get_Length( buffer, size );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = IBuffer_QueryInterface( buffer, &IID_IBufferByteAccess, (void **)&byte_access );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = IBufferByteAccess_Buffer( byte_access, &bytes );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (*size <= 64) memcpy( id, bytes, *size );
++    IBufferByteAccess_Release( byte_access );
++    IBuffer_Release( buffer );
++}
++
++static void test_HardwareIdentification_Statics(void)
++{
++    static const WCHAR *hardware_id_statics_name = L"Windows.System.Profile.HardwareIdentification";
++    IHardwareIdentificationStatics *hardware_id_statics;
++    IHardwareToken *token, *token2;
++    IActivationFactory *factory;
++    BYTE id[64], id2[64];
++    UINT32 size, size2, i;
++    IBuffer *buffer;
++    HSTRING str;
++    HRESULT hr;
++    LONG ref;
++
++    hr = WindowsCreateString( hardware_id_statics_name, wcslen( hardware_id_statics_name ), &str );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
++    WindowsDeleteString( str );
++    ok( hr == S_OK || broken(hr == REGDB_E_CLASSNOTREG), "got hr %#lx.\n", hr );
++    if (hr == REGDB_E_CLASSNOTREG)
++    {
++        win_skip( "%s runtimeclass not registered, skipping tests.\n", wine_dbgstr_w( hardware_id_statics_name ) );
++        return;
++    }
++
++    check_interface( factory, &IID_IUnknown, TRUE );
++    check_interface( factory, &IID_IInspectable, TRUE );
++
++    hr = IActivationFactory_QueryInterface( factory, &IID_IHardwareIdentificationStatics, (void **)&hardware_id_statics );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++
++    hr = IHardwareIdentificationStatics_GetPackageSpecificToken( hardware_id_statics, NULL, NULL );
++    ok( hr == E_INVALIDARG || hr == E_POINTER, "got hr %#lx.\n", hr );
++    hr = IHardwareIdentificationStatics_GetPackageSpecificToken( hardware_id_statics, NULL, &token );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (FAILED(hr)) goto done;
++    check_interface( token, &IID_IInspectable, TRUE );
++    check_interface( token, &IID_IHardwareToken, TRUE );
++
++    get_token_id( token, id, &size );
++    ok( size && !(size % 4), "got an id of %u bytes.\n", size );
++    for (i = 0; i + 4 <= size && i < sizeof(id); i += 4)
++        ok( id[i] || id[i + 1], "component %u has no type.\n", i / 4 );
++
++    hr = IHardwareToken_get_Signature( token, NULL );
++    ok( hr == E_INVALIDARG || hr == E_POINTER, "got hr %#lx.\n", hr );
++    hr = IHardwareToken_get_Signature( token, &buffer );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (SUCCEEDED(hr)) IBuffer_Release( buffer );
++    hr = IHardwareToken_get_Certificate( token, &buffer );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (SUCCEEDED(hr)) IBuffer_Release( buffer );
++
++    /* the same machine and package give the same id */
++    hr = IHardwareIdentificationStatics_GetPackageSpecificToken( hardware_id_statics, NULL, &token2 );
++    ok( hr == S_OK, "got hr %#lx.\n", hr );
++    if (SUCCEEDED(hr))
++    {
++        get_token_id( token2, id2, &size2 );
++        ok( size2 == size && !memcmp( id, id2, size ), "the id changed between two tokens.\n" );
++        IHardwareToken_Release( token2 );
++    }
++
++    ref = IHardwareToken_Release( token );
++    ok( ref == 0, "got ref %ld.\n", ref );
++done:
++    IHardwareIdentificationStatics_Release( hardware_id_statics );
++    IActivationFactory_Release( factory );
++}
++
+ START_TEST(systemid)
+ {
+     HRESULT hr;
+@@ -152,6 +243,7 @@ START_TEST(systemid)
+     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
+ 
+     test_SystemIdentification_Statics();
++    test_HardwareIdentification_Statics();
+ 
+     RoUninitialize();
+ }
+diff --git a/include/windows.system.profile.idl b/include/windows.system.profile.idl
+index 4b999bd..f9650d3 100644
+--- a/include/windows.system.profile.idl
++++ b/include/windows.system.profile.idl
+@@ -34,11 +34,15 @@ namespace Windows.System.Profile {
+     interface IAnalyticsInfoStatics2;
+     interface IAnalyticsVersionInfo;
+     interface IAnalyticsVersionInfo2;
++    interface IHardwareIdentificationStatics;
++    interface IHardwareToken;
+     interface ISystemIdentificationInfo;
+     interface ISystemIdentificationStatics;
+     interface IWindowsIntegrityPolicyStatics;
+     runtimeclass AnalyticsVersionInfo;
+     runtimeclass AnalyticsInfo;
++    runtimeclass HardwareIdentification;
++    runtimeclass HardwareToken;
+     runtimeclass SystemIdentification;
+     runtimeclass SystemIdentificationInfo;
+     runtimeclass WindowsIntegrityPolicy;
+@@ -75,6 +79,29 @@ namespace Windows.System.Profile {
+         [propget] HRESULT DeviceFamilyVersion([out, retval] HSTRING *value);
+     }
+ 
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.System.Profile.HardwareIdentification),
++        uuid(971260e0-f170-4a42-bd55-a900b212dae2)
++    ]
++    interface IHardwareIdentificationStatics : IInspectable
++    {
++        HRESULT GetPackageSpecificToken([in] Windows.Storage.Streams.IBuffer *nonce,
++                                        [out, retval] Windows.System.Profile.HardwareToken **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.System.Profile.HardwareToken),
++        uuid(28f6d4c0-fb12-40a4-8167-7f4e03d2724c)
++    ]
++    interface IHardwareToken : IInspectable
++    {
++        [propget] HRESULT Id([out, retval] Windows.Storage.Streams.IBuffer **value);
++        [propget] HRESULT Signature([out, retval] Windows.Storage.Streams.IBuffer **value);
++        [propget] HRESULT Certificate([out, retval] Windows.Storage.Streams.IBuffer **value);
++    }
++
+     [
+         contract(Windows.Foundation.UniversalApiContract, 3.0),
+         exclusiveto(Windows.System.Profile.SystemIdentificationInfo),
+@@ -135,6 +162,26 @@ namespace Windows.System.Profile {
+     {
+     }
+ 
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile),
++        static(Windows.System.Profile.IHardwareIdentificationStatics, Windows.Foundation.UniversalApiContract, 1.0),
++        threading(both)
++    ]
++    runtimeclass HardwareIdentification
++    {
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile),
++        threading(both)
++    ]
++    runtimeclass HardwareToken
++    {
++        [default] interface Windows.System.Profile.IHardwareToken;
++    }
++
+     [
+         contract(Windows.Foundation.UniversalApiContract, 3.0),
+         marshaling_behavior(agile),
+-- 
+2.47.3
+
