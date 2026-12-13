@@ -1056,15 +1056,24 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         # profile or an account was out of reach without a mouse. Never on
         # a click, so the mouse brings up no outline.
         self.setFocusPolicy(Qt.TabFocus)
+        # Whether the player came here with the keyboard: only then does it
+        # show the outline and take Space and Enter. The window hands the
+        # first box the focus as it opens, and Enter there is PLAY.
+        self._keyboard_focus = False
         self._init_hover_anim(150)
+
+    _KEYBOARD_REASONS = (Qt.TabFocusReason, Qt.BacktabFocusReason,
+                         Qt.ShortcutFocusReason)
+    # The menu it opened, or another window, has the focus for a while.
+    _PASSING_REASONS = (Qt.PopupFocusReason, Qt.ActiveWindowFocusReason)
 
     def set_theme(self, theme):
         self._theme = theme
         self.update()
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) \
-                and self.isEnabled():
+        if self._keyboard_focus and self.isEnabled() and event.key() in (
+                Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
             if not event.isAutoRepeat():
                 self.clicked.emit()
             event.accept()
@@ -1073,10 +1082,16 @@ class McClickableBox(_HoverAnimMixin, QFrame):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
+        if event.reason() in self._KEYBOARD_REASONS:
+            self._keyboard_focus = True
+        elif event.reason() not in self._PASSING_REASONS:
+            self._keyboard_focus = False
         self.update()
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
+        if event.reason() not in self._PASSING_REASONS:
+            self._keyboard_focus = False
         self.update()
 
     def set_open_state(self, is_open: bool):
@@ -1125,7 +1140,7 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         else:
             _paint_ore_button(p, self.rect(), t,
                               hover_t=self._hover_t, pressed=self._pressed)
-        if self.hasFocus():
+        if self.hasFocus() and self._keyboard_focus:
             # Where the keyboard is, inside the edge.
             p.setPen(QPen(QColor(t.fg), 2))
             p.setBrush(Qt.NoBrush)

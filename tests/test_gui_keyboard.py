@@ -79,6 +79,49 @@ class DockKeyboardTests(unittest.TestCase):
         self.assertEqual(opened, [True, True])
         play.assert_not_called()
 
+    def test_the_window_opens_with_no_outline_and_enter_still_plays(self):
+        """The window hands the account, its first box, the focus as it
+        opens: the outline showed with no key pressed, and Enter opened the
+        accounts menu where it had always pressed PLAY."""
+        with headless_window() as window, \
+                mock.patch.object(window, "do_play") as play:
+            window.show()
+            window.activateWindow()
+            QCoreApplication.processEvents()
+            boxes = (window.acct_card, window.ver_field, window.prof_card)
+            opened = []
+            for box in boxes:
+                box.clicked.connect(lambda: opened.append(True))
+            focused = QApplication.focusWidget()
+            on_a_box = focused in boxes
+            if on_a_box:
+                as_opened = focused.grab().toImage()
+                focused.clearFocus()
+                QCoreApplication.processEvents()
+                unfocused = focused.grab().toImage()
+                focused.setFocus(Qt.ActiveWindowFocusReason)
+                QCoreApplication.processEvents()
+            QTest.keyClick(QApplication.focusWidget() or window, Qt.Key_Return)
+            QCoreApplication.processEvents()
+        if on_a_box:
+            self.assertEqual(as_opened, unfocused)
+        self.assertEqual(opened, [])
+        play.assert_called_once()
+
+    def test_tab_brings_up_the_outline(self):
+        with headless_window() as window:
+            window.show()
+            window.activateWindow()
+            QCoreApplication.processEvents()
+            box = window.prof_card
+            box.clearFocus()
+            QCoreApplication.processEvents()
+            plain = box.grab().toImage()
+            box.setFocus(Qt.TabFocusReason)
+            QCoreApplication.processEvents()
+            outlined = box.grab().toImage()
+        self.assertNotEqual(plain, outlined)
+
     def test_a_click_brings_up_no_outline(self):
         """The outline is for the keyboard: the mouse never gives it the
         focus."""
