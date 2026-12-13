@@ -64,6 +64,49 @@
 
 ### Fixed
 
+- **Installations offers no Remove on a folder of the player's own.** The
+  launcher refuses to delete such a folder, yet its row offered Remove,
+  and the confirmation said the folder would be deleted. Each row says
+  again what is true of its build: in use, incomplete (PLAY downloads it
+  again), installed before the move to the Microsoft Store, or the
+  player's own folder.
+- **The first-run question about going online fits a small screen.** With
+  its list of what is contacted open, it was 832 px tall, 912 in Greek or
+  Indonesian: on a 768 px laptop or an 800 px Steam Deck, Continue was
+  below the bottom of the screen. What does not fit now scrolls, and
+  Continue stays in sight.
+- **Profiles name a build as the version list beside PLAY does**: "26.60",
+  "1.21.51 · UWP" or "Dungeons · 1.17.0.0", where they showed the folder
+  names, "Release 1.26.60.5", "Uwp 1.21.51.2" or "Dungeons current".
+- **A report sent on a network that wants its sign-in page seen first
+  says so.** Behind hotel or school Wi-Fi or a proxy, the window showed
+  "(Expecting value: line 1 column 1 (char 0))" or "[SSL:
+  CERTIFICATE_VERIFY_FAILED]"; it now says, in the player's language,
+  what is likely in the way.
+- **Restoring worlds checks the free space first, and a failed copy
+  leaves nothing behind.** A restore could fill the drive, and a copy that
+  failed halfway stayed beside the worlds, for good when the backup held a
+  read-only world, so the next restore failed with "File exists". The
+  launcher now says how much room it needs before copying anything, and
+  deletes its own staged copy when a copy fails.
+- **The detail line under a Library entry ends with "…" too**, rather than
+  being cut at the row's edge.
+- **The report window opens as wide as its buttons need.** At 740 px, the
+  row of buttons was cut at both ends in German, Greek, Dutch and
+  Ukrainian.
+- **A build added by its link can be taken off the list from New
+  installation.** `versions --forget` was the only way; *Take off the
+  list* now does it, and an installed build stays installed.
+- **The keyboard reaches the account, the version and the profile.** Tab
+  never stopped on them, so without a mouse there was no way to choose a
+  version, a profile or an account. Tab now stops on each, outlined, and
+  Space or Enter opens its menu; Enter on the window still presses PLAY.
+- **New installation opens wide enough for its filters.** At 540 px,
+  "↻ Refresh index" and the edition buttons beside it were cut in 23 of
+  the 28 languages.
+- **In Arabic, the edition tiles and the splash keep their punctuation at
+  the end.** Drawn right to left, they read ":MINECRAFT" and "!Open source
+  vibes".
 - **Play on a row of the Installations page starts that row's build.**
   An Education, UWP, Dungeons or Legends row was looked up as a Bedrock
   build, found nothing, and PLAY started whatever was picked beside it,
