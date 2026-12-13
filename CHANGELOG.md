@@ -64,6 +64,52 @@
 
 ### Fixed
 
+- **An imported folder is copied without what its links reach.** A link
+  in it to the home folder copied all of it into the game, a link to its
+  own folder went round until the path was too long, and a link to
+  /dev/zero filled the drive. This holds for content, mods and OptiScaler.
+- **An archive that takes more room than the drive has is refused before
+  anything is written.** One that said it held gigabytes of zeros filled
+  the drive to its last byte. A drive that fills up on the way, an archive
+  locked with a password, damaged or cut short, or a file whose name the
+  drive cannot store is now said in a sentence instead of Python's own
+  error, and tar archives are unpacked with the launcher's own checks.
+- **Shortcuts write the launcher's path as desktop entries require.** A
+  line break in it ended the Exec line, and what followed was read as a
+  key of its own; in a profile's shortcut, a '$' or a '"' left an entry
+  the desktop could not start.
+- **A shortcut with a long name in Arabic or emoji is created.** Eighty
+  such letters were more than a file name takes ("[Errno 36] File name
+  too long"). The file's name is cut with "…"; the name shown stays whole.
+- **Deleting a profile removes all of it, or keeps it listed.** A
+  read-only folder in it, such as a world copied from a read-only drive,
+  stopped the deletion half-way: the profile left the list while its
+  worlds stayed on the drive. A profile folder linked from another drive
+  is deleted too.
+- **A refused profile name says which rule it breaks**, such as
+  ".minecraft" or "a..b", where every refusal gave the general rule, which
+  such names seemed to follow.
+- **A Wi-Fi sign-in page saved as the certificate bundle no longer breaks
+  the game's connections for good.** It was kept and given to the game,
+  and nothing over TLS worked again, even once the network was back. A
+  GDK-Proton download that cannot be read is deleted, so PLAY downloads it
+  again instead of failing the same way every time.
+- **A download that cannot be saved names the full drive or the folder
+  the account may not write in**, instead of "[Errno 28] No space left on
+  device", and it is no longer reported as a network failure.
+- **Reports mask Microsoft's sign-in cookies** (MSPAuth, MSPProf, WLSSC,
+  ESTSAUTH…) wherever a file writes them, not only in Cookie: headers:
+  each one alone signs the account in.
+- **The Network tab shows "Not chosen yet"** when nothing was chosen,
+  where its box stood empty.
+- **The gamescope warning names where its options came from**: the field
+  in Settings ▸ Advanced, or BOL_GAMESCOPE.
+- **An old settings file of another shape no longer stops the launcher
+  from starting** when it moves to the XDG folders: the file is kept as it
+  is, with a warning.
+- **CLI:** `doctor --host` refuses at once an address that is not an IP,
+  `report --comment-file` says in a sentence why a file cannot be read,
+  and `betterrtx list` lists the presets without an installed build.
 - **The launcher fits a 1920 × 1080 screen at 200 % and half of a
   screen.** Its least size was 1000 × 640, 1132 px wide in French: at
   200 % PLAY was below the bottom of the screen, and a window snapped to
