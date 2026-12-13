@@ -314,10 +314,16 @@ def local_identity(data=None, prefix=None, environ=None):
         account = {}
     if isinstance(account, dict):
         for key, value in account.items():
-            if not isinstance(value, str) or len(value) < 6:
+            if not isinstance(value, str):
                 continue
             if "gamertag" in key:
-                add(value, "<gamertag>")
+                # However short: a modern gamertag may have three letters,
+                # and it is the name the report must never print. Its
+                # suffix alone ("1234") names no one.
+                if not key.endswith("_suffix"):
+                    add(value, "<gamertag>")
+            elif len(value) < 6:
+                continue
             elif "xuid" in key:
                 add(value, "<xuid>")
             elif not key.endswith(("_expiry", "_rp", "obtained", "age_group")):
