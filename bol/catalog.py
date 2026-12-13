@@ -28,6 +28,7 @@ are offered to open in the browser, through MCPEDL's own exit page.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import html
 import json
@@ -710,11 +711,32 @@ def _prune_trash(now=None):
             pass
 
 
+def _unremovable(path):
+    """The first folder of ``path``, or the folder holding it, whose
+    entries cannot be deleted; None when all of it can go."""
+    folders = [path.parent] + [Path(root) for root, _dirs, _files
+                               in os.walk(path)]
+    for folder in folders:
+        if not os.access(folder, os.W_OK | os.X_OK):
+            return folder
+    return None
+
+
+def _not_moved(path, why):
+    return CatalogError(f"This could not be moved to the trash, so nothing "
+                        f"was changed: {why}. Folder: {path}")
+
+
 def remove(path):
     """Take one item out of the game, into the launcher's trash.
 
     Never deleted at once: a world is someone's save, so it is kept for
     thirty days in ``content-trash`` before it goes for good.
+
+    Moved whole or not at all. A folder the player cannot write to (read
+    only, or another user's) was copied into the trash, then failed to go
+    from the game: it stayed there, a full copy was added to the trash at
+    each try, and a folder inside that could be emptied was.
     """
     path = Path(path)
     if not _inside_com_mojang(path) or not path.is_dir():
@@ -728,7 +750,23 @@ def remove(path):
         target = target.with_name(f"{stamp}-{path.parent.name}-{path.name}"
                                   f"-{n}")
         n += 1
-    shutil.move(str(path), str(target))
+    try:
+        os.rename(path, target)
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            raise _not_moved(path, "it, or the folder holding it, is read "
+                             "only or belongs to another user") from exc
+        if exc.errno == errno.EROFS:
+            raise _not_moved(path, "the disk it is on is read only") from exc
+        if exc.errno != errno.EXDEV:
+            raise _not_moved(path, exc.strerror or str(exc)) from exc
+        # On another disk (a folder linked there): copied, then deleted,
+        # so all of it must be deletable before anything is copied.
+        blocked = _unremovable(path)
+        if blocked is not None:
+            raise _not_moved(path, f"{blocked} is read only or belongs to "
+                             "another user") from exc
+        shutil.move(str(path), str(target))
     # Utime marks when it went in, for the thirty days.
     try:
         os.utime(target)
