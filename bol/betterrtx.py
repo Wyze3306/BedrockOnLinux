@@ -267,9 +267,16 @@ def cli(action, target=None):
              f"{current['material_version'] or 'unknown'}")
         info(f"BetterRTX: {current['installed'] or 'not installed'}")
     elif action == "list":
-        version = game_material_version()
+        # The presets are the site's, not the build's: they are listed
+        # without a build too. Only the * needs one, whose format is known.
+        try:
+            game = _game_dir()
+        except BolError:
+            game = None
+        version = game_material_version(game) if game else None
         presets = list_presets()
-        usable = [p for p in presets if p["material_version"] == version]
+        usable = [p for p in presets
+                  if version is not None and p["material_version"] == version]
         for preset in presets:
             mark = "*" if preset in usable else " "
             made_for = (f"Minecraft {preset['game_version']}, format "
@@ -278,9 +285,20 @@ def cli(action, target=None):
                         else "format checked on install")
             print(f" {mark} {preset['uuid']:<40} {preset['name']} "
                   f"({made_for})")
-        if not usable:
+        if game is None:
+            info("No Minecraft version is installed yet, so none is marked: "
+                 "pick one and press PLAY once, then list again to see the "
+                 "presets made for it.")
+        elif version is None:
+            info("The materials format of this Minecraft could not be read, "
+                 "so none is marked: each preset is checked when it is "
+                 "installed.")
+        elif usable:
+            info(f"* marks the presets made for this Minecraft (materials "
+                 f"format {version}).")
+        else:
             info(f"No preset is made for this Minecraft (materials format "
-                 f"{version}) yet; * marks the ones that are.")
+                 f"{version}) yet.")
     elif action == "install":
         if target and Path(target).suffix.lower() in (".rtpack", ".zip"):
             install_rtpack(target)

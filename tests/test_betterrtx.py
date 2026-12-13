@@ -87,6 +87,62 @@ class PresetListTests(unittest.TestCase):
             betterrtx.list_presets(fetch=offline)
 
 
+class ListCommandTests(unittest.TestCase):
+    """`betterrtx list`: the presets are bedrock.graphics', not the
+    build's. Without a build the command stopped on "No Minecraft version is
+    installed yet" and listed none; with a build whose format could not be
+    read, the presets that announce none were marked as made for it, and
+    the format was given as "None"."""
+
+    PRESETS = [_api_entry("default", version=25), _api_entry("old", None)]
+
+    def _list(self, settings, game=None):
+        printed, said = [], []
+        with mock.patch.object(betterrtx, "load_settings",
+                               return_value=settings), \
+                mock.patch.object(betterrtx, "http_json",
+                                  return_value=self.PRESETS), \
+                mock.patch("builtins.print",
+                           lambda *a, **_k: printed.append(" ".join(a))), \
+                mock.patch.object(betterrtx, "info",
+                                  lambda m: said.append(m)):
+            betterrtx.cli("list")
+        marked = [line.split()[1] for line in printed
+                  if line.lstrip().startswith("*")]
+        return printed, marked, said
+
+    def test_the_presets_are_listed_without_a_build(self):
+        printed, marked, said = self._list({})
+        self.assertEqual(len(printed), 2)
+        self.assertEqual(marked, [])
+        self.assertEqual(said, [
+            "No Minecraft version is installed yet, so none is marked: pick "
+            "one and press PLAY once, then list again to see the presets "
+            "made for it."])
+
+    def test_a_format_that_cannot_be_read_marks_none(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            printed, marked, said = self._list({"game_dir": td})
+        self.assertEqual(len(printed), 2)
+        self.assertEqual(marked, [])
+        self.assertNotIn("None", " ".join(said))
+        self.assertIn("could not be read", " ".join(said))
+
+    def test_the_presets_made_for_the_build_are_marked(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            materials = Path(td) / betterrtx.MATERIALS_DIR
+            materials.mkdir(parents=True)
+            (materials / betterrtx.MATERIALS["stub"]).write_bytes(
+                _material(25))
+            printed, marked, said = self._list({"game_dir": td})
+        self.assertEqual(marked, ["default"])
+        self.assertEqual(said, [
+            "* marks the presets made for this Minecraft (materials format "
+            "25)."])
+
+
 class InstallTests(BuildCase):
     def _preset(self, version=25):
         return betterrtx.list_presets(
