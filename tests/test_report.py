@@ -612,6 +612,18 @@ class SendTests(CollectionCase):
             self.assertIn("ntsync: up and running.", filed)
 
     @needs_openssl
+    def test_the_build_in_a_title_reaches_the_issue(self):
+        """The summary names 1.26.60.5 as the chosen build: a title naming
+        it keeps it in the window and on the filed issue, and an address
+        beside it is gone from both."""
+        self.report.set_message("Crash on 1.26.60.5 joining 1.36.188.20", "")
+        self.assertEqual(self.report.title, "Crash on 1.26.60.5 joining <ip>")
+        with reportharness.running_relay(self.keys.name) as (url, _r, github):
+            report.send(self.report, url)
+            self.assertEqual(github.issues[0]["title"],
+                             "Crash on 1.26.60.5 joining <ip>")
+
+    @needs_openssl
     def test_a_filed_report_is_not_a_duplicate(self):
         with reportharness.running_relay(self.keys.name) as (url, _r, _g):
             link = report.send(self.report, url)

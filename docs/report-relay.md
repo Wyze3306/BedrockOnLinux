@@ -74,10 +74,16 @@ number`, `level name`, `password`, and so on) the whole line is dropped and
 replaced by a marker. Losing a log line costs one question in the issue;
 leaking one cannot be undone.
 
-A Minecraft build number has the shape of an IP address. `1.26.60.5` is
-kept only right after a word that says it is a version (`Minecraft`,
-`version`, `release`, a `games/release/` path) and never when a port or a
-prefix length follows.
+A Minecraft build number has the shape of an IP address, and `1.0.0.0/8` is
+public address space: the shape alone keeps nothing. A number shaped like a
+build (`1.26.70.3`, `1.21.114.1`) is kept right after a word that says it is
+one (`Minecraft`, `version`, `release`, `(UWP)`, a `games/release/` path),
+and anywhere else in a report that names it so once: the summary names the
+build in use, so a title "crash on 1.26.70.3" keeps it. The launcher and
+the relay both clean the summary before the title for that reason. It never
+stays with a port or a prefix length after it, and an address of any other
+shape goes whatever word stands before it (`server 82.66.142.17`). The
+oldest builds (`0.14.2.1`) always stay: `0.0.0.0/8` is no one's address.
 
 Custom environment variables are reported by allow-list
 (`ENV_ALLOWED_PREFIXES`: `PROTON_`, `WINE`, `DXVK_`, `VKD3D_`, `MESA_`,

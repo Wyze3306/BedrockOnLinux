@@ -90,13 +90,25 @@ _IPV6 = re.compile(
     r")(?:%\w+)?(?![\w:])")
 _IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})"
                    r"(?![\w]|\.\d)")
-# A four-part number right after one of these words is a version, and the
-# Minecraft build ("1.26.60.5") is the first thing a report must keep.
+# A Minecraft build is four numbers too, and the first thing a report must
+# keep: 1.26.70.3, 1.21.114.1, Dungeons 1.17.0.0. Its shape settles nothing
+# -- 1.0.0.0/8 is public address space -- so one is kept only when something
+# calls it a build: a version word right before it ("Minecraft 1.26.70.3",
+# "(UWP) 1.21.114.1", "games/release/1.26.70.3"), or the same report calling
+# it one elsewhere (Scrubber._builds), which is how a title "crash on
+# 1.26.70.3" keeps it. An address not shaped like a build goes whatever the
+# words around it ("server 82.66.142.17"). The oldest builds (0.14.2.1)
+# need none of this: 0.0.0.0/8 is no one's address.
+_BUILD = re.compile(r"[01]\.\d{1,2}\.\d{1,3}\.\d{1,3}")
+# The word must stand on its own: "ver" inside "server" names an address.
+# A camelCase hump ("applicationVersion") counts as a start.
 _VERSION_BEFORE = re.compile(
-    r"(?:version|versions|ver|build|minecraft|bedrock|preview|release|beta"
-    r"|education|windows|driver|nvidia|mesa|vulkan|wine|proton|kernel|linux"
-    r"|launcher|bedrockonlinux|game|engine|update|updating|installed)"
-    r"\s*[:=/\"'(\[v-]{0,3}\s*$", re.I)
+    r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))"
+    r"(?i:version|versions|ver|build|minecraft|bedrock|preview|release|beta"
+    r"|education|uwp|dungeons(?:2|\s+ii)?|legends|windows|driver|nvidia"
+    r"|mesa|vulkan|wine|proton|kernel|linux|launcher|bedrockonlinux|game"
+    r"|engine|update|updating|installed)"
+    r"\s*[)\]]?\s*[:=/\"'(\[vV-]{0,3}\s*$")
 
 # A port or a prefix length right behind it settles it the other way.
 _ADDRESS_AFTER = re.compile(r":\d{2,5}(?!\d)|/\d{1,2}(?![\d.])")
@@ -211,16 +223,30 @@ def _is_private_ipv4(octets):
             or (a == 169 and b == 254) or (a == 100 and 64 <= b <= 127))
 
 
+def _called_a_build(line, match):
+    """Whether `line` itself calls the four numbers `match` a build: the
+    shape of one, a version word right before it, no port or prefix after."""
+    return (_BUILD.fullmatch(match[0]) is not None
+            and not _ADDRESS_AFTER.match(line, match.end())
+            and _VERSION_BEFORE.search(
+                line[max(0, match.start() - 40):match.start()]) is not None)
+
+
 class Scrubber:
     """Removes personal data from text. See the module docstring.
 
     `known` is an iterable of (value, placeholder): what the caller knows to
     be personal on this machine. The relay passes none and relies on shapes
     alone.
+
+    One Scrubber cleans one report: it remembers the builds each text it is
+    given calls builds, and keeps them in the texts that follow.
     """
 
     def __init__(self, known=()):
         self.stats = Counter()
+        # Minecraft builds the texts seen so far named as builds.
+        self._builds = set()
         self._known = []
         seen = set()
         for value, placeholder in known:
@@ -253,11 +279,22 @@ class Scrubber:
         `prose` is for what the player typed themselves, the title and the
         comment: the same replacements, but no line is dropped for a word it
         contains -- "my world name is gone" has to survive.
+
+        The builds `text` names ("Minecraft version 1.26.70.3") are noted
+        before any line is cleaned, so a line above the one naming a build
+        keeps it too, and so do the texts given after this one: a report's
+        summary is cleaned before its title for that reason.
         """
         if not text:
             return ""
+        lines = [_CONTROL.sub("", _ANSI.sub("", line))
+                 for line in str(text).splitlines()]
+        for line in lines:
+            for match in _IPV4.finditer(line):
+                if _called_a_build(line, match):
+                    self._builds.add(match[0])
         out, dropped = [], 0
-        for line in str(text).splitlines():
+        for line in lines:
             clean = self._line(line, prose)
             if clean is None:
                 dropped += 1
@@ -289,7 +326,6 @@ class Scrubber:
         return line
 
     def _line(self, line, prose):
-        line = _CONTROL.sub("", _ANSI.sub("", line))
         # A marker this pass wrote earlier (a second run, here or on the
         # relay) is not a line to judge again.
         if line == DROPPED or (line.startswith("[") and line.endswith(
@@ -361,11 +397,12 @@ class Scrubber:
             octets = [int(part) for part in match.groups()]
             if any(octet > 255 for octet in octets):
                 return match[0]
-            if match[0] in ("127.0.0.1", "0.0.0.0"):
+            # This network and this machine: no one's address.
+            if octets[0] in (0, 127):
                 return match[0]
-            if not _ADDRESS_AFTER.match(line, match.end()) \
-                    and _VERSION_BEFORE.search(
-                    line[max(0, match.start() - 40):match.start()]):
+            if _called_a_build(line, match) or (
+                    match[0] in self._builds
+                    and not _ADDRESS_AFTER.match(line, match.end())):
                 return match[0]
             self.stats["IP addresses"] += 1
             return "<lan-ip>" if _is_private_ipv4(octets) else "<ip>"

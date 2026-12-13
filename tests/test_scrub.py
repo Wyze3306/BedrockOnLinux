@@ -49,6 +49,9 @@ SECRETS = {
     "cookie": "MSPAuth=2fakeCookieValue; MSPProf=another",
     "ipv4": "82.66.142.17",
     "lan ipv4": "192.168.1.42",
+    # Shaped like a Minecraft build, behind a word that ends in "ver".
+    "ipv4 in 1.0.0.0/8": "1.36.188.20",
+    "ipv4 after a version word": "203.0.113.77",
     "ipv6": "2a01:e0a:5d1:9c40:be24:11ff:fe8a:1b2c",
     "ipv6 short": "fe80::be24:11ff:fe8a:1b2c",
     "mac": "bc:24:11:8a:1b:2c",
@@ -84,6 +87,9 @@ KEPT = (
     "vkd3d-proton - applicationVersion: 3.0.1.",
     "Minecraft 1.26.60.5",
     "games/release/1.26.60.5/Minecraft.Windows.exe",
+    # Named as a build further down the log, and nowhere on its own line.
+    "Game crashed on 1.26.60.5 (native31)",
+    "Minecraft for Windows (UWP) 1.21.114.1 already installed",
     "NVIDIA driver 580.95.05",
     "Linux 6.16.12+deb13-amd64",
     "(hash: a8cc00c095070613)",
@@ -102,6 +108,7 @@ INFO: umu-launcher version 1.4.3 (3.13.5 (main, Aug 10 2026, 12:06:59))
 Proton: /data/people/marguerite/.local/share/bedrock-on-linux/content/Minecraft.Windows.exe
 Proton: Upgrading prefix (/home/marguerite/.local/share/bedrock-on-linux/compatdata/pfx/)
 ntsync: up and running.
+Game crashed on 1.26.60.5 (native31)
 814.933:0118:011c:info:vkd3d-proton:vkd3d_get_vk_version: vkd3d-proton - applicationVersion: 3.0.1.
 814.919:0118:011c:info:vkd3d-proton:vkd3d_instance_apply_application_workarounds: Program name: "Minecraft.Windows.exe" (hash: a8cc00c095070613)
 815.439:0118:011c:info:vkd3d-proton:vkd3d_memory_info: largest device local heap is too small (8585740288 bytes) for effective ReBAR.
@@ -110,6 +117,7 @@ ntsync: up and running.
 0118:fixme:gdkc:XUser_GetDeviceId device {7C9E6679-7425-40DE-944B-E07FC1F90AE7}
 0118:err:seh:NtRaiseException Unhandled exception code c0000005 at Z:\\data\\people\\marguerite\\x.dll
 Launching Minecraft 1.26.60.5 from games/release/1.26.60.5/Minecraft.Windows.exe
+Minecraft for Windows (UWP) 1.21.114.1 already installed
 NVIDIA driver 580.95.05 on Linux 6.16.12+deb13-amd64, refresh rate: 143.97
 preauth: signed in as xXDragonSlayer42Xx (xuid 2535428504219876)
 preauth: gamertag=xXDragonSlayer42Xx
@@ -127,6 +135,7 @@ uhs: 13371337133713371337
 session_id=sess-9f8e7d6c5b4a
 RakNet: connecting to 82.66.142.17:19132 (lan 192.168.1.42)
 RakNet: local 192.168.1.42/24 via 2a01:e0a:5d1:9c40:be24:11ff:fe8a:1b2c and [fe80::be24:11ff:fe8a:1b2c%wlan0]
+RakNet: server 1.36.188.20 and game 203.0.113.77 unreachable
 Joining server "Le Serveur du Lycée" at play.lycee-hugo.example
 netdev wlan0 bc:24:11:8a:1b:2c bt BC-24-11-8A-1B-2D
 SMBIOS: Serial Number: PF3K9XQ7
@@ -177,7 +186,9 @@ class TrappedLogTests(unittest.TestCase):
         for what in ("xuid", "xuid hex", "e-mail", "second e-mail",
                      "msa refresh token", "jwt", "xsts header", "bearer",
                      "device id", "device token", "cookie", "ipv4",
-                     "lan ipv4", "ipv6", "ipv6 short", "mac", "mac dashes",
+                     "lan ipv4", "ipv4 in 1.0.0.0/8",
+                     "ipv4 after a version word", "ipv6", "ipv6 short",
+                     "mac", "mac dashes",
                      "serial", "disk serial", "machine id", "url query",
                      "url login", "password", "github token", "other user",
                      "private key", "session id", "unknown world"):
@@ -239,8 +250,55 @@ class ShapeTests(unittest.TestCase):
         for line in ("Minecraft 1.26.60.5", "version: 1.21.120.4",
                      "games/preview/1.26.70.24",
                      "Microsoft.MinecraftWindowsBeta_1.26.7024.0_x64",
-                     "build v1.26.44.3"):
+                     "build v1.26.44.3",
+                     "Minecraft for Windows (UWP) 1.21.114.1 already "
+                     "installed",
+                     "builds on disk : uwp version 1.16.40.2",
+                     "mc_version : 1.26.70.3", "applicationVersion: 1.26.70.3",
+                     "games/dungeons2/1.0.12.0/Dungeons.exe",
+                     "Minecraft Dungeons II 1.0.12.0",
+                     # 0.0.0.0/8 is no one's address: a build wherever it is.
+                     "0.14.2.1 Doesn't launch", "127.0.1.1 localhost"):
             self.assertScrubbed(line, line)
+
+    def test_the_titles_filed_with_ip_keep_their_build(self):
+        """#441, #444 and the UWP lines were filed with "<ip>" where the
+        build was."""
+        for title in ("0.14.2.1 Doesn't launch",
+                      "Minecraft for Windows (UWP) 1.21.114.1 already "
+                      "installed"):
+            self.assertEqual(scrub.scrub(title, prose=True), title)
+        # The launcher and the relay both clean the summary first, and the
+        # summary names the build in use.
+        scrubber = Scrubber()
+        scrubber.text("== Minecraft ==\n"
+                      "installed build : Minecraft version 1.26.70.3\n"
+                      "chosen version  : 1.26.70.3\n"
+                      "builds on disk  : release version 1.26.70.3 (in use)")
+        title = ("Unhandled page fault 00006FFFFC9184C2 on 1.26.70.3 "
+                 "(native31 and native30)")
+        self.assertEqual(scrubber.text(title, prose=True), title)
+
+    def test_a_build_stands_alone_only_where_the_report_names_it(self):
+        # Nothing says this is a build: in doubt, an address.
+        self.assertEqual(scrub.scrub("crash on 1.26.70.3", prose=True),
+                         "crash on <ip>")
+        scrubber = Scrubber()
+        scrubber.text("builds on disk : release version 1.26.70.3 (in use)")
+        self.assertEqual(
+            scrubber.text("crash on 1.26.70.3, not on 1.36.188.20",
+                          prose=True),
+            "crash on 1.26.70.3, not on <ip>")
+        # With a port it is a server, whatever the number.
+        self.assertEqual(scrubber.text("join 1.26.70.3:19132"),
+                         "join <ip>:19132")
+        # A line above the one that names the build keeps it as well.
+        self.assertEqual(
+            Scrubber().text("crash on 1.26.70.3\nMinecraft 1.26.70.3"),
+            "crash on 1.26.70.3\nMinecraft 1.26.70.3")
+        # Each report starts from nothing.
+        self.assertEqual(Scrubber().text("crash on 1.26.70.3"),
+                         "crash on <ip>")
 
     def test_an_address_stays_an_address_whatever_precedes_it(self):
         self.assertScrubbed("Minecraft server 1.26.60.5:19132",
@@ -248,6 +306,20 @@ class ShapeTests(unittest.TestCase):
         self.assertScrubbed("connected to 8.8.8.8", "connected to <ip>")
         self.assertScrubbed("gateway 10.0.0.1", "gateway <lan-ip>")
         self.assertScrubbed("route 192.168.0.0/24", "route <lan-ip>/24")
+        # A version word is no pass for what is not shaped like a build...
+        self.assertScrubbed("Joining server 82.66.142.17",
+                            "Joining server <ip>")
+        self.assertScrubbed("my Minecraft 192.168.1.20 server",
+                            "my Minecraft <lan-ip> server")
+        self.assertScrubbed("the game 82.66.142.17", "the game <ip>")
+        self.assertScrubbed("version 82.66.142.17", "version <ip>")
+        # ...and it has to be a word of its own: "ver" in "server" is not.
+        self.assertScrubbed("Joining server 1.36.188.20",
+                            "Joining server <ip>")
+        self.assertScrubbed("whatever 1.36.188.20", "whatever <ip>")
+        # The shape of a build alone keeps nothing.
+        self.assertScrubbed("ping 1.1.1.1 from 1.36.188.20",
+                            "ping <ip> from <ip>")
 
     def test_clocks_and_scopes_are_not_ipv6(self):
         for line in ("12:34:56 started", "std::vector<int>::iterator",

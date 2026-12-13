@@ -82,6 +82,25 @@ class ParseTests(unittest.TestCase):
         self.assertNotIn("bob@example.org", filed)
         self.assertNotIn("82.66.142.17", filed)
 
+    def test_a_title_keeps_the_build_its_summary_names(self):
+        """#444 was filed as "... on <ip> (native31 and native30)". The
+        summary names 1.26.70.3 as the build in use, so the title keeps it;
+        an address beside it still goes."""
+        title = ("Unhandled page fault 00006FFFFC9184C2 on 1.26.70.3 "
+                 "(native31 and native30)")
+        summary = ("== Minecraft ==\n"
+                   "installed build : Minecraft version 1.26.70.3\n"
+                   "builds on disk  : release version 1.26.70.3 (in use)")
+        self.assertEqual(self.parse(title=title, summary=summary)["title"],
+                         title)
+        self.assertEqual(
+            self.parse(title="crash on 1.26.70.3 joining 1.36.188.20",
+                       summary=summary)["title"],
+            "crash on 1.26.70.3 joining <ip>")
+        # Nothing in the report names it a build: an address, in doubt.
+        self.assertEqual(self.parse(title=title)["title"],
+                         title.replace("1.26.70.3", "<ip>"))
+
 
 AUTO = ("The launcher showed this error:\nCannot start Minecraft: another "
         "BedrockOnLinux setup, repair, or game session is already in "

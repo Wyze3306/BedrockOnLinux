@@ -69,6 +69,13 @@
   both.
 - **Windows 10 Edition Beta builds are named by their version (#441).**
   Reports, start messages and imports called 0.14.2.1 "0.142.1".
+- **Problem reports keep the Minecraft build in their title (#441, #444).**
+  The privacy pass read a build such as 0.14.2.1 or 1.26.70.3 as an IP
+  address unless a word like "version" stood right before it, so issues
+  were filed as "`<ip>` Doesn't launch". A build the report names (its
+  summary lists the build in use and those on disk) now stays wherever it
+  appears, as do "(UWP) 1.21.114.1" and the 0.x builds. An address behind
+  "server", "Minecraft" or "game" is now masked; it used to go through.
 
 ### Changed
 

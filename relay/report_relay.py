@@ -236,11 +236,12 @@ def parse_report(raw):
     scrubber = Scrubber()
     title = " ".join(_text(data.get("title"), MAX_TITLE * 2, "The title")
                      .split())
-    title = scrubber.text(title, prose=True).replace("@", "")[:MAX_TITLE]
-    if len(title.strip()) < 4:
+    if len(title) < 4:
         raise Refused(400, "The report needs a title.")
-    comment = scrubber.text(_text(data.get("comment", ""), MAX_COMMENT * 2,
-                                  "The comment"), prose=True)[:MAX_COMMENT]
+    comment = _text(data.get("comment", ""), MAX_COMMENT * 2, "The comment")
+    # The launcher's summary first: it names the build in use ("Minecraft
+    # version 1.26.70.3"), and that is what tells the scrubber a title
+    # "crash on 1.26.70.3" holds a build, not an address.
     summary = scrubber.text(_text(data.get("summary", ""), MAX_SUMMARY,
                                   "The summary"))
     attachments = data.get("attachments", [])
@@ -255,6 +256,10 @@ def parse_report(raw):
         text = scrubber.text(_text(item.get("text"), 10**7, "An attachment"))
         if name and text.strip():
             cleaned.append((scrubber.text(name, prose=True), text))
+    title = scrubber.text(title, prose=True).replace("@", "")[:MAX_TITLE]
+    if len(title.strip()) < 4:
+        raise Refused(400, "The report needs a title.")
+    comment = scrubber.text(comment, prose=True)[:MAX_COMMENT]
     if not (comment.strip() or summary.strip() or cleaned):
         raise Refused(400, "The report is empty.")
     # Since 3.0.1 a launcher says whether the title and the comment are still
