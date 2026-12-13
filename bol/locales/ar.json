@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "هذا المجلد غير موجود: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "لا يوجد على هذا الكمبيوتر ما يفتح المجلدات. ثبّت xdg-utils، أو افتح هذا المجلد بنفسك: {path}",
   "Downloading the game engine…  {pct}%": "جارٍ تنزيل محرك اللعبة…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "جارٍ تنزيل تحديث المشغّل…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "جارٍ تنزيل تحديث المشغّل…  {pct}%",
+  "Show the activity log": "إظهار سجل النشاط",
+  "Hide the activity log": "إخفاء سجل النشاط"
 }

@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Bu klasör mevcut değil: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Bu bilgisayarda klasörleri açan hiçbir şey yok. xdg-utils'i kur ya da bu klasörü kendin aç: {path}",
   "Downloading the game engine…  {pct}%": "Oyun motoru indiriliyor…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Başlatıcı güncellemesi indiriliyor…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Başlatıcı güncellemesi indiriliyor…  {pct}%",
+  "Show the activity log": "Etkinlik günlüğünü göster",
+  "Hide the activity log": "Etkinlik günlüğünü gizle"
 }

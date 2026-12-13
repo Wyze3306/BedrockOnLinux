@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "此資料夾不存在：{path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "這台電腦上沒有程式能開啟資料夾。請安裝 xdg-utils，或自行開啟此資料夾：{path}",
   "Downloading the game engine…  {pct}%": "正在下載遊戲引擎…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "正在下載啟動器更新…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "正在下載啟動器更新…  {pct}%",
+  "Show the activity log": "顯示活動紀錄",
+  "Hide the activity log": "隱藏活動紀錄"
 }

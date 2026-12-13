@@ -12,7 +12,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QCoreApplication, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication  # noqa: E402
 
 from tests.guiharness import headless_window, qt_app  # noqa: E402
 
@@ -53,6 +53,79 @@ class DockKeyboardTests(unittest.TestCase):
                        for name in ("acct_card", "ver_field", "prof_card")}
         self.assertEqual(reached, {"acct_card": True, "ver_field": True,
                                    "prof_card": True})
+
+    def test_tab_goes_through_the_play_page_as_it_reads(self):
+        """The log and the profile came before PLAY, the page's scroll area
+        took a Tab of its own with nothing to show for it, and of the eight
+        tabs of the header and the rail Tab reached one, What's New:
+        Settings and the header were out of reach."""
+        with headless_window() as window:
+            window.show()
+            window.activateWindow()
+            QCoreApplication.processEvents()
+            window.acct_card.setFocus(Qt.TabFocusReason)
+            QCoreApplication.processEvents()
+            stops = [window.acct_card]
+            for _ in range(40):
+                QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
+                QCoreApplication.processEvents()
+                if QApplication.focusWidget() is window.acct_card:
+                    break
+                stops.append(QApplication.focusWidget())
+            names = {
+                "account": window.acct_card,
+                "edition": window.rail_stable_btn,
+                "what's new": window.whats_new_btn,
+                "settings": window.settings_btn,
+                "header tab": window.rail_buttons["home"],
+                "version": window.ver_field,
+                "PLAY": window.play_btn,
+                "profile": window.prof_card,
+                "log": window.details_btn,
+            }
+            reached = [name for widget in stops
+                       for name, wanted in names.items() if widget is wanted]
+            scroll_areas = [widget for widget in stops
+                            if isinstance(widget, QAbstractScrollArea)]
+        self.assertEqual(reached, list(names))
+        self.assertEqual(scroll_areas, [])
+
+    def test_the_log_button_is_named_in_the_players_language(self):
+        """"Show Activity Logs" in every language: the name a screen reader
+        says for the button, which draws only its icon. It had no tip."""
+        from bol import i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window:
+            button = window.details_btn
+            said = [(button.text(), button.toolTip())]
+            button.click()
+            QCoreApplication.processEvents()
+            said.append((button.text(), button.toolTip()))
+        self.assertEqual(said, [
+            ("Afficher le journal d'activité",
+             "Afficher le journal d'activité"),
+            ("Masquer le journal d'activité",
+             "Masquer le journal d'activité"),
+        ])
+
+    def test_the_open_pages_tile_stays_lit(self):
+        """What's New and Settings left the header tabs' group: a second
+        click on the open page's tile leaves it lit, and another page
+        opening puts it out."""
+        with headless_window() as window:
+            window.show()
+            QCoreApplication.processEvents()
+            lit = []
+            for press in (window.settings_btn, window.settings_btn,
+                          window.whats_new_btn, window.go_home):
+                press() if press == window.go_home else press.click()
+                QCoreApplication.processEvents()
+                lit.append([key for key, tile in window.rail_buttons.items()
+                            if tile.isChecked() and key in (
+                                "settings", "changelog", "home")])
+        self.assertEqual(lit, [["settings"], ["settings"], ["changelog"],
+                               ["home"]])
 
     def test_space_and_enter_open_what_a_click_opens(self):
         """Enter on the version opens the list, and is not left to reach

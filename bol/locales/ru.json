@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Этой папки не существует: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "На этом компьютере ничто не открывает папки. Установите xdg-utils или откройте эту папку сами: {path}",
   "Downloading the game engine…  {pct}%": "Загрузка игрового движка…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Загрузка обновления лаунчера…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Загрузка обновления лаунчера…  {pct}%",
+  "Show the activity log": "Показать журнал событий",
+  "Hide the activity log": "Скрыть журнал событий"
 }

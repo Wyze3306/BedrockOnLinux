@@ -4,9 +4,9 @@
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QScreen
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QAbstractScrollArea, QLabel, QPushButton
 
 from bol import gui, netpolicy
 from tests.guiharness import headless_window, qt_app
@@ -171,14 +171,41 @@ class FirstRunTests(_Base):
                 self.assertTrue(notice.disclosure_box.isVisibleTo(notice))
                 notice.reject()
 
-    def test_a_tall_screen_shows_it_all_without_scrolling(self):
+    def test_the_list_scrolls_with_the_rest_in_one_area(self):
+        """With the list open, two areas scrolled one inside the other:
+        the dialog's body, and the list's own box, 200 px tall, which hid
+        all but a few lines of it, even on a screen of 1080."""
         window = self.window()
-        notice, closed = self._notice_on(window, (1920, 1080))
-        self.assertGreater(notice.height(), closed)
-        self.assertEqual(notice.body_scroll.verticalScrollBar().maximum(), 0)
-        notice.details_btn.click()
-        self.app.processEvents()
-        self.assertEqual(notice.height(), closed)
+        for screen in ((1920, 1080), (1366, 768)):
+            with self.subTest(screen=screen):
+                notice, closed = self._notice_on(window, screen)
+                self.assertGreater(notice.height(), closed)
+                self.assertLessEqual(notice.frameGeometry().height(),
+                                     screen[1])
+                areas = [area for area
+                         in notice.findChildren(QAbstractScrollArea)
+                         if area.isVisibleTo(notice)]
+                self.assertEqual(areas, [notice.body_scroll])
+                # The list starts in sight, and its last line can be
+                # scrolled to.
+                viewport = notice.body_scroll.viewport()
+                start = notice.disclosure.mapTo(viewport, QPoint(0, 0))
+                self.assertLess(start.y(), viewport.height())
+                self.assertGreaterEqual(start.y(), 0)
+                bar = notice.body_scroll.verticalScrollBar()
+                bar.setValue(bar.maximum())
+                self.app.processEvents()
+                end = notice.disclosure.mapTo(
+                    viewport, notice.disclosure.rect().bottomLeft())
+                self.assertLess(end.y(), viewport.height())
+                # Closed again, the dialog is as it was: on a tall screen
+                # all of it shows without scrolling.
+                notice.details_btn.click()
+                self.app.processEvents()
+                self.assertEqual(notice.height(), closed)
+                if screen[1] >= 1080:
+                    self.assertEqual(bar.maximum(), 0)
+                notice.reject()
 
     def test_no_scroll_bar_is_kept_once_it_all_fits(self):
         """A scroll bar shown once took its width from the text, which in
@@ -187,6 +214,10 @@ class FirstRunTests(_Base):
         window = self.window()
         notice, _closed = self._notice_on(window, (1920, 1080))
         scroll = notice.body_scroll
+        # The list scrolls with the rest of the dialog, which then takes the
+        # bar; closed again, it all fits, and the bar goes.
+        notice.details_btn.click()
+        self.app.processEvents()
         self.assertEqual(scroll.verticalScrollBarPolicy(),
                          Qt.ScrollBarAlwaysOff)
         self.assertFalse(scroll.verticalScrollBar().isVisible())

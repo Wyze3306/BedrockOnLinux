@@ -1316,6 +1316,12 @@ class McRailActionButton(_HoverAnimMixin, QPushButton):
         self._theme = theme
         self.update()
 
+    def nextCheckState(self):
+        # Lit by a click, put out only by another page opening: in no
+        # exclusive group, a second click on the open page's tile put it
+        # out while its page stayed open.
+        self.setChecked(True)
+
     def set_active_page(self, active: bool):
         self._active_page = bool(active)
         if self.isChecked() != self._active_page:

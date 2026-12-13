@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Denne mappe findes ikke: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Intet på denne computer åbner mapper. Installer xdg-utils, eller åbn denne mappe selv: {path}",
   "Downloading the game engine…  {pct}%": "Downloader spilmotoren…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Downloader opdateringen til launcheren…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Downloader opdateringen til launcheren…  {pct}%",
+  "Show the activity log": "Vis aktivitetsloggen",
+  "Hide the activity log": "Skjul aktivitetsloggen"
 }

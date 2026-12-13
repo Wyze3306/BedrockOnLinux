@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "このフォルダーは存在しません：{path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "このコンピューターにはフォルダーを開けるものがありません。xdg-utils をインストールするか、このフォルダーを自分で開いてください：{path}",
   "Downloading the game engine…  {pct}%": "ゲームエンジンをダウンロード中…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "ランチャーのアップデートをダウンロード中…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "ランチャーのアップデートをダウンロード中…  {pct}%",
+  "Show the activity log": "アクティビティログを表示",
+  "Hide the activity log": "アクティビティログを隠す"
 }

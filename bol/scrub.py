@@ -119,6 +119,10 @@ _PATHS = (
     (re.compile(r"(?<![\w.-])(/Users/)[^/\s:\"'<>|]+"), r"\1<user>"),
     (re.compile(r"(?i)\b([a-z]:[\\/]+(?:users|home|Documents and Settings)"
                 r"[\\/]+)[^\\/\s:\"'<>|]+"), r"\1<user>"),
+    # Wine's name for a Unix path no drive letter reaches:
+    # \\?\unix\home\alice\..., its separators doubled in a L"" string.
+    (re.compile(r"(?i)(\bunix[\\/]+(?:var[\\/]+)?home[\\/]+)[^\\/\s:\"'<>|]+"),
+     r"\1<user>"),
     (re.compile(r"(?<![\w.-])(/run/user/)\d+"), r"\1<uid>"),
     # A volume label may hold spaces: take everything up to the next slash.
     (re.compile(r"(?<![\w.-])(/(?:run/)?media/)(?!<volume>)[^/\"'|]+"
@@ -137,8 +141,17 @@ _PATHS = (
 _PRIVATE_PATH = re.compile(
     r"(?P<root>(?<![\w.~<-])~|(?<![\w.-])/(?:var/)?home/<user>"
     r"|(?<![\w.-])/Users/<user>|\b[A-Za-z]:~"
-    r"|\b[A-Za-z]:[\\/]+home[\\/]+<user>)"
-    r"(?P<sep>[\\/])(?![.<])(?P<rest>.+)$")
+    r"|\b[A-Za-z]:[\\/]+home[\\/]+<user>"
+    # Wine's own forms: the Windows profile, whose Documents, Desktop and
+    # Downloads are the player's own folders, and a Unix path no drive
+    # letter reaches. A L"" string doubles their separators.
+    r"|\b[A-Za-z]:[\\/]+(?i:users|Documents and Settings)[\\/]+<user>"
+    r"|(?i:\bunix)[\\/]+(?:var[\\/]+)?home[\\/]+<user>)"
+    # Every separator, so that none is left for the folder's name to hide
+    # behind; then not a hidden folder, nor a Windows program's data.
+    r"(?P<sep>[\\/]+)(?![\\/.<]"
+    r"|(?i:AppData|Application Data|Local Settings)(?:[\\/]|$))"
+    r"(?P<rest>.+)$")
 _TELLING_FILE = re.compile(
     r"(?P<dirs>(?:[^\\/]*[\\/])*?)(?P<base>[^\\/\s\"']+\.(?:dll|exe|so|mcpack|mcaddon"
     r"|mcworld|mctemplate|mcskin|rtpack|AppImage|pyz|deb|rpm))(?![\w.])"

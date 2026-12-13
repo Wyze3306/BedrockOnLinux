@@ -51,7 +51,7 @@ def _run_network_diagnostics(host_ip=None):
     healthy, checks = diagnose_network(host_ip)
     for check in checks:
         state = "OK" if check.ok is True else (
-            "ÉCHEC" if check.ok is False else "INFO"
+            "FAIL" if check.ok is False else "INFO"
         )
         print(
             f"  {check.kind:14} {check.target}: {state} — {check.detail}"
@@ -581,7 +581,8 @@ def _cmd_engine(a):
         try:
             engines = published_engines(ignore_cache=True)
         except (OSError, ValueError) as exc:   # offline, or GitHub down
-            die(f"Could not list the game engines: {exc}")
+            die("Could not list the game engines: "
+                f"{unreachable(exc) or exc}")
         if not engines:
             print("No published game engine found.")
         chosen = engine_arch.chosen_rev()

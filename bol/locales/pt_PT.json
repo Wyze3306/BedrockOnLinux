@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Esta pasta não existe: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nada neste computador abre pastas. Instale o xdg-utils, ou abra esta pasta manualmente: {path}",
   "Downloading the game engine…  {pct}%": "A transferir o motor do jogo…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "A transferir a atualização do iniciador…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "A transferir a atualização do iniciador…  {pct}%",
+  "Show the activity log": "Mostrar o registo de atividade",
+  "Hide the activity log": "Ocultar o registo de atividade"
 }

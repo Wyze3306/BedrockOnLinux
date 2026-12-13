@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import shlex
@@ -92,6 +93,91 @@ class LoadedSettings(dict):
         return twin
 
 
+# What the launcher keeps under each of its settings. A value of another
+# kind -- settings.json edited by hand, or by another program -- read as it
+# was, kept the window from opening (a number for the accent colour),
+# stopped `versions --installed` on a traceback (a list for the game's
+# folder) and made PLAY fail (true for Gamescope's options). It is left out
+# when the file is read, as if it were not set, so its default applies, and
+# the next save writes the file without it.
+_SWITCHES = frozenset((
+    "auto_detect_proxy", "auto_update_game", "close_on_launch",
+    "confine_cursor", "controller_nav", "diagnostics", "discord_presence",
+    "home_featured", "injector_auto_enable", "injector_early", "light_theme",
+    "limit_frame_rate", "rail_collapsed", "ray_tracing", "server_browser",
+    "show_betas", "show_changelog_on_startup", "ui_is_beta",
+    "warn_offline_play", "xbl_presence",
+))
+_WORDS = frozenset((
+    "custom_env", "engine_rev", "game_dir", "gamescope", "gpu",
+    "gui_display_backend", "gui_language", "injector_dll",
+    "injector_dll_path", "injector_dll_type", "injector_dll_url",
+    "input_backend", "mc_edition", "mc_version", "network_updates", "proton",
+    "proton_dir", "proton_source", "proton_tag", "proton_url", "renderer",
+    "ui_accent", "ui_edition", "update_channel",
+))
+# The longest the injector waits before it puts the DLL in, in seconds: as
+# far as the spin box in Settings goes.
+INJECTOR_DELAY_MAX = 60
+_SWITCH_WORDS = {"true": True, "yes": True, "on": True, "1": True,
+                 "false": False, "no": False, "off": False, "0": False}
+_MISREAD_REPORTED = set()
+_MISSING = object()
+
+
+def _setting_as_kept(key, value):
+    """``value`` as the launcher keeps it under ``key``, or ``_MISSING``.
+
+    A switch written as 1 or "off" still says what was meant; anything else
+    of the wrong kind is dropped."""
+    if key in _SWITCHES:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str) and value.strip().lower() in _SWITCH_WORDS:
+            return _SWITCH_WORDS[value.strip().lower()]
+        return _MISSING
+    if key in _WORDS:
+        return value if isinstance(value, str) else _MISSING
+    if key == "injector_delay":
+        # Seconds, within what the spin box in Settings shows: a number of
+        # years there overflowed the box and the page never opened, and an
+        # hour showed as a minute there while the launch waited the hour.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or math.isnan(value):
+            return _MISSING
+        return min(max(value, 0), INJECTOR_DELAY_MAX)
+    if key == "dismissed_notices":
+        # Notice ids: the banners look each one up in a set.
+        if not isinstance(value, list):
+            return _MISSING
+        return [notice for notice in value if isinstance(notice, str)]
+    if key == "edition_versions":
+        return value if isinstance(value, dict) else _MISSING
+    return value
+
+
+def _as_kept(data):
+    """The settings with every value of the wrong kind left out."""
+    kept = {}
+    for key, value in data.items():
+        fixed = _setting_as_kept(key, value)
+        if fixed is _MISSING:
+            # null is "not set" to every reader: dropped without a word.
+            if value is not None and key not in _MISREAD_REPORTED:
+                _MISREAD_REPORTED.add(key)
+                shown = json.dumps(value, ensure_ascii=False)
+                if len(shown) > 40:
+                    shown = shown[:39] + "…"
+                warn(f"Settings: {key} = {shown} in {SETTINGS} is not a value "
+                     f"the launcher can use; it is ignored, and the default "
+                     f"applies until the setting is changed again.")
+            continue
+        kept[key] = fixed
+    return kept
+
+
 def _read_settings_file():
     """The settings file's dict: {} when there is none, None when it cannot
     be read as one."""
@@ -101,7 +187,7 @@ def _read_settings_file():
         data = json.loads(SETTINGS.read_text())
     except Exception:
         return None
-    return data if isinstance(data, dict) else None
+    return _as_kept(data) if isinstance(data, dict) else None
 
 
 def load_settings():

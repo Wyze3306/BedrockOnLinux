@@ -96,6 +96,29 @@ class ProfilesPageTests(unittest.TestCase):
                     if card.profile["name"] in (name, tr(name)))
 
     # -- what it shows ----------------------------------------------------
+    def test_a_badge_is_as_wide_as_its_text_inside_its_padding(self):
+        """"RUNNING NOW [0    ]": the count's badge kept room for six "…"
+        and drew its "0" against its left border, over its padding."""
+        with headless_window() as window:
+            page = self._open(window)
+            badges = [label for label in page.findChildren(QLabel)
+                      if label.objectName() == "Badge"
+                      and label.isVisibleTo(page)]
+            count = next(label for label in badges if label.text() == "0")
+            margins = count.contentsMargins()
+            self.assertGreater(margins.left(), 0)       # the style's padding
+            text = count.fontMetrics().horizontalAdvance("0")
+            self.assertLessEqual(
+                count.width(),
+                text + 2 + margins.left() + margins.right())
+            for label in badges:
+                with self.subTest(badge=label.text()):
+                    room = label.contentsRect()
+                    self.assertEqual(room.left(), label.contentsMargins().left())
+                    self.assertLessEqual(
+                        label.fontMetrics().horizontalAdvance(
+                            label.shown_text()), room.width())
+
     def test_one_card_per_profile_with_account_build_and_folder(self):
         with headless_window() as window:
             page = self._open(window)

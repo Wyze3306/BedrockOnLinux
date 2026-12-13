@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Ez a mappa nem létezik: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Ezen a számítógépen semmi sem nyitja meg a mappákat. Telepítsd az xdg-utils csomagot, vagy nyisd meg ezt a mappát magad: {path}",
   "Downloading the game engine…  {pct}%": "A játékmotor letöltése…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Az indító frissítésének letöltése…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Az indító frissítésének letöltése…  {pct}%",
+  "Show the activity log": "Tevékenységnapló megjelenítése",
+  "Hide the activity log": "Tevékenységnapló elrejtése"
 }

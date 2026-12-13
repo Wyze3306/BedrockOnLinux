@@ -161,26 +161,41 @@ class ElidedLabel(QLabel):
     def text(self):
         return self._full
 
+    # The text keeps inside the padding and border a style sheet gives the
+    # label, as a badge's: drawn over the whole label, it touched the left
+    # border and left the six "…" the label kept room for empty on the
+    # right ("RUNNING NOW [0    ]").
+
+    def _chrome(self):
+        margins = self.contentsMargins()
+        return QSize(margins.left() + margins.right(),
+                     margins.top() + margins.bottom())
+
     def sizeHint(self):
         metrics = QFontMetrics(self.font())
         return QSize(metrics.horizontalAdvance(self._full) + 2,
-                     metrics.height() + 2)
+                     metrics.height() + 2) + self._chrome()
 
     def minimumSizeHint(self):
+        """Room for a few letters and "…", or for the whole text when it is
+        shorter than that."""
         metrics = QFontMetrics(self.font())
-        return QSize(metrics.horizontalAdvance("…") * 6, metrics.height() + 2)
+        least = min(metrics.horizontalAdvance(self._full) + 2,
+                    metrics.horizontalAdvance("…") * 6)
+        return QSize(least, metrics.height() + 2) + self._chrome()
 
     def shown_text(self):
         """What is painted at the current width."""
         return QFontMetrics(self.font()).elidedText(
-            self._full, self._mode, max(0, self.width()))
+            self._full, self._mode, max(0, self.contentsRect().width()))
 
     def paintEvent(self, _event):
         shown = self.shown_text()
         self.setToolTip(self._full if shown != self._full else "")
         painter = QPainter(self)
         painter.setPen(self.palette().color(self.foregroundRole()))
-        painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, shown)
+        painter.drawText(self.contentsRect(), Qt.AlignLeft | Qt.AlignVCenter,
+                         shown)
         painter.end()
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from bol import report
+from bol import report, scrub
 from tests import reportharness
 from tests.test_scrub import KNOWN, SECRETS, TRAPPED
 
@@ -617,6 +617,29 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(known["compte-de-papa"], "<profile>")
         self.assertEqual(known["marguerite"], "<user>")
         self.assertEqual(known[str(data)], "<data>")
+
+    def test_a_short_gamertag_is_known_and_leaves_no_comment(self):
+        """A modern gamertag may have three to five letters: it was left out
+        with the short values of the token cache, and the player's comment
+        "I play as Zed42" went out with it."""
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            (data / "winegdk-preauth").mkdir()
+            (data / "winegdk-preauth" / "device.json").write_text(json.dumps({
+                "xbl_gamertag": "Zed421234", "xbl_modern_gamertag": "Zed42",
+                "xbl_modern_gamertag_suffix": "1234",
+                "xbl_unique_modern_gamertag": "Zed42#1234",
+                "xbl_xuid": "2535428504219876"}))
+            with mock.patch("bol.profiles.list_profiles", return_value=[]):
+                known = dict(report.local_identity(
+                    data=data, prefix=data / "pfx", environ={}))
+        self.assertEqual(known.get("Zed42"), "<gamertag>")
+        self.assertEqual(known.get("Zed42#1234"), "<gamertag>")
+        # The suffix alone is four digits found in any log.
+        self.assertNotIn("1234", known)
+        sending = report.Report(scrub.Scrubber(list(known.items())))
+        sending.set_message("Crash", "I play as Zed42 since Monday.")
+        self.assertEqual(sending.comment, "I play as <gamertag> since Monday.")
 
 
 class RelayChoiceTests(unittest.TestCase):

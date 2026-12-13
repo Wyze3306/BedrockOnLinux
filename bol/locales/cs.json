@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Tato složka neexistuje: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Na tomto počítači nic neotevírá složky. Nainstalujte xdg-utils, nebo tuto složku otevřete sami: {path}",
   "Downloading the game engine…  {pct}%": "Stahování herního enginu…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Stahování aktualizace launcheru…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Stahování aktualizace launcheru…  {pct}%",
+  "Show the activity log": "Zobrazit protokol aktivity",
+  "Hide the activity log": "Skrýt protokol aktivity"
 }

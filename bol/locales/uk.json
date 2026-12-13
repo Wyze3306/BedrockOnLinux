@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Цієї теки не існує: {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "На цьому комп'ютері ніщо не відкриває теки. Установіть xdg-utils або відкрийте цю теку самостійно: {path}",
   "Downloading the game engine…  {pct}%": "Завантаження ігрового рушія…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Завантаження оновлення лаунчера…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Завантаження оновлення лаунчера…  {pct}%",
+  "Show the activity log": "Показати журнал дій",
+  "Hide the activity log": "Сховати журнал дій"
 }

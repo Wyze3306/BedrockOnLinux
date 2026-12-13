@@ -27,6 +27,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QObject,
     QPoint,
     QPointF,
@@ -208,6 +209,7 @@ from .profiles import (
 from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import check_for_update, describe_install, self_update
 from .util import (
+    INJECTOR_DELAY_MAX,
     download_hooks,
     format_display_version,
     gh_releases,
@@ -701,7 +703,96 @@ class _PagedChangelogController:
 # game's key art and its PLAY button, as in the official launcher.
 _HOME_FEATURED_DEFAULT = False
 _HERO_HEIGHT = 352
+# Less only on a window too short for the key art and the Play bar under it.
+_HERO_MIN_HEIGHT = 240
 _QWIDGETSIZE_MAX = (1 << 24) - 1
+# The window's least size: half of a 1920 px screen, and a 1920 x 1080
+# screen at 200 % (960 x 540 to the window) less its panel and title bar.
+_WINDOW_MIN = (960, 460)
+# The Play bar's two wings, the version on the left and the profile and logs
+# on the right: 258px wide when the bar has room, and both alike down to
+# 208px, so that PLAY stays in the middle of a window 960px wide.
+_DOCK_WING = 258
+_DOCK_WING_MIN = 208
+
+
+class _RailEditions(OreScrollArea):
+    """The rail's editions: all of them where the window has the room, as
+    they always were; scrolled where it is too short for them, in place of
+    pushing the window past the bottom of a small screen."""
+
+    SHOWN_AT_LEAST = 2
+
+    def sizeHint(self):
+        content = self.widget()
+        if content is None:
+            return super().sizeHint()
+        return content.sizeHint()
+
+    def minimumSizeHint(self):
+        content = self.widget()
+        tiles = [] if content is None else [
+            tile for tile in content.findChildren(QAbstractButton)
+            if not tile.isHidden()]
+        least = sum(tile.sizeHint().height()
+                    for tile in tiles[:self.SHOWN_AT_LEAST])
+        return QSize(0, least)
+
+
+class _PlayScroll(OreScrollArea):
+    """The Play page: tells it its height, so the key art can make room for
+    the Play bar on a short window."""
+
+    viewport_height = Signal(int)
+
+    def viewportEvent(self, event):
+        handled = super().viewportEvent(event)
+        if event.type() == QEvent.Resize:
+            self.viewport_height.emit(self.viewport().height())
+        return handled
+
+
+class _DockLabel(QLabel):
+    """A label of the Play bar's boxes: drawn as any label while it fits,
+    elided when the box is too narrow for it, as on a window 960 px wide
+    or for a long profile name, instead of cut off mid-letter."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        least = self.fontMetrics().horizontalAdvance("…") * 4
+        return QSize(min(hint.width(), least), hint.height())
+
+    def shown_text(self):
+        """The text as drawn at the label's width."""
+        room = self.contentsRect().width()
+        text = self.text()
+        metrics = self.fontMetrics()
+        if metrics.horizontalAdvance(text) <= room:
+            return text
+        return metrics.elidedText(text, Qt.ElideRight, room)
+
+    def paintEvent(self, event):
+        shown = self.shown_text()
+        if shown == self.text():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        self.style().drawItemText(painter, self.contentsRect(),
+                                  int(self.alignment()), self.palette(),
+                                  self.isEnabled(), shown,
+                                  self.foregroundRole())
+        painter.end()
+
+
+class _DockWing(QWidget):
+    """One wing of the Play bar: as wide as it may be, narrower only when
+    the bar is short of room, then exactly as much as the other wing."""
+
+    def sizeHint(self):
+        return QSize(_DOCK_WING, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(_DOCK_WING_MIN, super().minimumSizeHint().height())
 
 
 def _alive(widget) -> bool:
@@ -1892,11 +1983,13 @@ class NetworkChoiceDialog(QDialog):
         self.disclosure.setWordWrap(True)
         self.disclosure.setTextFormat(Qt.RichText)
         self.disclosure.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.disclosure_box = enable_smooth_scroll(QScrollArea())
-        self.disclosure_box.setWidgetResizable(True)
-        self.disclosure_box.setFrameShape(QFrame.NoFrame)
-        self.disclosure_box.setWidget(self.disclosure)
-        self.disclosure_box.setFixedHeight(200)
+        # In the body with the rest, which scrolls: in a scroll area of its
+        # own, 200 px tall, the list scrolled inside the body that scrolled
+        # too, two areas one in the other.
+        self.disclosure_box = QWidget()
+        box = QVBoxLayout(self.disclosure_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.disclosure)
         self.disclosure_box.hide()
         content.addWidget(self.disclosure_box)
 
@@ -1928,8 +2021,12 @@ class NetworkChoiceDialog(QDialog):
             QTimer.singleShot(0, self._show_disclosure)
 
     def _show_disclosure(self):
+        """The start of the list in sight: its first lines at least, as
+        far as the body has room for them."""
         if _alive(self) and self.disclosure_box.isVisible():
-            self.body_scroll.ensureWidgetVisible(self.disclosure_box, 0, 0)
+            top = self.disclosure_box.y()
+            half = min(200, self.disclosure_box.height()) // 2
+            self.body_scroll.ensureVisible(0, top + half, 0, half)
 
     def _room(self):
         """The height the screen has for the dialog, with a little air."""
@@ -3692,8 +3789,9 @@ class MainWindow(QMainWindow):
         load_minecraft_font()
         self.setWindowTitle(PRETTY)
         self.resize(1225, 660)
-        self.setMinimumSize(1000, 640)
+        self.setMinimumSize(*_WINDOW_MIN)
         self._fill_single_window_screen()
+        self._maximize_on_a_small_screen()
         self._splash_pool = list(launcher_splashes(i18n.get_language()))
         random.shuffle(self._splash_pool)
         self._splash_index = 0
@@ -3962,6 +4060,26 @@ class MainWindow(QMainWindow):
                 size.height() >= minimum.height():
             self.resize(size)
 
+    def _maximize_on_a_small_screen(self):
+        """Open maximized on a screen the opening size does not fit.
+
+        A 1920 x 1080 screen at 200 % is 960 x 540 to the window, and the
+        window opened bigger than that, PLAY below the bottom of the screen.
+        Maximized, the window manager fits it to what the panels leave.
+        Wherever the opening size fits, it stays as it was.
+        """
+        if single_window_session():
+            return
+        screen = self.screen()
+        if screen is None:
+            return
+        room = screen.availableGeometry().size()
+        least = self.minimumSize()
+        if room.width() < least.width() or room.height() < least.height():
+            return          # smaller than the window may be: nothing to gain
+        if room.width() < self.width() or room.height() < self.height():
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+
     # ------------------------------------------------------------ icon
     def _load_icon(self):
         for candidate in icon_candidates():
@@ -4162,6 +4280,14 @@ class MainWindow(QMainWindow):
         self._rail_edition_group = QButtonGroup(self)
         self._rail_edition_group.setExclusive(True)
         self.rail_edition_buttons: dict[str, McRailEditionButton] = {}
+        self.rail_editions = _RailEditions()
+        self.rail_editions.setSizePolicy(QSizePolicy.Preferred,
+                                         QSizePolicy.Preferred)
+        self.rail_editions.setFocusPolicy(Qt.NoFocus)   # no Tab stop of its own
+        editions_host = QWidget()
+        editions_col = QVBoxLayout(editions_host)
+        editions_col.setContentsMargins(0, 0, 0, 0)
+        editions_col.setSpacing(0)
         for eid, entry in self._edition_entries.items():
             label = _RAIL_LABELS.get(
                 eid, str(entry.get("short") or entry.get("name") or eid).upper()
@@ -4175,7 +4301,9 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, target=eid: self._on_edition_rail_clicked(target)
             )
             self.rail_edition_buttons[eid] = rb
-            col.addWidget(rb)
+            editions_col.addWidget(rb)
+        self.rail_editions.setWidget(editions_host)
+        col.addWidget(self.rail_editions)
 
         self.rail_stable_btn = self.rail_edition_buttons.get("release")
         self.rail_preview_btn = self.rail_edition_buttons.get("preview")
@@ -4192,19 +4320,18 @@ class MainWindow(QMainWindow):
         col.addStretch(1)
 
         # Bottom rail destinations: WHAT'S NEW & SETTINGS (separate from Installations)
-        self.rail_group = QButtonGroup(self)
-        self.rail_group.setExclusive(True)
+        # Each its own Tab stop: in the header tabs' exclusive group, of the
+        # eight Tab reached only one, What's New, and Settings never;
+        # _sync_rail lights the open page's.
         self.rail_buttons = {}
 
         self.whats_new_btn = McRailActionButton(tr("WHAT'S NEW"), "news", self.theme)
         self.whats_new_btn.clicked.connect(self.open_changelog)
-        self.rail_group.addButton(self.whats_new_btn)
         self.rail_buttons["changelog"] = self.whats_new_btn
         col.addWidget(self.whats_new_btn)
 
         self.settings_btn = McRailActionButton(tr("SETTINGS"), "sliders", self.theme)
         self.settings_btn.clicked.connect(self.open_settings)
-        self.rail_group.addButton(self.settings_btn)
         self.rail_buttons["settings"] = self.settings_btn
         col.addWidget(self.settings_btn)
 
@@ -4308,11 +4435,15 @@ class MainWindow(QMainWindow):
         tabs = QHBoxLayout()
         tabs.setContentsMargins(0, 0, 0, 0)
         tabs.setSpacing(12)
+        # One Tab stop, the tab last focused, and the arrow keys from tab to
+        # tab, as in a tab bar.
+        self.header_tab_group = QButtonGroup(self)
+        self.header_tab_group.setExclusive(True)
 
         def add_tab(key, label, slot, _tip=""):
             tb = McHeaderTab(label, self.theme)
             tb.clicked.connect(lambda _=False: slot())
-            self.rail_group.addButton(tb)
+            self.header_tab_group.addButton(tb)
             self.rail_buttons[key] = tb
             tabs.addWidget(tb)
             return tb
@@ -4359,6 +4490,11 @@ class MainWindow(QMainWindow):
         is_standalone = key in self._STANDALONE_PAGES
         if getattr(self, "header_bar", None) is not None:
             self.header_bar.setVisible(not is_standalone)
+        # An exclusive group keeps its tab lit when What's New or Settings,
+        # which are in none, opens: let go of it for the time of the loop.
+        tabs = getattr(self, "header_tab_group", None)
+        if tabs is not None:
+            tabs.setExclusive(False)
         for k, button in getattr(self, "rail_buttons", {}).items():
             active = (k == key)
             if hasattr(button, "set_current"):
@@ -4367,6 +4503,8 @@ class MainWindow(QMainWindow):
                 button.set_active_page(active)
             elif button.isChecked() != active:
                 button.setChecked(active)
+        if tabs is not None:
+            tabs.setExclusive(True)
         if getattr(self, "_rail_edition_group", None) is not None:
             self._sync_edition_rail(self._checked_edition_id())
         if getattr(self, "page_title", None) is not None:
@@ -4498,8 +4636,13 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ hero (scrollable Play page)
     def _build_hero(self) -> QWidget:
-        scroll = OreScrollArea()
+        scroll = _PlayScroll()
         scroll.setObjectName("PlayScroll")
+        # No Tab stop of its own, where the focus showed nowhere: Tab to a
+        # box of the Play bar scrolls it into sight.
+        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.viewport_height.connect(self._fit_hero_to_page)
+        self._play_scroll = scroll
 
         content = QWidget()
         col = QVBoxLayout(content)
@@ -4521,6 +4664,7 @@ class MainWindow(QMainWindow):
         self.selected_chip.hide()
 
         dock = self._build_dock()
+        self._play_dock = dock
         self.play_btn = McPlayButton(tr("PLAY"), self.do_play, self.theme,
                                      w=248, h=54)
 
@@ -4555,6 +4699,11 @@ class MainWindow(QMainWindow):
 
         self._hero_play_wrap = _HeroPlayComposite(self.hero_stage, dock, self.play_btn)
         col.addWidget(self._hero_play_wrap)
+        # Tab as the bar reads: the version, PLAY, the profile, the log.
+        # Made last and laid over the bar, PLAY came after the log.
+        QWidget.setTabOrder(self.ver_field, self.play_btn)
+        QWidget.setTabOrder(self.play_btn, self.prof_card)
+        QWidget.setTabOrder(self.prof_card, self.details_btn)
         self._play_col = col
 
         # 3. Collapsible Activity Log drawer (toggled from the right-side logs button)
@@ -5020,14 +5169,33 @@ class MainWindow(QMainWindow):
         col = getattr(self, "_play_col", None)
         if not (_alive(stage) and _alive(wrap)) or col is None:
             return
+        self._hero_fills = fill
         if fill:
-            stage.setMinimumHeight(_HERO_HEIGHT)
+            stage.setMinimumHeight(_HERO_MIN_HEIGHT)
             stage.setMaximumHeight(_QWIDGETSIZE_MAX)
             stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         else:
-            stage.setFixedHeight(_HERO_HEIGHT)
+            stage.setFixedHeight(self._hero_height())
             stage.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         col.setStretchFactor(wrap, 1 if fill else 0)
+
+    def _hero_height(self):
+        """The key art's height where it does not fill the page: 352 px, or
+        what a window too short for it leaves above the Play bar."""
+        scroll = getattr(self, "_play_scroll", None)
+        dock = getattr(self, "_play_dock", None)
+        if not (_alive(scroll) and _alive(dock)):
+            return _HERO_HEIGHT
+        room = scroll.viewport().height() - dock.height()
+        return max(_HERO_MIN_HEIGHT, min(_HERO_HEIGHT, room))
+
+    def _fit_hero_to_page(self, _height=None):
+        stage = getattr(self, "hero_stage", None)
+        if getattr(self, "_hero_fills", True) or not _alive(stage):
+            return
+        height = self._hero_height()
+        if stage.height() != height or stage.minimumHeight() != height:
+            stage.setFixedHeight(height)
 
     def hide_home_featured(self):
         """The shelf's own Hide button: the same as turning it off in
@@ -5117,10 +5285,12 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(24, 5, 24, 5)
         h.setSpacing(12)
 
-        # Left wing (fixed symmetric 258px to match right wing so center_holder
-        # stays dead-center under PLAY while expanding across the full middle span)
-        left_wing = QWidget()
-        left_wing.setFixedWidth(258)
+        # Left wing (symmetric with the right wing so center_holder stays
+        # dead-center under PLAY while expanding across the full middle span).
+        # The layout takes the room it is short of from both wings alike: the
+        # centre's stretch keeps it at its minimum while they shrink.
+        left_wing = _DockWing()
+        left_wing.setMaximumWidth(_DOCK_WING)
         lw = QHBoxLayout(left_wing)
         lw.setContentsMargins(0, 0, 0, 0)
         lw.setSpacing(0)
@@ -5128,7 +5298,7 @@ class MainWindow(QMainWindow):
 
         self.ver_field = McClickableBox(self.theme, flat=True, accent_bar=True)
         self.ver_field.setFixedHeight(46)
-        self.ver_field.setMinimumWidth(210)
+        self.ver_field.setMinimumWidth(_DOCK_WING_MIN - 28)
         self.ver_field.setMaximumWidth(232)
         self.ver_field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         vfl = QHBoxLayout(self.ver_field)
@@ -5141,10 +5311,10 @@ class MainWindow(QMainWindow):
         ver_meta = QVBoxLayout()
         ver_meta.setContentsMargins(0, 0, 0, 0)
         ver_meta.setSpacing(0)
-        self.ver_label = QLabel(tr("Loading…"))
+        self.ver_label = _DockLabel(tr("Loading…"))
         self.ver_label.setStyleSheet("font-weight:700; font-size:13px;")
         ver_meta.addWidget(self.ver_label)
-        self.ver_sub_label = QLabel(tr("Latest release"))
+        self.ver_sub_label = _DockLabel(tr("Latest release"))
         self.ver_sub_label.setObjectName("Sub")
         self.ver_sub_label.setStyleSheet("font-size:10.5px;")
         ver_meta.addWidget(self.ver_sub_label)
@@ -5166,16 +5336,19 @@ class MainWindow(QMainWindow):
         center.addStretch(1)
         h.addWidget(center_holder, 1)
 
-        # Right wing (fixed symmetric 258px = 204 profile + 8 gap + 46 log btn)
-        right_wing = QWidget()
-        right_wing.setFixedWidth(258)
+        # Right wing (258px = 204 profile + 8 gap + 46 log btn; the profile
+        # gives way when the wing does)
+        right_wing = _DockWing()
+        right_wing.setMaximumWidth(_DOCK_WING)
         rw = QHBoxLayout(right_wing)
         rw.setContentsMargins(0, 0, 0, 0)
         rw.setSpacing(8)
-        rw.addStretch(1)
 
         self.prof_card = McClickableBox(self.theme, flat=True)
-        self.prof_card.setFixedSize(204, 46)
+        self.prof_card.setFixedHeight(46)
+        self.prof_card.setMinimumWidth(_DOCK_WING_MIN - 8 - 46)
+        self.prof_card.setMaximumWidth(204)
+        self.prof_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         pfl = QHBoxLayout(self.prof_card)
         pfl.setContentsMargins(12, 4, 12, 5)
         pfl.setSpacing(10)
@@ -5190,7 +5363,7 @@ class MainWindow(QMainWindow):
         prof_cap.setObjectName("Sub")
         prof_cap.setStyleSheet("font-size:10px;")
         prof_meta.addWidget(prof_cap)
-        self.prof_label = QLabel(self._display_profile_name())
+        self.prof_label = _DockLabel(self._display_profile_name())
         self.prof_label.setStyleSheet("font-weight:700; font-size:13px;")
         prof_meta.addWidget(self.prof_label)
         pfl.addLayout(prof_meta, 1)
@@ -5199,8 +5372,10 @@ class MainWindow(QMainWindow):
         self.prof_card.clicked.connect(self.open_profile_menu)
         rw.addWidget(self.prof_card, 0, Qt.AlignVCenter)
 
+        # Its name, never drawn, is what a screen reader says, and its tip.
         self.details_btn = McIconToggleButton(
-            "Show Activity Logs", "terminal", self.theme, flat=True)
+            tr("Show the activity log"), "terminal", self.theme, flat=True)
+        self.details_btn.setToolTip(tr("Show the activity log"))
         self.details_btn.setFixedSize(46, 46)
         self.details_btn.clicked.connect(self.toggle_details)
         rw.addWidget(self.details_btn, 0, Qt.AlignVCenter)
@@ -5330,6 +5505,10 @@ class MainWindow(QMainWindow):
         self.log_drawer.setVisible(self.ui_state["details"])
         if hasattr(self.details_btn, "set_open_state"):
             self.details_btn.set_open_state(self.ui_state["details"])
+        said = (tr("Hide the activity log") if self.ui_state["details"]
+                else tr("Show the activity log"))
+        self.details_btn.setText(said)
+        self.details_btn.setToolTip(said)
 
     # ------------------------------------------------------------ logging
     _FRIENDLY = (
@@ -7665,6 +7844,7 @@ class MainWindow(QMainWindow):
         title_col.addWidget(page_title)
         sub = QLabel(tr("Launcher preferences, graphics, engine, tools, and network."))
         sub.setObjectName("Muted")
+        sub.setWordWrap(True)
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
         settings_icon = QLabel()
@@ -9107,7 +9287,7 @@ class MainWindow(QMainWindow):
         delay_layout.addWidget(delay_label)
 
         self.delay_spin = SettingSpinBox()
-        self.delay_spin.setRange(0, 60)
+        self.delay_spin.setRange(0, INJECTOR_DELAY_MAX)
         self.delay_spin.setValue(int(self.settings.get("injector_delay", 5)))
         self.delay_spin.valueChanged.connect(lambda val: self._save_setting("injector_delay", val))
         self.delay_spin.setFixedWidth(80)
@@ -9441,6 +9621,7 @@ class MainWindow(QMainWindow):
         title_col.addWidget(page_title)
         sub = QLabel(tr("Release notes for Minecraft and BedrockOnLinux."))
         sub.setObjectName("Muted")
+        sub.setWordWrap(True)
         title_col.addWidget(sub)
         head.addLayout(title_col, 1)
         news_icon = QLabel()

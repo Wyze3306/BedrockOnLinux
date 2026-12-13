@@ -522,5 +522,7 @@
   "This folder does not exist: {path}": "Ce dossier n'existe pas : {path}",
   "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Rien sur cet ordinateur n'ouvre les dossiers. Installez xdg-utils, ou ouvrez ce dossier vous-même : {path}",
   "Downloading the game engine…  {pct}%": "Téléchargement du moteur du jeu…  {pct}%",
-  "Downloading the launcher update…  {pct}%": "Téléchargement de la mise à jour du lanceur…  {pct}%"
+  "Downloading the launcher update…  {pct}%": "Téléchargement de la mise à jour du lanceur…  {pct}%",
+  "Show the activity log": "Afficher le journal d'activité",
+  "Hide the activity log": "Masquer le journal d'activité"
 }
