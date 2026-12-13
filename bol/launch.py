@@ -103,8 +103,10 @@ from .leftovers import LeftoverReaper
 from .log import BolError, die, info, ok, warn
 from .ntsync import inproc_sync_problem
 from .perfcheck import (
+    WINED3D_RENDERERS,
     find_options_file,
     frame_rate_is_unlimited,
+    legacy_renderer_sources,
     performance_problems,
     read_game_options,
     vsync_is_on,
@@ -397,7 +399,7 @@ def _configure_ray_tracing(env, settings):
 
 
 # Renderer setting values that hand Direct3D to WineD3D.
-_WINED3D_RENDERERS = {"opengl", "wined3d", "legacy"}
+_WINED3D_RENDERERS = WINED3D_RENDERERS
 
 
 def _renders_through_wined3d(settings):
@@ -407,14 +409,10 @@ def _renders_through_wined3d(settings):
     custom-environment field has the last word over the Renderer setting, as
     it does at launch, and is read the way Proton reads it: any value but
     empty or "0" turns it on. An inherited variable does not count, since
-    _configure_runtime_compat drops it.
+    _configure_runtime_compat drops it. The pre-launch notice reads the same
+    answer (bol.perfcheck.legacy_renderer_sources).
     """
-    settings = settings or {}
-    custom = custom_env_map(settings.get("custom_env") or "")
-    if "PROTON_USE_WINED3D" in custom:
-        return custom["PROTON_USE_WINED3D"] not in ("", "0")
-    renderer = str(settings.get("renderer", "auto")).strip().lower()
-    return renderer in _WINED3D_RENDERERS
+    return bool(legacy_renderer_sources(settings))
 
 
 def _warn_injection_on_wined3d(settings):
@@ -939,20 +937,25 @@ def _warn_if_inproc_sync_unavailable(settings, environ=None):
         warn(problem)
 
 
-def _warn_if_performance_degraded(environ=None):
+def _warn_if_performance_degraded(environ=None, settings=None):
     """Pre-launch heads-up for the ordinary causes of "the game lags".
 
     Exhausted memory, a full data directory, windowed vsync on a compositing
     desktop and an extreme render distance all cost frame rate without
     leaving anything in a Wine or vkd3d log, so they get reported as engine
-    or GPU faults. Naming them here costs two /proc reads, one statvfs and a
-    parse of Minecraft's own options.txt — no Wine process, no GPU.
-    Advisory, not a block; BOL_SKIP_PERF_CHECK=1 silences it.
+    or GPU faults. With the settings, so do the slower card in the last
+    session, a cap of 30 FPS or less, the Legacy renderer and a power-saving
+    mode (#493). Naming them here costs a few /proc and /sys reads, one
+    statvfs, the head of the last launch log and a parse of Minecraft's own
+    options.txt — no Wine process, no GPU. Advisory, not a block;
+    BOL_SKIP_PERF_CHECK=1 silences it.
     """
     source = os.environ if environ is None else environ
     if source.get("BOL_SKIP_PERF_CHECK") == "1":
         return
-    for problem in performance_problems(active_prefix(), DATA, environ=source):
+    for problem in performance_problems(
+            active_prefix(), DATA, environ=source, settings=settings,
+            refresh_probe=_screen_refresh_hz, launching=True):
         warn(problem)
 
 
@@ -1574,7 +1577,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _warn_if_inproc_sync_unavailable(s)
     # And for the causes that are not the engine at all: no memory left, no
     # disk left, windowed vsync, a render distance past the main thread.
-    _warn_if_performance_degraded()
+    _warn_if_performance_degraded(settings=s)
     # Only completed, idle wrappers can retire a current-boot marker.
     retire_idle_current_boot_marker()
     require_safe_graphics_session()

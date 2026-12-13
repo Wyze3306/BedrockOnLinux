@@ -739,12 +739,16 @@ def _collect_checks(settings):
     from .ntsync import inproc_sync_problem, inproc_sync_summary
     from .prefix import active_prefix
     from .proton import proton_path
-    from .util import custom_env_map
+    from .util import _screen_refresh_hz, custom_env_map
     from .waylanddrv import wayland_driver_summary
 
     engine = proton_path()
     custom = custom_env_map(settings.get("custom_env") or "")
     prefix = active_prefix()
+    # Settings add the card the last session drew on, a cap of 30 FPS or
+    # less, the Legacy renderer and a power-saving mode (#493).
+    problems = _safely(perfcheck.performance_problems, prefix, DATA,
+                       settings=settings, refresh_probe=_screen_refresh_hz)
     rows = [
         ("fast sync (ntsync/fsync)",
          _safely(inproc_sync_summary, engine, environ=custom)),
@@ -755,14 +759,14 @@ def _collect_checks(settings):
         ("hidraw", _safely(hidraw.summary)),
         ("ray tracing", _safely(raytracing.ray_tracing_summary)),
         ("ray tracing problem", _safely(raytracing.ray_tracing_problem)),
-        ("performance", _safely(perfcheck.performance_summary, prefix, DATA)),
+        ("performance", perfcheck.problems_summary(problems)
+         if isinstance(problems, list) else problems),
         ("sign-in webview", _safely(lambda: webview.status()[0])),
         ("accounts", _safely(_accounts_line)),
         ("discord", _safely(discord.presence_summary, settings)),
         ("xbox presence", _safely(presence.presence_summary, settings)),
     ]
     text = _lines(rows)
-    problems = _safely(perfcheck.performance_problems, prefix, DATA)
     if isinstance(problems, list) and problems:
         text += "\n" + "\n".join("performance: " + p for p in problems)
     return text

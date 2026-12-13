@@ -4,6 +4,16 @@
 
 ### Added
 
+- **"Only 30 FPS" gets an answer before PLAY (#493).** The launcher now
+  says when Minecraft's last session drew on the slower of two graphics
+  cards, or in software; when something holds the game at 30 FPS or less
+  (BOL_FRAME_RATE or VKD3D_FRAME_RATE, the game's own Max Framerate,
+  MangoHud's fps_limit, or vsync on a display driven under 50 Hz); when
+  the Legacy renderer is on, from its switch or from PROTON_USE_WINED3D in
+  the custom environment; and when the computer saves power at the game's
+  expense: a power-saver profile, a powersave governor that pins the clock,
+  turbo turned off, or graphics held to their lowest clocks. Doctor and
+  problem reports show the same notices.
 - **A crash leaves crash.txt in the logs folder (#444, #449, #462, #483,
   #485).** Wine's debugger used to print where Minecraft stopped into a
   console no log kept. It now writes a small crash dump, which the launcher

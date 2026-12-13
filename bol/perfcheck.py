@@ -31,6 +31,7 @@ ignore, and then it is worth nothing on the machine that really is starved.
 # SPDX-License-Identifier: MIT
 
 import ctypes
+import math
 import os
 import re
 import shutil
@@ -476,29 +477,378 @@ def container_locale_problem(environ=None, available=None,
         f"{_SILENCE}")
 
 
+# Renderer setting values that hand Direct3D to WineD3D (bol.launch).
+WINED3D_RENDERERS = frozenset({"opengl", "wined3d", "legacy"})
+
+
+def legacy_renderer_sources(settings):
+    """What turns the Legacy renderer on: "custom", "setting", both, or ().
+
+    The custom-environment field has the last word over the Renderer
+    setting, as it does at launch, and is read the way Proton reads it: any
+    value but empty or "0" turns WineD3D on, and "0" turns it off whatever
+    the setting says. An inherited variable does not count, since the launch
+    drops it.
+    """
+    from .util import custom_env_map
+    settings = settings or {}
+    custom = custom_env_map(settings.get("custom_env") or "")
+    from_setting = (str(settings.get("renderer", "auto")).strip().lower()
+                    in WINED3D_RENDERERS)
+    if "PROTON_USE_WINED3D" in custom:
+        if custom["PROTON_USE_WINED3D"] in ("", "0"):
+            return ()
+        return ("custom", "setting") if from_setting else ("custom",)
+    return ("setting",) if from_setting else ()
+
+
+def legacy_renderer_problem(settings):
+    """Advice when the game draws through WineD3D instead of vkd3d-proton.
+
+    The Legacy renderer exists for graphics cards without Vulkan 1.3, and is
+    turned on in two places: the switch in Settings, and PROTON_USE_WINED3D
+    in the custom environment, which is how answers to old issues phrase it,
+    and gets copied from them onto cards that never needed it (#493).
+    """
+    sources = legacy_renderer_sources(settings)
+    if not sources:
+        return None
+    if sources == ("custom",):
+        where = ("PROTON_USE_WINED3D in the custom environment (Settings ▸ "
+                 "Advanced) turns it on")
+        remedy = "remove PROTON_USE_WINED3D from the custom environment"
+    elif sources == ("setting",):
+        where = "the switch in Settings ▸ Advanced ▸ Graphics card turns it on"
+        remedy = "turn that switch off"
+    else:
+        where = ("both the switch in Settings ▸ Advanced ▸ Graphics card and "
+                 "PROTON_USE_WINED3D in the custom environment turn it on")
+        remedy = ("turn the switch off and remove PROTON_USE_WINED3D from the "
+                  "custom environment")
+    return (
+        "Minecraft runs on the Legacy compatibility renderer: %s. Legacy "
+        "draws through WineD3D and OpenGL instead of vkd3d-proton and "
+        "Vulkan, as a last resort for graphics cards without Vulkan 1.3, and "
+        "it is slower on any card that has it, without ray tracing. Unless "
+        "this card lacks Vulkan 1.3, %s. %s" % (where, remedy, _SILENCE))
+
+
+# Firmware power profiles that lower the processor's power limits, which
+# power-profiles-daemon (the Power Saver mode of GNOME's and KDE's battery
+# menus) and tuned switch.
+_SLOW_PLATFORM_PROFILES = ("low-power", "quiet", "cool")
+
+# The cpufreq drivers whose "powersave" governor still raises the clock
+# under load. With any other driver the generic powersave governor holds
+# every core at its lowest frequency.
+_SELF_GOVERNING_DRIVERS = ("intel_pstate", "amd-pstate-epp")
+
+# A clock held under this share of its top speed is held there on purpose.
+_CAPPED_CLOCK_SHARE = 0.6
+
+
+def _sys_text(path):
+    try:
+        return Path(path).read_text(errors="replace").strip()
+    except OSError:
+        return None
+
+
+def _sys_int(path):
+    try:
+        return int(_sys_text(path) or "")
+    except ValueError:
+        return None
+
+
+def on_battery(sys_root="/sys"):
+    """Whether the system's battery is discharging; None without one.
+
+    Batteries whose scope is "Device" belong to a mouse or a gamepad.
+    """
+    root = Path(sys_root)
+    seen = False
+    for supply in sorted(root.glob("class/power_supply/*")):
+        if _sys_text(supply / "type") != "Battery":
+            continue
+        if (_sys_text(supply / "scope") or "").lower() == "device":
+            continue
+        seen = True
+        if (_sys_text(supply / "status") or "").lower() == "discharging":
+            return True
+    return False if seen else None
+
+
+def _graphics_cards(root):
+    """Each DRM card's sysfs folder once, connectors left out."""
+    seen, cards = set(), []
+    for card in sorted(root.glob("class/drm/card*")):
+        if "-" in card.name:
+            continue
+        try:
+            key = card.resolve()
+        except OSError:
+            key = card
+        if key not in seen:
+            seen.add(key)
+            cards.append(card)
+    return cards
+
+
+def power_saving_reasons(sys_root="/sys"):
+    """What holds the processor or the graphics card to slow clocks.
+
+    Read from sysfs only, the files power-profiles-daemon, TLP, tuned,
+    auto-cpufreq and cpupower write: the firmware power profile, the
+    processor's energy preference, a powersave governor that really pins
+    the clock, turbo turned off, a ceiling well under the top clock, and an
+    AMD or Intel graphics card held to its lowest clocks.
+    """
+    root = Path(sys_root)
+    reasons = []
+    profile = _sys_text(root / "firmware/acpi/platform_profile")
+    if profile and profile.lower() in _SLOW_PLATFORM_PROFILES:
+        reasons.append('the power profile is "%s"' % profile)
+    policies = sorted(root.glob("devices/system/cpu/cpufreq/policy*"))
+    preferences = {_sys_text(p / "energy_performance_preference")
+                   for p in policies} - {None}
+    if preferences == {"power"}:
+        reasons.append('the processor\'s energy preference is "power"')
+    governors = {(_sys_text(p / "scaling_governor"),
+                  _sys_text(p / "scaling_driver")) for p in policies}
+    if governors and all(governor == "powersave"
+                         and driver not in _SELF_GOVERNING_DRIVERS
+                         for governor, driver in governors):
+        reasons.append('the "powersave" governor of the %s driver holds every '
+                       'core at its lowest clock'
+                       % (next(iter(governors))[1] or "cpufreq"))
+    turbo_off = (_sys_text(root / "devices/system/cpu/intel_pstate/no_turbo")
+                 == "1"
+                 or _sys_text(root / "devices/system/cpu/cpufreq/boost") == "0")
+    if turbo_off:
+        reasons.append("the processor's turbo boost is turned off")
+    else:
+        shares = []
+        for policy in policies:
+            ceiling = _sys_int(policy / "scaling_max_freq")
+            top = _sys_int(policy / "cpuinfo_max_freq")
+            if ceiling and top:
+                shares.append(ceiling / top)
+        percent = _sys_int(root / "devices/system/cpu/intel_pstate/"
+                                  "max_perf_pct")
+        if percent:
+            shares.append(percent / 100.0)
+        if shares and max(shares) < _CAPPED_CLOCK_SHARE:
+            reasons.append("the processor is held to %d%% of its top clock"
+                           % round(100 * max(shares)))
+    for card in _graphics_cards(root):
+        level = _sys_text(card / "device/power_dpm_force_performance_level")
+        if level == "low":
+            reasons.append("the AMD graphics card is forced to its lowest "
+                           "clocks")
+            continue
+        for ceiling_file, top_file in (
+                ("gt_max_freq_mhz", "gt_RP0_freq_mhz"),
+                ("device/tile0/gt0/freq0/max_freq",
+                 "device/tile0/gt0/freq0/rp0_freq")):
+            ceiling = _sys_int(card / ceiling_file)
+            top = _sys_int(card / top_file)
+            if ceiling and top and ceiling < _CAPPED_CLOCK_SHARE * top:
+                reasons.append("the Intel graphics are held to %d of their "
+                               "%d MHz" % (ceiling, top))
+                break
+    return reasons
+
+
+def power_saving_problem(sys_root="/sys"):
+    """Advice when the system saves power at the game's expense.
+
+    On a laptop, a power-saving mode is the usual reason Linux draws far
+    fewer frames than Windows did on the same machine (#493): the desktop's
+    battery menu, TLP or tuned set it, often for the battery only, and
+    nothing in the game or its logs says so.
+    """
+    reasons = power_saving_reasons(sys_root)
+    if not reasons:
+        return None
+    battery = " (this laptop is on battery)" if on_battery(sys_root) else ""
+    return (
+        "This computer saves power at Minecraft's expense%s: %s. That lowers "
+        "the clocks the game's main thread and the graphics card run at, "
+        "which on a laptop can halve the frame rate. Switch the power mode "
+        "to Balanced or Performance in the desktop's battery menu (or "
+        "'powerprofilesctl set balanced'), or change the setting in the "
+        "power tool that made it (TLP, tuned, auto-cpufreq). %s"
+        % (battery, "; ".join(reasons), _SILENCE))
+
+
+# A limit at or under this is the "stuck at 30 FPS" of #493.
+LOW_FRAME_CAP_FPS = 30
+# Displays driven under this rate hold a vsynced game to it.
+LOW_REFRESH_HZ = 50
+
+_FRAME_RATE_KEYS = ("BOL_FRAME_RATE", "VKD3D_FRAME_RATE")
+# What separates MangoHud's options in MANGOHUD_CONFIG (see bol.mangohud).
+_MANGOHUD_SEPARATORS = re.compile(r"[,:;]")
+
+
+def _positive_rate(value):
+    try:
+        rate = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return rate if math.isfinite(rate) and rate > 0 else None
+
+
+def _mangohud_fps_limit(environ, config_home=None):
+    """The frame-rate limit MangoHud applies, or None.
+
+    Only while MangoHud is on (MANGOHUD=1). MANGOHUD_CONFIG replaces the
+    config file unless it starts with read_cfg; the first value of an
+    ``fps_limit`` list is the one in force.
+    """
+    if str(environ.get("MANGOHUD", "")).strip() != "1":
+        return None
+    inline = str(environ.get("MANGOHUD_CONFIG", "") or "")
+    texts = []
+    if not inline.strip() or "read_cfg" in inline:
+        path = environ.get("MANGOHUD_CONFIGFILE")
+        if not path:
+            home = config_home or environ.get("XDG_CONFIG_HOME") or (
+                Path(environ.get("HOME") or Path.home()) / ".config")
+            path = Path(home) / "MangoHud" / "MangoHud.conf"
+        try:
+            texts.append(Path(path).read_text(errors="replace"))
+        except OSError:
+            pass
+    texts.append(_MANGOHUD_SEPARATORS.sub("\n", inline))
+    limit = None
+    for text in texts:
+        for line in text.splitlines():
+            key, _, value = line.split("#", 1)[0].partition("=")
+            if key.strip() == "fps_limit":
+                first = value.strip().split("+")[0]
+                limit = _positive_rate(first)
+    return limit
+
+
+def low_frame_cap_problem(options, settings=None, environ=None,
+                          refresh_probe=None, config_home=None):
+    """Advice when something holds the game at 30 FPS or less.
+
+    A "30 FPS whatever I lower" report (#493) is most often a limit someone
+    set and forgot: BOL_FRAME_RATE or VKD3D_FRAME_RATE copied from an issue,
+    the game's own Max Framerate slider, MangoHud's fps_limit, or vsync on a
+    display driven at 30 Hz (a television over an old HDMI link). The
+    display's rate is only asked for when vsync, or the launcher's cap at
+    the display's rate, would hold the game to it.
+    """
+    from .util import custom_env_map
+    settings = settings or {}
+    source = os.environ if environ is None else environ
+    custom = custom_env_map(settings.get("custom_env") or "")
+    merged = dict(source)
+    merged.update(custom)
+    caps = []
+    for key in _FRAME_RATE_KEYS:
+        rate = _positive_rate(merged.get(key))
+        if rate is not None and rate <= LOW_FRAME_CAP_FPS:
+            where = ("the custom environment (Settings ▸ Advanced)"
+                     if key in custom else "the launcher's environment")
+            caps.append("%s=%s in %s" % (key, str(merged[key]).strip(),
+                                         where))
+    own = _option_int(options, "gfx_max_framerate")
+    if own and 0 < own <= LOW_FRAME_CAP_FPS:
+        caps.append("Minecraft's Max Framerate of %d FPS in its Video "
+                    "settings" % own)
+    mango = _mangohud_fps_limit(merged, config_home)
+    if mango is not None and mango <= LOW_FRAME_CAP_FPS:
+        caps.append("MangoHud's fps_limit of %g FPS" % mango)
+    # The launcher's own cap at the display's rate, as
+    # bol.launch._configure_frame_rate_limit decides it: not when a rate was
+    # asked for by hand, nor on Legacy, which has no vkd3d-proton to hold it.
+    capped_by_launcher = (frame_rate_is_unlimited(options)
+                          and settings.get("limit_frame_rate", True)
+                          and not any(str(merged.get(key, "")).strip()
+                                      for key in _FRAME_RATE_KEYS)
+                          and not legacy_renderer_sources(settings))
+    if not caps and refresh_probe is not None and (
+            vsync_is_on(options) or capped_by_launcher):
+        try:
+            refresh = refresh_probe()
+        except Exception:
+            refresh = None
+        if refresh and 0 < refresh < LOW_REFRESH_HZ:
+            how = ("vsync holds it to" if vsync_is_on(options)
+                   else "the launcher caps it at")
+            return (
+                "Minecraft cannot draw more than %.0f frames per second "
+                "here: %s the rate of the fastest display, driven at %.0f "
+                "Hz. Set the display to 60 Hz or more in the desktop's "
+                "display settings; an old HDMI cable or adapter can hold a "
+                "4K screen to 30 Hz. %s" % (refresh, how, refresh, _SILENCE))
+    if not caps:
+        return None
+    return ("Minecraft is held at %d FPS or less by %s. Remove that limit if "
+            "it was not meant to stay: lowering the graphics settings cannot "
+            "raise the frame rate past it. %s"
+            % (LOW_FRAME_CAP_FPS, "; ".join(caps), _SILENCE))
+
+
+def _safely(check, *args, **kwargs):
+    """A check's advice, or None when the check itself fails."""
+    try:
+        return check(*args, **kwargs)
+    except Exception:
+        return None
+
+
 def performance_problems(prefix=None, data_dir=None, environ=None,
-                         meminfo_path=None):
+                         meminfo_path=None, settings=None,
+                         refresh_probe=None, sys_root="/sys", gpus=None,
+                         logs_dir=None, launching=False):
     """Every frame-rate condition found, worst cost first.
 
     Returns a list of ready-to-print messages, empty when nothing is wrong or
     nothing could be determined, so a caller can treat any entry as worth
     telling the user about.
+
+    With the launcher's ``settings``, it also names what the launcher sets
+    up for the game and can read back without starting it (#493): the
+    card the last session drew on, a frame-rate cap of 30 or less, the
+    Legacy renderer, a power-saving mode. ``launching`` leaves out what a
+    change of Settings since the last session would make stale.
     """
     options = read_game_options(find_options_file(prefix))
-    candidates = (
-        low_memory_problem(meminfo_path),
+    candidates = [low_memory_problem(meminfo_path)]
+    if settings is not None:
+        from .gpus import last_render_problem
+        candidates += [
+            _safely(last_render_problem, settings, logs_dir=logs_dir,
+                    gpus=gpus, include_choice=not launching),
+            _safely(low_frame_cap_problem, options, settings, environ,
+                    refresh_probe),
+            _safely(legacy_renderer_problem, settings),
+            _safely(power_saving_problem, sys_root),
+        ]
+    candidates += [
         render_distance_problem(options),
         free_disk_problem(data_dir),
         windowed_vsync_problem(options, environ),
         container_locale_problem(environ),
-    )
+    ]
     return [problem for problem in candidates if problem]
 
 
-def performance_summary(prefix=None, data_dir=None, environ=None,
-                        meminfo_path=None):
-    """One short status word for Doctor's aligned report."""
-    problems = performance_problems(prefix, data_dir, environ, meminfo_path)
+def problems_summary(problems):
+    """Doctor's short status word for a list of notices."""
     if not problems:
         return "OK (nothing found)"
     return "%d notice%s" % (len(problems), "" if len(problems) == 1 else "s")
+
+
+def performance_summary(prefix=None, data_dir=None, environ=None,
+                        meminfo_path=None, **checks):
+    """One short status word for Doctor's aligned report."""
+    return problems_summary(performance_problems(
+        prefix, data_dir, environ, meminfo_path, **checks))
