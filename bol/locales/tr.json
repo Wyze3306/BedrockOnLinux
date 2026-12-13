@@ -474,6 +474,9 @@
   "Connecting to {host}…": "{host} adresine bağlanılıyor…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Oturum açma yardımcısı (xodus-cli) indiriliyor…  {pct}%",
   "Downloading…  {pct}%": "İndiriliyor…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Bu bilgisayarda bağlantıları açan hiçbir şey yok. xdg-utils'i kur ya da bu bağlantıyı bir tarayıcıya kopyala: {link}",
+  "This folder does not exist: {path}": "Bu klasör mevcut değil: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Bu bilgisayarda klasörleri açan hiçbir şey yok. xdg-utils'i kur ya da bu klasörü kendin aç: {path}",
   "Downloading the game engine…  {pct}%": "Oyun motoru indiriliyor…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Başlatıcı güncellemesi indiriliyor…  {pct}%"
 }

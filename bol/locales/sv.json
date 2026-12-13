@@ -474,6 +474,9 @@
   "Connecting to {host}…": "Ansluter till {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Laddar ned inloggningshjälpen (xodus-cli)…  {pct}%",
   "Downloading…  {pct}%": "Laddar ned…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Inget på den här datorn öppnar länkar. Installera xdg-utils, eller kopiera den här länken till en webbläsare: {link}",
+  "This folder does not exist: {path}": "Den här mappen finns inte: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Inget på den här datorn öppnar mappar. Installera xdg-utils, eller öppna den här mappen själv: {path}",
   "Downloading the game engine…  {pct}%": "Laddar ned spelmotorn…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Laddar ned uppdateringen av startprogrammet…  {pct}%"
 }

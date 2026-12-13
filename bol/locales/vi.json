@@ -474,6 +474,9 @@
   "Connecting to {host}…": "Đang kết nối tới {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Đang tải xuống trình hỗ trợ đăng nhập (xodus-cli)…  {pct}%",
   "Downloading…  {pct}%": "Đang tải xuống…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Không có gì trên máy tính này mở được liên kết. Hãy cài xdg-utils, hoặc sao chép liên kết này vào trình duyệt: {link}",
+  "This folder does not exist: {path}": "Thư mục này không tồn tại: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Không có gì trên máy tính này mở được thư mục. Hãy cài xdg-utils, hoặc tự mở thư mục này: {path}",
   "Downloading the game engine…  {pct}%": "Đang tải xuống engine trò chơi…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Đang tải xuống bản cập nhật trình khởi chạy…  {pct}%"
 }

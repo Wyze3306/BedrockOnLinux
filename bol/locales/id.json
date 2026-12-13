@@ -474,6 +474,9 @@
   "Connecting to {host}…": "Menghubungkan ke {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Mengunduh pembantu proses masuk (xodus-cli)…  {pct}%",
   "Downloading…  {pct}%": "Mengunduh…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Tidak ada apa pun di komputer ini yang membuka tautan. Pasang xdg-utils, atau salin tautan ini ke browser: {link}",
+  "This folder does not exist: {path}": "Folder ini tidak ada: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Tidak ada apa pun di komputer ini yang membuka folder. Pasang xdg-utils, atau buka sendiri folder ini: {path}",
   "Downloading the game engine…  {pct}%": "Mengunduh mesin game…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Mengunduh pembaruan peluncur…  {pct}%"
 }

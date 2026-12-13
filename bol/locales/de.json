@@ -474,6 +474,9 @@
   "Connecting to {host}…": "Verbindung zu {host} wird hergestellt…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "Anmeldehilfe (xodus-cli) wird heruntergeladen…  {pct}%",
   "Downloading…  {pct}%": "Wird heruntergeladen…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Nichts auf diesem Computer öffnet Links. Installiere xdg-utils oder kopiere diesen Link in einen Browser: {link}",
+  "This folder does not exist: {path}": "Dieser Ordner existiert nicht: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nichts auf diesem Computer öffnet Ordner. Installiere xdg-utils oder öffne diesen Ordner selbst: {path}",
   "Downloading the game engine…  {pct}%": "Spiel-Engine wird heruntergeladen…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Launcher-Update wird heruntergeladen…  {pct}%"
 }

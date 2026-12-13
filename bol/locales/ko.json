@@ -474,6 +474,9 @@
   "Connecting to {host}…": "{host}에 연결하는 중…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "로그인 도우미(xodus-cli) 다운로드 중…  {pct}%",
   "Downloading…  {pct}%": "다운로드 중…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "이 컴퓨터에 링크를 여는 앱이 없습니다. xdg-utils를 설치하거나 이 링크를 브라우저에 복사하세요: {link}",
+  "This folder does not exist: {path}": "이 폴더는 존재하지 않습니다: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "이 컴퓨터에 폴더를 여는 앱이 없습니다. xdg-utils를 설치하거나 이 폴더를 직접 여세요: {path}",
   "Downloading the game engine…  {pct}%": "게임 엔진 다운로드 중…  {pct}%",
   "Downloading the launcher update…  {pct}%": "런처 업데이트 다운로드 중…  {pct}%"
 }

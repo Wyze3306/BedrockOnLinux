@@ -474,6 +474,9 @@
   "Connecting to {host}…": "Kapcsolódás a(z) {host} kiszolgálóhoz…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "A bejelentkezési segédprogram (xodus-cli) letöltése…  {pct}%",
   "Downloading…  {pct}%": "Letöltés…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Ezen a számítógépen semmi sem nyitja meg a hivatkozásokat. Telepítsd az xdg-utils csomagot, vagy másold ezt a hivatkozást egy böngészőbe: {link}",
+  "This folder does not exist: {path}": "Ez a mappa nem létezik: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Ezen a számítógépen semmi sem nyitja meg a mappákat. Telepítsd az xdg-utils csomagot, vagy nyisd meg ezt a mappát magad: {path}",
   "Downloading the game engine…  {pct}%": "A játékmotor letöltése…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Az indító frissítésének letöltése…  {pct}%"
 }

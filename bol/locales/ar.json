@@ -474,6 +474,9 @@
   "Connecting to {host}…": "جارٍ الاتصال بـ {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "جارٍ تنزيل مساعد تسجيل الدخول (xodus-cli)…  {pct}%",
   "Downloading…  {pct}%": "جارٍ التنزيل…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "لا يوجد على هذا الكمبيوتر ما يفتح الروابط. ثبّت xdg-utils، أو انسخ هذا الرابط إلى متصفح: {link}",
+  "This folder does not exist: {path}": "هذا المجلد غير موجود: {path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "لا يوجد على هذا الكمبيوتر ما يفتح المجلدات. ثبّت xdg-utils، أو افتح هذا المجلد بنفسك: {path}",
   "Downloading the game engine…  {pct}%": "جارٍ تنزيل محرك اللعبة…  {pct}%",
   "Downloading the launcher update…  {pct}%": "جارٍ تنزيل تحديث المشغّل…  {pct}%"
 }

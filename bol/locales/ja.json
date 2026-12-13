@@ -474,6 +474,9 @@
   "Connecting to {host}…": "{host} に接続中…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "サインイン用ヘルパー (xodus-cli) をダウンロード中…  {pct}%",
   "Downloading…  {pct}%": "ダウンロード中…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "このコンピューターにはリンクを開けるものがありません。xdg-utils をインストールするか、このリンクをブラウザーにコピーしてください：{link}",
+  "This folder does not exist: {path}": "このフォルダーは存在しません：{path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "このコンピューターにはフォルダーを開けるものがありません。xdg-utils をインストールするか、このフォルダーを自分で開いてください：{path}",
   "Downloading the game engine…  {pct}%": "ゲームエンジンをダウンロード中…  {pct}%",
   "Downloading the launcher update…  {pct}%": "ランチャーのアップデートをダウンロード中…  {pct}%"
 }

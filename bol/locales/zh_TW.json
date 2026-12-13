@@ -474,6 +474,9 @@
   "Connecting to {host}…": "正在連線到 {host}…",
   "Downloading the sign-in helper (xodus-cli)…  {pct}%": "正在下載登入小幫手 (xodus-cli)…  {pct}%",
   "Downloading…  {pct}%": "正在下載…  {pct}%",
+  "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "這台電腦上沒有程式能開啟連結。請安裝 xdg-utils，或將此連結複製到瀏覽器中：{link}",
+  "This folder does not exist: {path}": "此資料夾不存在：{path}",
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "這台電腦上沒有程式能開啟資料夾。請安裝 xdg-utils，或自行開啟此資料夾：{path}",
   "Downloading the game engine…  {pct}%": "正在下載遊戲引擎…  {pct}%",
   "Downloading the launcher update…  {pct}%": "正在下載啟動器更新…  {pct}%"
 }
