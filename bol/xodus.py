@@ -14,6 +14,7 @@ linked. See third_party/xodus/README.md for the pin and the licensing note.
 
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import pty
@@ -234,6 +235,15 @@ _NO_ROUTE = re.compile(
     r"NetworkDown|HostUnreachable|os error (?:100|101|113)\b", re.I)
 _NO_ROUTE_REASON = re.compile(
     r'message: "((?:Network is|No route)[^"]*)"', re.I)
+# A connection refused outright (ECONNREFUSED), as reqwest reports it:
+#   ConnectError("tcp connect error", 0.0.0.0:80, Os { code: 111,
+#     kind: ConnectionRefused, message: "Connection refused" })
+# Not a drop that another round waits out: something answered, and said no.
+# The address is where the connection went: the proxy this session goes
+# through, or nowhere at all (0.0.0.0) for a name a DNS blocker answered.
+_REFUSED = re.compile(r"Connection refused|ConnectionRefused|os error 111\b",
+                      re.I)
+_REFUSED_AT = re.compile(r'ConnectError\("[^"]*", \[?([0-9A-Fa-f.:]+?)\]?:\d+,')
 # How many more rounds through the mirrors such a drop is worth, and the
 # pause before each.
 _NETWORK_ROUNDS = 2
@@ -1786,6 +1796,91 @@ def _unresolved_advice(hosts):
             "another DNS server, lets the download through.")
 
 
+def _failing_host(text, source):
+    """The download server a failure names, else the one it came from."""
+    host = _DNS_HOST.search(text)
+    return host.group(1) if host else urllib.parse.urlsplit(source).hostname
+
+
+def _cut_clause(text, hosts):
+    """How the connection to the download servers failed, briefly."""
+    names = _host_names(hosts)
+    return (download_failure_reason(text, names)
+            or f"the connection to {names} was cut")
+
+
+_CUT_ADVICE = (
+    "Each of Microsoft's download servers was tried again after a pause, and "
+    "the connection failed every time: it was too unsteady at that moment, "
+    "or a firewall, VPN or proxy on the way cuts it. Nothing is wrong with "
+    "the account or the game. Once the connection is steadier, click PLAY "
+    "again; a cable rather than Wi-Fi helps.")
+
+
+def _download_proxy(source):
+    """The network proxy the download from ``source`` goes through.
+
+    As host:port, never with the name and password its address may carry,
+    and whether the launcher found it itself, which Settings ▸ Network turns
+    off; (None, False) when the download goes straight to the server.
+    """
+    state = proxy.current_status()
+    if state is None or not state.active:
+        return None, False
+    url = ((state.https if source.startswith("https:") else state.http)
+           or state.all)
+    if not url:
+        return None, False
+    where = urllib.parse.urlsplit(url if "//" in url else "//" + url).netloc
+    return (where.rpartition("@")[2] or None,
+            state.source in ("gnome", "kde", "probe"))
+
+
+def _sinkhole(address):
+    """Whether ``address`` is where a blocked name is sent: nowhere (0.0.0.0,
+    ::) or this computer itself."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_unspecified or ip.is_loopback
+
+
+def _refused_clause(text, hosts, via=None):
+    """Who refused the connection to the download servers, briefly."""
+    names = _host_names(hosts)
+    if via:
+        return f"the network proxy {via} refused the connection to {names}"
+    at = _REFUSED_AT.search(text)
+    if at and _sinkhole(at.group(1)):
+        return f"{names} led to {at.group(1)}, where nothing answers"
+    return f"the connection to {names} was refused"
+
+
+def _refused_advice(text, via=None, detected=False):
+    """What to do once every download server's connection was refused."""
+    if via:
+        return ("This session sends its connections through that proxy: "
+                "check that it is running and lets *.xboxlive.com through, "
+                "then click PLAY again."
+                + (" Settings ▸ Network turns the proxy off." if detected
+                   else "")
+                + " Nothing is wrong with the account or the game.")
+    at = _REFUSED_AT.search(text)
+    if at and _sinkhole(at.group(1)):
+        return (f"{at.group(1)} is not a Microsoft server: it is the answer a "
+                "DNS blocker gives for a name it blocks (Pi-hole, AdGuard "
+                "Home, NextDNS, the router's parental controls), or a line in "
+                "/etc/hosts. Nothing is wrong with the account or the game. "
+                "Allowing *.xboxlive.com there, or using another DNS server, "
+                "lets the download through.")
+    return ("Something between this computer and Microsoft refused it: a "
+            "firewall or security software on this computer, or the "
+            "network's own filtering (a school or work network, the router's "
+            "parental controls). Nothing is wrong with the account or the "
+            "game. Allow *.xboxlive.com there, then click PLAY again.")
+
+
 def not_owned_message(title=None):
     """What to do when Microsoft says the account owns no copy (#381, #382).
 
@@ -2194,7 +2289,10 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     record = _record_to(log)
     unresolved = []
     unreachable = []
-    dns_failed = no_route = False
+    cut_off = []
+    refusing = []
+    dns_failed = no_route = cut = refused = False
+    via, detected = None, False
     mirrors = [source for source in plan if not source.startswith("file://")]
     network_rounds = _NETWORK_ROUNDS
     while plan:
@@ -2227,11 +2325,9 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         # then exit 0 anyway, so classifying only the non-zero exits reported
         # an account that does not own Minecraft as "installed no game".
         _raise_unretryable(text, dest, needed, title)
+        name = _failing_host(text, source)
         dns_failed = bool(_DNS_FAILURE.search(text))
         if dns_failed:
-            host = _DNS_HOST.search(text)
-            name = (host.group(1) if host
-                    else urllib.parse.urlsplit(source).hostname)
             if name and name not in unresolved:
                 unresolved.append(name)
             line = _unresolved_clause(text, unresolved)
@@ -2239,12 +2335,27 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         # Debug dump (#475), and still worth the rounds below.
         no_route = not dns_failed and bool(_NO_ROUTE.search(text))
         if no_route:
-            host = _DNS_HOST.search(text)
-            name = (host.group(1) if host
-                    else urllib.parse.urlsplit(source).hostname)
             if name and name not in unreachable:
                 unreachable.append(name)
             line = _no_route_clause(text, unreachable)
+        # A connection that timed out or was cut, which the rounds below wait
+        # out, or one that was refused, which they would not: said in plain
+        # words too, where the player saw reqwest's Debug dump (#443). The
+        # dump itself stays in the download log.
+        cut = (not dns_failed and not no_route
+               and not _CACHE_SHORT.search(text)
+               and bool(_NETWORK_HICCUP.search(text)))
+        if cut:
+            if name and name not in cut_off:
+                cut_off.append(name)
+            line = _cut_clause(text, cut_off)
+        refused = (not dns_failed and not no_route and not cut
+                   and bool(_REFUSED.search(text)))
+        if refused:
+            if name and name not in refusing:
+                refusing.append(name)
+            via, detected = _download_proxy(source)
+            line = _refused_clause(text, refusing, via)
         raced = False
         if _CACHE_SHORT.search(text):
             free = _free_space(dest)
@@ -2271,18 +2382,19 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         else:
             failure = f"The {label} download failed" + (
                 f": {line}" if line else ".")
+        said = failure if failure.endswith(".") else failure + "."
         if raced and races_left:
             races_left -= 1
             plan.insert(0, source)
-            warn(f"{failure} Starting it again …")
+            warn(f"{said} Starting it again …")
         elif plan:
-            warn(f"{failure} Retrying from another Microsoft mirror …")
+            warn(f"{said} Retrying from another Microsoft mirror …")
         elif (mirrors and network_rounds and not dns_failed
               and not _CACHE_SHORT.search(text)
               and _NETWORK_HICCUP.search(text)):
             network_rounds -= 1
             plan.extend(mirrors)
-            warn(f"{failure} The connection dropped; trying the Microsoft "
+            warn(f"{said} The connection dropped; trying the Microsoft "
                  f"mirrors again in {_NETWORK_PAUSE} seconds …")
             _note(log, f"-- network dropped; another round in "
                        f"{_NETWORK_PAUSE}s")
@@ -2293,6 +2405,10 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         failure += ". " + _unresolved_advice(unresolved)
     elif no_route:
         failure += ". " + _NO_ROUTE_ADVICE
+    elif cut:
+        failure += ". " + _CUT_ADVICE
+    elif refused:
+        failure += ". " + _refused_advice(text, via, detected)
     raise _AllSourcesFailed(failure, line)
 
 

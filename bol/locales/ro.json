@@ -476,5 +476,7 @@
   "Downloading…  {pct}%": "Se descarcă…  {pct}%",
   "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Nimic de pe acest computer nu deschide linkurile. Instalează xdg-utils sau copiază acest link într-un browser: {link}",
   "This folder does not exist: {path}": "Acest dosar nu există: {path}",
-  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nimic de pe acest computer nu deschide dosarele. Instalează xdg-utils sau deschide manual acest dosar: {path}"
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Nimic de pe acest computer nu deschide dosarele. Instalează xdg-utils sau deschide manual acest dosar: {path}",
+  "Downloading the game engine…  {pct}%": "Se descarcă motorul jocului…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Se descarcă actualizarea lansatorului…  {pct}%"
 }

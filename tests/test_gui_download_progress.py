@@ -106,10 +106,6 @@ class ProgressReadoutTests(unittest.TestCase):
             self.assertNotIn("%", window.status_label.text())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PlayNamesWhatItDownloadsTests(unittest.TestCase):
     """PLAY's bar read "Downloading Minecraft…" for whatever its setup
     fetched without a progress of its own, xodus-cli included (#481)."""
@@ -195,6 +191,139 @@ class PlayNamesWhatItDownloadsTests(unittest.TestCase):
         self.assertEqual(statuses, [
             f"Downloading the sign-in helper (xodus-cli)…  {pct}%"
             for pct in (25, 50, 75, 100)])
+
+    def test_the_engine_is_named(self):
+        from bol import winegdk
+        qt_app()
+        with headless_window() as window:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+            worker.named_progress.connect(window.set_named_progress)
+            worker._download_progress(1_000_000, 4_000_000,
+                                      winegdk.ENGINE_LABEL)
+            status = window.status_label.text()
+        self.assertEqual(status, "Downloading the game engine…  25%")
+
+    def _play_into_the_engine(self, proton_source, step, label):
+        """What PLAY's status line says while its setup downloads the engine.
+
+        The whole path, from PLAY through gamesetup._do_setup to the
+        engine's archive: ``step`` is the setup function that prepares the
+        engine, and stands in for it downloading its archive under ``label``
+        with whatever progress the setup hands it.
+        """
+        import inspect
+        import tempfile
+        from pathlib import Path
+
+        from bol import gamesetup, util
+        from bol.log import BolError
+        qt_app()
+        statuses = []
+
+        class Body:
+            status = 200
+            headers = {"Content-Length": str(4 * 65536)}
+            chunks = [b"x" * 65536] * 4
+
+            def read(self, _size=-1):
+                return self.chunks.pop() if self.chunks else b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        real = getattr(gamesetup, step)
+
+        def prepare_engine(*args, **kwargs):
+            progress = inspect.signature(real).bind(
+                *args, **kwargs).arguments.get("progress")
+            with mock.patch.object(util.urllib.request, "urlopen",
+                                   return_value=Body()):
+                util.download_first(
+                    ["https://example.invalid/engine.tar.gz"],
+                    Path(tmp) / "engine.tar.gz", label, progress=progress,
+                    fetch=util.download)
+            raise BolError("The test ends with the engine's download.")
+
+        def setup(edition, version, progress=None, **kwargs):
+            return gamesetup._do_setup(progress=progress)
+
+        with headless_window() as window, \
+                tempfile.TemporaryDirectory() as tmp:
+            worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
+            worker.progress.connect(window.set_progress)
+            worker.named_progress.connect(window.set_named_progress)
+            for signal in (worker.progress, worker.named_progress):
+                signal.connect(
+                    lambda *a: statuses.append(window.status_label.text()))
+            settings = {"game_dir": tmp, "proton_source": proton_source}
+            with mock.patch.object(gui, "setup_or_join", side_effect=setup), \
+                    mock.patch.object(gui, "launch") as launch, \
+                    mock.patch.object(gamesetup.hostarch, "problem",
+                                      return_value=None), \
+                    mock.patch.object(gamesetup, "mkdirs"), \
+                    mock.patch.object(gamesetup,
+                                      "prune_legacy_game_archives"), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value=settings), \
+                    mock.patch.object(gamesetup, "ensure_login_deps"), \
+                    mock.patch.object(gamesetup, "_build_root",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "edition_for_dir",
+                                      return_value=None), \
+                    mock.patch.object(gamesetup.uwp, "is_uwp",
+                                      return_value=False), \
+                    mock.patch.object(gamesetup, "is_bedrock",
+                                      return_value=False), \
+                    mock.patch.object(gamesetup, "uses_xbox_live",
+                                      return_value=False), \
+                    mock.patch.object(gamesetup, step,
+                                      side_effect=prepare_engine):
+                worker.run()
+        launch.assert_not_called()
+        return statuses
+
+    def test_play_names_the_engine_it_downloads(self):
+        # Handed the game's progress, the engine read "Downloading
+        # Minecraft…" from 0% again, as if the game's own download had
+        # started over.
+        from bol import winegdk
+        statuses = self._play_into_the_engine(
+            "winegdk", "ensure_winegdk", winegdk.ENGINE_LABEL)
+        self.assertEqual(statuses, [
+            f"Downloading the game engine…  {pct}%"
+            for pct in (25, 50, 75, 100)])
+
+    def test_a_custom_gdk_proton_is_not_called_minecraft_either(self):
+        # The engine from proton_url, downloaded the same way.
+        statuses = self._play_into_the_engine(
+            "proton", "ensure_proton", "GDK-Proton (custom)")
+        self.assertEqual(statuses, [
+            f"Downloading…  {pct}%" for pct in (25, 50, 75, 100)])
+
+    def test_the_launcher_update_is_not_called_minecraft(self):
+        # Update now downloads the launcher's own new version, and its bar
+        # read "Downloading Minecraft…" as well.
+        from PySide6.QtWidgets import QWidget
+        qt_app()
+        statuses = []
+        with headless_window() as window:
+            def self_update(rel, progress=None):
+                for got in (1, 2, 4):
+                    progress(got, 4)
+                    statuses.append(window.status_label.text())
+                return "ok", "Updated."
+
+            with mock.patch.object(gui, "self_update", self_update), \
+                    mock.patch.object(window, "_start_worker",
+                                      side_effect=lambda _slot, w: w.run()), \
+                    mock.patch.object(window, "_restart_prompt"):
+                window._run_update({"version": "3.0.3"}, QWidget())
+        self.assertEqual(statuses, [
+            f"Downloading the launcher update…  {pct}%"
+            for pct in (25, 50, 100)])
 
 
 class KillStopsTheDownloadTests(unittest.TestCase):
@@ -312,3 +441,7 @@ class KillStopsTheDownloadTests(unittest.TestCase):
         worker = gui.LaunchWorker({"edition": None, "tag": "1.26.63.1"})
         worker._setting_up = False
         self.assertFalse(worker.cancel())
+
+
+if __name__ == "__main__":
+    unittest.main()

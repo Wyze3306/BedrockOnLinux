@@ -476,5 +476,7 @@
   "Downloading…  {pct}%": "Téléchargement…  {pct}%",
   "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "Rien sur cet ordinateur n'ouvre les liens. Installez xdg-utils, ou copiez ce lien dans un navigateur : {link}",
   "This folder does not exist: {path}": "Ce dossier n'existe pas : {path}",
-  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Rien sur cet ordinateur n'ouvre les dossiers. Installez xdg-utils, ou ouvrez ce dossier vous-même : {path}"
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "Rien sur cet ordinateur n'ouvre les dossiers. Installez xdg-utils, ou ouvrez ce dossier vous-même : {path}",
+  "Downloading the game engine…  {pct}%": "Téléchargement du moteur du jeu…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Téléchargement de la mise à jour du lanceur…  {pct}%"
 }

@@ -476,5 +476,7 @@
   "Downloading…  {pct}%": "Загрузка…  {pct}%",
   "Nothing on this computer opens links. Install xdg-utils, or copy this link into a browser: {link}": "На этом компьютере ничто не открывает ссылки. Установите xdg-utils или скопируйте эту ссылку в браузер: {link}",
   "This folder does not exist: {path}": "Этой папки не существует: {path}",
-  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "На этом компьютере ничто не открывает папки. Установите xdg-utils или откройте эту папку сами: {path}"
+  "Nothing on this computer opens folders. Install xdg-utils, or open this folder yourself: {path}": "На этом компьютере ничто не открывает папки. Установите xdg-utils или откройте эту папку сами: {path}",
+  "Downloading the game engine…  {pct}%": "Загрузка игрового движка…  {pct}%",
+  "Downloading the launcher update…  {pct}%": "Загрузка обновления лаунчера…  {pct}%"
 }

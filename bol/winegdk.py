@@ -42,6 +42,10 @@ from .util import (
     sha256_file,
 )
 
+# What the engine archive's download is called: the name PLAY's bar knows it
+# by, to read "Downloading the game engine…" rather than the game's (#481).
+ENGINE_LABEL = "Game engine"
+
 
 def _data_filter_misreads_links():
     """Whether this Python's tarfile ``data`` filter checks a symlink's
@@ -594,7 +598,7 @@ def _install_prebuilt_winegdk_locked(progress=None, force=False, eng=None):
                   else "game engine %s" % eng.build_rev if not eng.reviewed
                   else "game engine"))
             try:
-                download_first(urls, archive, "Game engine",
+                download_first(urls, archive, ENGINE_LABEL,
                                progress=progress, fetch=download)
             except AssetMissing as e:
                 # Neither the store nor the engine's own release has it: it
