@@ -121,9 +121,13 @@ def unpack(src, dest, label=None):
                 if _lists_everything(src, len(members)):
                     archive.extractall(dest)
                     return None
+            # OSError too: with the list's offset counted too far, zipfile
+            # seeks before the start of the file for every member (EINVAL).
+            # A disk that is full or read-only fails the reader below the
+            # same way, and that one lets it through.
             except (zipfile.BadZipFile, EOFError, zlib.error,
                     NotImplementedError, RuntimeError, struct.error,
-                    OverflowError):
+                    OverflowError, OSError):
                 pass
         _clear(dest)
     with open(src, "rb") as stream:

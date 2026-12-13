@@ -98,7 +98,7 @@ def _python_misreads(path, members=4):
         with zipfile.ZipFile(path) as archive:
             archive.testzip()
             return len(archive.infolist()) != members
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, OSError):
         return True
 
 
@@ -114,6 +114,10 @@ def _odd_shapes():
         + b"SIGNED!!" + world[at:],
         # The size of the file list is counted wrong.
         "wrong list size": _edit_end(world, size=at - directory + 40),
+        # Its offset is counted too far: zipfile then looks for every
+        # member before the start of the file, and the seek fails with
+        # an OSError rather than BadZipFile.
+        "list offset too far": _edit_end(world, offset=directory + 7),
         # Size and offset both left at zero by the writer.
         "no list position": _edit_end(world, size=0, offset=0),
         # The end record is gone: the download lost its last 22 bytes,
@@ -249,6 +253,28 @@ def test_an_entry_leaving_the_folder_is_refused_on_both_paths(tmp_path):
         with pytest.raises(ValueError, match="unsafe path"):
             ziparchive.unpack(archive, dest)
     assert not (tmp_path / "evil.txt").exists()
+
+
+def test_a_full_disk_is_not_called_a_damaged_archive(tmp_path, monkeypatch):
+    """zipfile's OSError sends the archive to the reader below, which lets
+    the disk's own error through."""
+    import builtins
+    import errno
+    archive = tmp_path / WORLD
+    archive.write_bytes(_world_bytes())
+    dest = tmp_path / "out"
+    dest.mkdir()
+    real_open = builtins.open
+
+    def full_disk(file, mode="r", *args, **kwargs):
+        if "w" in mode and str(file).startswith(str(dest)):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", full_disk)
+    with pytest.raises(OSError) as raised:
+        ziparchive.unpack(archive, dest)
+    assert raised.value.errno == errno.ENOSPC
 
 
 # ------------------------------------------------------- through the import
