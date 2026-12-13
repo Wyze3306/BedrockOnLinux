@@ -1020,7 +1020,7 @@ class _Starter:
         self.timer.stop()
         version = self._version(listed, installed_here)
         if version is None:
-            window.set_status("Ready to play.")
+            window._show_idle_status(force=True)
             return
         if not window.select_build(version, self.item["edition"] == "preview",
                                    self.item["edition"]):
@@ -1028,7 +1028,7 @@ class _Starter:
                 "Shortcut",
                 f"{shortcuts.game_name(self.item['edition'])} {version} is "
                 "not in the list of versions next to PLAY.")
-            window.set_status("Ready to play.")
+            window._show_idle_status(force=True)
             return
         self._apply_env()
         window.do_play(editor=self.item["editor"], hidden=self.item["hidden"])
@@ -1047,7 +1047,7 @@ class _Starter:
                 f"'{self.item['name']}' could not start: the list of "
                 "Minecraft versions did not load. Check the connection, "
                 "then press PLAY.")
-            self.window.set_status("Ready to play.")
+            self.window._show_idle_status(force=True)
         return None
 
     def _version(self, listed, installed_here):

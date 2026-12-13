@@ -740,6 +740,24 @@ class TestOtherTitlesInThePicker:
         assert title == "No Minecraft builds to install"
         assert "Remote end closed connection" in text
 
+    def test_ready_to_play_only_with_a_build_to_play(self, main_window):
+        """Offline, a game whose list could not be read has no build beside
+        PLAY, and the line under PLAY said "Ready to play." all the same."""
+        from bol.i18n import tr
+        ready = tr("Ready to play.")
+        assert main_window.status_label.text() == ready     # as it starts
+        with mock.patch("bol.gui.load_settings", lambda: {}):
+            main_window._on_versions_loaded(self._store_titles_only())
+            assert main_window.status_label.text() == ""
+            main_window._on_edition_rail_clicked("dungeons")
+            assert main_window.status_label.text() == ready
+            main_window._on_edition_rail_clicked("release")
+            assert main_window.status_label.text() == ""
+            # Not idle: a message of something else stays.
+            main_window.set_status("Removed Minecraft 1.26.44.3 — 2 GB freed.")
+            main_window._on_edition_rail_clicked("dungeons")
+            assert main_window.status_label.text().startswith("Removed")
+
     def test_the_picker_reads_an_unreadable_list_again(self, main_window):
         """PLAY's box says to open the version picker and read the list
         again; the click did nothing, and a game whose list could not be

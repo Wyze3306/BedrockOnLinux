@@ -5284,6 +5284,22 @@ class MainWindow(QMainWindow):
         self.status_label.setStyleSheet(
             f"color:{color};" if color else "")
 
+    def _show_idle_status(self, force=False):
+        """The status line when nothing is going on: "Ready to play." with
+        a build beside PLAY for it to start, and nothing without one. Offline
+        at start, a game whose list could not be read has none, and the line
+        said "Ready to play." all the same.
+
+        Any other message is left as it is, unless ``force``.
+        """
+        label = getattr(self, "status_label", None)
+        if not _alive(label) or self.ui_state.get("busy"):
+            return
+        ready = tr("Ready to play.")
+        if not force and label.text() not in ("", ready):
+            return
+        self.set_status(ready if self.selected_version() is not None else "")
+
     def _append_log_html(self, markup: str):
         """Append pre-escaped markup and keep the view on the newest line."""
         self.log_view.append(markup)
@@ -5558,6 +5574,7 @@ class MainWindow(QMainWindow):
                 # read), and the one beside PLAY is another game's: PLAY on
                 # this page started Dungeons after a visit there (#429).
                 self.ver_label.setText("")
+            self._show_idle_status()
             self.selected_chip.setText("")
             self._paint_edition_field(eid)
             if self.theme.edition != eid or self.theme.beta != want_beta:
@@ -5595,6 +5612,7 @@ class MainWindow(QMainWindow):
         return tr("Bedrock release")
 
     def _update_selected_chip(self):
+        self._show_idle_status()
         lab = self.ver_label.text()
         if not lab or lab in ("Loading…", tr("Loading…")):
             self.selected_chip.setText("")
@@ -5804,6 +5822,7 @@ class MainWindow(QMainWindow):
                   and any(e["id"] in _VERSION_LIST_ERRORS for e in primary)):
                 # Nothing to offer for this edition: not "Loading…" forever.
                 self.ver_label.setText("")
+                self._show_idle_status()
             start_rest()
 
         def failed_primary(exc):
@@ -5833,7 +5852,7 @@ class MainWindow(QMainWindow):
         def after():
             if _alive(self) and _alive(self.status_label) \
                     and self.status_label.text() == reading:
-                self.set_status("")
+                self._show_idle_status(force=True)
 
         self.refresh_versions(ignore_cache=True, on_done=after)
 
@@ -5903,6 +5922,7 @@ class MainWindow(QMainWindow):
                 # stand-in: with Minecraft's list out of reach this used to
                 # select Dungeons, whose Store entry needs no list, and PLAY
                 # downloaded a game the player did not have (#429).
+                self._show_idle_status()
                 return
         self._update_selected_chip()
 
