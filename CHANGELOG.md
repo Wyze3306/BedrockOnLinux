@@ -14,6 +14,13 @@
   expense: a power-saver profile, a powersave governor that pins the clock,
   turbo turned off, or graphics held to their lowest clocks. Doctor and
   problem reports show the same notices.
+- **Minecraft's own window can use Wayland from Settings (#494).**
+  Settings ▸ Advanced ▸ Graphics now has *Game window*: XWayland, the
+  default, or Wayland (experimental), which draws through winewayland
+  without XWayland in between. Until now only BOL_INPUT=wayland reached it,
+  and the *Launcher display backend* switch just below, which changes the
+  launcher's window and nothing else, read as the game's. Its Russian label
+  now says so too.
 - **A crash leaves crash.txt in the logs folder (#444, #449, #462, #483,
   #485).** Wine's debugger used to print where Minecraft stopped into a
   console no log kept. It now writes a small crash dump, which the launcher

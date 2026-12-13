@@ -8151,6 +8151,47 @@ class MainWindow(QMainWindow):
         row.addWidget(combo, 1)
         return row
 
+    def _game_window_row(self):
+        """Settings ▸ Advanced ▸ Game window: XWayland, or winewayland.
+
+        The launcher's own Wayland switch sits right below, and players read
+        it as the game's (#494). The game's backend is the ``input_backend``
+        setting, which BOL_INPUT overrides; Automatic is XWayland.
+        """
+        col = QVBoxLayout()
+        col.setSpacing(4)
+        row = QHBoxLayout()
+        label = QLabel(tr("Game window:"))
+        tip = tr(
+            "How Minecraft's own window reaches a Wayland desktop, from the "
+            "next PLAY. XWayland is the tested default. Wayland draws to the "
+            "desktop directly, without XWayland in between, and is still "
+            "experimental. The launcher display backend below changes only "
+            "the launcher's window."
+        )
+        label.setToolTip(tip)
+        row.addWidget(label)
+        row.addStretch(1)
+        current = str(self.settings.get("input_backend") or "auto").strip().lower()
+        self.game_window_group = QButtonGroup(self)
+        self.game_window_group.setExclusive(True)
+        self.game_window_xwayland_btn = btn("XWayland", None, kind="ghost",
+                                            h=30, tip=tip)
+        self.game_window_wayland_btn = btn(tr("Wayland (experimental)"), None,
+                                           kind="ghost", h=30, tip=tip)
+        for b, val in ((self.game_window_xwayland_btn, "x11"),
+                       (self.game_window_wayland_btn, "wayland")):
+            b.setObjectName("Toggle")
+            b.setCheckable(True)
+            b.setChecked((current == "wayland") == (val == "wayland"))
+            make_instant_press(b)
+            self.game_window_group.addButton(b)
+            row.addWidget(b)
+            b.clicked.connect(
+                lambda _=False, v=val: self._save_setting("input_backend", v))
+        col.addLayout(row)
+        return col
+
     def _display_backend_row(self):
         """Settings ▸ Advanced ▸ Launcher display backend (Wayland vs XWayland)."""
         col = QVBoxLayout()
@@ -8239,6 +8280,7 @@ class MainWindow(QMainWindow):
         graphics.addWidget(lr)
 
         graphics.addLayout(self._gpu_choice_row())
+        graphics.addLayout(self._game_window_row())
         graphics.addLayout(self._display_backend_row())
 
         self._build_engine_choice_card(v)
