@@ -7,7 +7,12 @@ from pathlib import Path
 from unittest import mock
 
 from bol import crashdump, gamesetup
+from tests.test_crashdump import EXE, NTDLL
 from tests.test_crashdump import read as read_crash
+
+# DXVK 3.0.1's dxgi.dll where the owner's game had it, and the fault the
+# reporters' games all stopped on in it (#444, #449, #462).
+DXGI = ("C:\\windows\\system32\\dxgi.dll", 0x6FFFFC7C0000, 0x51F000)
 
 
 class FreezeDiagnosisTests(unittest.TestCase):
@@ -102,6 +107,51 @@ class GameCrashDiagnosisTests(unittest.TestCase):
         self.assertEqual(hits[0], crashdump.headline(crash))
         self.assertIn("d3d12core.dll at +0x84c2", hits[0])
         self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_dxvks_crash_on_a_gpu_it_refused_is_explained(self):
+        # The second CreateDXGIFactory reads DXVK's options through the null
+        # instance the failed first one left: dxgi.dll+0x1584c2, 0x20.
+        crash = read_crash(address=DXGI[1] + 0x1584C2, parameters=(0, 0x20),
+                           modules=(EXE, DXGI, NTDLL))
+        hits = self._diagnose(self._PAGE_FAULT, crashdump.describe(crash))
+        self.assertIn("dxgi.dll at +0x1584c2", hits[0])
+        self.assertEqual(hits[1], gamesetup.DXVK_NO_ADAPTER)
+        self.assertEqual(hits.count(gamesetup.DXVK_NO_ADAPTER), 1)
+
+    def test_other_crashes_in_dxgi_are_not_taken_for_it(self):
+        for address, read in ((DXGI[1] + 0x1584C2, 0x8),
+                              (DXGI[1] + 0x1584C0, 0x20)):
+            crash = read_crash(address=address, parameters=(0, read),
+                               modules=(EXE, DXGI, NTDLL))
+            hits = self._diagnose(self._PAGE_FAULT,
+                                  crashdump.describe(crash))
+            self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
+
+    # #483: a waiter's stale queue entry, read through by the next wake.
+    _WAKE_RACE = ("wine: Unhandled page fault on read access to "
+                  "0000000000000112 at address 00006FFFFFF6A2D5 (thread "
+                  "016c), starting debugger...\n")
+
+    def test_the_wait_on_address_race_is_explained(self):
+        crash = read_crash(address=NTDLL[1] + 0x3A2D5, parameters=(0, 0x112),
+                           modules=(EXE, NTDLL))
+        hits = self._diagnose(self._WAKE_RACE, crashdump.describe(crash))
+        self.assertIn("ntdll.dll at +0x3a2d5", hits[0])
+        self.assertEqual(hits[1], gamesetup.WAKE_ADDRESS_RACE)
+        self.assertEqual(hits.count(gamesetup.WAKE_ADDRESS_RACE), 1)
+
+    def test_the_race_is_named_from_the_proton_log_alone(self):
+        hits = self._diagnose(self._WAKE_RACE)
+        self.assertIn(gamesetup.WAKE_ADDRESS_RACE, hits)
+        self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_other_ntdll_crashes_are_not_taken_for_it(self):
+        crash = read_crash(address=NTDLL[1] + 0x3A2D9, parameters=(0, 0x112),
+                           modules=(EXE, NTDLL))
+        hits = self._diagnose(self._PAGE_FAULT, crashdump.describe(crash))
+        self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE, hits)
+        self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE,
+                         self._diagnose(self._PAGE_FAULT))
 
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which
@@ -476,6 +526,23 @@ class OnlineDiagnosisTests(unittest.TestCase):
         hit = next(hit for hit in hits if "renderer=opengl" in hit)
         self.assertIn("Legacy compatibility renderer", hit)
         self.assertIn("Vulkan 1.3", hit)
+
+    def test_too_little_push_data_offers_the_legacy_renderer(self):
+        # What DXVK 3.0.1 says at info level on Intel before Mesa 25.0.
+        hits = self._diagnose(
+            "info:  Found device: Intel(R) UHD Graphics (JSL) (Intel "
+            "open-source Mesa driver 23.2.1)\n"
+            "info:    Skipping: Device does not support 256 of push data\n"
+            "warn:  DXVK: No adapters found. Please check your device "
+            "filter settings\n"
+            "warn:  and Vulkan drivers. A Vulkan 1.3 capable setup is "
+            "required.\n"
+            "err:   Failed to initialize DXVK.\n",
+            {},
+        )
+        self.assertEqual(hits.count(gamesetup.DXVK_NO_ADAPTER), 1, hits)
+        self.assertIn("256 bytes of push data", gamesetup.DXVK_NO_ADAPTER)
+        self.assertIn("Mesa 25.0", gamesetup.DXVK_NO_ADAPTER)
 
     def test_llvmpipe_is_not_misdiagnosed_as_old_gpu_fallback(self):
         hits = self._diagnose(

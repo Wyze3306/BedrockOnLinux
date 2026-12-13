@@ -95,7 +95,9 @@ from .gpu_safety import (
 from .gpus import (
     apply_gpu_choice,
     drop_missing_driver_files,
+    dxvk_refusal,
     hybrid_gpu_problem,
+    intel_without_sparse,
     missing_driver_files_problem,
 )
 from .hidraw import keep_non_controllers_off_hidraw, playstation_pads_through_sdl
@@ -418,24 +420,52 @@ def _configure_ray_tracing(env, settings):
 _WINED3D_RENDERERS = {"opengl", "wined3d", "legacy"}
 
 
-def _renders_through_wined3d(settings):
+def _renders_through_wined3d(settings, env=None):
     """Whether this launch hands Direct3D, D3D12 included, to WineD3D.
 
     Proton then leaves vkd3d-proton out of the prefix altogether. The
     custom-environment field has the last word over the Renderer setting, as
     it does at launch, and is read the way Proton reads it: any value but
     empty or "0" turns it on. An inherited variable does not count, since
-    _configure_runtime_compat drops it.
+    _configure_runtime_compat drops it; what that function put in ``env``,
+    the launch's environment, does: it is where a launch on Automatic is
+    moved to Legacy on its own (_automatic_legacy).
     """
     settings = settings or {}
     custom = custom_env_map(settings.get("custom_env") or "")
     if "PROTON_USE_WINED3D" in custom:
         return custom["PROTON_USE_WINED3D"] not in ("", "0")
     renderer = str(settings.get("renderer", "auto")).strip().lower()
-    return renderer in _WINED3D_RENDERERS
+    if renderer in _WINED3D_RENDERERS:
+        return True
+    return env is not None and env.get("PROTON_USE_WINED3D") == "1"
 
 
-def _warn_injection_on_wined3d(settings):
+def _automatic_legacy(settings, refusal=None):
+    """Why this launch takes the Legacy renderer unasked, or None.
+
+    Only with the Renderer setting on Automatic and no PROTON_USE_WINED3D in
+    the custom-environment field, which stays the way to insist on either
+    renderer, and only where the default renderer cannot start: its DXVK can
+    use none of the cards the game sees, and Minecraft would close before
+    drawing anything (bol.gpus.dxvk_refusal, #444 #449 #462). ``refusal`` is
+    that check, for tests.
+    """
+    settings = settings or {}
+    if "PROTON_USE_WINED3D" in custom_env_map(settings.get("custom_env")
+                                              or ""):
+        return None
+    if str(settings.get("renderer", "auto")).strip().lower() not in ("",
+                                                                     "auto"):
+        return None
+    try:
+        return (refusal or dxvk_refusal)(settings)
+    except Exception:
+        # Reading sysfs or the Mesa version is never a reason not to start.
+        return None
+
+
+def _warn_injection_on_wined3d(settings, env=None):
     """Say once per launch that injected clients draw nothing on WineD3D.
 
     Flarial and the clients like it draw their menu and HUD by hooking the
@@ -446,7 +476,7 @@ def _warn_injection_on_wined3d(settings):
     settings = settings or {}
     if not settings.get("injector_auto_enable", False):
         return False
-    if not _renders_through_wined3d(settings):
+    if not _renders_through_wined3d(settings, env):
         return False
     # Name what turned Legacy on. With only PROTON_USE_WINED3D in the
     # custom-environment field there is no Legacy in Settings to turn off,
@@ -459,6 +489,10 @@ def _warn_injection_on_wined3d(settings):
         remedy = ("PROTON_USE_WINED3D in the custom environment (Settings ▸ "
                   "Advanced) is what turns Legacy on here, not the Renderer "
                   "setting: remove it if this GPU has Vulkan 1.3.")
+    elif not from_custom and not from_setting:
+        # Moved there by the launcher, which said why at the start.
+        remedy = ("The launcher chose Legacy itself, because DXVK cannot use "
+                  "this GPU.")
     elif from_custom:
         remedy = ("Turn Legacy off in Settings and remove PROTON_USE_WINED3D "
                   "from the custom environment (Settings ▸ Advanced) if this "
@@ -620,7 +654,7 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     requested = _requested_frame_rate(source)
     if requested == 0.0:
         return None
-    if _renders_through_wined3d(settings):
+    if _renders_through_wined3d(settings, env):
         if requested:
             warn("BOL_FRAME_RATE has no effect with the Legacy "
                  "compatibility renderer, which runs without vkd3d-proton. "
@@ -1008,11 +1042,13 @@ _UNHANDLED_EXCEPTION_CHANNEL = "err+seh"
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
                               diagnostics=False, host_env=None,
-                              steam_deck=None):
+                              steam_deck=None, automatic_legacy=None):
     """Apply launcher-owned Proton compatibility defaults.
 
     Explicit values from the Advanced custom-environment field are applied
-    later and therefore remain the final authority.
+    later and therefore remain the final authority. ``automatic_legacy`` is
+    _automatic_legacy's answer for this launch: a reason to take the Legacy
+    renderer on Automatic.
     """
     source = os.environ if host_env is None else host_env
     # Drop inherited compatibility flags; Advanced custom values are applied
@@ -1047,6 +1083,13 @@ def _configure_runtime_compat(env, settings, backend, host_wayland,
     if renderer in _WINED3D_RENDERERS:
         # Fallback for GPUs below modern DXVK's Vulkan requirement.
         env["PROTON_USE_WINED3D"] = "1"
+    elif automatic_legacy:
+        env["PROTON_USE_WINED3D"] = "1"
+        warn(f"Minecraft starts on the Legacy compatibility renderer: "
+             f"{automatic_legacy}. On the default renderer it would close "
+             "at start. To try the default renderer anyway, put "
+             "PROTON_USE_WINED3D=0 in Settings ▸ Advanced ▸ Custom "
+             "environment variables.")
 
     if diagnostics:
         env["PROTON_LOG"] = "1"
@@ -1070,6 +1113,14 @@ def _configure_runtime_compat(env, settings, backend, host_wayland,
     # this is the graphics equivalent of what the launcher already reads back
     # for synchronisation and the Wayland driver. `bol.raytracing` parses it.
     env["VKD3D_DEBUG"] = "info"
+    # DXVK, whose dxgi.dll the game goes through, is as silent. When it can
+    # use no Vulkan device, its reasons ("Skipping: Device does not support
+    # 256 of push data") and its "Failed to initialize DXVK." are the only
+    # account of a game that closed at start, before any window (#444). Its
+    # info level gives them with each device's name and driver version, a
+    # few dozen lines when a device is created and nothing per frame. Under
+    # Wine it writes to the game's own output, never to a file of its own.
+    env["DXVK_LOG_LEVEL"] = "info"
 
 
 def _configure_gpu(env, settings, environ=None):
@@ -1095,13 +1146,43 @@ def _configure_gpu(env, settings, environ=None):
     try:
         advice = hybrid_gpu_problem(
             settings, environ,
-            renderer="wined3d" if _renders_through_wined3d(settings)
+            renderer="wined3d" if _renders_through_wined3d(settings, env)
             else "d3d12")
     except Exception:
         advice = None
     if advice:
         warn(advice)
     return None
+
+
+def _configure_fake_sparse(env, settings, environ=None):
+    """Keep Minecraft on Direct3D 12 on Intel's Gen9 to Gen11 graphics.
+
+    bol.gpus.intel_without_sparse says why (#482). Only for the default
+    renderer, whose Direct3D 12 is vkd3d-proton. A fake_sparse already in
+    the environment or in the custom-environment field (``environ``) is the
+    player's, and stays.
+    """
+    environ = os.environ if environ is None else environ
+    if "fake_sparse" in env or "fake_sparse" in environ:
+        return None
+    if _renders_through_wined3d(settings, env):
+        return None
+    try:
+        names = intel_without_sparse(settings)
+    except Exception:
+        return None
+    if not names:
+        return None
+    env["fake_sparse"] = "true"
+    info(f"Minecraft drops Direct3D 12 below feature level 12_0, and "
+         f"vkd3d-proton grants the {names} 12_0 only with sparse resources, "
+         "which Mesa's Intel driver has from Gen12 on. The launcher sets the "
+         "driver's fake_sparse=true, as Mesa does for Elden Ring, so the "
+         "game does not try six devices and fall back to Direct3D 11. To "
+         "turn it off, put fake_sparse=false in Settings ▸ Advanced ▸ "
+         "Custom environment variables.")
+    return names
 
 
 def _drop_missing_driver_files(env):
@@ -1816,6 +1897,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     backend = _resolve_input_backend(backend, bool(wl), proton_path())
     _configure_runtime_compat(
         env, s, backend, bool(wl), diagnostics=diag,
+        automatic_legacy=_automatic_legacy(s),
     )
     # The Advanced custom-environment field is applied at the end of this
     # function, far too late to be read here, so overlay it explicitly: it is
@@ -1831,6 +1913,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
+    if bedrock:
+        _configure_fake_sparse(
+            env, s, environ={**os.environ,
+                             **custom_env_map(s.get("custom_env") or "")})
     disp = os.environ.get("DISPLAY")
     if backend == "wayland" and wl:
         env["PROTON_ENABLE_WAYLAND"] = "1"
@@ -2000,7 +2086,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # `bol play`, which has no GUI worker to hang the watcher off.
         try:
             if bedrock:
-                _warn_injection_on_wined3d(s)
+                _warn_injection_on_wined3d(s, env)
                 start_auto_inject(s)
         except Exception as inject_error:
             warn("Automatic DLL injection could not be started (%s)."

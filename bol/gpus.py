@@ -410,3 +410,149 @@ def rendered_on_summary(logs_dir=None, gpus=None):
                     else " — the discrete GPU")
         names.append(f"{name} [{ids}]{role}")
     return "; ".join(names)
+
+
+# What the default renderer can draw on. Minecraft's Direct3D 12 goes to
+# vkd3d-proton through DXVK's dxgi.dll, and DXVK 3.0 takes a Vulkan device
+# only with Vulkan 1.3 and 256 bytes of push data
+# (DxvkDeviceInfo::checkDeviceCompatibility). Mesa's Intel driver offered
+# 128 bytes until Mesa 25.0 (MAX_PUSH_CONSTANTS_SIZE in
+# src/intel/vulkan/anv_private.h), and the driver of Intel's Gen7 and Gen8
+# chips still does, with no Vulkan 1.3 either. On a computer with nothing
+# else, DXVK finds no adapter: the game's first CreateDXGIFactory fails and
+# the next one crashes inside dxgi.dll, because DXVK's Singleton keeps a
+# null instance after the first attempt threw and the factory reads its
+# options through it -- a read of 0x20 at dxgi.dll+0x1584c2 in DXVK 3.0.1
+# (#444, #449, #462).
+INTEL_FULL_PUSH_DATA_MESA = (25, 0)
+
+# Gen7, Gen7.5 and Gen8 by PCI ID, from Mesa's include/pci_ids: ivb, byt and
+# hsw in crocus_pci_ids.h, bdw and chv in iris_pci_ids.h. Their Vulkan
+# driver is hasvk (ANV before Mesa 22.3), which never got either.
+INTEL_GEN7_GEN8 = frozenset((
+    # Ivy Bridge
+    "0152 0156 015a 0162 0166 016a "
+    # Bay Trail
+    "0155 0157 0f31 0f32 0f33 "
+    # Haswell
+    "0402 0406 040a 040b 040e 0412 0416 041a 041b 041e 0422 0426 042a 042b "
+    "042e 0a02 0a06 0a0a 0a0b 0a0e 0a12 0a16 0a1a 0a1b 0a1e 0a22 0a26 0a2a "
+    "0a2b 0a2e 0c02 0c06 0c0a 0c0b 0c0e 0c12 0c16 0c1a 0c1b 0c1e 0c22 0c26 "
+    "0c2a 0c2b 0c2e 0d02 0d06 0d0a 0d0b 0d0e 0d12 0d16 0d1a 0d1b 0d1e 0d22 "
+    "0d26 0d2a 0d2b 0d2e "
+    # Broadwell
+    "1602 1606 160a 160b 160d 160e 1612 1616 161a 161b 161d 161e 1622 1626 "
+    "162a 162b 162d 162e "
+    # Cherry View and Braswell
+    "22b0 22b1 22b2 22b3").split())
+
+
+def mesa_release(version):
+    """(major, minor) of a Mesa version such as "23.2.1-1ubuntu3", or None."""
+    match = re.match(r"\s*(\d+)\.(\d+)", str(version or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def game_mesa_version():
+    """The version of the Mesa whose Vulkan drivers the game gets.
+
+    Read from files and the package manager, never by loading Mesa (see
+    bol.report.mesa_version). Inside the Flatpak that is the runtime's GL
+    extension, whatever the host has: pressure-vessel imports the drivers of
+    the system it runs on.
+    """
+    from .report import mesa_version
+    if os.path.exists("/.flatpak-info"):
+        return mesa_version(lib_dirs=(
+            "/usr/lib/x86_64-linux-gnu/GL/default/lib",
+            "/usr/lib/aarch64-linux-gnu/GL/default/lib"))
+    return mesa_version()
+
+
+def dxvk_refusal(settings=None, gpus=None, mesa=None):
+    """Why DXVK can use none of the cards the game would see, or None.
+
+    Judged only where sysfs and Mesa's version settle it: every card the
+    game sees is Intel's, and each is a Gen7 or Gen8 chip or runs on a Mesa
+    older than 25.0. A card of any other vendor, or a Mesa whose version
+    cannot be read, answers None, and the default renderer is tried as
+    before. A card chosen in Settings is the only one the game sees.
+    ``mesa`` returns Mesa's version, for tests.
+    """
+    cards = list_gpus() if gpus is None else list(gpus)
+    chosen = chosen_gpu(settings, cards)
+    if chosen is not None:
+        cards = [chosen]
+    if not cards or any(card.vendor != "8086" for card in cards):
+        return None
+    newer = [card for card in cards if card.device not in INTEL_GEN7_GEN8]
+    names = " and ".join(dict.fromkeys(card.name for card in cards))
+    if not newer:
+        return (f"the {names} has no Vulkan driver with Vulkan 1.3 and 256 "
+                "bytes of push data, which DXVK needs: Intel's Vulkan driver "
+                "for its Gen7 and Gen8 graphics never had either")
+    version = (mesa or game_mesa_version)()
+    release = mesa_release(version)
+    if release is None or release >= INTEL_FULL_PUSH_DATA_MESA:
+        return None
+    # "23.2.1", not the package's "23.2.1-1ubuntu3.1~22.04.2".
+    shown = re.match(r"\s*(\d+\.\d+(?:\.\d+)?)", str(version)).group(1)
+    return (f"Mesa {shown} gives the {names} 128 bytes of push data, and "
+            "DXVK needs 256, which Intel's Vulkan driver has from Mesa 25.0 "
+            "on")
+
+
+# What keeps Minecraft on Direct3D 12 at all. Its BgfxContext asks
+# D3D12CreateDevice for feature levels 12_1, 12_0, 11_1 and 11_0 in turn,
+# reads D3D12_FEATURE_FEATURE_LEVELS back, and below 12_0 drops Direct3D 12
+# for Direct3D 11 (1.26.70.3). vkd3d-proton offers 12_0 only with tiled
+# resources tier 2, which takes sparse residency, and Mesa's Intel Vulkan
+# driver has no sparse before Gen12 (no TR-TT on i915). There every refused
+# level costs a whole Vulkan device: six of them, then Direct3D 11 (#482).
+# The driver's own fake_sparse option advertises sparse without backing
+# it. Mesa sets it itself for Elden Ring and Armored Core 6, two
+# vkd3d-proton games that need 12_0 the same way
+# (src/intel/vulkan/00-anv-defaults.conf), and reads it from the
+# environment as well (driParseOptionInfo). A driver with real sparse
+# ignores it.
+
+# Gen9, Gen9.5 and Gen11 by PCI ID, from Mesa's include/pci_ids/
+# iris_pci_ids.h: skl, bxt, kbl, glk, cfl, icl and ehl.
+INTEL_GEN9_GEN11 = frozenset((
+    # Skylake
+    "1902 1906 190a 190b 190e 1912 1913 1915 1916 1917 191a 191b 191d 191e "
+    "1921 1923 1926 1927 192a 192b 192d 1932 193a 193b 193d "
+    # Apollo Lake and Broxton
+    "0a84 1a84 1a85 5a84 5a85 "
+    # Kaby Lake and Amber Lake
+    "5902 5906 5908 590a 590b 590e 5912 5913 5915 5916 5917 591a 591b 591c "
+    "591d 591e 5921 5923 5926 5927 593b 87c0 "
+    # Gemini Lake
+    "3184 3185 "
+    # Coffee Lake, Whiskey Lake, Comet Lake and Amber Lake
+    "3e90 3e91 3e92 3e93 3e94 3e96 3e98 3e99 3e9a 3e9b 3e9c 3ea0 3ea1 3ea2 "
+    "3ea3 3ea4 3ea5 3ea6 3ea7 3ea8 3ea9 87ca 9b21 9b41 9ba0 9ba2 9ba4 9ba5 "
+    "9ba8 9baa 9bab 9bac 9bc0 9bc2 9bc4 9bc5 9bc6 9bc8 9bca 9bcb 9bcc 9be6 "
+    "9bf6 "
+    # Ice Lake
+    "8a50 8a51 8a52 8a53 8a54 8a56 8a57 8a58 8a59 8a5a 8a5b 8a5c 8a5d 8a71 "
+    # Elkhart Lake and Jasper Lake
+    "4541 4551 4555 4557 4570 4571 4e51 4e55 4e57 4e61 4e71").split())
+
+
+def intel_without_sparse(settings=None, gpus=None):
+    """The Intel cards without sparse that Minecraft would draw on, or None.
+
+    Only when every card the game sees is a Gen9 to Gen11 chip: beside any
+    other card, the game's Direct3D 12 goes to that one. A card chosen in
+    Settings is the only one the game sees.
+    """
+    cards = list_gpus() if gpus is None else list(gpus)
+    chosen = chosen_gpu(settings, cards)
+    if chosen is not None:
+        cards = [chosen]
+    if not cards or any(card.vendor != "8086"
+                        or card.device not in INTEL_GEN9_GEN11
+                        for card in cards):
+        return None
+    return " and ".join(dict.fromkeys(card.name for card in cards))

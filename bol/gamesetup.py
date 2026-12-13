@@ -440,6 +440,46 @@ UNLOCATED_CRASH = (
     "fault), and no crash record says in which module. Report it with "
     "'Report a problem', which attaches the game log.")
 
+# DXVK can use none of the computer's Vulkan devices. It says why at info
+# level, which every launch asks for: Vulkan 1.3 missing, or less push data
+# than DXVK 3.0's 256 bytes, Intel's driver before Mesa 25.0 (#444, #449,
+# #462). The game then closes before drawing anything.
+DXVK_NO_ADAPTER = (
+    "DXVK found no Vulkan GPU it can use, so Minecraft closed at start: it "
+    "needs Vulkan 1.3 and 256 bytes of push data, which Intel's Vulkan "
+    "driver has from Mesa 25.0 on (and never for Intel's Gen7 and Gen8 "
+    "graphics). Update the GPU's Vulkan driver, or choose the Legacy "
+    "compatibility renderer (renderer=opengl) in Settings. It is a last "
+    "resort: it swaps the whole Direct3D stack, D3D12 included, to WineD3D, "
+    "so both DXVK and vkd3d-proton are dropped: expect visual artifacts and "
+    "no ray tracing.")
+_DXVK_REFUSED = (r"Skipping:\s*Device does not support (?:Vulkan 1\.3|"
+                 r"\d+ of push data)|A Vulkan 1\.3 capable setup is required")
+# What that leaves behind in DXVK 3.0.1, the engine's from native31 on, when
+# its log is not there: the game's second CreateDXGIFactory reads DXVK's
+# options through the null instance the first one left (bol.gpus).
+_DXVK_NO_ADAPTER_CRASH = re.compile(
+    r"\bin dxgi\.dll at \+0x1584c2\b.*\breading address 0x20\b", re.I)
+
+# A race in the engine's ntdll, Wine 11.1's wait-on-address code:
+# RtlWakeAddressSingle marks a waiter's queue entry removed before it
+# unlinks it, so a waiter whose wait times out in between returns, reuses
+# the stack the entry was on, and leaves the queue a stale pointer that the
+# next wake in that bucket reads through. In native32 that read is
+# ntdll.dll+0x3a2d5, and with the stack holding STATUS_TIMEOUT it reads
+# 0x112 (#483). Upstream Wine fixed it in 81e52628 (October 2026). ntdll
+# is the first DLL Wine places, so the Proton log's address is the same on
+# every computer.
+WAKE_ADDRESS_RACE = (
+    "Minecraft crashed inside the game engine, in Wine's wait-on-address "
+    "code (ntdll's RtlWakeAddressSingle): two of the game's threads met in "
+    "a race that takes hours of play to hit. Upstream Wine has fixed it "
+    "since this engine was built. Nothing on this computer causes it: start "
+    "the game again.")
+_WAKE_ADDRESS_RACE_CRASH = re.compile(r"\bin ntdll\.dll at \+0x3a2d5\b", re.I)
+_WAKE_ADDRESS_RACE_LOG = (r"wine: Unhandled page fault on \w+ access to "
+                          r"[0-9A-Fa-f]+ at address 00006FFFFFF6A2D5\b")
+
 _DIAG_RULES = [
     (r"d3d12_command_signature_init_state_template_dgc_(?:ext|nv):.*"
      r"Cannot implement command signature|"
@@ -474,6 +514,7 @@ _DIAG_RULES = [
     # debugger, so they are the game's own fatal fault rather than a first-
     # chance exception. Without this rule the launcher reported "No known
     # cause" for a reproducible crash (issues #115, #116, #129, #132).
+    (_WAKE_ADDRESS_RACE_LOG, WAKE_ADDRESS_RACE),
     (r"wine: Unhandled page fault on \w+ access to [0-9A-Fa-f]+ at address|"
      r"wine: Unhandled exception 0xc0000005",
      UNLOCATED_CRASH),
@@ -691,11 +732,19 @@ def diagnose(quiet=False):
         text, game_log_exit_status(LOGS / "minecraft.log"))
     if unhandled:
         hits.insert(0, unhandled)
+    if WAKE_ADDRESS_RACE in hits:
+        # Its address alone says which module failed.
+        hits = [h for h in hits if h != UNLOCATED_CRASH]
     # Where the game stopped, read from the dump its crash wrote: what the
     # module was, which no log line says.
     crash = crashdump.reading(LOGS)
     if crash:
         hits = [crash] + [h for h in hits if h != UNLOCATED_CRASH]
+        if _DXVK_NO_ADAPTER_CRASH.search(crash):
+            hits.insert(1, DXVK_NO_ADAPTER)
+        if (_WAKE_ADDRESS_RACE_CRASH.search(crash)
+                and WAKE_ADDRESS_RACE not in hits):
+            hits.insert(1, WAKE_ADDRESS_RACE)
     # The game never ran: xodus-cli died fetching the licence, and its panic
     # names login.live.com right before "failed to lookup address", which
     # the in-game sign-in rule reads as a failed sign-in (#308).
@@ -737,13 +786,8 @@ def diagnose(quiet=False):
                     "Vulkan driver isn't active, so the game runs on the CPU "
                     "(slow, and the Play screen may render black). Reboot, or "
                     "(re)install/enable your GPU's Vulkan drivers.")
-    # WineD3D is relevant only when a real adapter lacks Vulkan 1.3.
-    lacks_vulkan_13 = re.search(
-        r"Skipping:\s*Device does not support Vulkan 1\.3|"
-        r"A Vulkan 1\.3 capable setup is required",
-        text,
-        re.I,
-    )
+    # WineD3D is relevant only when a real adapter was turned down.
+    dxvk_refused = re.search(_DXVK_REFUSED, text, re.I)
     no_dxvk_adapter = re.search(
         r"DXVK:\s*No adapters found|Failed to initialize DXVK",
         text,
@@ -761,15 +805,9 @@ def diagnose(quiet=False):
                     "Turn on Settings ▸ Advanced ▸ Legacy compatibility "
                     "renderer: on a Chromebook, that is what got the game "
                     "running. It costs visual quality and ray tracing.")
-    if lacks_vulkan_13 and no_dxvk_adapter and not software_only:
-        hits.append("DXVK found no usable Vulkan 1.3 adapter — choose the "
-                    "Legacy compatibility renderer (renderer=opengl) in "
-                    "Settings for GPUs whose Vulkan driver cannot provide "
-                    "Vulkan 1.3. It is a last resort: it swaps the whole "
-                    "Direct3D stack, D3D12 included, to WineD3D, so both "
-                    "DXVK and vkd3d-proton are dropped. Minecraft renders "
-                    "exclusively through D3D12, so expect visual artifacts "
-                    "and no ray tracing.")
+    if (dxvk_refused and no_dxvk_adapter and not software_only
+            and DXVK_NO_ADAPTER not in hits):
+        hits.append(DXVK_NO_ADAPTER)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which

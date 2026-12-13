@@ -2242,6 +2242,149 @@ class InjectionOnWineD3DTests(unittest.TestCase):
                       "PROTON_USE_WINED3D", said)
 
 
+class FakeSparseTests(unittest.TestCase):
+    """Intel's Gen9 to Gen11 graphics keep Minecraft on Direct3D 12: without
+    sparse, vkd3d-proton refused it feature levels 12_1 and 12_0, and the
+    game tried six devices before falling back to Direct3D 11 (#482)."""
+
+    NAMES = "Intel UHD Graphics 600"
+
+    def _run(self, settings=None, env=None, environ=None, names=NAMES):
+        env = {} if env is None else env
+        with mock.patch.object(launch, "intel_without_sparse",
+                               return_value=names) as check, \
+                mock.patch.object(launch, "info") as said:
+            result = launch._configure_fake_sparse(
+                env, settings or {},
+                environ={} if environ is None else environ)
+        return result, env, said, check
+
+    def test_gen9_to_gen11_get_fake_sparse(self):
+        result, env, said, _ = self._run()
+        self.assertEqual(result, self.NAMES)
+        self.assertEqual(env["fake_sparse"], "true")
+        text = said.call_args.args[0]
+        self.assertIn("Intel UHD Graphics 600", text)
+        self.assertIn("feature level 12_0", text)
+        self.assertIn("fake_sparse=false", text)
+
+    def test_other_gpus_are_left_alone(self):
+        result, env, said, _ = self._run(names=None)
+        self.assertIsNone(result)
+        self.assertNotIn("fake_sparse", env)
+        said.assert_not_called()
+
+    def test_the_players_own_value_stays(self):
+        for env, environ in (({"fake_sparse": "false"}, {}),
+                             ({}, {"fake_sparse": "false"})):
+            result, out, said, check = self._run(env=dict(env),
+                                                 environ=environ)
+            self.assertIsNone(result)
+            self.assertEqual(out.get("fake_sparse"), env.get("fake_sparse"))
+            check.assert_not_called()
+            said.assert_not_called()
+
+    def test_legacy_is_left_alone(self):
+        for settings, env in (({"renderer": "opengl"}, {}),
+                              ({}, {"PROTON_USE_WINED3D": "1"}),
+                              ({"custom_env": "PROTON_USE_WINED3D=1"}, {})):
+            result, out, _, check = self._run(settings=settings,
+                                              env=dict(env))
+            self.assertIsNone(result, settings)
+            self.assertNotIn("fake_sparse", out)
+            check.assert_not_called()
+
+    def test_the_card_chosen_in_settings_reaches_the_check(self):
+        _, _, _, check = self._run(settings={"gpu": "0000:00:02.0"})
+        self.assertEqual(check.call_args.args[0]["gpu"], "0000:00:02.0")
+
+    def test_a_check_that_fails_changes_nothing(self):
+        env = {}
+        with mock.patch.object(launch, "intel_without_sparse",
+                               side_effect=OSError("sysfs")):
+            self.assertIsNone(
+                launch._configure_fake_sparse(env, {}, environ={}))
+        self.assertEqual(env, {})
+
+
+class AutomaticLegacyTests(unittest.TestCase):
+    """A GPU the default renderer's DXVK cannot use starts on Legacy, where
+    the game used to close at start on a read of 0x20 in dxgi.dll (#444,
+    #449, #462)."""
+
+    WHY = ("Mesa 23.2.1 gives the Intel UHD Graphics 128 bytes of push data, "
+           "and DXVK needs 256, which Intel's Vulkan driver has from Mesa "
+           "25.0 on")
+
+    def test_automatic_takes_legacy_where_dxvk_refuses(self):
+        for settings in ({}, {"renderer": "auto"}, None):
+            self.assertEqual(launch._automatic_legacy(
+                settings, refusal=lambda s: self.WHY), self.WHY)
+        self.assertIsNone(launch._automatic_legacy(
+            {}, refusal=lambda s: None))
+
+    def test_the_card_chosen_in_settings_reaches_the_check(self):
+        refusal = mock.Mock(return_value=None)
+        launch._automatic_legacy({"gpu": "0000:00:02.0"}, refusal=refusal)
+        self.assertEqual(refusal.call_args.args[0]["gpu"], "0000:00:02.0")
+
+    def test_a_renderer_chosen_by_hand_is_kept(self):
+        refusal = mock.Mock(return_value=self.WHY)
+        for settings in ({"renderer": "opengl"}, {"renderer": "d3d12"},
+                         {"custom_env": "PROTON_USE_WINED3D=0"},
+                         {"custom_env": "PROTON_USE_WINED3D=1"}):
+            self.assertIsNone(
+                launch._automatic_legacy(settings, refusal=refusal), settings)
+        refusal.assert_not_called()
+
+    def test_a_check_that_fails_starts_the_default_renderer(self):
+        def broken(settings):
+            raise OSError("sysfs")
+        self.assertIsNone(launch._automatic_legacy({}, refusal=broken))
+
+    def _compat(self, automatic_legacy=None, settings=None):
+        env = {}
+        with mock.patch.object(launch, "warn") as warned:
+            launch._configure_runtime_compat(
+                env, settings or {}, "x11", False, host_env={},
+                steam_deck=False, automatic_legacy=automatic_legacy)
+        return env, warned
+
+    def test_the_launch_turns_legacy_on_and_says_why(self):
+        env, warned = self._compat(self.WHY)
+        self.assertEqual(env["PROTON_USE_WINED3D"], "1")
+        said = warned.call_args.args[0]
+        self.assertIn("Legacy compatibility renderer: " + self.WHY, said)
+        self.assertIn("PROTON_USE_WINED3D=0", said)
+        self.assertTrue(launch._renders_through_wined3d({}, env))
+
+    def test_without_a_reason_the_default_renderer_stays(self):
+        env, warned = self._compat(None)
+        self.assertNotIn("PROTON_USE_WINED3D", env)
+        warned.assert_not_called()
+        self.assertFalse(launch._renders_through_wined3d({}, env))
+
+    def test_the_custom_environment_still_has_the_last_word(self):
+        self.assertFalse(launch._renders_through_wined3d(
+            {"custom_env": "PROTON_USE_WINED3D=0"},
+            {"PROTON_USE_WINED3D": "1"}))
+
+    def test_dxvk_says_why_it_refuses_a_gpu(self):
+        # Its "Skipping: Device does not support 256 of push data" is the
+        # only account of a game that closes before any window.
+        env, _ = self._compat()
+        self.assertEqual(env["DXVK_LOG_LEVEL"], "info")
+
+    def test_injection_on_automatic_legacy_names_the_launchers_choice(self):
+        with mock.patch.object(launch, "warn") as warned:
+            self.assertTrue(launch._warn_injection_on_wined3d(
+                {"injector_auto_enable": True},
+                {"PROTON_USE_WINED3D": "1"}))
+        said = warned.call_args.args[0]
+        self.assertIn("The launcher chose Legacy itself", said)
+        self.assertNotIn("Turn Legacy off", said)
+
+
 class ParallelMsaRefreshTests(unittest.TestCase):
     """The token refresh runs beside the prefix work, and is never dropped."""
 

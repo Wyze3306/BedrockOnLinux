@@ -25,6 +25,8 @@ _PCI_IDS = """\
 \t25a2  GA107M [GeForce RTX 3050 Mobile]
 \t2882  AD107 [GeForce RTX 4060]
 8086  Intel Corporation
+\t0416  4th Gen Core Processor Integrated Graphics Controller
+\t3185  GeminiLake [UHD Graphics 600]
 \t3e9b  CoffeeLake-H GT2 [UHD Graphics 630]
 \t\t1028 0000  a subsystem line, never a device
 \t56a5  DG2 [Arc A380]
@@ -218,6 +220,159 @@ class HybridAdviceTests(unittest.TestCase):
     def test_a_desktop_on_its_discrete_card_is_left_alone(self):
         # The enabled iGPU beside it is the slower one; nothing to suggest.
         self.assertIsNone(self._advice(_DESKTOP_WITH_IGPU))
+
+
+# The reporters' computers, each with its iGPU alone: a Celeron N4500 (Jasper
+# Lake) on Ubuntu 22.04's Mesa 23.2.1 (#444), an i3-N300 (Alder Lake-N) on
+# Debian 12's Mesa 22.3.6 (#449), an i7-4700MQ (Haswell) on Mesa 26.2.4
+# (#462). All three closed at start on "page fault on read access to 0x20"
+# in DXVK 3.0.1's dxgi.dll.
+_JASPER_LAKE = (("card0", "0000:00:02.0", "8086", "4e55", "i915", True),)
+_ALDER_LAKE_N = (("card1", "0000:00:02.0", "8086", "46d0", "i915", True),)
+_HASWELL = (("card0", "0000:00:02.0", "8086", "0416", "i915", True),)
+_IGPU_AND_ARC = (("card0", "0000:03:00.0", "8086", "56a5", "i915", False),
+                 ("card1", "0000:00:02.0", "8086", "3e9b", "i915", True))
+
+
+class DxvkRefusalTests(unittest.TestCase):
+    """When DXVK can use none of the cards, and the game would close at start
+    (#444, #449, #462)."""
+
+    def _refusal(self, cards, mesa=None, settings=None):
+        with tempfile.TemporaryDirectory() as td:
+            drm, ids = _sysfs(td, cards)
+            found = gpus.list_gpus(drm, ids)
+        return gpus.dxvk_refusal(settings or {}, found, mesa=mesa)
+
+    def test_intel_on_a_mesa_before_25_is_refused(self):
+        for cards, package, shown in (
+                (_JASPER_LAKE, "23.2.1-1ubuntu3.1~22.04.2", "Mesa 23.2.1"),
+                (_ALDER_LAKE_N, "22.3.6-1+deb12u1", "Mesa 22.3.6"),
+                (_IGPU_AND_ARC, "24.2.8-1ubuntu1~24.04.1", "Mesa 24.2.8")):
+            reason = self._refusal(cards, mesa=lambda v=package: v)
+            self.assertIsNotNone(reason, cards)
+            self.assertIn(shown + " gives", reason)
+            self.assertIn("128 bytes of push data", reason)
+            self.assertIn("from Mesa 25.0", reason)
+
+    def test_both_intel_cards_are_named(self):
+        reason = self._refusal(_IGPU_AND_ARC, mesa=lambda: "24.0.5")
+        self.assertIn("Intel UHD Graphics 630 and Intel Arc A380", reason)
+
+    def test_gen7_and_gen8_are_refused_on_any_mesa(self):
+        mesa = mock.Mock(return_value="26.2.4")
+        reason = self._refusal(_HASWELL, mesa=mesa)
+        self.assertIn("Gen7 and Gen8", reason)
+        self.assertIn("Vulkan 1.3", reason)
+        mesa.assert_not_called()
+
+    def test_mesa_25_has_the_push_data(self):
+        for version in ("25.0.0", "25.0.7-2+deb13u1", "26.2.4"):
+            self.assertIsNone(self._refusal(_JASPER_LAKE,
+                                            mesa=lambda v=version: v))
+
+    def test_a_mesa_that_cannot_be_read_changes_nothing(self):
+        for version in (None, "", "unknown"):
+            self.assertIsNone(self._refusal(_ALDER_LAKE_N,
+                                            mesa=lambda v=version: v))
+
+    def test_a_card_of_another_vendor_is_trusted(self):
+        mesa = mock.Mock(return_value="23.2.1")
+        self.assertIsNone(self._refusal(_OPTIMUS, mesa=mesa))
+        self.assertIsNone(self._refusal(_DESKTOP_WITH_IGPU, mesa=mesa))
+        self.assertIsNone(self._refusal(_DESKTOP, mesa=mesa))
+        mesa.assert_not_called()
+
+    def test_the_card_chosen_in_settings_is_the_one_judged(self):
+        # MESA_VK_DEVICE_SELECT=...! leaves DXVK that card alone.
+        old = lambda: "23.2.1"  # noqa: E731
+        self.assertIn("Intel UHD Graphics 630", self._refusal(
+            _OPTIMUS, mesa=old, settings={"gpu": "0000:00:02.0"}))
+        self.assertIsNone(self._refusal(
+            _OPTIMUS, mesa=old, settings={"gpu": "0000:01:00.0"}))
+
+    def test_no_card_no_verdict(self):
+        self.assertIsNone(gpus.dxvk_refusal({}, [], mesa=lambda: "23.2.1"))
+
+    def test_gen7_and_gen8_are_mesas_list(self):
+        # ivb, byt and hsw in crocus_pci_ids.h, bdw and chv in
+        # iris_pci_ids.h, Mesa 26.2.4.
+        self.assertEqual(len(gpus.INTEL_GEN7_GEN8), 93)
+        for device in ("0416", "0166", "0f31", "1616", "22b0"):
+            self.assertIn(device, gpus.INTEL_GEN7_GEN8)
+        for device in ("4e55", "46d0", "3185", "3e9b", "56a5", "9a49"):
+            self.assertNotIn(device, gpus.INTEL_GEN7_GEN8)
+
+    def test_mesa_release(self):
+        self.assertEqual(gpus.mesa_release("23.2.1-1ubuntu3"), (23, 2))
+        self.assertEqual(gpus.mesa_release("25.0.7-2+deb13u1"), (25, 0))
+        self.assertEqual(gpus.mesa_release("24.10.1"), (24, 10))
+        self.assertIsNone(gpus.mesa_release(None))
+        self.assertIsNone(gpus.mesa_release("mesa"))
+
+    def test_the_flatpak_reads_its_runtimes_mesa(self):
+        # Its Vulkan drivers come from the GL extension, not the host.
+        with mock.patch("os.path.exists",
+                        side_effect=lambda p: p == "/.flatpak-info"), \
+                mock.patch("bol.report.mesa_version",
+                           return_value="25.1.6") as version:
+            self.assertEqual(gpus.game_mesa_version(), "25.1.6")
+        folders = version.call_args.kwargs["lib_dirs"]
+        self.assertEqual(folders[0],
+                         "/usr/lib/x86_64-linux-gnu/GL/default/lib")
+        self.assertFalse(any(f.startswith("/run/host") for f in folders))
+
+
+# Gemini Lake, the UHD Graphics 600 of #482.
+_GEMINI_LAKE = (("card0", "0000:00:02.0", "8086", "3185", "i915", True),)
+
+
+class IntelSparseTests(unittest.TestCase):
+    """The Intel chips where vkd3d-proton stops at feature level 11_1, and
+    Minecraft left Direct3D 12 after six devices (#482)."""
+
+    def _names(self, cards, settings=None):
+        with tempfile.TemporaryDirectory() as td:
+            drm, ids = _sysfs(td, cards)
+            found = gpus.list_gpus(drm, ids)
+        return gpus.intel_without_sparse(settings or {}, found)
+
+    def test_gen9_to_gen11_have_no_sparse(self):
+        self.assertEqual(self._names(_GEMINI_LAKE), "Intel UHD Graphics 600")
+        self.assertEqual(self._names((_OPTIMUS[0],)),
+                         "Intel UHD Graphics 630")
+        self.assertIsNotNone(self._names(_JASPER_LAKE))
+
+    def test_gen12_and_older_than_gen9_are_left_alone(self):
+        # Gen12 has sparse; Gen7 and Gen8 start on Legacy (dxvk_refusal).
+        for cards in (_ALDER_LAKE_N, _HASWELL, _IGPU_AND_ARC):
+            self.assertIsNone(self._names(cards), cards)
+
+    def test_beside_another_card_the_game_draws_on_that_one(self):
+        self.assertIsNone(self._names(_OPTIMUS))
+        self.assertIsNone(self._names(_DESKTOP_WITH_IGPU))
+        self.assertIsNone(self._names(_DESKTOP))
+
+    def test_the_card_chosen_in_settings_is_the_one_judged(self):
+        self.assertEqual(self._names(_OPTIMUS,
+                                     settings={"gpu": "0000:00:02.0"}),
+                         "Intel UHD Graphics 630")
+        self.assertIsNone(self._names(_OPTIMUS,
+                                      settings={"gpu": "0000:01:00.0"}))
+
+    def test_no_card_no_answer(self):
+        self.assertIsNone(gpus.intel_without_sparse({}, []))
+
+    def test_gen9_to_gen11_are_mesas_list(self):
+        # skl, bxt, kbl, glk, cfl, icl and ehl in iris_pci_ids.h, Mesa
+        # 26.2.4.
+        self.assertEqual(len(gpus.INTEL_GEN9_GEN11), 122)
+        for device in ("3185", "5917", "3e9b", "9bc4", "8a52", "4e55",
+                       "1916", "5a85", "87c0"):
+            self.assertIn(device, gpus.INTEL_GEN9_GEN11)
+        for device in ("46d0", "9a49", "56a5", "0416", "1616", "22b0"):
+            self.assertNotIn(device, gpus.INTEL_GEN9_GEN11)
+        self.assertFalse(gpus.INTEL_GEN9_GEN11 & gpus.INTEL_GEN7_GEN8)
 
 
 class DriverFileTests(unittest.TestCase):
