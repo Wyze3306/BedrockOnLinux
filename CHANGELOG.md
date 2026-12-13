@@ -64,6 +64,14 @@
 
 ### Fixed
 
+- **A folder or a link that nothing can open is named instead of
+  failing in silence.** Thirteen buttons (Open in Settings ▸ Storage, the
+  build and mod folders, Open folder on Profiles and Shortcuts, Show the
+  file after a report, the notices' Open…) ran `xdg-open` themselves: on a
+  computer without it the click did nothing, and Profiles and Shortcuts
+  showed a raw error. They now ask the desktop to open it (the portal
+  inside Flatpak) and fall back on `xdg-open`; when nothing takes it, a
+  line under the title bar gives the folder or the link, with Copy.
 - **The Profiles and Shortcuts pages work on Python 3.15.** In a narrow
   window their cards line up in a column, and built the empty alignment
   for it by calling Qt's enum without a value, which Python 3.15 refuses:
