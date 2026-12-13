@@ -2,15 +2,18 @@
 its buttons do. No game and no second launcher is started."""
 # SPDX-License-Identifier: MIT
 
+import json
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
-from bol import gui_profiles, instances
+from bol import gui, gui_profiles, instances, profiles, xodus
 from bol.i18n import tr
 from tests.guiharness import headless_window, qt_app
 
@@ -421,6 +424,45 @@ class ProfilesPageTests(unittest.TestCase):
                 if button.isVisible() and button.isEnabled():
                     self.assertNotEqual(button.focusPolicy(), Qt.NoFocus,
                                         button.text())
+
+
+class ProfileBuildNameTests(unittest.TestCase):
+    """The build on a profile's card."""
+
+    def test_a_profile_names_its_build_as_the_picker_does(self):
+        """It said "Release 1.26.60.5", "Uwp 1.21.51.2" or "Dungeons
+        current": the names of the folders, not what the version list
+        beside PLAY shows for the same build."""
+        from tests.test_store_titles import _write_dungeons  # noqa: PLC0415
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td) / "profiles" / "bot-1"
+            home.mkdir(parents=True)
+            games = Path(td) / "games"
+            picks = []
+            for edition_id, tag in (("release", "1.26.60.5"),
+                                    ("preview", "1.26.70.20"),
+                                    ("uwp", "1.21.51.2"),
+                                    ("education", "1.21.92.1")):
+                folder = games / edition_id / tag
+                folder.mkdir(parents=True)
+                picks.append((folder, {"tag": tag,
+                                       "beta": edition_id == "preview",
+                                       "edition": xodus.edition(edition_id)}))
+            dungeons = _write_dungeons(games / "dungeons" / xodus.STORE_BUILD)
+            picks.append((dungeons, {"tag": xodus.STORE_BUILD, "beta": False,
+                                     "edition": xodus.edition("dungeons"),
+                                     "build": "1.17.0.0"}))
+            named = {}
+            for folder, entry in picks:
+                (home / "settings.json").write_text(
+                    json.dumps({"game_dir": str(folder)}))
+                named[folder.parent.name] = profiles.profile_build(home)
+                with self.subTest(folder.parent.name):
+                    self.assertEqual(named[folder.parent.name],
+                                     gui._version_label(entry))
+        self.assertEqual(named["release"], "26.60")
+        self.assertEqual(named["uwp"], "1.21.51  ·  UWP")
+        self.assertEqual(named["dungeons"], "Dungeons  ·  1.17.0.0")
 
 
 if __name__ == "__main__":

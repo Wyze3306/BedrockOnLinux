@@ -139,6 +139,7 @@ from .games import (
     list_editions,
     list_versions,
     remove_build,
+    version_label,
 )
 from .gamesetup import setup_or_join
 from .gui_installations import InstallationsPage
@@ -3599,26 +3600,11 @@ def _version_edition_id(v):
 
 
 def _version_label(v):
-    """What the picker shows for one entry.
-
-    A Bedrock build by its shortened number. Another title has one entry,
-    the build the Store serves: its name, and that build's number once it
-    is installed.
-    """
+    """What the picker shows for one entry (see games.version_label)."""
     edition = v.get("edition")
-    if isinstance(edition, dict) and edition.get("catalogue") == "store":
-        name = edition.get("short") or edition.get("name") or "Minecraft"
-        return f"{name}  ·  {v.get('build') or 'latest'}"
-    # Education follows Bedrock's build numbers, and the label is how a pick
-    # is found again: never the same for two editions.
-    label = format_display_version(v["tag"], v["beta"])
-    if v["beta"]:
-        label += "  ·  BETA"
-    elif _version_edition_id(v) == "education":
-        label += "  ·  EDU"
-    elif _version_edition_id(v) == "uwp":
-        label += "  ·  UWP"
-    return label
+    if not isinstance(edition, dict):
+        edition = {"id": _version_edition_id(v)}
+    return version_label(edition, v["tag"], v["beta"], v.get("build"))
 
 
 def _play_bar_choices(edition_labels, installed):
