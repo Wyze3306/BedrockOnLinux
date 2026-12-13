@@ -376,7 +376,20 @@ def _remove_profile_folder(profile_dir):
         else:
             item.unlink()
     metadata.unlink(missing_ok=True)
-    profile_dir.rmdir()
+    if profile_dir.is_symlink():
+        # A profile folder moved to another drive and linked back: what it
+        # held went above, through the link. rmdir() refused the link
+        # ("Not a directory") and the deletion was said to have failed, the
+        # profile "still listed" when it no longer was. The link goes, and
+        # the folder it led to once it is empty.
+        target = profile_dir.resolve()
+        profile_dir.unlink()
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+    else:
+        profile_dir.rmdir()
 
 
 def delete_profile(name, base_data=None, applications_dir=None):

@@ -457,6 +457,27 @@ def test_a_profile_with_a_read_only_folder_is_deleted_whole(tmp_path):
     assert (base / "games" / "kept").read_text() == "shared"
 
 
+def test_a_profile_folder_linked_from_another_drive_is_deleted(tmp_path):
+    """A profile folder moved elsewhere and linked back lost what it held,
+    then rmdir() refused the link: the deletion was said to have failed,
+    the profile "still listed", when it was gone from the list."""
+    base = tmp_path / "data"
+    profile = create_profile("Moved", base)
+    elsewhere = tmp_path / "other-drive"
+    elsewhere.mkdir()
+    (elsewhere / "kept").write_text("not the profile's")
+    moved = elsewhere / profile.name
+    profile.rename(moved)
+    profile.symlink_to(moved, target_is_directory=True)
+    _read_only_world(profile)
+
+    assert delete_profile("Moved", base) is True
+    assert not profile.is_symlink() and not profile.exists()
+    assert not moved.exists()
+    assert list_profiles(base) == []
+    assert (elsewhere / "kept").read_text() == "not the profile's"
+
+
 def test_a_profile_something_still_holds_stays_listed_to_delete_again(
         tmp_path):
     base = tmp_path / "data"
