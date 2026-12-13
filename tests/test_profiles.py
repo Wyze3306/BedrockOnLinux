@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -631,7 +632,6 @@ def test_a_latin_name_with_accents_makes_its_folder_without_them(
 @pytest.mark.parametrize("name", ["Игрок", "テスト", "हिन्दी", "玩家 2"])
 def test_a_name_with_no_latin_spelling_gets_a_folder_of_its_own(tmp_path,
                                                                name):
-    import re
     from bol.profiles import find_profile
     made = create_profile(name, tmp_path)
     assert re.fullmatch(r"([a-z0-9]+-)*[0-9a-f]{8}", made.name), made.name
