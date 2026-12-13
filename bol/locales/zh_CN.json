@@ -457,5 +457,9 @@
   "Removing {version}…": "正在移除 {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "这将删除位于以下位置的 {size} 游戏文件：\n{path}\n\n你的世界、设置、截图与附加包均会保留——它们保存在配置文件中，而非游戏版本目录里。",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "这是启动器当前选中的版本。如果之后再次选择它，点击启动时将会重新下载。",
-  "Using proxy from environment: {address}": "正在使用环境变量代理：{address}"
+  "Using proxy from environment: {address}": "正在使用环境变量代理：{address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "正在下载登录所需的文件… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "正在下载登录所需的文件… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "无法连接 {host}，正在重试（{attempt}/{attempts}）…",
+  "Microsoft sign-in cancelled.": "已取消微软账号登录。"
 }

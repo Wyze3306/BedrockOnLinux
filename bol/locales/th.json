@@ -457,5 +457,9 @@
   "Removing {version}…": "กำลังลบ {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "การดำเนินการนี้จะลบไฟล์ดาวน์โหลดขนาด {size} ใน\n{path}\n\nโลก การตั้งค่า ภาพหน้าจอ และแพ็กของคุณจะยังคงอยู่ — ข้อมูลเหล่านี้เก็บไว้ในโปรไฟล์ของคุณ ไม่ได้อยู่ในบิลด์นี้",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "นี่คือบิลด์ที่ตัวเปิดเกมใช้งานอยู่ในขณะนี้ หากคุณเลือกอีกครั้ง ปุ่มเล่นจะดาวน์โหลดใหม่",
-  "Using proxy from environment: {address}": "กำลังใช้พร็อกซีจากสภาพแวดล้อม: {address}"
+  "Using proxy from environment: {address}": "กำลังใช้พร็อกซีจากสภาพแวดล้อม: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} จาก {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "ติดต่อ {host} ไม่ได้ กำลังลองอีกครั้ง ({attempt} จาก {attempts})…",
+  "Microsoft sign-in cancelled.": "ยกเลิกการลงชื่อเข้าใช้ Microsoft แล้ว"
 }

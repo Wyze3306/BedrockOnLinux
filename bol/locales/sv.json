@@ -457,5 +457,9 @@
   "Removing {version}…": "Tar bort {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Detta tar bort nedladdningen på {size} i\n{path}\n\nDina världar, inställningar, skärmdumpar och paket behålls — de lagras i din profil, inte med versionen.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Detta är versionen som startprogrammet använder nu. SPELA laddar ned den igen om du väljer den.",
-  "Using proxy from environment: {address}": "Använder proxy från miljö: {address}"
+  "Using proxy from environment: {address}": "Använder proxy från miljö: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Laddar ned det som inloggningen behöver… {done} av {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Laddar ned det som inloggningen behöver… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Det gick inte att nå {host}. Försöker igen ({attempt} av {attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft-inloggningen avbröts."
 }

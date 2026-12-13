@@ -457,5 +457,9 @@
   "Removing {version}…": "Usuwanie {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Spowoduje to usunięcie pobranych plików ({size}) w\n{path}\n\nTwoje światy, ustawienia, zrzuty ekranu i paczki zostaną zachowane — są przechowywane w profilu, a nie w tej wersji.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "To jest wersja aktualnie uruchamiana przez launcher. Przycisk GRAJ pobierze ją ponownie, jeśli ją wybierzesz.",
-  "Using proxy from environment: {address}": "Używane proxy ze środowiska: {address}"
+  "Using proxy from environment: {address}": "Używane proxy ze środowiska: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Pobieranie plików potrzebnych do logowania… {done} z {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Pobieranie plików potrzebnych do logowania… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Nie można połączyć się z {host}. Ponowna próba ({attempt} z {attempts})…",
+  "Microsoft sign-in cancelled.": "Logowanie Microsoft anulowane."
 }

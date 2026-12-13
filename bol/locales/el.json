@@ -457,5 +457,9 @@
   "Removing {version}…": "Αφαίρεση {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Αυτό διαγράφει τη λήψη μεγέθους {size} στο\n{path}\n\nΟι κόσμοι, οι ρυθμίσεις, τα στιγμιότυπα και τα πακέτα σας διατηρούνται — αποθηκεύονται στο προφίλ σας και όχι στην έκδοση.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Αυτή είναι η έκδοση που εκκινεί αυτήν τη στιγμή ο εκκινητής. Το ΠΑΙΞΕ θα την κατεβάσει ξανά αν την επιλέξετε.",
-  "Using proxy from environment: {address}": "Χρήση proxy από περιβάλλον: {address}"
+  "Using proxy from environment: {address}": "Χρήση proxy από περιβάλλον: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Λήψη όσων χρειάζεται η σύνδεση… {done} από {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Λήψη όσων χρειάζεται η σύνδεση… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Δεν ήταν δυνατή η πρόσβαση στο {host}. Νέα προσπάθεια ({attempt} από {attempts})…",
+  "Microsoft sign-in cancelled.": "Η σύνδεση Microsoft ακυρώθηκε."
 }

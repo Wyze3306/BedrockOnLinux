@@ -457,5 +457,9 @@
   "Removing {version}…": "{version} を削除中…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "以下の場所にある {size} のダウンロードを削除します：\n{path}\n\nワールド、設定、スクリーンショット、パックは保持されます。これらはビルドではなくプロファイルに保存されています。",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "これは現在ランチャーが起動対象にしているビルドです。再度選択すると、プレイ時に再ダウンロードされます。",
-  "Using proxy from environment: {address}": "環境変数のプロキシを使用中: {address}"
+  "Using proxy from environment: {address}": "環境変数のプロキシを使用中: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "サインインに必要なファイルをダウンロード中… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "サインインに必要なファイルをダウンロード中… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} に接続できません。再試行中（{attempt}/{attempts}）…",
+  "Microsoft sign-in cancelled.": "Microsoft サインインをキャンセルしました。"
 }

@@ -10,6 +10,7 @@ stop is heard, two of them at once, and what a failure says.
 """
 # SPDX-License-Identifier: MIT
 
+import io
 import tempfile
 import threading
 import time
@@ -18,7 +19,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from bol import util
+from bol import auth, util, xodus
 from bol.log import BolError, Cancelled
 
 
@@ -220,6 +221,178 @@ class RunUntilCancelledTests(unittest.TestCase):
             util.run_until_cancelled(
                 lambda: util._download_hooks()[1](1, 2))
         self.assertEqual(heard, [(1, 2)])
+
+
+class StoreSignInBeforeItsWindowTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.popen = mock.Mock(side_effect=AssertionError("window opened"))
+        for patch in (
+                mock.patch.object(xodus, "XODUS_HOME", base / "home"),
+                mock.patch.object(xodus, "LOGIN_LOG", base / "login.log"),
+                mock.patch.object(xodus, "reset_webview_state"),
+                mock.patch.object(xodus, "_env", return_value={}),
+                mock.patch.object(xodus, "_announce_device_registration"),
+                mock.patch.object(xodus.subprocess, "Popen", self.popen)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(xodus._LOGIN.update, proc=None, attempt=None,
+                        cancelled=False)
+
+    def _login_in_thread(self, **kwargs):
+        outcome = {}
+
+        def run():
+            try:
+                outcome["value"] = xodus.login(**kwargs)
+            except BaseException as exc:  # noqa: BLE001 - examined below
+                outcome["error"] = exc
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread, outcome
+
+    def test_cancel_before_the_window_stops_it_and_opens_nothing(self):
+        downloading, release = threading.Event(), threading.Event()
+
+        def ensure_cli():
+            downloading.set()
+            release.wait(30)
+            return Path("/nonexistent/xodus-cli")
+
+        try:
+            with mock.patch.object(xodus, "ensure_cli", ensure_cli):
+                thread, outcome = self._login_in_thread()
+                self.assertTrue(downloading.wait(5))
+                # The launcher sees a sign-in on, and can stop it.
+                self.assertTrue(xodus.login_running())
+                self.assertTrue(xodus.cancel_login())
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+        finally:
+            release.set()
+        self.assertIsInstance(outcome.get("error"), xodus.LoginCancelled)
+        self.assertFalse(xodus.login_running())
+        time.sleep(0.2)
+        self.popen.assert_not_called()
+
+    def test_a_second_sign_in_is_refused_while_the_first_downloads(self):
+        downloading, release = threading.Event(), threading.Event()
+
+        def ensure_cli():
+            downloading.set()
+            release.wait(30)
+            raise xodus.XodusError("offline")
+
+        with mock.patch.object(xodus, "ensure_cli", ensure_cli):
+            thread, _outcome = self._login_in_thread()
+            try:
+                self.assertTrue(downloading.wait(5))
+                with self.assertRaises(xodus.XodusError) as raised:
+                    xodus.login()
+                self.assertIn("already open", str(raised.exception))
+            finally:
+                release.set()
+                thread.join(5)
+
+    def test_the_downloads_say_how_far_they_are(self):
+        lines = []
+
+        def ensure_cli():
+            with mock.patch.object(util.urllib.request, "urlopen",
+                                   return_value=_Body([b"x" * 600_000] * 2)):
+                util.download(URL, Path(self.tmp_dir()) / "x.tgz", "Xodus")
+            raise xodus.XodusError("stop here")
+
+        with mock.patch.object(xodus, "ensure_cli", ensure_cli), \
+                self.assertRaises(xodus.XodusError):
+            xodus.login(on_status=lines.append)
+        self.assertEqual(lines, [
+            "Downloading what the sign-in needs… 0.6 of 1.2 MB",
+            "Downloading what the sign-in needs… 1.2 of 1.2 MB"])
+
+    def test_the_window_starting_ends_the_download_lines(self):
+        lines = []
+        proc = mock.Mock(pid=0, stdout=io.StringIO(""))
+        proc.poll.return_value = 0
+        proc.wait.return_value = 1
+        self.popen.side_effect = None
+        self.popen.return_value = proc
+        with mock.patch.object(xodus, "ensure_cli",
+                               return_value=Path("/nonexistent/xodus-cli")), \
+                mock.patch.object(xodus, "signed_in", return_value=False), \
+                self.assertRaises(xodus.XodusError):
+            xodus.login(on_status=lines.append)
+        self.assertEqual(lines, [""])
+
+    def tmp_dir(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        return tmp
+
+
+class XboxLiveSignInBeforeItsWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.popen = mock.Mock(side_effect=AssertionError("window opened"))
+        for patch in (
+                mock.patch.object(auth, "msa_signed_in", return_value=False),
+                mock.patch.object(auth, "_xodus_xbl_env", return_value={}),
+                mock.patch.object(auth, "_record_xbl_login"),
+                mock.patch.object(xodus, "reset_webview_state"),
+                mock.patch.object(auth.subprocess, "Popen", self.popen)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_stopped_sign_in_never_opens_its_window(self):
+        # Not even once a new one has started: the stop used to be one flag,
+        # which the new start() set back to False (#481).
+        first_downloading, release = threading.Event(), threading.Event()
+        calls, failed = [], []
+
+        def ensure_cli():
+            calls.append(1)
+            if len(calls) == 1:
+                first_downloading.set()
+                release.wait(30)
+                return Path("/nonexistent/xodus-cli")
+            raise xodus.XodusError("offline")
+
+        na = auth.NativeAuth()
+        try:
+            with mock.patch.object(xodus, "ensure_cli", ensure_cli):
+                na.start(on_failed=failed.append)
+                self.assertTrue(first_downloading.wait(5))
+                na.stop()
+                na.start(on_failed=failed.append)
+                deadline = time.monotonic() + 5
+                while not failed and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                release.set()
+                time.sleep(0.5)
+        finally:
+            release.set()
+        self.assertEqual(failed, ["offline"])
+        self.popen.assert_not_called()
+
+    def test_the_downloads_say_how_far_they_are(self):
+        lines, failed = [], []
+
+        def ensure_cli():
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(util.urllib.request, "urlopen",
+                                      return_value=_Body([b"x" * 300_000])):
+                util.download(URL, Path(tmp) / "x.tgz", "Xodus")
+            raise xodus.XodusError("offline")
+
+        na = auth.NativeAuth()
+        with mock.patch.object(xodus, "ensure_cli", ensure_cli):
+            na._flow(None, None, account_epoch=0, on_failed=failed.append,
+                     on_progress=lines.append)
+        self.assertEqual(lines,
+                         ["Downloading what the sign-in needs… 0.3 of 0.3 MB"])
+        self.assertEqual(failed, ["offline"])
 
 
 if __name__ == "__main__":

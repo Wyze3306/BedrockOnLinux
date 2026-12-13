@@ -35,9 +35,16 @@ from .config import (
     XODUS_BIN,
     XODUS_HOME,
 )
-from .log import BolError, die, err, info, ok, warn
+from .log import BolError, Cancelled, die, err, info, ok, warn
 from .prefix import active_prefix, prefix_operation_lock
-from .util import http_post_form, load_settings, save_settings
+from .util import (
+    download_hooks,
+    http_post_form,
+    load_settings,
+    run_until_cancelled,
+    save_settings,
+    stop_if_cancelled,
+)
 from .wine_registry import (
     read_user_string,
     reg_delete,
@@ -566,24 +573,40 @@ def msa_refresh(refresh_token, client_id=MSA_CLIENT_ID):
     return fresh
 
 
+def _prepare_xbl_window():
+    """xodus-cli, and the environment its Xbox Live sign-in runs in."""
+    from . import xodus
+    binary = xodus.ensure_cli()
+    env = _xodus_xbl_env()
+    # A sign-in stopped by now must not wipe the state of the next one.
+    stop_if_cancelled()
+    # A sign-in abandoned half-way is resumed into by the next one and loads
+    # for ever (#214): start each from nothing.
+    xodus.reset_webview_state(XBL_XODUS_HOME)
+    return binary, env
+
+
 class NativeAuth:
     """Windows Xbox Live login via xodus-cli (InlineLogin/RST2)."""
 
     def __init__(self):
         self._stop = False
+        self._stop_event = None
         self._proc = None
 
     def signed_in(self):
         return msa_signed_in()
 
     def start(self, on_auth=None, on_online=None, on_window=None,
-              on_failed=None, on_page=None):
+              on_failed=None, on_page=None, on_progress=None):
         """Sign in on a worker thread.
 
         ``on_window`` is called once the sign-in window is up, so a caller
         can offer to cancel it; ``on_page`` once its first page has loaded,
         so the window is really there; ``on_failed`` once a sign-in that was not
-        stopped ends without an account. ``on_auth`` belonged to the device
+        stopped ends without an account; ``on_progress`` with the line to
+        show while the downloads ahead of the window run
+        (xodus.SignInDownloadStatus). ``on_auth`` belonged to the device
         code this replaced and is never called.
         """
         if msa_signed_in():
@@ -592,6 +615,10 @@ class NativeAuth:
             ok("Microsoft account already linked (in-game login)")
             return
         self._stop = False
+        # Each sign-in has its own stop: one stopped before its window may
+        # still be on its way out of a download when the next one starts,
+        # and resetting a shared flag would let it open its window (#481).
+        stop_event = self._stop_event = threading.Event()
         # Capture the account generation synchronously before the worker can
         # race a Sign-out. A token response from this flow may only be stored
         # while this exact generation is still current.
@@ -600,11 +627,18 @@ class NativeAuth:
                          args=(on_auth, on_online, account_epoch),
                          kwargs={"on_window": on_window,
                                  "on_failed": on_failed,
-                                 "on_page": on_page},
+                                 "on_page": on_page,
+                                 "on_progress": on_progress,
+                                 "stop_event": stop_event},
                          daemon=True).start()
 
     def _flow(self, on_auth, on_online, account_epoch=None, on_window=None,
-              on_failed=None, on_page=None):
+              on_failed=None, on_page=None, on_progress=None,
+              stop_event=None):
+        def stopped():
+            return self._stop or (stop_event is not None
+                                  and stop_event.is_set())
+
         linked = False
         failure_message = ""
         try:
@@ -612,15 +646,22 @@ class NativeAuth:
                 account_epoch = _account_cache_epoch(
                     DATA / "winegdk-preauth")
             from . import xodus
+            status = (xodus.SignInDownloadStatus(on_progress)
+                      if on_progress else None)
             try:
-                binary = xodus.ensure_cli()
-                env = _xodus_xbl_env()
-                # A sign-in abandoned half-way is resumed into by the next
-                # one and loads for ever (#214): start each from nothing.
-                xodus.reset_webview_state(XBL_XODUS_HOME)
+                # The downloads ahead of the window say how far they are,
+                # and stop when the sign-in is cancelled (#481).
+                with download_hooks(
+                        cancelled=stopped,
+                        on_progress=status.progress if status else None,
+                        on_retry=status.retry if status else None):
+                    binary, env = run_until_cancelled(_prepare_xbl_window)
             except Exception as exc:
                 xodus.sign_in_never_opened(exc, _record_xbl_login)
                 raise
+            if stopped():
+                raise Cancelled("the sign-in was stopped before its window "
+                                "opened")
             info("Sign in to your Microsoft account for Xbox Live …")
             try:
                 self._proc = subprocess.Popen(
@@ -637,7 +678,13 @@ class NativeAuth:
                 xodus.sign_in_never_opened(failure, _record_xbl_login)
                 raise failure from exc
             proc = self._proc
-            if on_window:
+            if stopped():
+                # Stopped while the window started: close it at once.
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                except (OSError, ProcessLookupError):
+                    proc.terminate()
+            elif on_window:
                 on_window()
             bounce = xodus.SignInBounced()
             try:
@@ -657,12 +704,12 @@ class NativeAuth:
             no_account = bool(xodus._LOGIN_ABANDONED.search(out or ""))
             _record_xbl_login(
                 tail,
-                "cancelled" if self._stop else
+                "cancelled" if stopped() else
                 "sent back to the start by account.live.com"
                 if bounce.bounced else
                 f"not linked (exit {rc})" if rc != 0 or no_account else
                 "linked")
-            if self._stop:
+            if stopped():
                 return
             if bounce.bounced:
                 warn("Microsoft's account site sent the sign-in back to its "
@@ -702,7 +749,7 @@ class NativeAuth:
                 warn("Microsoft sign-in response arrived after the "
                      "account was signed out; discarded it.")
                 return
-            if self._stop or _account_cache_epoch(
+            if stopped() or _account_cache_epoch(
                     DATA / "winegdk-preauth") != account_epoch:
                 return
             # The first sign-in links the download too, so a new player
@@ -717,6 +764,11 @@ class NativeAuth:
             if on_online:
                 on_online()
             ok("Microsoft account linked (Xbox Live)")
+        except Cancelled as exc:
+            if stopped():
+                _record_xbl_login([], "cancelled before its window opened")
+            else:
+                failure_message = str(exc)
         except BolError as exc:
             failure_message = str(exc)
         except Exception as ex:
@@ -726,7 +778,7 @@ class NativeAuth:
         finally:
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.
-            if not linked and not self._stop and on_failed:
+            if not linked and not stopped() and on_failed:
                 try:
                     params = inspect.signature(on_failed).parameters
                 except (TypeError, ValueError):
@@ -747,6 +799,8 @@ class NativeAuth:
 
     def stop(self):
         self._stop = True
+        if self._stop_event is not None:
+            self._stop_event.set()
         proc = self._proc
         if proc is not None and proc.poll() is None:
             # The webview runs in the sign-in's own session; take it along.

@@ -457,5 +457,9 @@
   "Removing {version}…": "Удаление {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Будет удалена загрузка размером {size} в\n{path}\n\nВаши миры, настройки, скриншоты и наборы сохранятся — они хранятся в профиле, а не в папке сборки.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Эта сборка сейчас выбрана для запуска. При повторном выборе кнопка «Играть» скачает её снова.",
-  "Using proxy from environment: {address}": "Используется прокси из окружения: {address}"
+  "Using proxy from environment: {address}": "Используется прокси из окружения: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Загрузка файлов, нужных для входа… {done} из {size} МБ",
+  "Downloading what the sign-in needs… {done} MB": "Загрузка файлов, нужных для входа… {done} МБ",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Не удаётся связаться с {host}. Повторная попытка ({attempt} из {attempts})…",
+  "Microsoft sign-in cancelled.": "Вход в учётную запись Microsoft отменён."
 }

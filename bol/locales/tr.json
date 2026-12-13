@@ -457,5 +457,9 @@
   "Removing {version}…": "{version} kaldırılıyor…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Bu işlem şu konumdaki {size} boyutundaki indirmeyi siler:\n{path}\n\nDünyalarınız, ayarlarınız, ekran görüntüleriniz ve paketleriniz korunur — bunlar sürümde değil profilinizde saklanır.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Bu, başlatıcının şu anda çalıştırdığı sürümdür. Tekrar seçerseniz OYNA onu yeniden indirir.",
-  "Using proxy from environment: {address}": "Ortam proxy'si kullanılıyor: {address}"
+  "Using proxy from environment: {address}": "Ortam proxy'si kullanılıyor: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "{host} adresine ulaşılamadı. Yeniden deneniyor ({attempt}/{attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft oturum açma işlemi iptal edildi."
 }

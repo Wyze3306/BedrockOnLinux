@@ -457,5 +457,9 @@
   "Removing {version}…": "A remover {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Isto elimina a transferência de {size} em\n{path}\n\nOs seus mundos, definições, capturas de ecrã e pacotes são mantidos — ficam guardados no seu perfil, não nesta versão.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Esta é a versão que o lançador inicia atualmente. JOGAR voltará a transferi-la se a escolher.",
-  "Using proxy from environment: {address}": "A utilizar proxy do ambiente: {address}"
+  "Using proxy from environment: {address}": "A utilizar proxy do ambiente: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "A transferir o que o início de sessão precisa… {done} de {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "A transferir o que o início de sessão precisa… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Não foi possível contactar {host}. A tentar novamente ({attempt} de {attempts})…",
+  "Microsoft sign-in cancelled.": "Início de sessão Microsoft cancelado."
 }

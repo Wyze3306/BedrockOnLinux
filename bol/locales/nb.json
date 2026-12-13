@@ -457,5 +457,9 @@
   "Removing {version}…": "Fjerner {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Dette sletter nedlastingen på {size} i\n{path}\n\nVerdener, innstillinger, skjermbilder og pakker beholdes — de lagres i profilen din, ikke i denne versjonen.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Dette er versjonen startprogrammet bruker nå. SPILL laster den ned på nytt hvis du velger den.",
-  "Using proxy from environment: {address}": "Bruker proxy fra miljø: {address}"
+  "Using proxy from environment: {address}": "Bruker proxy fra miljø: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Laster ned det påloggingen trenger… {done} av {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "Laster ned det påloggingen trenger… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Fikk ikke kontakt med {host}. Prøver igjen ({attempt} av {attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft-påloggingen ble avbrutt."
 }

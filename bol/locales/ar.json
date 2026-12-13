@@ -457,5 +457,9 @@
   "Removing {version}…": "جارٍ إزالة {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "سيؤدي هذا إلى حذف التنزيل بحجم {size} في\n{path}\n\nسيتم الاحتفاظ بعوالمك وإعداداتك ولقطات الشاشة والحزم — فهي محفوظة في ملفك الشخصي وليس مع هذا الإصدار.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "هذا هو الإصدار الذي يشغله المشغل حاليًا. سيقوم زر اللعب بتنزيله مجددًا إذا اخترته.",
-  "Using proxy from environment: {address}": "يتم استخدام الوكيل من البيئة: {address}"
+  "Using proxy from environment: {address}": "يتم استخدام الوكيل من البيئة: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "جارٍ تنزيل ما يحتاجه تسجيل الدخول… {done} من {size} ميغابايت",
+  "Downloading what the sign-in needs… {done} MB": "جارٍ تنزيل ما يحتاجه تسجيل الدخول… {done} ميغابايت",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "تعذر الوصول إلى {host}. جارٍ إعادة المحاولة ({attempt} من {attempts})…",
+  "Microsoft sign-in cancelled.": "تم إلغاء تسجيل الدخول إلى Microsoft."
 }

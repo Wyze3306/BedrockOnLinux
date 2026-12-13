@@ -52,13 +52,17 @@ from .config import (
 )
 from .log import BolError, Cancelled, err, fixable, info, ok, warn
 from .util import (
+    DOWNLOAD_CANCELLED_MESSAGE,
     AssetMissing,
     _fetch_with_fallback,
     download,
     download_first,
+    download_hooks,
     files_url,
     install_lock,
     release_asset_url,
+    run_until_cancelled,
+    stop_if_cancelled,
 )
 
 
@@ -753,7 +757,10 @@ def _announce_device_registration(env):
 # because it only arrives when the process ends. So the process is kept: it
 # can be closed from the launcher, and what it printed is written out either
 # way.
-_LOGIN = {"proc": None, "cancelled": False}
+# "attempt" is the sign-in still before its window: the downloads it needs
+# first. Each sign-in has its own, so a stop meant for one cannot be undone
+# by the next one starting (#481).
+_LOGIN = {"proc": None, "cancelled": False, "attempt": None}
 _LOGIN_LOCK = threading.Lock()
 LOGIN_LOG = LOGS / "store-login.log"
 
@@ -764,10 +771,14 @@ _LOGIN_ABANDONED = re.compile(r"didn'?t log in", re.I)
 
 
 def login_running():
-    """Whether a sign-in window this launcher opened is still up."""
+    """Whether a sign-in this launcher started is still on: its window up,
+    or the downloads ahead of the window still running (#481)."""
     with _LOGIN_LOCK:
         proc = _LOGIN["proc"]
-    return proc is not None and proc.poll() is None
+        attempt = _LOGIN["attempt"]
+    if proc is not None:
+        return proc.poll() is None
+    return attempt is not None and not attempt["cancelled"]
 
 
 def cancel_login(timeout=5):
@@ -780,6 +791,14 @@ def cancel_login(timeout=5):
     """
     with _LOGIN_LOCK:
         proc = _LOGIN["proc"]
+        attempt = _LOGIN["attempt"]
+        if proc is None and attempt is not None \
+                and not attempt["cancelled"]:
+            # Still before its window. The download it is on stops at its
+            # next step, and no window opens after it: the window used to
+            # open a minute later all the same (#481).
+            attempt["cancelled"] = True
+            return True
         if proc is None or proc.poll() is not None:
             return False
         _LOGIN["cancelled"] = True
@@ -823,6 +842,43 @@ def _record_login_output(lines, outcome):
             encoding="utf-8")
     except OSError:
         pass
+
+
+class SignInDownloadStatus:
+    """The line a sign-in shows while the downloads ahead of its window run.
+
+    xodus-cli, and the WebKitGTK runtime where the system has none, are
+    downloaded the first time a sign-in runs. That happened behind one
+    unchanging "Starting sign-in…" for as long as it took -- minutes on a
+    slow or blocked network, with nothing to say whether anything moved
+    (#481). ``emit`` is handed the line to show, at most four times a second.
+    """
+
+    def __init__(self, emit):
+        self._emit = emit
+        self._last = None
+
+    def progress(self, got, total):
+        now = time.monotonic()
+        if self._last is not None and now - self._last < 0.25 \
+                and not (total and got >= total):
+            return
+        self._last = now
+        from .i18n import tr
+        done = f"{got / 1e6:.1f}"
+        if total:
+            text = tr("Downloading what the sign-in needs… {done} of "
+                      "{size} MB", done=done, size=f"{total / 1e6:.1f}")
+        else:
+            text = tr("Downloading what the sign-in needs… {done} MB",
+                      done=done)
+        self._emit(text)
+
+    def retry(self, host, attempt, attempts):
+        from .i18n import tr
+        self._emit(tr("Could not reach {host}. Trying again ({attempt} of "
+                      "{attempts})…", host=host, attempt=attempt,
+                      attempts=attempts))
 
 
 def sign_in_never_opened(exc, record):
@@ -933,7 +989,7 @@ def read_sign_in(proc, on_page, bounce=None):
     return "".join(lines)
 
 
-def login(on_line=None, on_page=None):
+def login(on_line=None, on_page=None, on_status=None):
     """Run the interactive Xodus sign-in.
 
     This is a *separate* account link from bol.auth's device-code flow, which
@@ -946,22 +1002,62 @@ def login(on_line=None, on_page=None):
     ``on_line`` is called with each line the sign-in prints, for a caller that
     wants to show them; every line is written to LOGIN_LOG regardless.
     ``on_page`` is called once, when the window has loaded its first page.
+    ``on_status`` is handed, in the player's words, what the downloads the
+    sign-in needs before its window are doing (SignInDownloadStatus), and
+    "" once they are over and the window is starting.
     """
-    if login_running():
+    attempt = {"cancelled": False}
+    with _LOGIN_LOCK:
+        # Checked and taken at once: two sign-ins started together must not
+        # both find the way clear.
+        proc, other = _LOGIN["proc"], _LOGIN["attempt"]
+        busy = (proc.poll() is None if proc is not None else
+                other is not None and not other["cancelled"])
+        if not busy:
+            _LOGIN["attempt"] = attempt
+            _LOGIN["cancelled"] = False
+    if busy:
         raise XodusError(
             "A Microsoft sign-in window is already open. Finish it, or "
             "cancel it, before starting another.")
     try:
-        binary = ensure_cli()
-        reset_webview_state()
-        env = _env(binary)
+        return _login(attempt, on_line, on_page, on_status)
+    finally:
+        with _LOGIN_LOCK:
+            if _LOGIN["attempt"] is attempt:
+                _LOGIN["attempt"] = None
+
+
+def _prepare_login_window():
+    """xodus-cli, and the environment its sign-in window runs in."""
+    binary = ensure_cli()
+    # A sign-in stopped by now must not wipe the state of the next one.
+    stop_if_cancelled()
+    reset_webview_state()
+    return binary, _env(binary)
+
+
+def _login(attempt, on_line, on_page, on_status):
+    status = SignInDownloadStatus(on_status) if on_status else None
+    try:
+        # cancel_login() is heard from here on: the downloads stop at their
+        # next step, and the window never opens.
+        with download_hooks(
+                cancelled=lambda: attempt["cancelled"],
+                on_progress=status.progress if status else None,
+                on_retry=status.retry if status else None):
+            binary, env = run_until_cancelled(_prepare_login_window)
+    except Cancelled as exc:
+        _record_login_output([], "cancelled before its window opened")
+        raise LoginCancelled(LOGIN_CANCELLED_MESSAGE) from exc
     except Exception as exc:
         sign_in_never_opened(exc, _record_login_output)
         raise
+    if attempt["cancelled"]:
+        _record_login_output([], "cancelled before its window opened")
+        raise LoginCancelled(LOGIN_CANCELLED_MESSAGE)
     info("Sign in to the Microsoft account that owns Minecraft …")
     _announce_device_registration(env)
-    with _LOGIN_LOCK:
-        _LOGIN["cancelled"] = False
     try:
         proc = subprocess.Popen(
             [str(binary), "login"], env=env,
@@ -982,6 +1078,14 @@ def login(on_line=None, on_page=None):
         raise failure from exc
     with _LOGIN_LOCK:
         _LOGIN["proc"] = proc
+        # A stop asked for after the check above, while the window started.
+        late = attempt["cancelled"]
+        if late:
+            _LOGIN["cancelled"] = True
+    if late:
+        _end_process_group(proc, 5)
+    elif on_status:
+        on_status("")
     tail = []
     blank = None
     bounce = SignInBounced()
@@ -2233,7 +2337,6 @@ _STALL_LIMIT = 600
 # to stop only Wine, and a download is not Wine: a build picked by mistake went
 # on downloading in front of the player. "active" spans the whole run of
 # mirrors, not just one xodus-cli, so a stop between two attempts holds too.
-DOWNLOAD_CANCELLED_MESSAGE = "The download was stopped."
 _DOWNLOAD = {"active": False, "proc": None, "cancelled": False,
              "cancel_event": None, "stage": ""}
 _DOWNLOAD_LOCK = threading.Lock()

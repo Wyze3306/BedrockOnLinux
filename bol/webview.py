@@ -1167,7 +1167,11 @@ def apply(binary, env, force=False):
                 raise BolError(too_old)
     try:
         root = prepare()
-    except BolError as exc:
+    except BaseException as exc:
+        if not isinstance(exc, BolError):
+            # A stop asked for while the runtime downloaded (#481).
+            restore_env(env, previous)
+            raise
         if host_loads:
             # Same reasoning as a bundle that does not load, below: one that
             # cannot be fetched is no reason to refuse the host's library.

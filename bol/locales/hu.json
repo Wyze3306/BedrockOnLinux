@@ -457,5 +457,9 @@
   "Removing {version}…": "{version} eltávolítása…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Ez törli a(z) {size} méretű letöltést innen:\n{path}\n\nA világaid, beállításaid, képernyőképeid és csomagjaid megmaradnak — ezeket a profilod tárolja, nem a verzió.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Jelenleg ezt a verziót indítja az indító. Ha újra kiválasztod, a JÁTÉK ismét letölti.",
-  "Using proxy from environment: {address}": "Környezeti proxy használata: {address}"
+  "Using proxy from environment: {address}": "Környezeti proxy használata: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "A bejelentkezéshez szükséges fájlok letöltése… {done} / {size} MB",
+  "Downloading what the sign-in needs… {done} MB": "A bejelentkezéshez szükséges fájlok letöltése… {done} MB",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "A(z) {host} nem érhető el. Újrapróbálkozás ({attempt}/{attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft-bejelentkezés megszakítva."
 }

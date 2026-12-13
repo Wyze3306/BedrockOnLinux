@@ -457,5 +457,9 @@
   "Removing {version}…": "Poistetaan {version}…",
   "This deletes the {size} download in\n{path}\n\nYour worlds, settings, screenshots and packs are kept — they are stored with your profile, not with the build.": "Tämä poistaa {size} kokoisen latauksen sijainnista\n{path}\n\nMaailmasi, asetuksesi, kuvakaappauksesi ja pakettisi säilytetään — ne tallennetaan profiiliisi, ei versioon.",
   "This is the build the launcher currently starts. PLAY will download it again if you pick it.": "Tämä on versio, jonka käynnistin tällä hetkellä käynnistää. PELAA lataa sen uudelleen, jos valitset sen.",
-  "Using proxy from environment: {address}": "Käytetään ympäristön välityspalvelinta: {address}"
+  "Using proxy from environment: {address}": "Käytetään ympäristön välityspalvelinta: {address}",
+  "Downloading what the sign-in needs… {done} of {size} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} / {size} Mt",
+  "Downloading what the sign-in needs… {done} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} Mt",
+  "Could not reach {host}. Trying again ({attempt} of {attempts})…": "Palvelimeen {host} ei saatu yhteyttä. Yritetään uudelleen ({attempt}/{attempts})…",
+  "Microsoft sign-in cancelled.": "Microsoft-kirjautuminen peruutettu."
 }
