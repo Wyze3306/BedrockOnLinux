@@ -1392,13 +1392,15 @@ class LegacyRendererTests(unittest.TestCase):
     def test_the_advice_names_the_place_to_turn_it_off(self):
         setting = perfcheck.legacy_renderer_problem({"renderer": "opengl"})
         self.assertIn("turn that switch off", setting)
+        # The switch sits in the Graphics section, not on the card row.
+        self.assertIn("Settings ▸ Advanced ▸ Graphics turns", setting)
         custom = perfcheck.legacy_renderer_problem(
             {"custom_env": "PROTON_USE_WINED3D=1"})
         self.assertIn("remove PROTON_USE_WINED3D", custom)
         self.assertNotIn("switch", custom)
         both = perfcheck.legacy_renderer_problem(
             {"renderer": "opengl", "custom_env": "PROTON_USE_WINED3D=1"})
-        self.assertIn("both the switch", both)
+        self.assertIn("both its switch", both)
         self.assertIsNone(perfcheck.legacy_renderer_problem({}))
 
 

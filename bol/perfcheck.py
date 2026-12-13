@@ -518,10 +518,11 @@ def legacy_renderer_problem(settings):
                  "Advanced) turns it on")
         remedy = "remove PROTON_USE_WINED3D from the custom environment"
     elif sources == ("setting",):
-        where = "the switch in Settings ▸ Advanced ▸ Graphics card turns it on"
+        where = ("its switch in Settings ▸ Advanced ▸ Graphics turns it "
+                 "on")
         remedy = "turn that switch off"
     else:
-        where = ("both the switch in Settings ▸ Advanced ▸ Graphics card and "
+        where = ("both its switch in Settings ▸ Advanced ▸ Graphics and "
                  "PROTON_USE_WINED3D in the custom environment turn it on")
         remedy = ("turn the switch off and remove PROTON_USE_WINED3D from the "
                   "custom environment")
