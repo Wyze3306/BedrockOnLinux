@@ -226,6 +226,24 @@ except ImportError:  # pragma: no cover - shiboken6 ships alongside PySide6
 # enough for a bar: one step is a tenth of a percent.
 BAR_STEPS = 1000
 
+# What a bar says while a download, or a step of a longer job, names itself:
+# xodus-cli, the engine and the launcher update on PLAY's bar (#481), and the
+# steps that prepare a UWP build (bol.util.progress_step), on PLAY's bar and
+# on the Installations page alike. English, translated where it is shown. A
+# text without {pct} is a step with nothing to count: it is said with the bar
+# sweeping.
+NAMED_PROGRESS = {
+    "xodus-cli": "Downloading the sign-in helper (xodus-cli)…  {pct}%",
+    "engine": "Downloading the game engine…  {pct}%",
+    "update": "Downloading the launcher update…  {pct}%",
+    "wine-uwp": "Downloading the UWP engine (wine-uwp)…  {pct}%",
+    "windows-files": "Downloading the Windows files for wine-uwp…  {pct}%",
+    "d3d-runtime": "Downloading the DirectX runtimes…  {pct}%",
+    "symbols": "Downloading the debug symbols for wine-uwp…  {pct}%",
+    "store-engagement": "Downloading the Microsoft Store framework…  {pct}%",
+    "prefix": "Building the Wine prefix for the UWP builds (a few minutes)…",
+}
+
 
 # The only link schemes a changelog may open. The text comes off the network
 # (feedback.minecraft.net articles, GitHub release notes), and a QTextBrowser
@@ -5415,36 +5433,20 @@ class MainWindow(QMainWindow):
         the steps that prepare a UWP build, which are handed the game's own
         progress and named where they run (bol.util.progress_step). The
         prefix, which wine-uwp's new-prefix.sh builds, has nothing to count:
-        it says what it is, with the bar sweeping.
+        it says what it is, with the bar sweeping. The words are
+        NAMED_PROGRESS's, which the Installations page says too.
         """
-        if what == "prefix":
+        named = NAMED_PROGRESS.get(what)
+        if named is not None and "{pct}" not in named:
             self._set_progress_phase(self.progress, "installing")
             self._fill_bar(got, total)
-            self.set_status(tr("Building the Wine prefix for the UWP builds "
-                               "(a few minutes)…"))
+            self.set_status(tr(named))
             return
         self._set_progress_phase(self.progress, "downloading")
         pct = self._fill_bar(got, total)
         if pct is None:
             return
-        if what == "xodus-cli":
-            text = tr("Downloading the sign-in helper (xodus-cli)…  {pct}%")
-        elif what == "engine":
-            text = tr("Downloading the game engine…  {pct}%")
-        elif what == "update":
-            text = tr("Downloading the launcher update…  {pct}%")
-        elif what == "wine-uwp":
-            text = tr("Downloading the UWP engine (wine-uwp)…  {pct}%")
-        elif what == "windows-files":
-            text = tr("Downloading the Windows files for wine-uwp…  {pct}%")
-        elif what == "d3d-runtime":
-            text = tr("Downloading the DirectX runtimes…  {pct}%")
-        elif what == "symbols":
-            text = tr("Downloading the debug symbols for wine-uwp…  {pct}%")
-        elif what == "store-engagement":
-            text = tr("Downloading the Microsoft Store framework…  {pct}%")
-        else:
-            text = tr("Downloading…  {pct}%")
+        text = tr(named) if named is not None else tr("Downloading…  {pct}%")
         self.set_status(text.format(pct=pct))
 
     def _fill_bar(self, got, total):

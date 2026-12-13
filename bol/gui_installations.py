@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -41,6 +41,7 @@ from .mc_style import (
     make_instant_press,
     wrap_ore_dialog,
 )
+from .util import progress_step_name
 
 INSTALL_CANCELLED = "Installation cancelled."
 
@@ -72,6 +73,20 @@ def install_build(ver, cancel, progress=None, setup=None):
         raise BolError(INSTALL_CANCELLED) from exc
     if cancel.is_set():
         raise BolError(INSTALL_CANCELLED)
+
+
+class _InstallTicks(QObject):
+    """An installation's progress, and the step it is from, on its way to
+    the page.
+
+    The steps that prepare a UWP build -- wine-uwp, the Windows files, the
+    DirectX runtimes, the prefix -- report to the installation's own
+    progress, and the page read every one of them as "Downloading <build>…",
+    from 0% again each time. Which step reports is known on the thread it
+    runs on (bol.util.progress_step), so it is read there and travels with
+    the figures; "" is the build itself.
+    """
+    tick = Signal(str, "qint64", "qint64")
 
 
 class _CatalogueVersionDelegate(QStyledItemDelegate):
@@ -596,6 +611,9 @@ class InstallationsPage(QWidget):
         self._all_builds: list[dict] = []
         self._installing = False
         self._install_cancel = threading.Event()
+        # Kept until the next installation: ticks still queued for the page
+        # when the installation ends are delivered, not dropped with it.
+        self._install_ticks = None
         self._build_ui()
 
     def _build_ui(self):
@@ -765,7 +783,7 @@ class InstallationsPage(QWidget):
                 style.polish(bar)
 
     def _start_install_build(self, ver: dict, label: str):
-        from .gui import Worker  # noqa: PLC0415
+        from .gui import NAMED_PROGRESS, Worker  # noqa: PLC0415
         from .xodus import download_stage  # noqa: PLC0415
 
         self._installing = True
@@ -776,11 +794,32 @@ class InstallationsPage(QWidget):
         self.install_progress.setRange(0, 0)
         self.install_bar.show()
 
-        def work(progress=None):
-            install_build(ver, cancel, progress)
+        ticks = self._install_ticks = _InstallTicks()
+
+        def work():
+            def report(got, total):
+                ticks.tick.emit(progress_step_name() or "", got, total)
+            install_build(ver, cancel, report)
             return label
 
-        def on_progress(got, total):
+        def on_progress(step, got, total):
+            named = NAMED_PROGRESS.get(step)
+            if named is not None:
+                # A step of a UWP build's preparation, in PLAY's words.
+                counted = "{pct}" in named
+                self._set_install_progress_phase(
+                    "downloading" if counted else "installing")
+                if counted and total > 0:
+                    got = min(max(int(got), 0), int(total))
+                    self.install_progress.setRange(0, 1000)
+                    self.install_progress.setValue(int(got * 1000 // total))
+                    self.install_status.setText(
+                        tr(named).format(pct=int(got * 100 // total)))
+                else:
+                    self.install_progress.setRange(0, 0)
+                    if not counted:
+                        self.install_status.setText(tr(named))
+                return
             stage = download_stage()
             installing = stage == "installing"
             self._set_install_progress_phase(
@@ -842,7 +881,7 @@ class InstallationsPage(QWidget):
                 message[:2000])
 
         worker = Worker(work)
-        worker.progress.connect(on_progress)
+        ticks.tick.connect(on_progress)
         worker.done.connect(on_done)
         worker.failed.connect(on_fail)
         if not self.win._start_worker("install-build", worker):
