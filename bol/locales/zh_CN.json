@@ -296,6 +296,8 @@
   "Select": "选择",
   "Send": "发送",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "向开发者发送排查问题所需的描述、系统信息与脱敏日志，发送前可完整预览所有内容。",
+  "Send with my browser": "使用浏览器发送",
+  "Sending…": "正在发送…",
   "Setting up the game engine — first run, this can take a while…": "正在配置游戏引擎 — 首次运行可能需要一些时间…",
   "Settings": "设置",
   "Shortcuts": "快捷方式",

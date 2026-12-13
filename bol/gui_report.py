@@ -360,9 +360,11 @@ class ReportDialog(QDialog):
         self.browser_btn.setEnabled(ready and titled)
         self.save_btn.setEnabled(ready)
         self.copy_btn.setEnabled(ready)
+        # In the player's language each time: made with tr("Send"), it read
+        # "Send" in English again at the first update.
         self.send_btn.setText(
-            "Sending…" if self._sending else
-            "Send" if self.relay else "Send with my browser")
+            tr("Sending…") if self._sending else
+            tr("Send") if self.relay else tr("Send with my browser"))
 
     def _say(self, text, error=False):
         self.status.setText(text)
@@ -403,7 +405,7 @@ class ReportDialog(QDialog):
     def _send_by_relay(self):
         self._apply_message()
         report, relay = self.report, self.relay
-        self._say("Sending…")
+        self._say(tr("Sending…"))
         self._sending = True
         self._run(lambda: self._send(report, relay), self._sent,
                   self._send_failed)

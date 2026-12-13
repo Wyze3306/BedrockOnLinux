@@ -320,6 +320,8 @@
   "Select": "Valitse",
   "Send": "Lähetä",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "Lähetä käynnistimen kehittäjille, mitä he tarvitsevat ongelman selvittämiseen: kuvauksesi, järjestelmätiedot ja lokit, ilman mitään henkilökohtaista. Näet kaiken ennen kuin mitään lähetetään.",
+  "Send with my browser": "Lähetä selaimellani",
+  "Sending…": "Lähetetään…",
   "Setting up the game engine — first run, this can take a while…": "Pelimoottoria asennetaan — ensimmäinen ajo, tämä voi kestää hetken…",
   "Settings": "Asetukset",
   "Shortcuts": "Pikakuvakkeet",

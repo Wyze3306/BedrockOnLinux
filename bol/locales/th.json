@@ -320,6 +320,8 @@
   "Select": "เลือก",
   "Send": "ส่ง",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "ส่งสิ่งที่นักพัฒนาตัวเปิดเกมต้องใช้ในการวินิจฉัยปัญหา: คำอธิบายของคุณ ข้อมูลระบบ และบันทึก โดยลบข้อมูลส่วนตัวทั้งหมดออก คุณจะเห็นทุกอย่างก่อนที่จะส่ง",
+  "Send with my browser": "ส่งผ่านเบราว์เซอร์ของฉัน",
+  "Sending…": "กำลังส่ง…",
   "Setting up the game engine — first run, this can take a while…": "กำลังตั้งค่าเอนจินเกม — ครั้งแรกอาจใช้เวลาสักครู่…",
   "Settings": "การตั้งค่า",
   "Shortcuts": "ทางลัด",

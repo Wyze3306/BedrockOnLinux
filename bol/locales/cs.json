@@ -320,6 +320,8 @@
   "Select": "Vybrat",
   "Send": "Odeslat",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "Pošlete vývojářům launcheru, co potřebují k diagnostice problému: váš popis, informace o systému a protokoly, bez čehokoli osobního. Vše uvidíte, než se cokoli odešle.",
+  "Send with my browser": "Odeslat přes můj prohlížeč",
+  "Sending…": "Odesílání…",
   "Setting up the game engine — first run, this can take a while…": "Nastavování herního enginu — první spuštění, může to chvíli trvat…",
   "Settings": "Nastavení",
   "Shortcuts": "Zástupci",

@@ -320,6 +320,8 @@
   "Select": "선택",
   "Send": "보내기",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "문제를 진단하는 데 필요한 정보를 런처 개발자에게 보냅니다: 설명, 시스템 정보, 로그이며 개인 정보는 모두 제거됩니다. 무언가 전송되기 전에 모든 내용을 볼 수 있습니다.",
+  "Send with my browser": "내 브라우저로 보내기",
+  "Sending…": "보내는 중…",
   "Setting up the game engine — first run, this can take a while…": "게임 엔진 설정 중 — 처음 실행이라 시간이 걸릴 수 있습니다…",
   "Settings": "설정",
   "Shortcuts": "바로 가기",

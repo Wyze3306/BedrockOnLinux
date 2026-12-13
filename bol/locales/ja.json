@@ -296,6 +296,8 @@
   "Select": "選択",
   "Send": "送信",
   "Send the launcher's developers what they need to diagnose a problem: your description, system information and logs, with everything personal removed. You see all of it before anything is sent.": "個人情報を除去した説明・システム情報・ログを開発者へ送信します。送信前に全内容を確認できます。",
+  "Send with my browser": "ブラウザーで送信",
+  "Sending…": "送信中…",
   "Setting up the game engine — first run, this can take a while…": "ゲームエンジンをセットアップ中（初回は時間がかかる場合があります）…",
   "Settings": "設定",
   "Shortcuts": "ショートカット",
