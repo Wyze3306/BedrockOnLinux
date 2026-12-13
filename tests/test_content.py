@@ -470,3 +470,96 @@ def test_a_levilamina_mod_or_a_dll_is_sent_to_the_mods_page(tmp_path):
         content.import_content(dll, prefix=prefix)
     # Nothing landed among the packs.
     assert not (content._mojang_dir(prefix) / "resource_packs").exists()
+
+
+# ------------------------------------------------------------ tar archives
+
+_PACK_MANIFEST = json.dumps({
+    "format_version": 2,
+    "header": {"name": "Tarred", "uuid": "11111111-2222-3333-4444-555555555555",
+               "version": [1, 0, 0]},
+    "modules": [{"type": "resources",
+                 "uuid": "11111111-2222-3333-4444-666666666666",
+                 "version": [1, 0, 0]}],
+}).encode()
+
+
+def _tar(path, members, mode="w"):
+    """A tar of (name, data or (type, link)) members."""
+    import io  # noqa: PLC0415
+    import tarfile  # noqa: PLC0415
+    with tarfile.open(path, mode) as archive:
+        for name, data in members:
+            member = tarfile.TarInfo(name)
+            member.mode = 0o644
+            if isinstance(data, tuple):
+                member.type, member.linkname = data
+                archive.addfile(member)
+            else:
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+    return path
+
+
+def test_a_tar_pack_imports(tmp_path):
+    import tarfile  # noqa: PLC0415
+    archive = _tar(tmp_path / "pack.tar.gz", [
+        ("Tarred/manifest.json", _PACK_MANIFEST),
+        ("Tarred/textures/a.png", b"png"),
+        ("Tarred/textures/same.png", (tarfile.LNKTYPE,
+                                      "Tarred/textures/a.png")),
+    ], mode="w:gz")
+    prefix = tmp_path / "prefix"
+    assert content.import_content(archive, prefix=prefix) == \
+        ["resource pack: Tarred"]
+
+
+@pytest.mark.parametrize("member", [
+    "../../outside/pwned",
+    "/tmp/outside/pwned",
+    ("symlink", "pack/ln"),
+    ("hardlink", "pack/stolen"),
+], ids=["dotdot", "absolute", "symlink", "hardlink"])
+def test_a_tar_member_leading_outside_is_refused_in_a_sentence(
+        tmp_path, member):
+    """The system's tar refused them, and the import said only its last
+    line, in the player's language: "Exiting with failure status due to
+    previous errors"."""
+    import tarfile  # noqa: PLC0415
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("kept")
+    members = [("pack/manifest.json", _PACK_MANIFEST)]
+    if member == ("symlink", "pack/ln"):
+        members += [("pack/ln", (tarfile.SYMTYPE, str(outside))),
+                    ("pack/ln/pwned", b"x")]
+        name = "pack/ln"
+    elif member == ("hardlink", "pack/stolen"):
+        members += [("pack/stolen", (tarfile.LNKTYPE, str(secret)))]
+        name = "pack/stolen"
+    else:
+        members += [(member, b"x")]
+        name = member
+    archive = _tar(tmp_path / "evil.tar", members)
+    prefix = tmp_path / "prefix"
+    with pytest.raises(BolError) as raised:
+        content.import_content(archive, prefix=prefix)
+    assert str(raised.value) == (
+        f"evil.tar was not imported: “{name}” in it points outside its "
+        "folder, which Minecraft content never does. Get it again from "
+        "where it is published.")
+    assert list(outside.iterdir()) == []
+    assert not list(content._mojang_dir(prefix).iterdir())
+
+
+def test_a_tar_cut_short_is_said_in_a_sentence(tmp_path):
+    whole = _tar(tmp_path / "whole.tar", [
+        ("pack/manifest.json", _PACK_MANIFEST),
+        ("pack/big.bin", os.urandom(40_000)),
+    ]).read_bytes()
+    archive = tmp_path / "cut.tar"
+    archive.write_bytes(whole[:20_000])
+    with pytest.raises(BolError, match=r"^cut\.tar could not be read as a "
+                                       r"tar archive: it is cut short"):
+        content.import_content(archive, prefix=tmp_path / "prefix")

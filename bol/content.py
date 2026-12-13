@@ -7,11 +7,14 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from . import ziparchive
+from .archive import UnsafeMember, safe_extract_tar
 from .log import die, ok, warn
 from .perfcheck import find_options_file
 from .prefix import _mc_running, active_prefix
@@ -207,9 +210,7 @@ def _extract(archive, dest: Path):
         note = ziparchive.unpack(archive, dest)
     except ziparchive.UnsafePath as problem:
         # Said, not a traceback from the import command.
-        die(f"{Path(archive).name} was not imported: “{problem.name}” in it "
-            "points outside its folder, which Minecraft content never does. "
-            "Get it again from where it is published.")
+        die(_points_outside(Path(archive).name, problem.name))
     except ziparchive.ZipProblem as problem:
         if problem.kind == "unsupported":
             shutil.rmtree(dest, ignore_errors=True)
@@ -219,6 +220,54 @@ def _extract(archive, dest: Path):
         die(str(problem))
     if note:
         warn(note)
+
+
+def _points_outside(label, name):
+    return (f"{label} was not imported: “{name}” in it points outside its "
+            "folder, which Minecraft content never does. Get it again from "
+            "where it is published.")
+
+
+_TAR_KINDS = ("tar", "gzip", "xz", "bzip2")
+
+
+def _extract_tar(src: Path, kind: str, dest: Path):
+    """Unpack a tar archive, plain or compressed, with the launcher's own
+    checks (bol.archive), as a zip is.
+
+    The system's tar refused a member leading outside its folder, or written
+    through a link, in its own words and the player's language, and the
+    import showed only its last line: "Exiting with failure status due to
+    previous errors". Links are removed afterwards, as the tools' are.
+    """
+    try:
+        with tarfile.open(src) as archive:
+            members = archive.getmembers()
+            ziparchive.require_room(
+                dest, sum(m.size for m in members if m.isfile()), src.name)
+            safe_extract_tar(archive, dest)
+    except UnsafeMember as problem:
+        die(_points_outside(src.name, problem.name))
+    except ziparchive.ZipProblem as problem:
+        die(str(problem))
+    except ValueError as problem:
+        die(f"{src.name} was not imported: its list of files is not one "
+            f"Minecraft content has ({problem}). Get it again from where "
+            "it is published.")
+    except (tarfile.TarError, EOFError, zlib.error,
+            ziparchive.LZMAError) as problem:
+        die(f"{src.name} could not be read as a {kind} archive: it is cut "
+            "short or damaged, or it holds one file rather than files and "
+            "folders. Download it again, or extract it with your archive "
+            f"manager and import what it holds ({problem}).")
+    except OSError as problem:
+        if problem.errno is not None:
+            raise   # the drive's: full, or read-only
+        die(f"{src.name} could not be read as a {kind} archive: it is cut "
+            f"short or damaged ({problem}). Download it again.")
+    for path in sorted(dest.rglob("*"), reverse=True):
+        if path.is_symlink():
+            path.unlink()
 
 
 def _hoist_single_folder(dest: Path, marker: str):
@@ -321,15 +370,15 @@ def _extract_with_tool(src: Path, kind: str, dest: Path):
     Returns False when no tool for it is installed. Links are removed
     afterwards: no world or pack needs one, and one could point outside.
     """
+    if kind in _TAR_KINDS:
+        _extract_tar(src, kind, dest)
+        return True
     tools = [("bsdtar", ["-xf", str(src), "-C", str(dest)])]
     if kind in ("RAR", "7-Zip", "zip"):
         for name in ("7z", "7zz", "7za"):
             tools.append((name, ["x", "-y", f"-o{dest}", str(src)]))
     if kind == "RAR":
         tools.append(("unrar", ["x", "-o+", "-y", str(src), str(dest) + "/"]))
-    if kind in ("tar", "gzip", "xz", "bzip2"):
-        tools.append(("tar", ["-xf", str(src), "-C", str(dest),
-                              "--no-same-owner"]))
     for name, arguments in tools:
         exe = shutil.which(name)
         if not exe:

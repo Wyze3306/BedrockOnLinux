@@ -8,12 +8,23 @@ import tarfile
 from pathlib import Path, PurePosixPath
 
 
+class UnsafeMember(ValueError):
+    """A member whose path, or the link it is, leads outside the
+    destination: ``name`` is the member's, for a caller that says so in its
+    own words."""
+
+    def __init__(self, message, name):
+        super().__init__(message)
+        self.name = name
+
+
 def _normalise_member_name(member):
     raw_name = member.name
     raw_path = PurePosixPath(raw_name)
     if (not raw_name or raw_path.is_absolute()
             or ".." in raw_path.parts):
-        raise ValueError(f"unsafe path in TAR archive: {raw_name}")
+        raise UnsafeMember(f"unsafe path in TAR archive: {raw_name}",
+                           raw_name)
     name = posixpath.normpath(raw_name)
     if name in ("", "."):
         if member.isdir():
@@ -24,13 +35,13 @@ def _normalise_member_name(member):
 
 def _normalise_link_target(name, target, *, symlink):
     if not target or PurePosixPath(target).is_absolute():
-        raise ValueError(
-            f"unsafe link in TAR archive: {name} -> {target}")
+        raise UnsafeMember(
+            f"unsafe link in TAR archive: {name} -> {target}", name)
     base = posixpath.dirname(name) if symlink else ""
     resolved = posixpath.normpath(posixpath.join(base, target))
     if resolved in ("", ".", "..") or resolved.startswith("../"):
-        raise ValueError(
-            f"unsafe link in TAR archive: {name} -> {target}")
+        raise UnsafeMember(
+            f"unsafe link in TAR archive: {name} -> {target}", name)
     return resolved
 
 
