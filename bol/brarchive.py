@@ -6,8 +6,10 @@ import posixpath
 import stat
 import struct
 import tempfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, Union
+
+from .archive import leaves_folder
 
 MAGIC = b"\x7d\x27\x25\xb1\xa0\x52\x70\x26"
 HEADER_SIZE = 16
@@ -187,8 +189,9 @@ class BrArchive:
         dest.mkdir(parents=True, exist_ok=True)
 
         for name in self._order:
-            raw_path = PurePosixPath(name)
-            if not name or raw_path.is_absolute() or ".." in raw_path.parts:
+            # The game's archives are made on Windows, where "C:/x" is as
+            # absolute as "/x" is here and "..\x" goes up as "../x" does.
+            if not name or leaves_folder(name):
                 raise BrArchiveError(f"Unsafe path in archive entry: {name!r}")
 
             norm = posixpath.normpath(name)

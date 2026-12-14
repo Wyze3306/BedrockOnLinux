@@ -147,6 +147,24 @@ class BrArchiveTests(unittest.TestCase):
         with self.assertRaises(BrArchiveError):
             archive.extract(dest)
 
+    def test_extract_judges_a_windows_path_as_windows_does(self):
+        # The game's archives are made on Windows: a drive starts an
+        # absolute path there, and a backslash is a separator. These were
+        # written under a folder named "C:", or as one file named "..\x".
+        for name in ("C:/Users/x/ui/a.json", "C:a.json", "c:\\a.json",
+                     "..\\escape.txt", "ui\\..\\..\\escape.txt"):
+            with self.subTest(name=name):
+                dest = self.tmp_path / "out"
+                with self.assertRaises(BrArchiveError):
+                    BrArchive([(name, b"x")]).extract(dest)
+                self.assertEqual(list(dest.iterdir()), [])
+        # Names the game may well use are unpacked as they are.
+        names = ["notes:v2.json", "ui/.gitignore", "ui/my screen.json"]
+        dest = self.tmp_path / "kept"
+        BrArchive([(name, name) for name in names]).extract(dest)
+        for name in names:
+            self.assertEqual((dest / name).read_text(), name)
+
     def test_invalid_magic(self):
         corrupt = b"BADMAGIC" + b"\x00" * 8
         with self.assertRaises(BrArchiveError):
