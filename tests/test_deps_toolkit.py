@@ -182,6 +182,20 @@ class FetchTests(unittest.TestCase):
         self.assertIn("SHA-256", message)
         self.assertIn("AppImage", message)
 
+    def test_a_path_out_of_its_folder_is_said_in_words(self):
+        # Not "ValueError: unsafe path ...": the line names the wheel and
+        # the path it holds.
+        self.payload = _wheel({"../escape.py": "boom"})
+        url = self.sets[self.module][2][0][0]
+        self.sets[self.module] = ("toy-1.0", None, (
+            (url, hashlib.sha256(self.payload).hexdigest()),))
+        self.assertEqual(deps.ensure_gui_deps(), [self.module])
+        self.assertFalse((self.base / "toy-1.0").exists())
+        message = deps.warn.call_args[0][0]
+        self.assertIn("toy-1.0-py3-none-any.whl holds '../escape.py', which "
+                      "is not a path inside the folder", message)
+        self.assertNotIn("Error", message)
+
     def test_a_glibc_below_the_wheels_floor_downloads_nothing(self):
         self.sets[self.module] = ("toy-1.0", (2, 99),
                                   self.sets[self.module][2])

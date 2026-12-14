@@ -18,7 +18,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .archive import leaves_folder
+from .archive import UnsafeMember, leaves_folder
 from .log import info, ok, warn
 
 # Non-stdlib modules the native Microsoft login needs. `cryptography` signs the
@@ -350,6 +350,11 @@ def _host_glibc():
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
+def _outside(wheel, name):
+    return UnsafeMember(f"{Path(wheel).name} holds {name!r}, which is not a "
+                        "path inside the folder it is unpacked into", name)
+
+
 def _unpack_wheel(wheel, target):
     """Unpack a wheel's importable files into ``target``, refusing any path
     that would land outside it."""
@@ -359,14 +364,14 @@ def _unpack_wheel(wheel, target):
             name = member.filename
             parts = Path(name).parts
             if not parts or leaves_folder(name):
-                raise ValueError(f"unsafe path {name!r} in {Path(wheel).name}")
+                raise _outside(wheel, name)
             # Scripts and headers live under <dist>.data/; nothing here
             # imports them.
             if parts[0].endswith(".data"):
                 continue
             destination = (root / name).resolve()
             if root not in destination.parents and destination != root:
-                raise ValueError(f"unsafe path {name!r} in {Path(wheel).name}")
+                raise _outside(wheel, name)
             if member.is_dir():
                 destination.mkdir(parents=True, exist_ok=True)
                 continue
@@ -422,6 +427,8 @@ def _fetch_wheel_set(module, base=None):
             shutil.rmtree(final, ignore_errors=True)
         os.replace(staging, final)
         staging = None
+    except UnsafeMember as exc:
+        return str(exc)
     except Exception as exc:
         return f"{type(exc).__name__}: {exc}"
     finally:
