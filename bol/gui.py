@@ -6391,12 +6391,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
     def _prompt_create_profile(self):
         self.profile_popup.close()
         if self.ui_state.get("busy") and not self.ui_state.get("launch_active"):
-            self.warn_box("Operation in progress",
-                "Wait for the current preparation task to finish before "
-                "creating a profile.")
+            self.warn_box(tr("Operation in progress"),
+                tr("Wait for the current preparation task to finish before "
+                   "creating a profile."))
             return
-        name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+        name, ok = OreInputDialog.getText(self, tr("New profile"),
+            tr("Profile name (each profile has its own Xbox sign-in, worlds "
+               "and settings):"),
             validate=self._profile_name_refusal)
         if not ok or not name.strip():
             return
@@ -6409,15 +6410,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 except Exception:
                     pass
             if self.ui_state.get("launch_active"):
-                if self.question_box("Profile Created",
-                        f"Profile '{name}' was created successfully.\n\n"
-                        "Minecraft is currently running, so this window can't "
-                        "switch now. Open the new profile in a new window?"):
+                if self.question_box(tr("Profile created"),
+                        tr("Profile “{name}” was created.\n\nMinecraft is "
+                           "running, so this window cannot switch to it now. "
+                           "Open the new profile in a new window?",
+                           name=name)):
                     open_profile_window(profile_dir)
             else:
                 self._switch_profile_target(profile_dir)
         except Exception as exc:
-            self.error_box("Account profile", str(exc))
+            self.error_box(tr("New profile"), str(exc))
 
     @staticmethod
     def _profile_name_refusal(text, renaming=None):
@@ -9818,12 +9820,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _rename_profile_row(self, name, is_active):
         if is_active and (self.ui_state.get("launch_active") or self.ui_state.get("busy")):
-            self.warn_box("Rename Profile",
-                "Cannot rename the active profile while Minecraft or a task "
-                "is running in this window.")
+            self.warn_box(tr("Rename profile"),
+                tr("This window's profile cannot be renamed while Minecraft "
+                   "or a task is running in it."))
             return
         new_name, ok = OreInputDialog.getText(
-            self, "Rename Profile", f"New name for '{name}':",
+            self, tr("Rename profile"),
+            tr("New name for “{name}”:", name=name),
             validate=lambda text: self._profile_name_refusal(
                 text, renaming=name))
         if not ok or not new_name.strip() or new_name.strip() == name:
@@ -9836,21 +9839,22 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 return
             self.refresh_profiles()
         except Exception as exc:
-            self.error_box("Rename Profile", str(exc))
+            self.error_box(tr("Rename profile"), str(exc))
 
     def _delete_profile_row(self, name, is_active):
         if is_active:
-            self.warn_box("Delete Profile", "Cannot delete the currently active profile.")
+            self.warn_box(tr("Delete profile"),
+                          tr("This window's profile cannot be deleted."))
             return
-        if not self.question_box("Delete Profile",
-                f"Are you sure you want to delete profile '{name}'?\n\n"
-                "This will permanently remove its worlds, settings, and player data."):
+        if not self.question_box(tr("Delete profile"),
+                tr("Delete the profile “{name}”?\n\nIts worlds, settings and "
+                   "player data are removed for good.", name=name)):
             return
         try:
             delete_profile(name)
             self.refresh_profiles()
         except Exception as exc:
-            self.error_box("Delete Profile", str(exc))
+            self.error_box(tr("Delete profile"), str(exc))
 
     def load_changelogs(self, force=False):
         lab = self.ver_label.text() if _alive(getattr(self, "ver_label", None)) else ""

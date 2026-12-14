@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 
 from . import icons, instances
 from .gui_mods import _initials_pixmap
-from .i18n import tr
+from .i18n import tr, trn
 from .mc_style import OreScrollArea, popup_ore_menu
 from .profiles import (
     current_profile_info,
@@ -271,7 +271,7 @@ class InstanceRow(_Card):
         self.name = QLabel(instance.profile)
         self.name.setObjectName("ProfileName")
         top.addWidget(self.name)
-        self.state = badge("Hidden" if instance.hidden else "Visible",
+        self.state = badge(tr("Hidden") if instance.hidden else tr("Visible"),
                            "quiet" if instance.hidden else "live")
         top.addWidget(self.state)
         top.addStretch(1)
@@ -285,23 +285,26 @@ class InstanceRow(_Card):
         if instance.can_hide:
             if instance.hidden:
                 toggle = action_button(
-                    "Show", lambda: page.set_instance_hidden(instance, False))
+                    tr("Show"),
+                    lambda: page.set_instance_hidden(instance, False))
             else:
                 toggle = action_button(
-                    "Hide", lambda: page.set_instance_hidden(instance, True))
+                    tr("Hide"),
+                    lambda: page.set_instance_hidden(instance, True))
         else:
-            toggle = action_button("Hide")
+            toggle = action_button(tr("Hide"))
             toggle.setEnabled(False)
             toggle.setToolTip(
-                "Only a game drawn through X11 can be hidden; this one "
-                + ("runs inside its own gamescope."
-                   if instance.backend == instances.BACKEND_GAMESCOPE
-                   else "uses Wine's Wayland driver."))
+                tr("Only a game drawn through X11 can be hidden; this one "
+                   "runs inside its own gamescope.")
+                if instance.backend == instances.BACKEND_GAMESCOPE
+                else tr("Only a game drawn through X11 can be hidden; this "
+                        "one uses Wine's Wayland driver."))
         toggle.setEnabled(toggle.isEnabled() and not closing)
         self.toggle = toggle
         self.flow.addWidget(toggle)
         self.close_button = action_button(
-            "Closing…" if closing else "Close",
+            tr("Closing…") if closing else tr("Close"),
             lambda: page.close_instance(instance), kind="DangerGhost")
         self.close_button.setEnabled(not closing)
         self.flow.addWidget(self.close_button)
@@ -312,7 +315,8 @@ class InstanceRow(_Card):
         """Refresh what changes while nothing else does: the duration."""
         item = self.instance
         parts = [" ".join(p for p in (item.title, item.version) if p),
-                 "up " + instances.format_uptime(item.uptime(now)),
+                 tr("up {time}",
+                    time=instances.format_uptime(item.uptime(now))),
                  f"PID {item.pid}"]
         self.detail.setText("  ·  ".join(part for part in parts if part))
 
@@ -362,17 +366,18 @@ class ProfileCard(_Card):
         top.addWidget(self.name)
         self.badges = []
         if active:
-            self.badges.append(badge("This window", "accent"))
+            self.badges.append(badge(tr("This window"), "accent"))
         if running:
             hidden = sum(1 for item in running if item.hidden)
             count = len(running)
-            label = "Running" if count == 1 else f"Running · {count} windows"
+            label = tr("Running") if count == 1 else trn(
+                "Running · {n} window", "Running · {n} windows", count)
             if hidden == count:
-                label = "Running hidden" if count == 1 \
-                    else f"Running · {count} hidden"
+                label = tr("Running hidden") if count == 1 else trn(
+                    "Running · {n} hidden", "Running · {n} hidden", count)
             self.badges.append(badge(label, "live"))
         elif starting:
-            self.badges.append(badge("Starting…", "quiet"))
+            self.badges.append(badge(tr("Starting…"), "quiet"))
         for item in self.badges:
             top.addWidget(item)
         top.addStretch(1)
@@ -380,12 +385,12 @@ class ProfileCard(_Card):
 
         account = profile["account"]
         if account["gamertag"]:
-            who = f"Xbox: {account['gamertag']}"
+            who = tr("Xbox: {gamertag}", gamertag=account["gamertag"])
         elif account["signed_in"]:
-            who = "Xbox: signed in"
+            who = tr("Xbox: signed in")
         else:
-            who = "Xbox: not signed in"
-        build = profile["build"] or "No Minecraft version chosen yet"
+            who = tr("Xbox: not signed in")
+        build = profile["build"] or tr("No Minecraft version chosen yet")
         self.summary = ElidedLabel(f"{who}  ·  {build}", Qt.ElideRight)
         self.summary.setObjectName("Sub")
         text.addWidget(self.summary)
@@ -404,23 +409,24 @@ class ProfileCard(_Card):
         elif not profile["build"]:
             if active:
                 self.setup = action_button(
-                    "Choose a version", page.window_.go_home, kind="Primary")
+                    tr("Choose a version"), page.window_.go_home,
+                    kind="Primary")
             else:
                 self.setup = action_button(
-                    "Set up", lambda: open_profile_window(path),
+                    tr("Set up"), lambda: open_profile_window(path),
                     kind="Primary")
             self.flow.addWidget(self.setup)
         else:
             self.play = action_button(
-                "Play", lambda: page.play(profile, hidden=False),
+                tr("Play"), lambda: page.play(profile, hidden=False),
                 kind="Primary")
             self.play_hidden = action_button(
-                "Play hidden", lambda: page.play(profile, hidden=True))
+                tr("Play hidden"), lambda: page.play(profile, hidden=True))
             self.flow.addWidget(self.play)
             self.flow.addWidget(self.play_hidden)
         if not active:
             self.switch = action_button(
-                "Switch", lambda: page.window_._switch_profile_row(path))
+                tr("Switch"), lambda: page.window_._switch_profile_row(path))
             self.flow.addWidget(self.switch)
 
         self.more = QPushButton()
@@ -444,30 +450,30 @@ class ProfileCard(_Card):
         name, path = profile["name"], profile["path"]
         busy = bool(page.running_for(profile["home"]))
         entries = [
-            ("Open in a new window", lambda: open_profile_window(path),
+            (tr("Open in a new window"), lambda: open_profile_window(path),
              True, ""),
-            ("Open folder", lambda: page.open_folder(profile["home"]),
+            (tr("Open folder"), lambda: page.open_folder(profile["home"]),
              True, ""),
         ]
         if path is not None:
-            locked = "Close this profile's game first." if busy else ""
+            locked = tr("Close this profile's game first.") if busy else ""
             entries.append((
-                "Rename…",
+                tr("Rename…"),
                 lambda: window._rename_profile_row(name, profile["active"]),
                 not busy, locked))
             entries.append((
-                "Delete…",
+                tr("Delete…"),
                 lambda: window._delete_profile_row(name, profile["active"]),
                 not busy and not profile["active"],
-                locked or ("Switch to another profile before deleting "
-                           "this one." if profile["active"] else "")))
+                locked or (tr("Switch to another profile before deleting "
+                              "this one.") if profile["active"] else "")))
         return entries
 
     def open_menu(self):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
         for label, slot, enabled, why in self.menu_actions():
-            if label == "Rename…":
+            if label == tr("Rename…"):
                 menu.addSeparator()
             action = menu.addAction(label)
             action.setEnabled(enabled)
@@ -580,9 +586,10 @@ class ProfilesPage(QFrame):
             elif process.poll() is not None:
                 del self._starting[home]
                 if process.returncode:
-                    self._failed[home] = (
+                    self._failed[home] = tr(
                         "Minecraft did not start for this profile. Open it "
-                        "in a new window and press PLAY there to see why.")
+                        "in a new window and press {play} there to see why.",
+                        play=tr("PLAY"))
             elif now - since > START_TIMEOUT_S:
                 del self._starting[home]
 
@@ -772,7 +779,7 @@ class ProfilesPage(QFrame):
         try:
             process = start_profile_game(profile["path"], hidden=hidden)
         except Exception as exc:  # noqa: BLE001 - shown, never raised
-            window.error_box("Play", str(exc))
+            window.error_box(tr("Play"), str(exc))
             return
         self._starting[profile["home"]] = (process, time.monotonic())
         self.refresh()
@@ -781,7 +788,8 @@ class ProfilesPage(QFrame):
         try:
             instances.set_hidden(instance, hidden)
         except Exception as exc:  # noqa: BLE001
-            self.window_.error_box("Hide" if hidden else "Show", str(exc))
+            self.window_.error_box(tr("Hide") if hidden else tr("Show"),
+                                   str(exc))
         self.refresh()
 
     def close_instance(self, instance):
@@ -803,7 +811,7 @@ class ProfilesPage(QFrame):
 
     def _close_failed(self, instance_id, message):
         self.closing.discard(instance_id)
-        self.window_.error_box("Close", message)
+        self.window_.error_box(tr("Close"), message)
         self.refresh()
 
     def open_folder(self, home):
