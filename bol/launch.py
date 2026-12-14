@@ -2356,7 +2356,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             gameevents.stop_session(game_events, timeout=0)
         else:
             presence.stop()
-            xbl.stop()
+            # "inactive" goes out while the rest tears down: a slow Xbox
+            # Live held the launcher's window back for 5 s.
+            xbl.stop(background=True)
             gameevents.stop_session(game_events)
         prefix_idle = None
         if game_returned and gpu_marker_token:
