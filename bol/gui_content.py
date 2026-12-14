@@ -241,6 +241,12 @@ class ContentCard(QFrame):
         self.item = item
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
+        # A Tab stop that Enter or Space opens, as a click does: without a
+        # mouse, no add-on could be opened. Never a click's focus, so a
+        # click brings up no outline.
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAccessibleName(str(item.get("title") or item.get("slug")
+                                   or ""))
         self.setFixedWidth(width)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -301,6 +307,14 @@ class ContentCard(QFrame):
         if event.button() == Qt.LeftButton:
             self.page.open_details(self.item)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt override
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self.page.open_details(self.item)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class LibraryRow(QFrame):

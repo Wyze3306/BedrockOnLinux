@@ -348,6 +348,11 @@ class ModCard(QFrame):
         self.mod = mod
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
+        # A Tab stop that Enter or Space opens, as a click does: without a
+        # mouse, no mod's page could be opened. Never a click's focus.
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAccessibleName(str(mod.get("name")
+                                   or mod["id"].rsplit("/", 1)[-1]))
         self.setFixedHeight(124)
         self.setMinimumWidth(260)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -459,6 +464,14 @@ class ModCard(QFrame):
         if event.button() == Qt.LeftButton:
             self.page.open_details(self.mod)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt override
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self.page.open_details(self.mod)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class InstalledRow(QFrame):

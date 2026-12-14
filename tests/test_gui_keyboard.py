@@ -394,5 +394,99 @@ class IconButtonNameTests(unittest.TestCase):
         self.assertEqual(name, shown)
 
 
+class CardKeyboardTests(unittest.TestCase):
+    """The catalogue's cards open from the keyboard, as they do on a click."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        environ = mock.patch.dict(os.environ, {"BOL_CONTROLLER": "0"})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def _tab_until(self, window, kind, presses=60):
+        for _ in range(presses):
+            QTest.keyClick(QApplication.focusWidget() or window, Qt.Key_Tab)
+            QCoreApplication.processEvents()
+            if isinstance(QApplication.focusWidget(), kind):
+                return QApplication.focusWidget()
+        return None
+
+    def test_tab_reaches_an_add_on_and_enter_opens_it(self):
+        """Tab went from "Extensions" to the list's scroll bar, then to
+        "Load more": no add-on could be opened without a mouse."""
+        from bol import catalog, gui_content  # noqa: PLC0415
+        items = [{"slug": f"pack-{n}", "title": f"Pack {n}", "summary": "s",
+                  "image": "", "author": "Someone", "downloads": 10,
+                  "rating": 4.0, "kind": "addons", "tags": [],
+                  "updated": "", "url": f"https://mcpedl.com/pack-{n}/"}
+                 for n in range(3)]
+        found = {"items": items, "page": 1, "pages": 1, "total": 3}
+        with headless_window() as window, \
+                mock.patch.object(catalog, "search", return_value=found), \
+                mock.patch.object(catalog, "library", return_value=[]):
+            window.resize(1280, 800)
+            window.show()
+            window.activateWindow()
+            window.open_content()
+            page = window.content_page
+            for _ in range(200):
+                QCoreApplication.processEvents()
+                if len(page._cards) == 3:
+                    break
+            page.setFocus(Qt.TabFocusReason)
+            card = self._tab_until(window, gui_content.ContentCard)
+            self.assertIsNotNone(card)
+            self.assertEqual(card.accessibleName(), "Pack 0")
+            with mock.patch.object(page, "open_details") as opened:
+                QTest.keyClick(card, Qt.Key_Return)
+            opened.assert_called_once_with(card.item)
+
+    def test_tab_reaches_a_mod_and_space_opens_it(self):
+        from bol import gui_mods, mods  # noqa: PLC0415
+        catalogue = [{"id": f"github.com/Someone/Mod{n}", "name": f"Mod {n}",
+                      "owner": "Someone", "description": "d", "tags": [],
+                      "gameVersions": ["1.26.60"], "stars": 3}
+                     for n in range(3)]
+        from pathlib import Path  # noqa: PLC0415
+        state = {"game_dir": Path("/games/release/1.26.60.5"),
+                 "game_version": "1.26.60.5", "supported": True,
+                 "levilamina_versions": ["26.60.6"], "levilamina": None,
+                 "levilamina_latest": "26.60.6", "enabled": True,
+                 "error": None}
+        build = {"edition": "release", "version": "1.26.60.5",
+                 "path": "/games/release/1.26.60.5", "playable": True,
+                 "in_use": True}
+        with headless_window() as window, \
+                mock.patch.object(gui_mods, "installed_builds",
+                                  return_value=[build]), \
+                mock.patch.object(mods, "catalogue",
+                                  lambda refresh=False: catalogue), \
+                mock.patch.object(mods, "describe", lambda d: dict(state)), \
+                mock.patch.object(mods, "installed", lambda d: []), \
+                mock.patch.object(mods, "packages", lambda d: {}), \
+                mock.patch.object(mods, "supported_builds",
+                                  lambda refresh=False: ["1.26.60.05"]), \
+                mock.patch.object(mods, "logo", lambda url: None):
+            window.resize(1280, 800)
+            window.show()
+            window.activateWindow()
+            window.open_mods()
+            page = window.mods_page
+            for _ in range(400):
+                QCoreApplication.processEvents()
+                if page.findChildren(gui_mods.ModCard):
+                    break
+            page.setFocus(Qt.TabFocusReason)
+            card = self._tab_until(window, gui_mods.ModCard)
+            self.assertIsNotNone(card)
+            self.assertTrue(card.accessibleName().startswith("Mod "))
+            with mock.patch.object(page, "open_details") as opened:
+                QTest.keyClick(card, Qt.Key_Space)
+            opened.assert_called_once_with(card.mod)
+
+
 if __name__ == "__main__":
     unittest.main()
