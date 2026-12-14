@@ -1118,6 +1118,18 @@ _COPY_CHUNK = 1 << 20
 _READ_LIMIT = 4 << 20
 
 
+def _tar_key(name):
+    """A tar member's path without its leading "./" and "/".
+
+    Stripped as characters, every dot at the start went with them:
+    ".gitignore" was written as "gitignore", and "./.config/x" as
+    "config/x".
+    """
+    while name.startswith(("./", "/")):
+        name = name[2:] if name.startswith("./") else name[1:]
+    return name
+
+
 class _Archive:
     """The files of an asset, by '/'-separated path."""
 
@@ -1150,8 +1162,8 @@ class _Archive:
             with tarfile.open(path, mode) as archive:
                 for member in archive.getmembers():
                     if member.isfile():
-                        self.files[member.name.lstrip("./")] = (None,
-                                                                member.name)
+                        self.files[_tar_key(member.name)] = (None,
+                                                             member.name)
             self._tar = (path, mode)
         elif kind == "uncompressed":
             self.files[Path(url).name] = (None, None)

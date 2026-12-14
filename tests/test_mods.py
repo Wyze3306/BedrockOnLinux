@@ -328,6 +328,37 @@ def test_a_catalogue_package_bigger_than_the_free_room_is_refused_first(
     assert not (game / "mods/Big").exists()
 
 
+def _tgz(files):
+    import tarfile
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return data.getvalue()
+
+
+def test_a_tar_packages_dotted_names_keep_their_dots(tmp_path, registry):
+    """The leading "./" of a tar member was stripped as characters: every
+    dot at the start went with it, ".gitignore" landing as "gitignore"."""
+    registry.add("github.com/Example/Dots", "1.0.0", {
+        "client": [_entry(deps={LL + "#client": "26.60.*"},
+                          assets=[{"type": "tgz", "urls": ["https://dots"],
+                                   "place": [{"src": "",
+                                              "dest": "mods/Dots/"}]}])]},
+        {"https://dots": _tgz({"./.gitignore": b"*.log",
+                               "./.config/settings.json": b"{}",
+                               "./Dots.dll": b"MZ",
+                               "/absolute.txt": b"a"})})
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Dots"], log=lambda m: 0)
+    folder = game / "mods" / "Dots"
+    assert sorted(p.relative_to(folder).as_posix()
+                  for p in folder.rglob("*") if p.is_file()) == [
+        ".config/settings.json", ".gitignore", "Dots.dll", "absolute.txt"]
+
+
 def _add_levilamina_by_side(registry, version):
     """LeviLamina as 26.60.9 lays it out: no "client" label, both builds in
     the default variant, told apart by side."""
