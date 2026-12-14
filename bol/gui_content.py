@@ -54,6 +54,7 @@ from .mc_style import (
     make_block_pixmap,
     make_instant_press,
 )
+from .navigation import TabShowsFocus
 
 CARD_WIDTH = 236
 THUMB_HEIGHT = 128
@@ -354,7 +355,7 @@ class LibraryRow(QFrame):
 
 # ---------------------------------------------------------------- details
 
-class ContentDetails(QDialog):
+class ContentDetails(TabShowsFocus, QDialog):
     """Custom Ore-UI frameless detail dialog: smooth async cover, skeletons, files, description."""
 
     def __init__(self, page, item):

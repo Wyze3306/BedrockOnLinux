@@ -272,6 +272,157 @@ class FocusRing(QWidget):
         painter.fillRect(pw - t, t, t, max(0, ph - 2 * t), col)
 
 
+# ------------------------------------------------------------- the keyboard
+def _visible_area(widget: QWidget) -> QRect:
+    """Where `widget` can show, in global coordinates: its scroll view, or
+    its window."""
+    node = widget
+    while node is not None and not node.isWindow():
+        parent = node.parentWidget()
+        if isinstance(parent, QScrollArea):
+            viewport = parent.viewport()
+            return QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        node = parent
+    top = widget.window()
+    return QRect(top.mapToGlobal(QPoint(0, 0)), top.size())
+
+
+# The window's keyboard outline, once it has one; dialogs tell it of a Tab.
+_KEYBOARD_RINGS: list = []
+
+
+def keyboard_tabbed():
+    """Tab or Shift+Tab just moved the focus, in whatever window."""
+    for keeper in list(_KEYBOARD_RINGS):
+        try:
+            keeper.tabbed()
+        except RuntimeError:        # its window is gone
+            _KEYBOARD_RINGS.remove(keeper)
+
+
+class TabShowsFocus:
+    """For a window of the launcher's own: its Tab brings up the outline.
+
+    Put before the Qt class: ``class MyDialog(TabShowsFocus, QDialog)``.
+    Tab goes through ``focusNextPrevChild`` of the focused control's window,
+    which is the one place a keyboard move can be told from any other.
+    """
+
+    def focusNextPrevChild(self, next_child):  # noqa: N802 - Qt override
+        moved = super().focusNextPrevChild(next_child)
+        keyboard_tabbed()
+        return moved
+
+
+class KeyboardFocusRing(QObject):
+    """The controller's outline, for the keyboard.
+
+    Most of the window's controls draw nothing of their own when they take
+    the focus -- the rail's tiles, the header's and the pages' tabs, the
+    switches, the dropdowns, the lists -- so Tab went through them with
+    nothing on screen to say where it was. Tab and Shift+Tab now put the
+    controller's outline around where the focus went; it follows the focus
+    from there (arrow keys along a row of tabs, a dialog opening and
+    closing) and goes as soon as the mouse moves, as the controller's does.
+    A control that draws its own outline for the keyboard is left to it.
+    """
+
+    MOUSE_POLL_MS = 250
+    MOUSE_JITTER = 24
+
+    def __init__(self, window: QWidget, accent="#43a047", controller=None):
+        super().__init__(window)
+        self._window = window
+        self._accent = accent
+        # A callable returning the ControllerNav, or None: the two outlines
+        # never show at once.
+        self._controller = controller
+        self._rings = {}
+        self._target = None
+        self._on = False
+        self._mouse_at = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(self.MOUSE_POLL_MS)
+        self._timer.timeout.connect(self._tick)
+        QApplication.instance().focusChanged.connect(self._focus_changed)
+        _KEYBOARD_RINGS[:] = [self]
+
+    @property
+    def shown(self) -> bool:
+        return self._on
+
+    def set_accent(self, accent):
+        self._accent = accent
+        for ring in list(self._rings.values()):
+            try:
+                ring.set_colour(accent)
+            except RuntimeError:
+                pass
+
+    def tabbed(self):
+        self._on = True
+        self._mouse_at = QCursor.pos()
+        self._timer.start()
+        self._follow(QApplication.focusWidget())
+
+    def hide(self):
+        self._on = False
+        self._timer.stop()
+        self._target = None
+        self._hide_rings()
+
+    def _focus_changed(self, _old, new):
+        if self._on:
+            self._follow(new)
+
+    def _follow(self, widget):
+        self._target = widget
+        try:
+            hidden = widget is None or not widget.isVisible()
+        except RuntimeError:
+            hidden = True
+        if hidden or getattr(widget, "_keyboard_focus", None) is not None:
+            self._hide_rings()
+            return
+        nav = self._controller() if self._controller is not None else None
+        if nav is not None and getattr(nav, "_shown", False):
+            nav.hide_ring()
+        ring = self._ring_for(widget.window())
+        self._hide_rings(keep=ring)
+        ring.surround(widget, _visible_area(widget))
+
+    def _ring_for(self, top: QWidget) -> FocusRing:
+        ring = self._rings.get(top)
+        if ring is None:
+            ring = FocusRing(top, self._accent)
+            self._rings[top] = ring
+            # A dialog's ring goes with it.
+            ring.destroyed.connect(
+                lambda _=None, top=top: self._rings.pop(top, None))
+        return ring
+
+    def _hide_rings(self, keep: FocusRing = None):
+        for ring in list(self._rings.values()):
+            if ring is keep:
+                continue
+            try:
+                ring.hide()
+            except RuntimeError:
+                pass
+
+    def _tick(self):
+        position = QCursor.pos()
+        if self._mouse_at is None:
+            self._mouse_at = position
+        moved = (abs(position.x() - self._mouse_at.x())
+                 + abs(position.y() - self._mouse_at.y()))
+        if moved >= self.MOUSE_JITTER:
+            self.hide()
+            return
+        # Keep up with what moved under it: a page scrolled, a row grew.
+        self._follow(self._target)
+
+
 # ------------------------------------------------------------------ the nav
 class ControllerNav(QObject):
     """Focus ring over the launcher window, driven by a controller.
@@ -569,6 +720,11 @@ class ControllerNav(QObject):
     def show_ring(self, widget: QWidget, *, from_move: bool = False):
         if widget is None:
             return
+        for keeper in list(_KEYBOARD_RINGS):
+            try:
+                keeper.hide()       # one outline at a time
+            except RuntimeError:
+                _KEYBOARD_RINGS.remove(keeper)
         if self._current is not None and self._current is not widget:
             self._set_widget_nav_focus(self._current, False)
         self._current = widget

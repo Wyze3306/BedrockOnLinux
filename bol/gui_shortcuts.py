@@ -59,6 +59,7 @@ from .mc_style import (
     popup_ore_menu,
     wrap_ore_dialog,
 )
+from .navigation import TabShowsFocus
 from .profiles import current_profile_info, list_profiles
 
 ICON = 48
@@ -635,7 +636,7 @@ class _ChoiceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class ShortcutDialog(QDialog):
+class ShortcutDialog(TabShowsFocus, QDialog):
     """Make or change a shortcut."""
 
     def __init__(self, window, item=None, preset=None):

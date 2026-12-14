@@ -205,6 +205,100 @@ class DockKeyboardTests(unittest.TestCase):
         self.assertEqual(policy, Qt.TabFocus)
 
 
+class KeyboardOutlineTests(unittest.TestCase):
+    """Where Tab is, on the controls that draw nothing of their own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        environ = mock.patch.dict(os.environ, {"BOL_CONTROLLER": "0"})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    @staticmethod
+    def _outlines(top):
+        from bol.navigation import FocusRing  # noqa: PLC0415
+        return [ring for ring in top.findChildren(FocusRing)
+                if ring.isVisible()]
+
+    def _tab_to(self, window, wanted, presses=40):
+        for _ in range(presses):
+            QTest.keyClick(QApplication.focusWidget() or window, Qt.Key_Tab)
+            QCoreApplication.processEvents()
+            if QApplication.focusWidget() is wanted:
+                return True
+        return False
+
+    def test_tab_puts_an_outline_around_a_switch(self):
+        """Settings' switches, the rail's tiles, the tabs and the dropdowns
+        drew nothing when Tab reached them: nothing on screen said where
+        the focus was."""
+        from bol.gui import ToggleSwitch  # noqa: PLC0415
+        with headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            window.activateWindow()
+            window.open_settings()
+            QCoreApplication.processEvents()
+            switch = next(s for s in window._settings_page.findChildren(
+                ToggleSwitch) if s.isVisible())
+            reached = self._tab_to(window, switch)
+            outlines = self._outlines(window)
+            around = [ring for ring in outlines if ring.geometry().contains(
+                switch.geometry().translated(
+                    switch.mapTo(window, switch.rect().topLeft())
+                    - switch.geometry().topLeft()))]
+        self.assertTrue(reached)
+        self.assertEqual(len(outlines), 1)
+        self.assertEqual(len(around), 1)
+
+    def test_the_mouse_takes_the_outline_away(self):
+        from PySide6.QtCore import QPoint  # noqa: PLC0415
+        with headless_window() as window:
+            window.show()
+            window.activateWindow()
+            QCoreApplication.processEvents()
+            QTest.keyClick(QApplication.focusWidget() or window, Qt.Key_Tab)
+            QCoreApplication.processEvents()
+            shown = bool(self._outlines(window))
+            keeper = window.keyboard_ring
+            keeper._mouse_at = QPoint(-10_000, -10_000)   # it moved far
+            keeper._tick()
+            QCoreApplication.processEvents()
+            gone = not self._outlines(window)
+        self.assertTrue(shown)
+        self.assertTrue(gone)
+
+    def test_a_click_brings_up_no_outline_anywhere(self):
+        with headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            window.activateWindow()
+            window.open_settings()
+            QCoreApplication.processEvents()
+            QTest.mouseClick(window.settings_btn, Qt.LeftButton)
+            QCoreApplication.processEvents()
+            outlines = self._outlines(window)
+        self.assertEqual(outlines, [])
+
+    def test_tab_in_a_dialog_puts_the_outline_in_the_dialog(self):
+        from bol import gui_report  # noqa: PLC0415
+        with headless_window() as window:
+            window.show()
+            dialog = gui_report.ReportDialog(window, theme=window.theme)
+            dialog.show()
+            dialog.activateWindow()
+            QCoreApplication.processEvents()
+            QTest.keyClick(QApplication.focusWidget() or dialog, Qt.Key_Tab)
+            QCoreApplication.processEvents()
+            in_dialog = self._outlines(dialog)
+            dialog.reject()
+            QCoreApplication.processEvents()
+        self.assertEqual(len(in_dialog), 1)
+
+
 class SwitchNameTests(unittest.TestCase):
     """What a screen reader says for each switch."""
 

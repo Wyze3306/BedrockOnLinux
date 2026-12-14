@@ -183,7 +183,7 @@ from .mc_style import (
     ui_font,
     wrap_ore_dialog,
 )
-from .navigation import ControllerNav
+from .navigation import ControllerNav, KeyboardFocusRing, TabShowsFocus
 from .neterrors import said_plainly, unreachable
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
@@ -1860,7 +1860,7 @@ class ChoiceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class NetworkChoiceDialog(QDialog):
+class NetworkChoiceDialog(TabShowsFocus, QDialog):
     """First run: what the launcher contacts and how updates are checked.
 
     Nothing is fetched while it is open. ``chosen`` carries the mode the
@@ -3728,7 +3728,7 @@ def _play_bar_choices(edition_labels, installed):
             if label == newest or label in installed]
 
 
-class MainWindow(QMainWindow):
+class MainWindow(TabShowsFocus, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setAcceptDrops(True)
@@ -3894,6 +3894,10 @@ class MainWindow(QMainWindow):
 
         if self.settings.get("show_changelog_on_startup", False):
             QTimer.singleShot(0, self.toggle_changelog)
+
+        # Tab's outline: the controller's, drawn for the keyboard.
+        self.keyboard_ring = KeyboardFocusRing(
+            self, accent=self.theme.accent, controller=lambda: self.nav)
 
         # BOL_CONTROLLER=0 turns navigation off for one session without
         # touching the saved setting.
@@ -4195,6 +4199,8 @@ class MainWindow(QMainWindow):
             self._paint_edition_field(cur_eid)
         if getattr(self, "nav", None) is not None:
             self.nav.set_accent(self.theme.accent)
+        if getattr(self, "keyboard_ring", None) is not None:
+            self.keyboard_ring.set_accent(self.theme.accent)
         if getattr(self, "_accent_swatches", None) is not None:
             # The "follow game" swatch wears the edition's own accent.
             self._refresh_accent_row()

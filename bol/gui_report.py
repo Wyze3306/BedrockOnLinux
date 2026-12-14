@@ -39,6 +39,7 @@ from . import report as problem
 from .gui import Worker, _alive, _park_worker, btn
 from .i18n import tr
 from .mc_style import OreScrollArea, wrap_ore_dialog
+from .navigation import TabShowsFocus
 
 MESSAGE_KEY = "message"
 
@@ -102,7 +103,7 @@ class PieceRow(QFrame):
             self.view.setPlainText(self._text_for())
 
 
-class ReportDialog(QDialog):
+class ReportDialog(TabShowsFocus, QDialog):
     def __init__(self, parent=None, theme=None, activity_log="", title="",
                  comment="", collect=None, send=None, open_in_browser=None):
         super().__init__(parent)

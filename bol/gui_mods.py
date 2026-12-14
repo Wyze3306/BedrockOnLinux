@@ -56,6 +56,7 @@ from .mc_style import (
     fade_in_widget,
     make_levilamina_pixmap,
 )
+from .navigation import TabShowsFocus
 from .neterrors import said_plainly
 
 LOGO_SIZE = 52
@@ -538,7 +539,7 @@ class InstalledRow(QFrame):
         self.page.set_mod_enabled(self.item, on)
 
 
-class ModDetails(QDialog):
+class ModDetails(TabShowsFocus, QDialog):
     """Custom Ore-UI frameless mod detail dialog: metadata, README, versions, links."""
 
     def __init__(self, page, mod):

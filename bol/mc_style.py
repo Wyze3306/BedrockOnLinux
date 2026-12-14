@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import tr
+from .navigation import TabShowsFocus
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 _MC_FONT_FAMILY: Optional[str] = None
@@ -3526,7 +3527,7 @@ def make_ore_status_icon(icon_type, size: int = 44) -> QPixmap:
     return grid.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
 
 
-class OreMessageBox(QDialog):
+class OreMessageBox(TabShowsFocus, QDialog):
     """Flat, 0px Ore-UI message/confirm dialog with Minecraft pixel status icons."""
 
     _STD_META = (
