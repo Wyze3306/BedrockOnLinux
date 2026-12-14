@@ -351,6 +351,24 @@ class UnpackTests(unittest.TestCase):
             self.assertEqual([p.name for p in dest.iterdir()],
                              ["Minecraft.Windows.exe"])
 
+    def test_a_member_whose_name_decodes_to_a_nul_is_no_file(self):
+        # "%00" decodes to a NUL, which no file name may hold: open()
+        # stopped the whole install with "ValueError: embedded null byte".
+        for name in ("a%00b.json", "data/%00", "%00/x"):
+            with self.subTest(name=name):
+                self.assertIsNone(wustore._safe_member_path(name))
+        with tempfile.TemporaryDirectory() as td:
+            package = Path(td) / "game.appx"
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("a%00b.json", b"{}")
+                archive.writestr("Minecraft.Windows.exe", b"MZ")
+            dest = Path(td) / "out"
+            dest.mkdir()
+            with zipfile.ZipFile(package) as archive:
+                wustore._unpack_zip(archive, dest)
+            self.assertEqual([p.name for p in dest.iterdir()],
+                             ["Minecraft.Windows.exe"])
+
     def test_a_bundle_unpacks_to_a_game_the_launcher_recognises(self):
         from bol import games, xodus
 
