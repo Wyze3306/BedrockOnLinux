@@ -1093,12 +1093,47 @@ class Theme:
         return (q.name(), q.lighter(112).name(),
                 self._mix(q, ground, 0.18 if self.dark else 0.15))
 
+    # The darkest a light theme's text sits on is the rail (#dad7d2): a
+    # colour at most this luminous reads there at 4.5:1, as WCAG asks of
+    # ordinary text, and white reads on it at better than that.
+    _LIGHT_TEXT_LUMINANCE = 0.1127
+
+    @staticmethod
+    def _luminance(colour: QColor) -> float:
+        def channel(value):
+            value /= 255.0
+            return (value / 12.92 if value <= 0.03928
+                    else ((value + 0.055) / 1.055) ** 2.4)
+        return (0.2126 * channel(colour.red())
+                + 0.7152 * channel(colour.green())
+                + 0.0722 * channel(colour.blue()))
+
+    def _legible(self, hexv: str) -> str:
+        """``hexv``, darkened just enough to be read as text in the light
+        theme; as it is in the dark one."""
+        colour = QColor(hexv)
+        if self.dark or not colour.isValid():
+            return hexv
+        for _ in range(60):
+            if self._luminance(colour) <= self._LIGHT_TEXT_LUMINANCE:
+                break
+            colour = colour.darker(104)
+        return colour.name()
+
     def _accent_triplet(self) -> tuple[str, str, str]:
-        """Return (accent, accent_hov, accent_dim) for the active edition."""
+        """Return (accent, accent_hov, accent_dim) for the active edition.
+
+        The accent is text too (badges, links, status lines) and carries
+        white text: in the light theme it is darkened as far as reading
+        either needs, and its hover a step further.
+        """
         custom = self._custom_accent_triplet()
-        if custom is not None:
-            return custom
-        return self._edition_accent_triplet()
+        accent, hover, dim = (custom if custom is not None
+                              else self._edition_accent_triplet())
+        legible = self._legible(accent)
+        if legible != accent:
+            hover = QColor(legible).darker(115).name()
+        return legible, hover, dim
 
     def _edition_accent_triplet(self) -> tuple[str, str, str]:
         """(accent, accent_hov, accent_dim) of the active edition, ignoring
@@ -1145,7 +1180,7 @@ class Theme:
     @property
     def sub(self):       return self._pick("#525252", "#b0b0b0")
     @property
-    def muted(self):     return self._pick("#737373", "#7d7d7d")
+    def muted(self):     return self._pick("#5e5e5e", "#7d7d7d")
     @property
     def card(self):      return self._pick("#f5f5f5", "#242424")
     @property
@@ -1171,19 +1206,19 @@ class Theme:
     @property
     def bar_box(self):   return self._pick("#ebebeb", "#202020")
     @property
-    def red(self):       return "#d64237"
+    def red(self):       return self._pick("#b3261e", "#d64237")
     @property
-    def red_hov(self):   return "#be342a"
+    def red_hov(self):   return self._pick("#961d17", "#be342a")
     @property
-    def green(self):     return self._pick("#367d22", "#3c8527")
+    def green(self):     return self._pick("#2d6a1b", "#3c8527")
     @property
-    def green_hov(self): return self._pick("#2e6b1d", "#4ca032")
+    def green_hov(self): return self._pick("#24571a", "#4ca032")
     @property
     def green_dim(self): return self._pick("#dfeedb", "#1e301a")
     @property
-    def gold(self):      return self._pick("#c28419", "#e3a832")
+    def gold(self):      return self._pick("#7f5409", "#e3a832")
     @property
-    def gold_hov(self):  return self._pick("#a87114", "#f2ba49")
+    def gold_hov(self):  return self._pick("#694507", "#f2ba49")
     @property
     def gold_dim(self):  return self._pick("#f7ead0", "#332816")
     @property
@@ -1469,6 +1504,7 @@ class Theme:
             border-radius: 0px;
             padding: 6px 10px;
             selection-background-color: {self.accent};
+            placeholder-text-color: {self.sub};
         }}
         QLineEdit:focus {{ border: 1px solid {self.accent}; }}
         QComboBox, QSpinBox {{
