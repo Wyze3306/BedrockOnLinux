@@ -48,6 +48,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from .archive import leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, ok
 from .neterrors import note_host
@@ -665,16 +666,16 @@ def _safe_member_path(name):
     """A package member's path inside the install, or None to skip it.
 
     Package members are percent-encoded ("Assets/My%20Logo.png"), and a
-    member is never allowed to leave the folder it is unpacked into.
+    member is never allowed to leave the folder it is unpacked into: once
+    decoded, it is judged by archive.leaves_folder, as the game's content
+    is, so "C:/x" leaves it and "notes:v2.txt" does not.
     """
     decoded = urllib.parse.unquote(name).replace("\\", "/")
     path = PurePosixPath(decoded)
     # No part at all: "." (or "%2E") names the folder itself, not a file;
     # "%00" decodes to the one character no file name may hold.
     if (not path.parts or "\0" in decoded or decoded.endswith("/")
-            or path.is_absolute()
-            or any(part in ("", "..") for part in path.parts)
-            or ":" in path.parts[0]):
+            or leaves_folder(decoded)):
         return None
     if len(path.parts) == 1 and path.name.lower() in _PACKAGE_METADATA:
         return None

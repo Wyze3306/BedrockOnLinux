@@ -333,6 +333,20 @@ class UnpackTests(unittest.TestCase):
         # Only the package's own metadata at its root is dropped.
         self.assertIsNotNone(safe("data/AppxBlockMap.xml"))
 
+    def test_a_colon_is_a_drive_only_where_a_drive_is(self):
+        # archive.leaves_folder, as for the game's content: "notes:v2.txt"
+        # was left out of the install at its root, and kept one folder down.
+        safe = wustore._safe_member_path
+        for kept in ("notes:v2.txt", "data/notes:v2.txt", "notes%3Av2.txt",
+                     ".gitignore", "My%20Pack/a b.json"):
+            with self.subTest(kept=kept):
+                self.assertIsNotNone(safe(kept))
+        self.assertEqual(str(safe("notes%3Av2.txt")), "notes:v2.txt")
+        for bad in ("C:/evil", "C:evil", "c:\\evil", "C%3A%5Cevil",
+                    "..\\evil", "data\\..\\..\\evil", "\\evil"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(safe(bad))
+
     def test_a_member_named_after_the_folder_itself_is_no_file(self):
         # "." has no part to write: it stopped the whole install with
         # "IndexError: tuple index out of range".
