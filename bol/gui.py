@@ -1180,7 +1180,7 @@ class Theme:
     @property
     def sub(self):       return self._pick("#525252", "#b0b0b0")
     @property
-    def muted(self):     return self._pick("#5e5e5e", "#7d7d7d")
+    def muted(self):     return self._pick("#5e5e5e", "#969696")
     @property
     def card(self):      return self._pick("#f5f5f5", "#242424")
     @property
@@ -1229,6 +1229,33 @@ class Theme:
     def accent_hov(self): return self._accent_triplet()[1]
     @property
     def accent_dim(self): return self._accent_triplet()[2]
+
+    # The dark theme's lightest surface text sits on is the rail (#312e2d):
+    # a colour at least this luminous reads there at 4.5:1.
+    _DARK_TEXT_LUMINANCE = 0.31
+
+    def _ink(self, hexv: str) -> str:
+        """``hexv`` as text: in the dark theme, lightened just enough to be
+        read on the dark surfaces, its tinted badges included. The fills
+        (buttons, which carry white text) keep ``hexv``."""
+        colour = QColor(hexv)
+        if not self.dark or not colour.isValid():
+            return hexv
+        white = QColor("#ffffff")
+        for _ in range(60):
+            if self._luminance(colour) >= self._DARK_TEXT_LUMINANCE:
+                break
+            colour = QColor(round(colour.red() * 0.94 + white.red() * 0.06),
+                            round(colour.green() * 0.94 + white.green() * 0.06),
+                            round(colour.blue() * 0.94 + white.blue() * 0.06))
+        return colour.name()
+
+    @property
+    def accent_ink(self): return self._ink(self.accent)
+    @property
+    def green_ink(self):  return self._ink(self.green)
+    @property
+    def red_ink(self):    return self._ink(self.red)
     @property
     def console_bg(self): return self._pick("#f3f2ee", "#0e0e0d")
     @property
@@ -1348,7 +1375,7 @@ class Theme:
         QLabel#SectionTitle {{
             color: {self.sub}; font-size: 11px; font-weight: 700; letter-spacing: 0.6px;
         }}
-        QLabel#Warn {{ color: {self.red}; padding: 0px 4px 4px 4px; }}
+        QLabel#Warn {{ color: {self.red_ink}; padding: 0px 4px 4px 4px; }}
         QLabel#Badge {{
             color: {self.sub};
             background: {self.card2};
@@ -1359,14 +1386,14 @@ class Theme:
             font-weight: 700;
         }}
         QLabel#Badge[tone="accent"] {{
-            color: {self.accent}; background: {self.accent_dim}; border-color: {self.accent};
+            color: {self.accent_ink}; background: {self.accent_dim}; border-color: {self.accent};
         }}
         QLabel#Badge[tone="live"] {{
-            color: {self.green}; background: {self.green_dim}; border-color: {self.green};
+            color: {self.green_ink}; background: {self.green_dim}; border-color: {self.green};
         }}
         QPushButton#MoreBtn {{ padding: 6px 9px; }}
         QPushButton#DangerGhost {{
-            background: {self.card2}; border: 1px solid {self.border}; color: {self.red}; font-weight: 600;
+            background: {self.card2}; border: 1px solid {self.border}; color: {self.red_ink}; font-weight: 600;
         }}
         QPushButton#DangerGhost:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
         QPushButton#DangerGhost:disabled {{ color: {self.muted}; background: {self.card2}; }}
@@ -1440,7 +1467,7 @@ class Theme:
         QPushButton#FoldBtn:disabled {{ color: {self.card3}; }}
         QPushButton#DangerSmall {{
             background: {self.card2}; border: 1px solid {self.border};
-            color: {self.red}; font-size: 11px; padding: 4px 8px; border-radius: 0px;
+            color: {self.red_ink}; font-size: 11px; padding: 4px 8px; border-radius: 0px;
         }}
         QPushButton#DangerSmall:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
         QPushButton#IconBtn {{
@@ -1464,7 +1491,7 @@ class Theme:
         QPushButton#ToolRowDanger {{
             background: {self.card2};
             border: 1px solid {self.border};
-            color: {self.red};
+            color: {self.red_ink};
             border-radius: 0px;
             padding: 10px 14px;
             text-align: left;
@@ -1562,7 +1589,7 @@ class Theme:
         QComboBox QAbstractItemView::item:selected,
         QComboBox QAbstractItemView::item:hover {{
             background: {self.accent_dim};
-            color: {self.accent};
+            color: {self.accent_ink};
         }}
         QListWidget {{
             background: {self.card};
@@ -1592,11 +1619,11 @@ class Theme:
             padding: 0px;
             outline: none;
             selection-background-color: {self.accent_dim};
-            selection-color: {self.accent};
+            selection-color: {self.accent_ink};
         }}
         QMenu::item {{ padding: 7px 16px; background: transparent; }}
         QMenu::separator {{ height: 1px; background: {self.border}; margin: 0px; }}
-        QMenu::item:selected {{ background: {self.accent_dim}; color: {self.accent}; }}
+        QMenu::item:selected {{ background: {self.accent_dim}; color: {self.accent_ink}; }}
         QMenu::item:disabled {{ color: {self.muted}; }}
         QToolTip {{
             background: {self._pick("#f4f4f4", "#1f1f1f")};
@@ -9921,10 +9948,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         h2.release-title {{
             font-size: 17px;
             font-weight: 700;
-            color: {t.accent};
+            color: {t.accent_ink};
             margin: 0 0 2px 0;
         }}
-        h2.release-title a {{ color: {t.accent}; text-decoration: none; }}
+        h2.release-title a {{ color: {t.accent_ink}; text-decoration: none; }}
         div.release-date {{
             font-size: 11.5px;
             font-weight: 600;
@@ -9945,7 +9972,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
             border-left: 3px solid {t.accent};
             color: {t.sub}; background: {t.card2};
         }}
-        a {{ color: {t.accent}; }}
+        a {{ color: {t.accent_ink}; }}
         hr {{
             border: none; border-top: 1px solid {t.border};
             margin: 18px 0;
@@ -10557,7 +10584,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         lab = QLabel(
             tr("Update available — v{version} (you have v{current})").format(
                 version=rel["version"], current=VERSION))
-        lab.setStyleSheet(f"color:{self.theme.green}; font-weight:700;")
+        lab.setStyleSheet(f"color:{self.theme.green_ink}; font-weight:700;")
         h.addWidget(lab)
         h.addStretch(1)
         h.addWidget(btn(tr("Later"), lambda: bar.setParent(None), kind="flat", w=72, h=30))
@@ -10746,7 +10773,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if legend is None:
             return
         if self._nav_devices and self.nav is not None:
-            accent = self.theme.accent
+            accent = self.theme.accent_ink
             fg = self.theme.sub
             legend.setText("&nbsp;&nbsp;&nbsp;".join(
                 f'<b style="color:{accent};">{key}</b> '

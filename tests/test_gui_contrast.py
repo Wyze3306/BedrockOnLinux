@@ -76,12 +76,49 @@ class LightThemeContrastTests(unittest.TestCase):
                                   round(ratio, 2)))
         self.assertEqual(short, [])
 
-    def test_the_dark_theme_keeps_its_colours(self):
+    def test_the_dark_theme_keeps_its_fills(self):
+        """Buttons keep the game's own green, gold and red."""
         theme = Theme(dark=True)
-        self.assertEqual((theme.muted, theme.green, theme.gold, theme.red,
-                          theme.accent),
-                         ("#7d7d7d", "#3c8527", "#e3a832", "#d64237",
-                          "#3c8527"))
+        self.assertEqual((theme.green, theme.gold, theme.red, theme.accent),
+                         ("#3c8527", "#e3a832", "#d64237", "#3c8527"))
+
+
+class DarkThemeContrastTests(unittest.TestCase):
+    def test_every_text_colour_reads_on_every_surface(self):
+        """Muted text read at 3.3:1 on the rail and 3.8:1 on a card ("by
+        LiteLDev", "Default official art", "v3.0.2"), and the green of
+        "This window" at 3.1:1 on its badge."""
+        short = []
+        themes = [(edition, Theme(dark=True, edition=edition))
+                  for edition in EDITIONS]
+        themes += [(custom, Theme(dark=True, custom_accent=custom))
+                   for custom in ("#0000ff", "#3c8527", "#800000")]
+        for label, theme in themes:
+            surfaces = {"bg": theme.bg, "card": theme.card,
+                        "card2": theme.card2, "rail": theme.rail_bg,
+                        "header": theme.header_bg, "bar": theme.bar_bg,
+                        "bar box": theme.bar_box}
+            # What the theme writes text in: its ink, where it has one.
+            green = getattr(theme, "green_ink", theme.green)
+            red = getattr(theme, "red_ink", theme.red)
+            accent = getattr(theme, "accent_ink", theme.accent)
+            texts = {"fg": theme.fg, "sub": theme.sub, "muted": theme.muted,
+                     "green": green, "gold": theme.gold, "red": red,
+                     "accent": accent}
+            for text_name, text in texts.items():
+                for surface_name, surface in surfaces.items():
+                    ratio = _contrast(text, surface)
+                    if ratio < 4.5:
+                        short.append((label, text_name, text, surface_name,
+                                      round(ratio, 2)))
+            for tint_text, tint in ((accent, theme.accent_dim),
+                                    (green, theme.green_dim),
+                                    (theme.gold, theme.gold_dim)):
+                ratio = _contrast(tint_text, tint)
+                if ratio < 4.5:
+                    short.append((label, "badge", tint_text, tint,
+                                  round(ratio, 2)))
+        self.assertEqual(short, [])
 
 
 class PlaceholderContrastTests(unittest.TestCase):

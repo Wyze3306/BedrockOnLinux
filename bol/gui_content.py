@@ -284,7 +284,7 @@ class ContentCard(QFrame):
         stats.setStyleSheet("font-size:11px;")
         foot.addWidget(stats)
         foot.addStretch(1)
-        self.badge = _chip("✓ Installed", page.win.theme.accent)
+        self.badge = _chip("✓ Installed", page.win.theme.accent_ink)
         foot.addWidget(self.badge)
         body.addLayout(foot)
         v.addLayout(body)

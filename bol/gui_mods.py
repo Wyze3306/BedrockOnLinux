@@ -529,7 +529,7 @@ class InstalledRow(QFrame):
         if item.get("blocked"):
             blocked = QLabel(f"Switched off: {item['blocked']}.")
             blocked.setWordWrap(True)
-            blocked.setStyleSheet(f"color:{page.win.theme.red};"
+            blocked.setStyleSheet(f"color:{page.win.theme.red_ink};"
                                   "font-size:11px;")
             text.addWidget(blocked)
         row.addLayout(text, 1)
@@ -768,7 +768,7 @@ class ModDetails(TabShowsFocus, QDialog):
             # dark blue Qt's Markdown import hard-codes.
             scratch = QTextDocument()
             scratch.setMarkdown(text)
-            html = re.sub(r"color:#0000ff", f"color:{self.page.win.theme.accent}",
+            html = re.sub(r"color:#0000ff", f"color:{self.page.win.theme.accent_ink}",
                           scratch.toHtml(), flags=re.I)
             self.readme.setHtml(html)
         else:
