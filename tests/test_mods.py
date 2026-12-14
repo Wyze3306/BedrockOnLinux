@@ -550,6 +550,26 @@ def test_importing_a_zip_with_its_mod_one_folder_down(tmp_path):
     assert [i["source"] for i in mods.installed(game)] == ["imported"]
 
 
+def test_a_colon_in_a_mods_file_name_follows_the_content_rule(tmp_path):
+    """A ":" anywhere in a name refused the mod as an "unsafe path", where
+    the content importer took the same name: only a drive ("C:/x"), which
+    starts an absolute path as "/" does, leaves the folder."""
+    game = _game(tmp_path)
+    source = tmp_path / "cool.zip"
+    source.write_bytes(_zip({
+        "Cool/manifest.json": json.dumps({"name": "Cool", "entry": "c.dll",
+                                          "type": "native"}),
+        "Cool/c.dll": b"MZ", "Cool/notes:v2.txt": b"kept"}))
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None):
+        assert mods.import_mod(game, source) == "Cool"
+    assert (game / "mods/Cool/notes:v2.txt").read_bytes() == b"kept"
+    for unsafe in ("/etc/x", "C:/Windows/x.dll", "c:x.dll", "a/../../x"):
+        with pytest.raises(mods.ModError):
+            mods._safe_target(game, unsafe)
+    assert mods._safe_target(game, "mods/Cool/a:b.json")[1] == \
+        "mods/Cool/a:b.json"
+
+
 def test_importing_a_folder_leaves_out_what_its_links_reach(tmp_path):
     """A link in the mod's folder to the home folder copied all of it into
     mods/; a link to the folder itself ended on shutil.Error with every

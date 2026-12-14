@@ -23,6 +23,8 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from .archive import leaves_folder
+
 try:
     from lzma import LZMAError
 except ImportError:  # a Python built without lzma cannot meet one either
@@ -118,8 +120,7 @@ def looks_like_zip(path):
 def check_names(names):
     """Refuse a member that would land outside the folder it is unpacked in."""
     for name in names:
-        p = PurePosixPath(name.replace("\\", "/"))
-        if p.is_absolute() or ".." in p.parts:
+        if leaves_folder(name):
             raise UnsafePath(name)
 
 

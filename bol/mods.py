@@ -46,7 +46,7 @@ import zlib
 from pathlib import Path, PurePosixPath
 
 from . import ziparchive
-from .archive import copy_picked_folder
+from .archive import copy_picked_folder, leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
 from .neterrors import note_host
@@ -845,8 +845,8 @@ def _safe_target(game_dir, relative):
     """The absolute path of a workspace-relative path, or ModError."""
     relative = str(relative).replace("\\", "/")
     parts = [p for p in relative.split("/") if p not in ("", ".")]
-    if (not parts or relative.startswith("/") or ".." in parts
-            or ":" in relative or parts[0].lower() in _RESERVED_TOP):
+    if (not parts or leaves_folder(relative)
+            or parts[0].lower() in _RESERVED_TOP):
         raise ModError(f"A package tries to write outside its place: "
                        f"{relative!r}.")
     if len(parts) == 1 and parts[0].lower() in _PROTECTED:
@@ -1998,8 +1998,7 @@ def _unpack_mod_members(source, staging):
         for number, info_item, name in wanted:
             relative = name[len(prefix):]
             parts = PurePosixPath(relative).parts
-            if not parts or ".." in parts or relative.startswith("/") or \
-                    ":" in relative:
+            if not parts or leaves_folder(relative):
                 raise ModError(f"{source.name} holds an unsafe path: "
                                f"{name}.")
             target = root.joinpath(*parts)

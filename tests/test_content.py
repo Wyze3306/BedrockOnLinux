@@ -632,3 +632,29 @@ def test_a_7z_that_cannot_be_unpacked_is_said_in_a_sentence(tmp_path, stderr,
     if said is not None:
         assert str(raised.value).startswith(said)
     assert "Break signaled" not in str(raised.value) or said is None
+
+
+def test_a_colon_in_a_name_follows_the_mods_rule(tmp_path):
+    """The content importer took "C:/Users/x/pack/..." and wrote it under a
+    "C:" folder, where mods refused the same name; and mods refused a ":"
+    inside a name that the content importer took. One rule for both: a
+    drive starts an absolute path, as "/" does; any other ":" is a
+    character."""
+    manifest = _PACK_MANIFEST
+    drive = tmp_path / "drive.zip"
+    with zipfile.ZipFile(drive, "w") as archive:
+        archive.writestr("C:/Users/x/pack/manifest.json", manifest)
+    prefix = tmp_path / "prefix"
+    with pytest.raises(BolError) as raised:
+        content.import_content(drive, prefix=prefix)
+    assert str(raised.value) == (
+        "drive.zip was not imported: “C:/Users/x/pack/manifest.json” in it "
+        "points outside its folder, which Minecraft content never does. Get "
+        "it again from where it is published.")
+    inside = tmp_path / "inside.mcpack"
+    with zipfile.ZipFile(inside, "w") as archive:
+        archive.writestr("manifest.json", manifest)
+        archive.writestr("notes:v2.txt", "kept")
+    content.import_content(inside, prefix=prefix)
+    assert [p.name for p in content._mojang_dir(prefix).rglob("notes*")] \
+        == ["notes:v2.txt"]
