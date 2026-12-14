@@ -26,8 +26,11 @@ package removes exactly those files.
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import fcntl
 import fnmatch
+import functools
 import hashlib
 import io
 import json
@@ -38,6 +41,7 @@ import shutil
 import struct
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -785,6 +789,64 @@ def effective_build(game_dir, refresh=False):
     return version, False
 
 
+# Changes to one game's mods, one at a time. Each read the state file, did
+# its work and wrote the file back: two launchers (two profiles share the
+# game) installing a mod each at the same time both read the state before
+# either wrote it, and the second write dropped the first's mod. It stayed
+# in mods/, unknown to the launcher, which could neither update nor remove
+# it. A lock file beside the state keeps other processes out; a re-entrant
+# lock keeps out this process's other threads, and lets a change call
+# another without waiting on itself.
+LOCK_NAME = ".bol-mods.lock"
+_LOCKS = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+class _GameLock:
+    def __init__(self):
+        self.thread_lock = threading.RLock()
+        self.depth = 0
+        self.fd = None
+
+
+@contextlib.contextmanager
+def _changing(game_dir):
+    path = Path(game_dir).resolve() / LOCK_NAME
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(str(path), _GameLock())
+    with lock.thread_lock:
+        if lock.depth == 0:
+            try:
+                lock.fd = os.open(path, os.O_RDWR | os.O_CREAT
+                                  | getattr(os, "O_CLOEXEC", 0), 0o644)
+            except OSError:
+                lock.fd = None      # a folder that refuses it: as before
+            if lock.fd is not None:
+                try:
+                    fcntl.flock(lock.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    info("Another launcher window is changing this game's "
+                         "mods; waiting for it to finish …")
+                    fcntl.flock(lock.fd, fcntl.LOCK_EX)
+        lock.depth += 1
+        try:
+            yield
+        finally:
+            lock.depth -= 1
+            if lock.depth == 0 and lock.fd is not None:
+                os.close(lock.fd)
+                lock.fd = None
+
+
+def _one_change_at_a_time(change):
+    @functools.wraps(change)
+    def wrapper(game_dir, *args, **kwargs):
+        with _changing(game_dir):
+            return change(game_dir, *args, **kwargs)
+    return wrapper
+
+
+@_one_change_at_a_time
 def set_force_unsupported(game_dir, on):
     state = load_state(game_dir)
     state["force_unsupported"] = bool(on)
@@ -1476,6 +1538,7 @@ def _refuse_while_running(game_dir):
         raise ModError("Close Minecraft before changing its mods.")
 
 
+@_one_change_at_a_time
 def install(game_dir, package_ids, progress=None, log=None, update=False,
             levilamina=None):
     """Install packages (and what they need) into a build; LeviLamina comes
@@ -1594,6 +1657,7 @@ def _needed(state):
     return needed
 
 
+@_one_change_at_a_time
 def uninstall(game_dir, key, log=None):
     """Remove a package (by identity or id), and the dependencies nothing
     else needs. Removing LeviLamina removes every catalogue mod."""
@@ -1770,6 +1834,7 @@ def packages(game_dir):
     return load_state(game_dir)["packages"]
 
 
+@_one_change_at_a_time
 def set_enabled(game_dir, folder, enabled):
     """Turn one mod on or off (renames its manifest, as LeviLauncher does)."""
     path = _mod_folder(game_dir, folder)
@@ -1794,6 +1859,7 @@ def _mod_folder(game_dir, folder):
     return path
 
 
+@_one_change_at_a_time
 def remove_folder(game_dir, folder):
     """Delete an imported mod. A catalogue mod is removed with uninstall()."""
     state = load_state(game_dir)
@@ -1833,6 +1899,7 @@ def levilamina_release(source):
     return str(manifest.get("version") or "").lstrip("v") or None
 
 
+@_one_change_at_a_time
 def import_levilamina(game_dir, source, progress=None, log=None):
     """Install LeviLamina from a release .zip downloaded by hand.
 
@@ -1871,6 +1938,7 @@ def import_levilamina(game_dir, source, progress=None, log=None):
                    levilamina=version)
 
 
+@_one_change_at_a_time
 def import_mod(game_dir, source, overwrite=False):
     """Add a mod from a .zip, a folder or a .dll. Returns its folder name.
 
@@ -2136,6 +2204,7 @@ def _set_aside(target):
             if kind == "runtime" else "."))
 
 
+@_one_change_at_a_time
 def install_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     blob = loader_bytes()
@@ -2153,6 +2222,7 @@ def install_loader(game_dir):
     return target
 
 
+@_one_change_at_a_time
 def remove_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     if target.exists() and _is_our_loader(target):
@@ -2169,6 +2239,7 @@ def mods_enabled(game_dir):
     return bool(load_state(game_dir).get("enabled", True))
 
 
+@_one_change_at_a_time
 def set_mods_enabled(game_dir, enabled):
     state = load_state(game_dir)
     state["enabled"] = bool(enabled)
@@ -2208,6 +2279,7 @@ def join_launch(game_dir, env):
     return True
 
 
+@_one_change_at_a_time
 def prepare_launch(game_dir, env):
     """Put the loader in front of the game when this build has LeviLamina
     and mods are on; take it away otherwise. Returns whether mods load."""

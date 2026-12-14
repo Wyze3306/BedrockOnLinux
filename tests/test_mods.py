@@ -391,6 +391,53 @@ def test_a_mirror_that_sends_an_empty_file_is_passed_over(tmp_path):
     assert "sent an empty file" in str(refusal.value)
 
 
+def test_two_launchers_installing_mods_at_once_both_keep_theirs(
+        tmp_path, registry):
+    """Each install read the state file, worked, and wrote it back: two
+    launchers at once both read it before either wrote, and the second
+    write dropped the first's mod. It stayed in mods/, unknown to the
+    launcher, which could neither update nor remove it."""
+    import subprocess
+    import sys
+    import threading
+    (tmp_path / "elsewhere").mkdir()
+    elsewhere = _game(tmp_path / "elsewhere")
+    mods.install(elsewhere, ["github.com/Example/Engine"], log=lambda m: 0)
+    theirs = mods.load_state(elsewhere)["packages"]
+    game = _game(tmp_path)
+    holder = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, sys\n"
+         f"fd = os.open({str(game / '.bol-mods.lock')!r}, "
+         "os.O_RDWR | os.O_CREAT)\n"
+         "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+         "print('held', flush=True)\n"
+         "sys.stdin.readline()\n"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert holder.stdout.readline().strip() == "held"
+    done = []
+    worker = threading.Thread(target=lambda: done.append(mods.install(
+        game, ["github.com/Example/Mod"], log=lambda m: 0)))
+    try:
+        worker.start()
+        worker.join(0.5)
+        # Another launcher is changing this game's mods: this one waits.
+        assert worker.is_alive() and not done
+        # Meanwhile that one installed a mod of its own.
+        state = mods.load_state(game)
+        state["packages"].update(theirs)
+        mods.save_state(game, state)
+    finally:
+        holder.stdin.write("\n")
+        holder.stdin.flush()
+        holder.wait()
+    worker.join(10)
+    assert done
+    assert {"github.com/Example/Engine#client",
+            "github.com/Example/Mod#client"} <= set(
+        mods.load_state(game)["packages"])
+
+
 def _add_levilamina_by_side(registry, version):
     """LeviLamina as 26.60.9 lays it out: no "client" label, both builds in
     the default variant, told apart by side."""
