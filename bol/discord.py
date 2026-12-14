@@ -173,11 +173,30 @@ def _recv(sock):
     return opcode, payload
 
 
+def _next_frame(sock, deadline):
+    """The next frame before ``deadline`` (monotonic), or None.
+
+    None too once the socket is done.
+    """
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    readable, _, _ = select.select([sock], [], [], left)
+    if not readable:
+        return None
+    return _recv(sock)
+
+
 def _handshake(sock, app_id):
-    """Introduce the application and wait for Discord's READY."""
+    """Introduce the application and wait for Discord's READY.
+
+    Within a deadline: something on the socket that kept sending pings or
+    other events and never READY held the thread here for good.
+    """
     _send(sock, _OP_HANDSHAKE, {"v": 1, "client_id": str(app_id)})
+    deadline = time.monotonic() + _REPLY_TIMEOUT
     while True:
-        frame = _recv(sock)
+        frame = _next_frame(sock, deadline)
         if frame is None:
             return False
         opcode, payload = frame
@@ -223,13 +242,7 @@ def _await_reply(sock, nonce, timeout=None):
     deadline = time.monotonic() + (_REPLY_TIMEOUT if timeout is None
                                    else timeout)
     while True:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return None
-        readable, _, _ = select.select([sock], [], [], left)
-        if not readable:
-            return None
-        frame = _recv(sock)
+        frame = _next_frame(sock, deadline)
         if frame is None:
             return None
         opcode, payload = frame

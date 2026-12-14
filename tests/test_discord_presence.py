@@ -290,6 +290,40 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(fake.hung_up.wait(_TIMEOUT),
                         "the socket was left open after the session")
 
+    def test_a_socket_that_never_says_ready_is_let_go(self):
+        """Something on Discord's socket that answered every frame with a
+        ping, and never READY, held the thread in the handshake for good."""
+        path = Path(self.folder) / "discord-ipc-0"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        server.listen(1)
+        server.settimeout(_TIMEOUT)
+        let_go = threading.Event()
+
+        def pinging():
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(_TIMEOUT)
+                try:
+                    while _read_frame(conn) is not None:
+                        _write_frame(conn, 3, {"ping": 1})
+                except OSError:
+                    pass    # hung up with a ping unread: a reset
+                let_go.set()
+
+        threading.Thread(target=pinging, daemon=True).start()
+        with mock.patch.object(discord, "_REPLY_TIMEOUT", 0.5), \
+                mock.patch.object(discord, "socket_candidates",
+                                  return_value=[path]):
+            session = discord.start_session(
+                {}, environ={"XDG_RUNTIME_DIR": self.folder,
+                             "BOL_DISCORD_APP_ID": "424242"})
+            self.addCleanup(session.stop)
+            self.assertTrue(let_go.wait(3),
+                            "the handshake never gave up on the socket")
+        self.assertFalse(session.announced.is_set())
+
     def test_a_session_with_no_discord_running_stops_at_once(self):
         # The retry between attempts is measured in tens of seconds; stopping
         # has to interrupt it, or every launch teardown would wait it out.
