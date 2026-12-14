@@ -582,3 +582,53 @@ def test_a_folder_import_leaves_out_what_its_links_reach(tmp_path):
     imported = content._content_dir("resource_packs", prefix) / \
         "resource_packs" / "Tarred"
     assert sorted(p.name for p in imported.iterdir()) == ["manifest.json"]
+
+
+@pytest.mark.parametrize("stderr, said", [
+    (b"\n\nBreak signaled\n",
+     None),
+    (b"ERROR: Data Error in encrypted file. Wrong password? : pack/blob.bin\n",
+     "pack.7z is locked with a password: get it again from where it is "
+     "published, as a file that opens without one."),
+    (b"ERROR: pack.7z\nCannot open encrypted archive. Wrong password?\n\n",
+     "pack.7z is locked with a password"),
+    (b"ERROR: pack.7z\npack.7z\nOpen ERROR: Cannot open the file as [7z] "
+     b"archive\n\n\nERRORS:\nUnexpected end of archive\n",
+     "pack.7z could not be read as a 7-Zip archive: it is cut short or "
+     "damaged. Download it again."),
+    (b"ERROR: CRC Failed : pack/blob.bin\n",
+     "pack.7z is damaged: some of its files do not unpack as they were "
+     "packed. Download it again."),
+    (b"ERROR: No space left on device : pack/blob.bin\n",
+     "pack.7z was not imported: the drive holding Minecraft's data is full."),
+    (b"ERROR: Unsupported Method : pack/blob.bin\n",
+     "pack.7z uses a compression 7z cannot unpack on this computer"),
+])
+def test_a_7z_that_cannot_be_unpacked_is_said_in_a_sentence(tmp_path, stderr,
+                                                             said):
+    """The last line 7-Zip wrote was the message: "Unexpected end of
+    archive", "ERROR: CRC Failed : pack/blob.bin", and "Break signaled" for
+    a locked archive, which asked for a password nobody could type."""
+    import subprocess
+    src = tmp_path / "pack.7z"
+    src.write_bytes(b"7z\xbc\xaf\x27\x1c")
+    dest = tmp_path / "out"
+    dest.mkdir()
+    calls = []
+
+    def run(argv, **_kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 2, b"", stderr)
+
+    def which(name):
+        return "/usr/bin/7z" if name == "7z" else None
+
+    with mock.patch.object(content.shutil, "which", which), \
+            mock.patch.object(content.subprocess, "run", run), \
+            pytest.raises(BolError) as raised:
+        content._extract_with_tool(src, "7-Zip", dest)
+    # Never asked for a password on a terminal there is none of.
+    assert "-p" in calls[0]
+    if said is not None:
+        assert str(raised.value).startswith(said)
+    assert "Break signaled" not in str(raised.value) or said is None
