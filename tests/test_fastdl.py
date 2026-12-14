@@ -780,6 +780,84 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
         self.assertIsNone(raised)
         self.assertEqual(ran, [])
         self.assertEqual(left, [])
+    def _install_cut_off(self, tmp, dl, stream_ok, free=None):
+        """One install whose fast download is ``dl`` and whose streaming
+        download installs the build when ``stream_ok``; returns the
+        exception install raised, or None."""
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            if not stream_ok:
+                return 1, ["error: the mirror went away"]
+            target = Path(cmd[3])
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        dest = Path(tmp) / "1.26.70.3"
+        room = (mock.patch.object(xodus, "_free_space", side_effect=free)
+                if free else
+                mock.patch.object(xodus, "_free_space", return_value=20 << 30))
+        with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                mock.patch.object(xodus, "signed_in", return_value=True), \
+                mock.patch.object(xodus, "_package_size", return_value=2 << 30), \
+                room, \
+                mock.patch.object(xodus, "require_licence", return_value=True), \
+                mock.patch.object(xodus, "warn"), \
+                mock.patch.object(fastdl, "download_segmented", side_effect=dl), \
+                mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+            try:
+                xodus.install([self._CDN], dest)
+            except xodus.XodusError as exc:
+                return exc
+        return None
+
+    @staticmethod
+    def _cut_off(urls, dest, **_kw):
+        # What the fast download leaves when the network goes away: the
+        # part, and the checkpoint saying what it holds.
+        part = Path(str(dest) + ".part")
+        part.write_bytes(b"abc\0\0\0")
+        fastdl._save_meta(fastdl._meta_path(part), 6, [(3, 6)])
+        raise fastdl.FastDownloadError(
+            "Segmented download failed: [Errno 101] Network is unreachable")
+
+    def test_a_download_the_network_cut_off_is_resumed_next_time(self):
+        resumed = []
+
+        def resume(urls, dest, **_kw):
+            part = Path(str(dest) + ".part")
+            resumed.append(fastdl._load_meta(fastdl._meta_path(part), 6))
+            Path(dest).write_bytes(b"abcdef")
+            part.unlink(missing_ok=True)
+            fastdl._meta_path(part).unlink(missing_ok=True)
+            return Path(dest)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raised = self._install_cut_off(tmp, self._cut_off, stream_ok=False)
+            self.assertIsInstance(raised, xodus.XodusError)
+            self.assertIsNone(self._install_cut_off(tmp, resume, stream_ok=True))
+            left = sorted(p.name for p in (Path(tmp) / "1.26.70.3").iterdir()
+                          if "xodus-download" in p.name)
+        self.assertEqual(resumed, [[(3, 6)]])
+        self.assertEqual(left, [])
+
+    def test_a_cut_off_part_in_the_way_of_the_streaming_download_goes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            part = dest / (xodus._DOWNLOAD_STAGE + ".part")
+            needed = xodus._room_needed(2 << 30)
+
+            def free(_path):
+                # The part takes the package's room on the disk.
+                return needed - 1 if part.exists() else needed + (2 << 30)
+
+            raised = self._install_cut_off(tmp, self._cut_off, stream_ok=False,
+                                           free=free)
+            self.assertIsInstance(raised, xodus.XodusError)
+            self.assertFalse(part.exists())
+            self.assertFalse(fastdl._meta_path(part).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

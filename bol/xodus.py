@@ -2055,6 +2055,17 @@ def _drop_download_stage(dest, keep_part=False):
             pass
 
 
+def _resumable_part(dest):
+    """Whether ``dest`` holds a part file with the checkpoint that lets the
+    fast download resume it."""
+    part = Path(dest) / (_DOWNLOAD_STAGE + ".part")
+    try:
+        return (stat.S_ISREG(part.lstat().st_mode)
+                and fastdl._meta_path(part).is_file())
+    except OSError:
+        return False
+
+
 def _part_room(dest):
     """The bytes a part file left in ``dest`` takes on the disk.
 
@@ -2271,10 +2282,15 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                 _note(log, f"-- fast download fallback: {exc}")
                 warn(f"Fast multi-segment download unavailable ({exc}); "
                      "falling back to streaming download …")
-                # The part file is preallocated to the whole package and the
-                # streaming download does not read it: left here it would sit
-                # next to the installed game for good.
-                _drop_download_stage(dest)
+                # What the part holds is the next attempt's to resume: a
+                # network that went away mid-download fails the streaming
+                # download too, and removed here, the whole package came
+                # down again from the first byte. It goes once the build is
+                # installed (below), or now if it is no use to resume or
+                # stands in the streaming download's way on the disk.
+                if (not _resumable_part(dest)
+                        or _short_of_room(needed, _free_space(dest))):
+                    _drop_download_stage(dest)
             except _AllSourcesFailed as exc:
                 # The package came down at its full size and still could
                 # not be installed from: #468 found zeros where NTFS keeps
@@ -2292,9 +2308,13 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                      + (f" ({exc.line})" if exc.line else "")
                      + f". It was deleted, and {label} is downloaded again "
                        "straight from Microsoft's servers …")
-        return _stream_until_installed(
+        installed = _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)
+        # The streaming download does not read the part, and nothing will
+        # resume it now: left, it would sit beside the game for good.
+        _drop_download_stage(dest)
+        return installed
     except Cancelled:
         # What a stopped download leaves cannot be resumed (see _drop_cache),
         # and a build that was not here before it started is not here now:
