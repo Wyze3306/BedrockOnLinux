@@ -359,6 +359,38 @@ def test_a_tar_packages_dotted_names_keep_their_dots(tmp_path, registry):
         ".config/settings.json", ".gitignore", "Dots.dll", "absolute.txt"]
 
 
+def test_a_mirror_that_sends_an_empty_file_is_passed_over(tmp_path):
+    """A registry mirror answering "200 OK" with nothing was kept as the
+    asset: a 0-byte DLL installed as the mod."""
+    from bol import util
+    answers = {"https://first.invalid/Mod.dll": b"",
+               "https://second.invalid/Mod.dll": b"MZmod"}
+
+    class Answer(io.BytesIO):
+        status = 200
+
+        def __init__(self, data):
+            super().__init__(data)
+            self.headers = {"Content-Length": str(len(data))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    with mock.patch.object(mods, "MOD_CACHE", tmp_path), \
+            mock.patch.object(util.urllib.request, "urlopen",
+                              lambda req, timeout=None:
+                              Answer(answers[req.full_url])):
+        path, url = mods._download_asset(list(answers), "Mod")
+        assert (url, path.read_bytes()) == ("https://second.invalid/Mod.dll",
+                                            b"MZmod")
+        with pytest.raises(mods.ModError) as refusal:
+            mods._download_asset(["https://first.invalid/Mod.dll"], "Mod")
+    assert "sent an empty file" in str(refusal.value)
+
+
 def _add_levilamina_by_side(registry, version):
     """LeviLamina as 26.60.9 lays it out: no "client" label, both builds in
     the default variant, told apart by side."""

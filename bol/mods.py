@@ -1103,7 +1103,8 @@ def _download_asset(urls, label, progress=None):
         if target.is_file() and target.stat().st_size:
             return target, url
         try:
-            download(url, target, label=label, progress=progress, attempts=3)
+            download(url, target, label=label, progress=progress, attempts=3,
+                     refuse_empty=True)
             return target, url
         except SystemExit as exc:
             last = exc

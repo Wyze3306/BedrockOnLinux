@@ -757,12 +757,20 @@ def download_first(urls, dest, label=None, *, fetch=None, missing_ok=False,
     return fetch(last, dest, label, **kwargs)
 
 
+class EmptyDownload(BolError):
+    """A server that answered with an empty file: "200 OK" and
+    "Content-Length: 0", or no body at all."""
+
+
 def download(url, dest: Path, label=None, progress=None, attempts=5,
-             missing_ok=False):
+             missing_ok=False, refuse_empty=False):
     """Download `url` to `dest`, resuming and retrying a dropped connection.
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
-    quietly, for the caller to try another address (download_first). The
+    quietly, for the caller to try another address (download_first). With
+    `refuse_empty`, for a caller with no checksum to hold the file to, an
+    empty answer raises EmptyDownload and leaves nothing behind: it was
+    saved as the file asked for, a DLL of 0 bytes handed to the game. The
     caller's download_hooks() are heard throughout: a stop before each
     attempt, after each chunk and through the wait between two attempts,
     and where the download goes before its first byte.
@@ -819,6 +827,10 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                     raise http.client.IncompleteRead(b"", total - got)
             if IS_TTY:
                 print()
+            if refuse_empty and got == 0:
+                tmp.unlink(missing_ok=True)
+                raise EmptyDownload(f"The server at {host} sent an empty "
+                                    f"file for {label}.")
             tmp.replace(dest)
             return dest
         except urllib.error.HTTPError as e:

@@ -1,6 +1,7 @@
 """External client DLL injection regressions."""
 # SPDX-License-Identifier: MIT
 
+import io
 import os
 import subprocess
 import time
@@ -334,9 +335,39 @@ def test_perform_auto_inject_remote_success(tmp_path):
             mock.patch("bol.util.download") as download:
         inject.perform_auto_inject(settings)
     dest = tmp_path / inject.auto_inject_download_path(url).name
-    download.assert_called_once_with(url, dest, label="Auto-inject DLL")
+    download.assert_called_once_with(url, dest, label="Auto-inject DLL",
+                                     refuse_empty=True)
     env.run_injector.assert_called_once_with(dest)
     env.notify.assert_called_once()
+
+
+def test_an_empty_dll_from_its_address_is_not_injected(tmp_path):
+    """An address answering "200 OK" with nothing gave a DLL of 0 bytes,
+    handed to the game."""
+    from bol import util
+    url = "https://example.com/client.dll"
+    settings = {"injector_auto_enable": True, "injector_dll_type": "url",
+                "injector_dll_url": url, "injector_delay": 0}
+
+    class Answer(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": "0"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    with _auto_inject_env(tmp_path) as env, \
+            mock.patch.object(inject, "CACHE", tmp_path), \
+            mock.patch.object(util.urllib.request, "urlopen",
+                              lambda req, timeout=None: Answer(b"")):
+        inject.perform_auto_inject(settings)
+    env.run_injector.assert_not_called()
+    assert "sent an empty file" in env.notify.call_args.args[0]
+    assert inject.auto_inject_download_path(url).name not in {
+        p.name for p in tmp_path.iterdir()}
 
 
 def test_each_download_url_caches_under_its_own_name():
