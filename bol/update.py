@@ -39,7 +39,7 @@ from pathlib import Path
 from . import rollback
 from .config import CACHE, FLATPAK_APP_ID, PRETTY, SELF_REPO, VERSION
 from .log import BolError
-from .util import asset_url, download, gh_latest, gh_releases
+from .util import DownloadFailed, asset_url, download, gh_latest, gh_releases
 from .xdg_migration import is_flatpak
 
 # The name the release's .deb and .rpm install the launcher under.
@@ -314,6 +314,22 @@ def _expected_sha256(rel, name, progress=None):
     return None
 
 
+def _not_downloaded(rel, exc):
+    """Why release `rel` could not be downloaded, for the player.
+
+    It was download()'s own message on the status line: "Download failed
+    after 5 attempts: <url>", then on a line of its own "IncompleteRead(0
+    bytes read, 133360 more expected)".
+    """
+    if exc.dropped:
+        return (f"v{rel['version']} could not be downloaded: the connection "
+                f"kept dropping. v{VERSION} is kept; update again later, and "
+                "the download goes on from where it stopped.")
+    return (f"v{rel['version']} could not be downloaded: the server answered "
+            f"“{exc.answer}”. v{VERSION} is kept; update again later, or "
+            f"download it from {rel['url']}.")
+
+
 def _fetch_checked(rel, url, name, target, progress=None, delta=None):
     """Download release asset `name` to `target`; an error message, or None.
 
@@ -325,7 +341,10 @@ def _fetch_checked(rel, url, name, target, progress=None, delta=None):
     downloading it whole; what it produces is checked like a download, and
     discarded for a full one when it does not match.
     """
-    expected = _expected_sha256(rel, name, progress)
+    try:
+        expected = _expected_sha256(rel, name, progress)
+    except DownloadFailed as exc:
+        return _not_downloaded(rel, exc)
     if not expected:
         return (f"Release v{rel['version']} lists no checksum for {name}, so "
                 f"it was not installed — download it from {rel['url']}")
@@ -337,7 +356,10 @@ def _fetch_checked(rel, url, name, target, progress=None, delta=None):
         except Exception:
             pass
         target.unlink(missing_ok=True)
-    download(url, target, label=name, progress=progress)
+    try:
+        download(url, target, label=name, progress=progress)
+    except DownloadFailed as exc:
+        return _not_downloaded(rel, exc)
     if _sha256(target) != expected:
         target.unlink(missing_ok=True)
         return (f"The downloaded {name} does not match the release's "

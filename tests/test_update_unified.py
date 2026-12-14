@@ -170,6 +170,53 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(self.downloads, 0)
         self.assertEqual(self.target.read_bytes(), self.old)
 
+    def test_a_download_that_does_not_finish_is_said_in_a_sentence(self):
+        """It was "Download failed after 5 attempts: <url>", then
+        "IncompleteRead(0 bytes read, 133360 more expected)"."""
+        from bol import util
+        rel = _release(self.name, self.new)
+        for failure, said in (
+                (util.DownloadFailed(
+                    "Download failed after 5 attempts: https://x\n"
+                    "IncompleteRead(0 bytes read, 1 more expected)", True,
+                    "IncompleteRead(0 bytes read, 1 more expected)"),
+                 "v3.0.1 could not be downloaded: the connection kept "
+                 f"dropping. v{update.VERSION} is kept; update again later, "
+                 "and the download goes on from where it stopped."),
+                (util.DownloadFailed(
+                    "Download failed: https://x\nHTTP Error 403: Forbidden",
+                    False, "HTTP Error 403: Forbidden"),
+                 "v3.0.1 could not be downloaded: the server answered "
+                 f"“HTTP Error 403: Forbidden”. v{update.VERSION} is kept; "
+                 "update again later, or download it from "
+                 "https://example.invalid/v3.0.1.")):
+            with self.subTest(said), mock.patch.object(
+                    update, "download", side_effect=failure):
+                with mock.patch.object(update, "CACHE", self.dir / "cache"), \
+                        mock.patch.object(update, "update_kind",
+                                          return_value="file"), \
+                        mock.patch.object(update, "_self_path",
+                                          return_value=self.target):
+                    state, message = update.self_update(rel)
+                self.assertEqual((state, message), ("error", said))
+                self.assertEqual(self.target.read_bytes(), self.old)
+
+    def test_download_failures_carry_why(self):
+        from bol import util
+
+        def urlopen(req, timeout=None):
+            raise util.urllib.error.HTTPError(req.full_url, 403, "Forbidden",
+                                              {}, None)
+
+        with mock.patch.object(util.urllib.request, "urlopen", urlopen), \
+                self.assertRaises(util.DownloadFailed) as raised:
+            util.download("https://example.invalid/x", self.dir / "x")
+        self.assertFalse(raised.exception.dropped)
+        self.assertEqual(raised.exception.answer, "HTTP Error 403: Forbidden")
+        self.assertEqual(str(raised.exception), "Download failed: "
+                         "https://example.invalid/x\nHTTP Error 403: "
+                         "Forbidden")
+
     def test_bytes_that_do_not_match_the_signed_digest_change_nothing(self):
         state, message = self._update(_release(self.name, self.new),
                                       served=_pyz(b"someone else's"))

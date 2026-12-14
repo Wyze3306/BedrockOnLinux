@@ -757,6 +757,25 @@ def download_first(urls, dest, label=None, *, fetch=None, missing_ok=False,
     return fetch(last, dest, label, **kwargs)
 
 
+class DownloadFailed(BolError):
+    """A download the network did not finish. ``dropped`` is True when the
+    connection kept dropping, False when the server refused it; ``answer``
+    is what it last said. The message is the one die() gave, which callers
+    and the log keep reading."""
+
+    def __init__(self, message, dropped, answer):
+        super().__init__(message)
+        self.dropped, self.answer = dropped, answer
+        self.reported = True
+        self.player_fixable = False
+
+
+def _download_failed(message, dropped, answer):
+    from .log import err  # noqa: PLC0415 - die()'s own report
+    err(message)
+    return DownloadFailed(message, dropped, answer)
+
+
 class EmptyDownload(BolError):
     """A server that answered with an empty file: "200 OK" and
     "Content-Length: 0", or no body at all."""
@@ -840,7 +859,8 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             elif e.code == 404 and missing_ok:
                 raise AssetMissing(f"Not published: {url}") from e
             elif e.code < 500:
-                die(f"Download failed: {url}\n{e}")
+                raise _download_failed(f"Download failed: {url}\n{e}",
+                                       False, str(e))
             else:
                 last_err = e
         except _RETRYABLE as e:
@@ -861,7 +881,9 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             if on_retry:
                 on_retry(host, attempt, attempts - 1)
             _pause(wait)
-    die(f"Download failed after {attempts} attempts: {url}\n{last_err}")
+    raise _download_failed(
+        f"Download failed after {attempts} attempts: {url}\n{last_err}",
+        True, str(last_err))
 
 
 def _fetch_with_fallback(cache_file, url, ttl=3600):
