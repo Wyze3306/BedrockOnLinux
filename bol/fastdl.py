@@ -652,7 +652,13 @@ def download_segmented(
                             write_off = req_start
                             buf = bytearray()
                             while not stop_event.is_set() and not cancel.is_set():
-                                raw = resp.read(READ_CHUNK)
+                                # What has arrived, not a whole chunk: a read
+                                # that waits for READ_CHUNK bytes kept a cancel
+                                # waiting a minute on a mirror sending 1 KiB a
+                                # second, and waited for bytes that never come
+                                # past the end of a range whose Content-Length
+                                # promised more than it holds.
+                                raw = resp.read1(READ_CHUNK)
                                 with lock:
                                     take, seg_complete, aborted = table.reserve(idx, len(raw))
                                 buf.extend(raw[:take])

@@ -8,6 +8,7 @@ import re
 import socketserver
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +21,11 @@ class _RangeServer:
     """In-process threaded HTTP Range server for offline fastdl tests."""
 
     def __init__(self, payload: bytes, *, support_range: bool = True,
-                 fail_status: int = 0, first_segment=None):
+                 fail_status: int = 0, first_segment=None, overstate: int = 0,
+                 trickle=None):
+        """``overstate`` adds that many bytes to the Content-Length of each
+        range it sends, which never come; ``trickle`` is (bytes, seconds):
+        a range sent that many bytes at a time with a pause between."""
         self.payload = payload
         self.support_range = support_range
         self.fail_status = fail_status
@@ -54,11 +59,23 @@ class _RangeServer:
                         content_range = f"bytes {start}-{end}/{total}"
                         if first_segment is not None and outer.requests == 2:
                             content_range, chunk = first_segment
+                        probe = rng == "bytes=0-0"
+                        extra = 0 if probe else overstate
                         self.send_response(206)
                         self.send_header("Accept-Ranges", "bytes")
                         self.send_header("Content-Range", content_range)
-                        self.send_header("Content-Length", str(len(chunk)))
+                        self.send_header("Content-Length", str(len(chunk) + extra))
                         self.end_headers()
+                        if trickle and not probe:
+                            step, pause = trickle
+                            try:
+                                for at in range(0, len(chunk), step):
+                                    self.wfile.write(chunk[at:at + step])
+                                    self.wfile.flush()
+                                    time.sleep(pause)
+                            except OSError:
+                                pass
+                            return
                         self.wfile.write(chunk)
                         return
                 self.send_response(200)
@@ -256,6 +273,40 @@ class SegmentedDownloadTests(unittest.TestCase):
             fastdl.download_segmented([bad.url, good.url], dest)
             self.assertEqual(dest.read_bytes(), b"abcdef")
             self.assertEqual(good.requests, 2)
+
+    def test_a_range_is_done_once_its_bytes_are_in(self):
+        # A mirror or proxy whose Content-Length promises more than it sends,
+        # the connection left open: the worker had every byte of its range
+        # and still waited for a whole chunk, until the socket timed out --
+        # at every retry, so the download never got past that range.
+        payload = os.urandom(300 * 1024)
+        server = _RangeServer(payload, overstate=5000)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "SOCKET_TIMEOUT", 2.0), \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented(server.url, dest, workers=1)
+            self.assertEqual(dest.read_bytes(), payload)
+        self.assertEqual(server.requests, 2)
+
+    def test_a_cancel_is_not_held_up_by_a_slow_mirror(self):
+        # 1 KiB every 50 ms: a worker that waited for a whole 64 KiB chunk
+        # before looking at the cancel kept it waiting three seconds here,
+        # and a minute from a mirror sending 1 KiB a second.
+        payload = os.urandom(1024 * 1024)
+        server = _RangeServer(payload, trickle=(1024, 0.05))
+        self.addCleanup(server.close)
+        cancel = threading.Event()
+        timer = threading.Timer(0.3, cancel.set)
+        self.addCleanup(timer.cancel)
+        with tempfile.TemporaryDirectory() as tmp:
+            started = time.monotonic()
+            timer.start()
+            with self.assertRaises(Cancelled):
+                fastdl.download_segmented(server.url, Path(tmp) / "game",
+                                          workers=1, cancel_event=cancel)
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_a_checkpoint_is_saved_only_once_its_bytes_are_on_disk(self):
         # A resume trusts every byte outside the checkpoint's holes, in a
