@@ -1,6 +1,7 @@
 """Isolated account/prefix profiles, and the desktop/Steam shortcuts."""
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -240,6 +241,48 @@ def require_profile_idle(profile_dir, action="modify profile"):
         )
 
 
+@contextlib.contextmanager
+def _creation_lock(root, slug):
+    """Hold the lock creating or deleting the profile ``slug`` takes, and
+    remove its file once done.
+
+    The file stayed in profiles/ for good, one ".<slug>.create.lock" for
+    every profile ever made, deleted ones too. It goes now while it is
+    still held; one who waited on it meanwhile holds a file no longer
+    there, so takes the lock again on the one in place.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / f".{slug}.create.lock"
+    while True:
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            try:
+                os.fchmod(lock_fd, 0o600)
+            except OSError:
+                pass
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            held = os.fstat(lock_fd)
+            try:
+                current = os.stat(lock_path)
+            except FileNotFoundError:
+                current = None
+        except BaseException:
+            os.close(lock_fd)
+            raise
+        if current is not None and (current.st_dev, current.st_ino) == (
+                held.st_dev, held.st_ino):
+            break
+        os.close(lock_fd)
+    try:
+        yield
+    finally:
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        os.close(lock_fd)
+
+
 def create_profile(name, base_data=None):
     """Create an account/prefix-isolated profile while sharing large assets."""
     display = _display_name(name)
@@ -249,15 +292,7 @@ def create_profile(name, base_data=None):
     base = _profile_base(base_data)
     root = profiles_root(base)
     profile_dir = root / slug
-    root.mkdir(parents=True, exist_ok=True)
-    lock_path = root / f".{slug}.create.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        try:
-            os.chmod(lock_path, 0o600)
-        except OSError:
-            pass
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    with _creation_lock(root, slug):
         profile_dir.mkdir(mode=0o700, exist_ok=True)
         try:
             os.chmod(profile_dir, 0o700)
@@ -301,8 +336,6 @@ def create_profile(name, base_data=None):
         finally:
             staged.unlink(missing_ok=True)
         return profile_dir
-    finally:
-        os.close(lock_fd)
 
 
 def list_profiles(base_data=None):
@@ -406,21 +439,22 @@ def delete_profile(name, base_data=None, applications_dir=None):
 
     require_profile_idle(profile_dir, f"delete profile '{display}'")
 
-    for item in profile_dir.iterdir():
-        if item.is_symlink():
-            try:
-                item.unlink()
-            except OSError:
-                pass
+    with _creation_lock(root, slug):
+        for item in profile_dir.iterdir():
+            if item.is_symlink():
+                try:
+                    item.unlink()
+                except OSError:
+                    pass
 
-    try:
-        _remove_profile_folder(profile_dir)
-    except OSError as exc:
-        where = exc.filename or profile_dir
-        raise BolError(
-            f"Profile '{display}' was not deleted entirely: {where} cannot "
-            f"be removed ({exc.strerror or exc}). It is still listed: close "
-            "what uses it, then delete it again.") from exc
+        try:
+            _remove_profile_folder(profile_dir)
+        except OSError as exc:
+            where = exc.filename or profile_dir
+            raise BolError(
+                f"Profile '{display}' was not deleted entirely: {where} "
+                f"cannot be removed ({exc.strerror or exc}). It is still "
+                "listed: close what uses it, then delete it again.") from exc
 
     apps = Path(applications_dir or (XDG_DATA_HOME / "applications"))
     for pattern in (f"{APP}-profile-{slug}.desktop", f"{APP}-play-{slug}.desktop"):
