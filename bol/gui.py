@@ -2588,6 +2588,8 @@ def card_section(parent_layout, title, desc=None) -> QVBoxLayout:
     body.setSpacing(8)
     v.addLayout(body)
     parent_layout.addWidget(card)
+    # For a control the card's title names: ``body.title.setBuddy(...)``.
+    body.title = head
     return body
 
 
@@ -7950,6 +7952,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         lang_row = QHBoxLayout()
         lang_row.setSpacing(10)
         self.lang_combo = SettingComboBox()
+        # A screen reader names a dropdown by the label tied to it; its
+        # own name is the item it shows.
+        lang_sec.title.setBuddy(self.lang_combo)
         self.lang_combo.setMinimumWidth(216)
         self.lang_combo.setFixedHeight(36)
         cur_lang = i18n.get_language()
@@ -8659,6 +8664,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         label.setToolTip(tip)
         row.addWidget(label)
         combo = SettingComboBox()
+        label.setBuddy(combo)
         combo.setToolTip(tip)
         combo.addItem(tr("Automatic (system default)"), gpus.AUTO)
         try:
@@ -8849,8 +8855,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             v, tr("Game engine"),
             tr("Automatic plays with the engine this version of BedrockOnLinux was made with, and moves to the next one with each update. Choose another published engine to try a newer one before it is the default, or to go back to an older one. It is downloaded at the next PLAY and checked against the SHA-256 published with it."))
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Engine:")))
+        engine_label = QLabel(tr("Engine:"))
+        row.addWidget(engine_label)
         combo = SettingComboBox()
+        engine_label.setBuddy(combo)
         combo.setToolTip(tr("Find engines asks GitHub which ones are published."))
         self.engine_rev_combo = combo
         self._fill_engine_choices(None)
@@ -9012,8 +9020,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             "already made. The x86-64 engine also takes over when the ARM "
             "one cannot create the Wine prefix.")
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Engine:")))
+        engine_label = QLabel(tr("Engine:"))
+        row.addWidget(engine_label)
         combo = SettingComboBox()
+        engine_label.setBuddy(combo)
         combo.setToolTip("Takes effect at the next PLAY, which downloads the "
                          "engine the first time.")
         self.engine_arch_combo = combo
@@ -9315,6 +9325,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         mode_layout.addWidget(mode_label)
 
         self.dll_mode_combo = SettingComboBox()
+        mode_label.setBuddy(self.dll_mode_combo)
         self.dll_mode_combo.addItem(tr("File"), "file")
         self.dll_mode_combo.addItem(tr("Download"), "url")
         current_mode = self.settings.get("injector_dll_type", "file")
@@ -10208,8 +10219,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             v, tr("Updates and data fixes"),
             tr("The launcher can look for its own updates and for a small signed data file: fixes for new Minecraft builds, replacement components and incident notices, without a new release."))
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Check for updates:")))
+        check_label = QLabel(tr("Check for updates:"))
+        row.addWidget(check_label)
         self.network_mode_combo = SettingComboBox()
+        check_label.setBuddy(self.network_mode_combo)
         for key in netpolicy.MODES:
             self.network_mode_combo.addItem(tr(netpolicy.MODE_LABELS[key]), key)
             self.network_mode_combo.setItemData(
@@ -10230,8 +10243,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         updates.addLayout(row)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Release channel:")))
+        channel_label = QLabel(tr("Release channel:"))
+        row.addWidget(channel_label)
         self.update_channel_combo = SettingComboBox()
+        channel_label.setBuddy(self.update_channel_combo)
         self.update_channel_combo.addItem(tr("Stable"), "stable")
         self.update_channel_combo.addItem(tr("Pre-release"), "prerelease")
         self.update_channel_combo.setCurrentIndex(

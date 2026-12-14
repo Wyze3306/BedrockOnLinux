@@ -532,5 +532,8 @@
   "Red": "Rouge",
   "Blue": "Bleu",
   "Purple": "Violet",
-  "Teal": "Sarcelle"
+  "Teal": "Sarcelle",
+  "Sort order": "Ordre de tri",
+  "Category": "Catégorie",
+  "Kind of content": "Type de contenu"
 }

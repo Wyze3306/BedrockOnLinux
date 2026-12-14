@@ -901,6 +901,10 @@ class ContentPage(QFrame):
         bar.addWidget(self.search, 1)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.sort = SettingComboBox()
+        # No label beside them: the tip says what they are, to the mouse
+        # and to a screen reader.
+        self.sort.setToolTip(tr("Sort order"))
+        self.sort.setAccessibleDescription(tr("Sort order"))
         self.sort.setFixedHeight(36)
         self.sort.setMinimumWidth(148)
         for key, (label, _api) in catalog.SORTS.items():
@@ -986,6 +990,8 @@ class ContentPage(QFrame):
         bar.addWidget(self.library_filter, 1)
         from .gui import SettingComboBox  # noqa: PLC0415
         self.library_kind = SettingComboBox()
+        self.library_kind.setToolTip(tr("Kind of content"))
+        self.library_kind.setAccessibleDescription(tr("Kind of content"))
         self.library_kind.setFixedHeight(36)
         self.library_kind.setMinimumWidth(148)
         self.library_kind.addItem(tr("Everything"), "")

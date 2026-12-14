@@ -532,5 +532,8 @@
   "Red": "Röd",
   "Blue": "Blå",
   "Purple": "Lila",
-  "Teal": "Blågrön"
+  "Teal": "Blågrön",
+  "Sort order": "Sortering",
+  "Category": "Kategori",
+  "Kind of content": "Typ av innehåll"
 }

@@ -532,5 +532,8 @@
   "Red": "Roșu",
   "Blue": "Albastru",
   "Purple": "Mov",
-  "Teal": "Verde-albăstrui"
+  "Teal": "Verde-albăstrui",
+  "Sort order": "Ordine",
+  "Category": "Categorie",
+  "Kind of content": "Tip de conținut"
 }

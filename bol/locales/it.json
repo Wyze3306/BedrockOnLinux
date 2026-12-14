@@ -532,5 +532,8 @@
   "Red": "Rosso",
   "Blue": "Blu",
   "Purple": "Viola",
-  "Teal": "Verde acqua"
+  "Teal": "Verde acqua",
+  "Sort order": "Ordinamento",
+  "Category": "Categoria",
+  "Kind of content": "Tipo di contenuto"
 }

@@ -822,6 +822,7 @@ class ModsPage(QFrame):
         head.addWidget(build_label)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.build_combo = SettingComboBox()
+        build_label.setBuddy(self.build_combo)
         self.build_combo.setFixedHeight(34)
         self.build_combo.setMinimumWidth(210)
         self.build_combo.currentIndexChanged.connect(self._on_build)
@@ -947,11 +948,17 @@ class ModsPage(QFrame):
         bar.end_first_group()
         from .gui import SettingComboBox  # noqa: PLC0415
         self.category = SettingComboBox()
+        # No label beside them: the tip says what they are, to the mouse
+        # and to a screen reader.
+        self.category.setToolTip(tr("Category"))
+        self.category.setAccessibleDescription(tr("Category"))
         self.category.setFixedHeight(36)
         self.category.addItem(tr("All categories"), "")
         self.category.currentIndexChanged.connect(lambda _: self._render())
         bar.addWidget(self.category)
         self.sort = SettingComboBox()
+        self.sort.setToolTip(tr("Sort order"))
+        self.sort.setAccessibleDescription(tr("Sort order"))
         self.sort.setFixedHeight(36)
         for label, key in ((tr("Most popular"), "stars"),
                            (tr("Recently updated"), "updated"),

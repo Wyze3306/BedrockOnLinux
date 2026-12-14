@@ -532,5 +532,8 @@
   "Red": "Punainen",
   "Blue": "Sininen",
   "Purple": "Violetti",
-  "Teal": "Sinivihreä"
+  "Teal": "Sinivihreä",
+  "Sort order": "Järjestys",
+  "Category": "Luokka",
+  "Kind of content": "Sisällön laji"
 }

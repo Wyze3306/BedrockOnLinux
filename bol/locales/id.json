@@ -532,5 +532,8 @@
   "Red": "Merah",
   "Blue": "Biru",
   "Purple": "Ungu",
-  "Teal": "Hijau kebiruan"
+  "Teal": "Hijau kebiruan",
+  "Sort order": "Urutan",
+  "Category": "Kategori",
+  "Kind of content": "Jenis konten"
 }

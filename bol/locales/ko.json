@@ -532,5 +532,8 @@
   "Red": "빨강",
   "Blue": "파랑",
   "Purple": "보라",
-  "Teal": "청록"
+  "Teal": "청록",
+  "Sort order": "정렬 순서",
+  "Category": "카테고리",
+  "Kind of content": "콘텐츠 종류"
 }

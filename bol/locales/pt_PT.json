@@ -532,5 +532,8 @@
   "Red": "Vermelho",
   "Blue": "Azul",
   "Purple": "Roxo",
-  "Teal": "Verde-azulado"
+  "Teal": "Verde-azulado",
+  "Sort order": "Ordenação",
+  "Category": "Categoria",
+  "Kind of content": "Tipo de conteúdo"
 }

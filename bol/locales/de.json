@@ -532,5 +532,8 @@
   "Red": "Rot",
   "Blue": "Blau",
   "Purple": "Lila",
-  "Teal": "Petrol"
+  "Teal": "Petrol",
+  "Sort order": "Sortierung",
+  "Category": "Kategorie",
+  "Kind of content": "Art des Inhalts"
 }

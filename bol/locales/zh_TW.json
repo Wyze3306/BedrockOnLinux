@@ -532,5 +532,8 @@
   "Red": "紅色",
   "Blue": "藍色",
   "Purple": "紫色",
-  "Teal": "青色"
+  "Teal": "青色",
+  "Sort order": "排序方式",
+  "Category": "類別",
+  "Kind of content": "內容類型"
 }

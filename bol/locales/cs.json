@@ -532,5 +532,8 @@
   "Red": "Červená",
   "Blue": "Modrá",
   "Purple": "Fialová",
-  "Teal": "Modrozelená"
+  "Teal": "Modrozelená",
+  "Sort order": "Řazení",
+  "Category": "Kategorie",
+  "Kind of content": "Druh obsahu"
 }

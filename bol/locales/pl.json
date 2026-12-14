@@ -532,5 +532,8 @@
   "Red": "Czerwony",
   "Blue": "Niebieski",
   "Purple": "Fioletowy",
-  "Teal": "Morski"
+  "Teal": "Morski",
+  "Sort order": "Kolejność",
+  "Category": "Kategoria",
+  "Kind of content": "Rodzaj zawartości"
 }

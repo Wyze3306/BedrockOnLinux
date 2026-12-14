@@ -532,5 +532,8 @@
   "Red": "赤",
   "Blue": "青",
   "Purple": "紫",
-  "Teal": "ティール"
+  "Teal": "ティール",
+  "Sort order": "並べ替え",
+  "Category": "カテゴリ",
+  "Kind of content": "コンテンツの種類"
 }

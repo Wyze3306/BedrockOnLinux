@@ -3882,11 +3882,13 @@ class OreInputDialog(QDialog):
             if 0 <= current < len(items):
                 self._combo.setCurrentIndex(current)
             body.addWidget(self._combo)
+            lbl.setBuddy(self._combo)
         else:
             self._edit = QLineEdit(text)
             self._edit.setFixedHeight(36)
             self._edit.returnPressed.connect(self._try_accept)
             body.addWidget(self._edit)
+            lbl.setBuddy(self._edit)
             self._error_lbl = QLabel("")
             self._error_lbl.setWordWrap(True)
             self._error_lbl.setTextFormat(Qt.PlainText)

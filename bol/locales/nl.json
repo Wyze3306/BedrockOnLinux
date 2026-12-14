@@ -532,5 +532,8 @@
   "Red": "Rood",
   "Blue": "Blauw",
   "Purple": "Paars",
-  "Teal": "Blauwgroen"
+  "Teal": "Blauwgroen",
+  "Sort order": "Sortering",
+  "Category": "Categorie",
+  "Kind of content": "Soort inhoud"
 }

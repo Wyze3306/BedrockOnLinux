@@ -540,5 +540,45 @@ class DialogFirstFocusTests(unittest.TestCase):
             self.assertIs(self._first_focus(window, box), default)
 
 
+class DropdownLabelTests(unittest.TestCase):
+    """A screen reader says what each dropdown is for."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        environ = mock.patch.dict(os.environ, {"BOL_CONTROLLER": "0"})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def test_every_dropdown_has_a_label_or_a_tip(self):
+        """On Linux Qt names a dropdown by the item it shows; what it is
+        for comes only from a label tied to it. None of the eleven on Add-ons
+        & Maps, Mods and Settings had one: Orca read "Stable, combo box"."""
+        from PySide6.QtGui import QAccessible  # noqa: PLC0415
+        from PySide6.QtWidgets import QComboBox  # noqa: PLC0415
+        unlabelled = []
+        with headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            for opener in (window.open_content, window.open_mods,
+                           window.open_settings):
+                opener()
+                for _ in range(20):
+                    QCoreApplication.processEvents()
+            combos = window.findChildren(QComboBox)
+            for combo in combos:
+                face = QAccessible.queryAccessibleInterface(combo)
+                labels = [other.text(QAccessible.Name)
+                          for other, relation in face.relations()
+                          if relation & QAccessible.Label]
+                if not any(labels) and not face.text(
+                        QAccessible.Description):
+                    unlabelled.append(combo.itemText(0))
+        self.assertGreaterEqual(len(combos), 8)
+        self.assertEqual(unlabelled, [])
+
+
 if __name__ == "__main__":
     unittest.main()
