@@ -282,6 +282,52 @@ def test_installing_a_mod_brings_levilamina_its_preloader_and_the_loader(
         "catalogue"
 
 
+def _add_big_mod(registry, size):
+    registry.add("github.com/Example/Big", "1.0.0", {
+        "client": [_entry(deps={LL + "#client": "26.60.*"},
+                          assets=[{"type": "mcmod", "urls": ["https://big"],
+                                   "place": []}])]},
+        {"https://big": _zip({"manifest.json": json.dumps(
+            {"name": "Big", "entry": "Big.dll", "type": "native"}),
+            "Big.dll": b"MZ", "data/zeros.bin": bytes(size)},
+            zipfile.ZIP_DEFLATED)})
+
+
+def test_a_catalogue_file_is_written_without_being_held_whole(
+        tmp_path, registry):
+    """Each file was read whole into memory before it was written: a
+    registry's archive holding gigabytes of zeros, a few kilobytes once
+    compressed, took that much memory first."""
+    import tracemalloc
+    size = 48 << 20
+    _add_big_mod(registry, size)
+    game = _game(tmp_path)
+    tracemalloc.start()
+    try:
+        mods.install(game, ["github.com/Example/Big"], log=lambda m: 0)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (game / "mods/Big/data/zeros.bin").stat().st_size == size
+    assert peak < 16 << 20
+
+
+def test_a_catalogue_package_bigger_than_the_free_room_is_refused_first(
+        tmp_path, registry):
+    _add_big_mod(registry, 8 << 20)
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    usage = shutil.disk_usage(tmp_path)._replace(free=4 << 20)
+    with mock.patch("bol.ziparchive.shutil.disk_usage", return_value=usage):
+        with pytest.raises(mods.ModError) as refusal:
+            mods.install(game, ["github.com/Example/Big"], log=lambda m: 0)
+    assert "once unpacked, and the drive it goes to has" in \
+        str(refusal.value)
+    assert str(refusal.value).startswith("github.com/Example/Big")
+    assert "install it again" in str(refusal.value)
+    assert not (game / "mods/Big").exists()
+
+
 def _add_levilamina_by_side(registry, version):
     """LeviLamina as 26.60.9 lays it out: no "client" label, both builds in
     the default variant, told apart by side."""

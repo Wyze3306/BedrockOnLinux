@@ -29,6 +29,7 @@ from __future__ import annotations
 import errno
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import pkgutil
@@ -1111,12 +1112,19 @@ def _download_asset(urls, label, progress=None):
     raise ModError(f"{label}: no download worked ({last}).")
 
 
+# How much of a registry's archive is read at a time, and the most a file
+# read whole (a manifest) may take.
+_COPY_CHUNK = 1 << 20
+_READ_LIMIT = 4 << 20
+
+
 class _Archive:
     """The files of an asset, by '/'-separated path."""
 
     def __init__(self, kind, path, url):
         self.kind = kind
         self.files = {}
+        self._source = path
         if kind in ("zip", "mcmod", "self"):
             with zipfile.ZipFile(path) as archive:
                 # Archives made on Windows separate with "\" and list their
@@ -1151,16 +1159,47 @@ class _Archive:
         else:
             raise ModError(f"Unknown asset type {kind!r}.")
 
-    def read(self, key):
-        archive, name = self.files[key]
+    def size(self, key):
+        """What the file ``key`` takes once written, as its archive says."""
+        _archive, name = self.files[key]
         if self.kind in ("zip", "mcmod", "self"):
             with zipfile.ZipFile(self._zip) as z:
-                return z.read(name)
+                return z.getinfo(name).file_size
         if self.kind in ("tar", "tgz"):
             path, mode = self._tar
             with tarfile.open(path, mode) as archive:
-                return archive.extractfile(name).read()
-        return Path(self._raw).read_bytes()
+                return archive.getmember(name).size
+        return Path(self._raw).stat().st_size
+
+    def copy(self, key, stream):
+        """Write the file ``key`` to ``stream`` a piece at a time.
+
+        Each file used to be read whole into memory before it was written:
+        a registry's archive that holds a file of gigabytes (a "zip bomb"
+        is a few kilobytes of them) took as much memory, and the computer
+        to its swap, before anything failed.
+        """
+        _archive, name = self.files[key]
+        if self.kind in ("zip", "mcmod", "self"):
+            with zipfile.ZipFile(self._zip) as z, z.open(name) as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+        elif self.kind in ("tar", "tgz"):
+            path, mode = self._tar
+            with tarfile.open(path, mode) as archive, \
+                    archive.extractfile(name) as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+        else:
+            with open(self._raw, "rb") as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+
+    def read(self, key, limit=_READ_LIMIT):
+        """The file ``key`` itself, for a small one such as a manifest."""
+        if self.size(key) > limit:
+            raise ModError(f"{key} in {Path(self._source).name} is too big "
+                           "to be what it says it is.")
+        buffer = io.BytesIO()
+        self.copy(key, buffer)
+        return buffer.getvalue()
 
 
 def _writes_of(package, archives):
@@ -1283,6 +1322,13 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             if old.lower() not in keep and not _matches(
                     entry.get("preserve"), old):
                 _remove_file(game_dir, old)
+    try:
+        ziparchive.require_room(
+            game_dir, sum(archive.size(member)
+                          for _t, _r, archive, member in planned),
+            label, again="install it again")
+    except ziparchive.ZipProblem as problem:
+        raise ModError(str(problem)) from None
     backups = list((previous or {}).get("backups", []))
     files = []
     created = []
@@ -1304,7 +1350,7 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             fd, staged = tempfile.mkstemp(dir=target.parent, prefix=".bol-")
             try:
                 with os.fdopen(fd, "wb") as stream:
-                    stream.write(archive.read(member))
+                    archive.copy(member, stream)
                 # mkstemp makes the file private (0600); a game file is not.
                 os.chmod(staged, mode)
                 os.replace(staged, target)
