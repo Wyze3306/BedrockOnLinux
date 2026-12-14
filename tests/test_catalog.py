@@ -250,6 +250,45 @@ def test_download_writes_the_file_and_reports_progress(store, tmp_path):
     assert not list(path.parent.glob(".part-*"))
 
 
+def test_a_download_a_killed_launcher_left_goes_and_a_live_one_stays(
+        store, tmp_path):
+    """A launcher killed mid-download kept its ".part-*", up to 2 GiB,
+    and every later download chose a name of its own: they piled up."""
+    import subprocess
+    import sys
+    folder = store / "cache" / "downloads"
+    folder.mkdir(parents=True)
+    dead = folder / ".part-k1ll3d"
+    dead.write_bytes(b"x" * 4096)
+    young = folder / ".part-young"
+    young.write_bytes(b"y")
+    live = folder / ".part-l1ve"
+    live.write_bytes(b"z")
+    old = time.time() - 600
+    for path in (dead, live):
+        os.utime(path, (old, old))
+    holder = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, sys, time\n"
+         f"fd = os.open({str(live)!r}, os.O_RDWR)\n"
+         "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+         "print('held', flush=True)\n"
+         "time.sleep(60)\n"],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        pack = _pack(tmp_path / "src.mcpack", "P").read_bytes()
+        with mock.patch.object(catalog, "_open",
+                               return_value=_Response(pack)):
+            catalog.download({"name": "a.mcpack",
+                              "url": "https://edge.mcpedl.com/f/a.mcpack"})
+    finally:
+        holder.kill()
+        holder.wait()
+    assert sorted(p.name for p in folder.iterdir()) == [
+        ".part-l1ve", ".part-young", "a.mcpack"]
+
+
 def test_download_rejects_what_is_not_a_zip(store):
     with mock.patch.object(catalog, "_open",
                            return_value=_Response(b"<html>ad</html>")):
