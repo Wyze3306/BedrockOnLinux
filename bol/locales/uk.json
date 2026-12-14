@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Цей проєкт не має файлів для завантаження.",
   "Installation": "Установлення",
   "external link · {host}": "зовнішнє посилання · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Установлено — він є у списках доповнень і світів гри."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Установлено — він є у списках доповнень і світів гри.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Жодну збірку Minecraft ще не встановлено — {play} завантажить версію, вибрану на головному екрані.",
+  "Reading what is installed…": "Читання встановленого…",
+  "Could not read the installed builds: {message}": "Не вдалося прочитати встановлені збірки: {message}",
+  "{n} builds installed, {size} in total.": "Установлено {n} збірку, загалом {size}.|Установлено {n} збірки, загалом {size}.|Установлено {n} збірок, загалом {size}.",
+  "Installation in progress": "Триває встановлення",
+  "Wait for the current download or launch to finish before installing another build.": "Дочекайтеся завершення поточного завантаження або запуску, перш ніж установлювати іншу збірку."
 }

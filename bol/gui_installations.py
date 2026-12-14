@@ -859,9 +859,9 @@ class InstallationsPage(QWidget):
         """Open the New installation dialog to download or select a Minecraft build."""
         if self._installing or self.win.ui_state.get("busy"):
             OreMessageBox.information(
-                self.win, "Installation in progress",
-                "Wait for the current download or launch to finish before installing another build."
-            )
+                self.win, tr("Installation in progress"),
+                tr("Wait for the current download or launch to finish "
+                   "before installing another build."))
             return
         dlg = NewInstallationDialog(self.win, parent=self.win)
         if dlg.exec() != QDialog.Accepted or not dlg.chosen_version:

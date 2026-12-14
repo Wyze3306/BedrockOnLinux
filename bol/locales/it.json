@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Questo progetto non elenca alcun file da scaricare.",
   "Installation": "Installazione",
   "external link · {host}": "link esterno · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Installato — si trova negli elenchi di add-on e mondi del gioco."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Installato — si trova negli elenchi di add-on e mondi del gioco.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Nessuna build di Minecraft è ancora installata: {play} scarica la versione scelta nella schermata principale.",
+  "Reading what is installed…": "Lettura di ciò che è installato…",
+  "Could not read the installed builds: {message}": "Impossibile leggere le build installate: {message}",
+  "{n} builds installed, {size} in total.": "{n} build installata, {size} in totale.|{n} build installate, {size} in totale.",
+  "Installation in progress": "Installazione in corso",
+  "Wait for the current download or launch to finish before installing another build.": "Attendi la fine del download o dell'avvio in corso prima di installare un'altra build."
 }

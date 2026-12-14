@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Tässä projektissa ei ole ladattavaa tiedostoa.",
   "Installation": "Asennus",
   "external link · {host}": "ulkoinen linkki · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Asennettu — se löytyy pelin lisäosa- ja maailmaluetteloista."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Asennettu — se löytyy pelin lisäosa- ja maailmaluetteloista.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Yhtään Minecraftin koontiversiota ei ole vielä asennettu — {play} lataa päänäkymässä valitun version.",
+  "Reading what is installed…": "Luetaan asennettuja…",
+  "Could not read the installed builds: {message}": "Asennettuja koontiversioita ei voitu lukea: {message}",
+  "{n} builds installed, {size} in total.": "{n} koontiversio asennettu, yhteensä {size}.|{n} koontiversiota asennettu, yhteensä {size}.",
+  "Installation in progress": "Asennus käynnissä",
+  "Wait for the current download or launch to finish before installing another build.": "Odota, että käynnissä oleva lataus tai käynnistys päättyy, ennen kuin asennat toisen koontiversion."
 }

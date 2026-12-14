@@ -680,5 +680,11 @@
   "This project lists no file to download.": "このプロジェクトにはダウンロードできるファイルがありません。",
   "Installation": "インストール方法",
   "external link · {host}": "外部リンク · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ インストール済み — ゲームのアドオンとワールドの一覧にあります。"
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ インストール済み — ゲームのアドオンとワールドの一覧にあります。",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Minecraft ビルドはまだインストールされていません — {play} を押すと、メイン画面で選んだバージョンをダウンロードします。",
+  "Reading what is installed…": "インストール済みのものを読み込み中…",
+  "Could not read the installed builds: {message}": "インストール済みのビルドを読み込めませんでした: {message}",
+  "{n} builds installed, {size} in total.": "{n} 個のビルドがインストール済み、合計 {size}。",
+  "Installation in progress": "インストール中",
+  "Wait for the current download or launch to finish before installing another build.": "別のビルドをインストールする前に、現在のダウンロードまたは起動が終わるまでお待ちください。"
 }

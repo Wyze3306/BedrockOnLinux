@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Acest proiect nu are niciun fișier de descărcat.",
   "Installation": "Instalare",
   "external link · {host}": "link extern · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Instalat — se află în listele de suplimente și lumi ale jocului."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Instalat — se află în listele de suplimente și lumi ale jocului.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Încă nu este instalat niciun build Minecraft — {play} descarcă versiunea aleasă pe ecranul principal.",
+  "Reading what is installed…": "Se citește ce este instalat…",
+  "Could not read the installed builds: {message}": "Build-urile instalate nu au putut fi citite: {message}",
+  "{n} builds installed, {size} in total.": "{n} build instalat, {size} în total.|{n} build-uri instalate, {size} în total.|{n} de build-uri instalate, {size} în total.",
+  "Installation in progress": "Instalare în curs",
+  "Wait for the current download or launch to finish before installing another build.": "Așteaptă să se termine descărcarea sau pornirea în curs înainte de a instala alt build."
 }

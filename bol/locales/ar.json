@@ -680,5 +680,11 @@
   "This project lists no file to download.": "لا يذكر هذا المشروع أي ملف للتنزيل.",
   "Installation": "التثبيت",
   "external link · {host}": "رابط خارجي · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ مثبّت — تجده في قوائم الإضافات والعوالم في اللعبة."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ مثبّت — تجده في قوائم الإضافات والعوالم في اللعبة.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "لم تُثبَّت أي بنية من Minecraft بعد — يقوم {play} بتنزيل الإصدار المحدد في الشاشة الرئيسية.",
+  "Reading what is installed…": "جارٍ قراءة ما هو مثبت…",
+  "Could not read the installed builds: {message}": "تعذّرت قراءة البنى المثبتة: {message}",
+  "{n} builds installed, {size} in total.": "لا توجد بنى مثبتة، {size} إجمالًا.|بنية واحدة مثبتة، {size} إجمالًا.|بنيتان مثبتتان، {size} إجمالًا.|{n} بنى مثبتة، {size} إجمالًا.|{n} بنية مثبتة، {size} إجمالًا.|{n} بنية مثبتة، {size} إجمالًا.",
+  "Installation in progress": "التثبيت جارٍ",
+  "Wait for the current download or launch to finish before installing another build.": "انتظر حتى ينتهي التنزيل أو التشغيل الحالي قبل تثبيت بنية أخرى."
 }

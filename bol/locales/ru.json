@@ -680,5 +680,11 @@
   "This project lists no file to download.": "В этом проекте нет файлов для загрузки.",
   "Installation": "Установка",
   "external link · {host}": "внешняя ссылка · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Установлено — он есть в списках аддонов и миров игры."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Установлено — он есть в списках аддонов и миров игры.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Ни одна сборка Minecraft ещё не установлена — {play} загрузит версию, выбранную на главном экране.",
+  "Reading what is installed…": "Чтение установленного…",
+  "Could not read the installed builds: {message}": "Не удалось прочитать установленные сборки: {message}",
+  "{n} builds installed, {size} in total.": "Установлена {n} сборка, всего {size}.|Установлено {n} сборки, всего {size}.|Установлено {n} сборок, всего {size}.",
+  "Installation in progress": "Идёт установка",
+  "Wait for the current download or launch to finish before installing another build.": "Дождитесь окончания текущей загрузки или запуска, прежде чем устанавливать другую сборку."
 }

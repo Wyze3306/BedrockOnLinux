@@ -680,5 +680,11 @@
   "This project lists no file to download.": "โปรเจกต์นี้ไม่มีไฟล์ให้ดาวน์โหลด",
   "Installation": "การติดตั้ง",
   "external link · {host}": "ลิงก์ภายนอก · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ ติดตั้งแล้ว — อยู่ในรายการส่วนเสริมและโลกของเกม"
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ ติดตั้งแล้ว — อยู่ในรายการส่วนเสริมและโลกของเกม",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "ยังไม่มีบิลด์ Minecraft ที่ติดตั้งไว้ — {play} จะดาวน์โหลดเวอร์ชันที่เลือกไว้ในหน้าจอหลัก",
+  "Reading what is installed…": "กำลังอ่านสิ่งที่ติดตั้งไว้…",
+  "Could not read the installed builds: {message}": "อ่านบิลด์ที่ติดตั้งไว้ไม่ได้: {message}",
+  "{n} builds installed, {size} in total.": "ติดตั้งแล้ว {n} บิลด์ รวม {size}",
+  "Installation in progress": "กำลังติดตั้ง",
+  "Wait for the current download or launch to finish before installing another build.": "รอให้การดาวน์โหลดหรือการเปิดเกมที่กำลังทำอยู่เสร็จก่อน แล้วจึงติดตั้งบิลด์อื่น"
 }

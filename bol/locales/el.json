@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Αυτό το έργο δεν παρέχει κανένα αρχείο για λήψη.",
   "Installation": "Εγκατάσταση",
   "external link · {host}": "εξωτερικός σύνδεσμος · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Εγκαταστάθηκε — βρίσκεται στις λίστες προσθέτων και κόσμων του παιχνιδιού."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Εγκαταστάθηκε — βρίσκεται στις λίστες προσθέτων και κόσμων του παιχνιδιού.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Δεν έχει εγκατασταθεί ακόμα κανένα build του Minecraft — το {play} κατεβάζει την έκδοση που έχει επιλεγεί στην κύρια οθόνη.",
+  "Reading what is installed…": "Ανάγνωση των εγκατεστημένων…",
+  "Could not read the installed builds: {message}": "Δεν ήταν δυνατή η ανάγνωση των εγκατεστημένων builds: {message}",
+  "{n} builds installed, {size} in total.": "{n} build εγκατεστημένο, {size} συνολικά.|{n} builds εγκατεστημένα, {size} συνολικά.",
+  "Installation in progress": "Εγκατάσταση σε εξέλιξη",
+  "Wait for the current download or launch to finish before installing another build.": "Περιμένετε να ολοκληρωθεί η τρέχουσα λήψη ή εκκίνηση πριν εγκαταστήσετε άλλο build."
 }

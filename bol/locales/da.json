@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Dette projekt har ingen fil at downloade.",
   "Installation": "Installation",
   "external link · {host}": "eksternt link · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Installeret — det er i spillets lister over add-ons og verdener."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Installeret — det er i spillets lister over add-ons og verdener.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Der er endnu ikke installeret nogen Minecraft-build — {play} downloader den version, der er valgt på hovedskærmen.",
+  "Reading what is installed…": "Læser, hvad der er installeret…",
+  "Could not read the installed builds: {message}": "Kunne ikke læse de installerede builds: {message}",
+  "{n} builds installed, {size} in total.": "{n} build installeret, {size} i alt.|{n} builds installeret, {size} i alt.",
+  "Installation in progress": "Installation i gang",
+  "Wait for the current download or launch to finish before installing another build.": "Vent, til den igangværende download eller start er færdig, før du installerer en anden build."
 }

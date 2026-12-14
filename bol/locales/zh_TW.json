@@ -680,5 +680,11 @@
   "This project lists no file to download.": "此專案沒有可下載的檔案。",
   "Installation": "安裝方式",
   "external link · {host}": "外部連結 · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ 已安裝 — 可在遊戲的附加包和世界清單中找到。"
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ 已安裝 — 可在遊戲的附加包和世界清單中找到。",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "尚未安裝任何 Minecraft 版本 — {play} 會下載主畫面上選取的版本。",
+  "Reading what is installed…": "正在讀取已安裝的內容…",
+  "Could not read the installed builds: {message}": "無法讀取已安裝的版本：{message}",
+  "{n} builds installed, {size} in total.": "已安裝 {n} 個版本，共 {size}。",
+  "Installation in progress": "正在安裝",
+  "Wait for the current download or launch to finish before installing another build.": "請等待目前的下載或啟動完成後再安裝其他版本。"
 }

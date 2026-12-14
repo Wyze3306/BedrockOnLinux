@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Dit project biedt geen bestand om te downloaden.",
   "Installation": "Installatie",
   "external link · {host}": "externe link · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Geïnstalleerd — het staat in de lijsten met uitbreidingen en werelden van de game."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Geïnstalleerd — het staat in de lijsten met uitbreidingen en werelden van de game.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Er is nog geen Minecraft-build geïnstalleerd — {play} downloadt de versie die op het hoofdscherm is gekozen.",
+  "Reading what is installed…": "Lezen wat er geïnstalleerd is…",
+  "Could not read the installed builds: {message}": "Kan de geïnstalleerde builds niet lezen: {message}",
+  "{n} builds installed, {size} in total.": "{n} build geïnstalleerd, {size} in totaal.|{n} builds geïnstalleerd, {size} in totaal.",
+  "Installation in progress": "Installatie bezig",
+  "Wait for the current download or launch to finish before installing another build.": "Wacht tot de huidige download of start klaar is voordat je een andere build installeert."
 }

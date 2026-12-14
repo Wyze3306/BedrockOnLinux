@@ -144,7 +144,7 @@ from .games import (
 from .gamesetup import setup_or_join
 from .gui_installations import InstallationsPage
 from .gui_profiles import ProfilesPage
-from .i18n import tr
+from .i18n import tr, trn
 from .inject import dll_settings_dir, run_injector
 from .launch import (
     direct_launch_readiness,
@@ -8608,32 +8608,33 @@ class MainWindow(TabShowsFocus, QMainWindow):
         """
         if not _alive(getattr(self, "builds_summary", None)):
             return
-        self.builds_summary.setText("Reading what is installed…")
+        self.builds_summary.setText(tr("Reading what is installed…"))
         worker = Worker(installed_builds)
         worker.done.connect(
             lambda builds: _alive(self) and self._show_builds(builds))
         worker.failed.connect(
             lambda message: _alive(self) and self.builds_summary.setText(
-                f"Could not read the installed builds: {message}"))
+                tr("Could not read the installed builds: {message}",
+                   message=message)))
         self._start_worker("builds", worker)
 
     def _show_builds(self, builds):
         if not _alive(getattr(self, "installations_page", None)):
             return
         if not builds:
-            summary = (
-                "No Minecraft build is installed yet — PLAY downloads the "
-                "version selected on the main screen."
-            )
+            summary = tr(
+                "No Minecraft build is installed yet — {play} downloads the "
+                "version selected on the main screen.", play=tr("PLAY"))
             self.installations_page.set_builds([], summary)
             return
         total = sum(build["size"] or 0 for build in builds)
-        summary = (f"{len(builds)} build{'s' if len(builds) != 1 else ''} "
-                   f"installed, {self._fmt_size(total)} in total.")
+        summary = trn("{n} build installed, {size} in total.",
+                      "{n} builds installed, {size} in total.", len(builds),
+                      size=self._fmt_size(total))
         # The figure the whole tab is about: what removing one would buy.
         try:
-            summary += (f" {self._fmt_size(shutil.disk_usage(str(GAMES)).free)}"
-                        " free on this drive.")
+            free = self._fmt_size(shutil.disk_usage(str(GAMES)).free)
+            summary += " " + tr("{size} free on this drive", size=free) + "."
         except OSError:
             pass
         self.installations_page.set_builds(builds, summary)

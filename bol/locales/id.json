@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Proyek ini tidak mencantumkan berkas untuk diunduh.",
   "Installation": "Pemasangan",
   "external link · {host}": "tautan eksternal · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Terpasang — ada di daftar add-on dan dunia di game."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Terpasang — ada di daftar add-on dan dunia di game.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Belum ada build Minecraft yang terpasang — {play} mengunduh versi yang dipilih di layar utama.",
+  "Reading what is installed…": "Membaca yang terpasang…",
+  "Could not read the installed builds: {message}": "Tidak dapat membaca build yang terpasang: {message}",
+  "{n} builds installed, {size} in total.": "{n} build terpasang, total {size}.",
+  "Installation in progress": "Pemasangan sedang berjalan",
+  "Wait for the current download or launch to finish before installing another build.": "Tunggu hingga unduhan atau peluncuran saat ini selesai sebelum memasang build lain."
 }

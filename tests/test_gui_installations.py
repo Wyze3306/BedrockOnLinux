@@ -3,6 +3,7 @@ what they offer to do with it."""
 # SPDX-License-Identifier: MIT
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -141,6 +142,54 @@ class ForgetAddedBuildTests(unittest.TestCase):
         # The list beside PLAY is read again, from the index already read.
         self.assertEqual(refresh.call_args.kwargs.get("ignore_cache", False),
                          False)
+
+
+class InstallationsLanguageTests(unittest.TestCase):
+    """The line over the list said "No Minecraft build is installed yet —
+    PLAY downloads…" or "2 builds installed, 6.0 GB in total." in
+    English whatever the launcher's language."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        from bol import i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        patch = mock.patch.dict(os.environ, {"BOL_LANG": "fr"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_summary_line_speaks_the_players_language(self):
+        with headless_window() as window, mock.patch.object(
+                gui.shutil, "disk_usage",
+                return_value=mock.Mock(free=10 << 30)):
+            window._show_builds([])
+            empty = window.builds_summary.text()
+            window._show_builds([_build("1.26.60.5"), _build("1.26.50.1")])
+            two = window.builds_summary.text()
+            window._show_builds([_build("1.26.60.5")])
+            one = window.builds_summary.text()
+        self.assertEqual(
+            empty, "Aucune version de Minecraft n'est encore installée\u00a0:"
+            " JOUER télécharge la version choisie sur l'écran principal.")
+        self.assertTrue(two.startswith(
+            "2 versions installées, 6.0 GB au total."), two)
+        self.assertTrue(two.endswith(" 10.0 GB libres sur ce disque."), two)
+        self.assertTrue(one.startswith("1 version installée, 3.0 GB"), one)
+
+    def test_an_install_already_running_is_said_in_the_players_language(self):
+        from bol import gui_installations  # noqa: PLC0415
+        with headless_window() as window, mock.patch.object(
+                gui_installations.OreMessageBox, "information") as box:
+            page = window.installations_page
+            page._installing = True
+            page.open_new_install_dialog()
+            page._installing = False
+        self.assertEqual(box.call_args.args[1:], (
+            "Installation en cours",
+            "Attendez la fin du téléchargement ou du lancement en cours "
+            "avant d'installer une autre version."))
 
 
 class NewInstallationWidthTests(unittest.TestCase):

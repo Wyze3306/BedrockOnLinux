@@ -680,5 +680,11 @@
   "This project lists no file to download.": "Bu proje indirilecek bir dosya sunmuyor.",
   "Installation": "Kurulum",
   "external link · {host}": "dış bağlantı · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Kuruldu — oyunun eklenti ve dünya listelerinde."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Kuruldu — oyunun eklenti ve dünya listelerinde.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "Henüz kurulu bir Minecraft derlemesi yok — {play} ana ekranda seçili sürümü indirir.",
+  "Reading what is installed…": "Kurulu olanlar okunuyor…",
+  "Could not read the installed builds: {message}": "Kurulu derlemeler okunamadı: {message}",
+  "{n} builds installed, {size} in total.": "{n} derleme kurulu, toplam {size}.|{n} derleme kurulu, toplam {size}.",
+  "Installation in progress": "Kurulum sürüyor",
+  "Wait for the current download or launch to finish before installing another build.": "Başka bir derleme kurmadan önce süren indirmenin ya da başlatmanın bitmesini bekle."
 }

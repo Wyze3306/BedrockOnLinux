@@ -680,5 +680,11 @@
   "This project lists no file to download.": "이 프로젝트에는 다운로드할 파일이 없습니다.",
   "Installation": "설치 방법",
   "external link · {host}": "외부 링크 · {host}",
-  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ 설치됨 — 게임의 추가 콘텐츠 및 세계 목록에 있습니다."
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ 설치됨 — 게임의 추가 콘텐츠 및 세계 목록에 있습니다.",
+  "No Minecraft build is installed yet — {play} downloads the version selected on the main screen.": "아직 설치된 Minecraft 빌드가 없습니다. {play}을(를) 누르면 메인 화면에서 선택한 버전을 다운로드합니다.",
+  "Reading what is installed…": "설치된 항목을 읽는 중…",
+  "Could not read the installed builds: {message}": "설치된 빌드를 읽을 수 없습니다: {message}",
+  "{n} builds installed, {size} in total.": "빌드 {n}개 설치됨, 총 {size}.",
+  "Installation in progress": "설치 진행 중",
+  "Wait for the current download or launch to finish before installing another build.": "다른 빌드를 설치하기 전에 진행 중인 다운로드나 실행이 끝날 때까지 기다리세요."
 }
