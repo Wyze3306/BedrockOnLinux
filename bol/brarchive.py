@@ -198,8 +198,10 @@ class BrArchive:
             if norm in ("", ".", "..") or norm.startswith("../"):
                 raise BrArchiveError(f"Unsafe path in archive entry: {name!r}")
 
+            # A path inside dest, not a string that starts as dest's does:
+            # "/x/out-old" starts with "/x/out" and is beside it.
             target = (dest / norm).resolve()
-            if not str(target).startswith(str(dest)):
+            if dest not in target.parents:
                 raise BrArchiveError(f"Entry {name!r} extracts outside target destination")
 
             target.parent.mkdir(parents=True, exist_ok=True)

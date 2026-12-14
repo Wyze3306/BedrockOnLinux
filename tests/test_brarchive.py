@@ -165,6 +165,18 @@ class BrArchiveTests(unittest.TestCase):
         for name in names:
             self.assertEqual((dest / name).read_text(), name)
 
+    def test_extract_stays_inside_even_beside_a_folder_named_alike(self):
+        # A link in the destination to "out-old", beside "out": its path
+        # starts as the destination's does, and it is still outside it.
+        dest = self.tmp_path / "out"
+        beside = self.tmp_path / "out-old"
+        dest.mkdir()
+        beside.mkdir()
+        (dest / "link").symlink_to("../out-old")
+        with self.assertRaises(BrArchiveError):
+            BrArchive([("link/escape.txt", b"x")]).extract(dest)
+        self.assertEqual(list(beside.iterdir()), [])
+
     def test_invalid_magic(self):
         corrupt = b"BADMAGIC" + b"\x00" * 8
         with self.assertRaises(BrArchiveError):
