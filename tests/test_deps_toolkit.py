@@ -96,6 +96,30 @@ class UnpackTests(unittest.TestCase):
                     deps._unpack_wheel(wheel, out)
                 self.assertFalse((Path(td) / "escape.py").exists())
 
+    def test_a_path_leaves_its_folder_by_the_launchers_one_rule(self):
+        # archive.leaves_folder, as for mods and content: a drive starts an
+        # absolute path and a backslash goes up as a slash does. These were
+        # written under a folder named "C:", or as one file named "..\x".
+        for evil in ("C:/escape.py", "C:escape.py", "..\\escape.py",
+                     "toy\\..\\..\\escape.py"):
+            with tempfile.TemporaryDirectory() as td, self.subTest(evil=evil):
+                wheel = Path(td) / "w.whl"
+                wheel.write_bytes(_wheel({evil: "boom"}))
+                out = Path(td) / "out"
+                out.mkdir()
+                with self.assertRaises(ValueError):
+                    deps._unpack_wheel(wheel, out)
+                self.assertEqual(list(out.iterdir()), [])
+        with tempfile.TemporaryDirectory() as td:
+            wheel = Path(td) / "w.whl"
+            kept = ("toy/notes:v2.txt", "toy/.gitignore", "toy/a file.py")
+            wheel.write_bytes(_wheel({name: name for name in kept}))
+            out = Path(td) / "out"
+            out.mkdir()
+            deps._unpack_wheel(wheel, out)
+            for name in kept:
+                self.assertEqual((out / name).read_text(), name)
+
 
 class FetchTests(unittest.TestCase):
     def setUp(self):

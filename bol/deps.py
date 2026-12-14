@@ -18,6 +18,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from .archive import leaves_folder
 from .log import info, ok, warn
 
 # Non-stdlib modules the native Microsoft login needs. `cryptography` signs the
@@ -357,7 +358,7 @@ def _unpack_wheel(wheel, target):
         for member in archive.infolist():
             name = member.filename
             parts = Path(name).parts
-            if not parts or name.startswith("/") or ".." in parts:
+            if not parts or leaves_folder(name):
                 raise ValueError(f"unsafe path {name!r} in {Path(wheel).name}")
             # Scripts and headers live under <dist>.data/; nothing here
             # imports them.
