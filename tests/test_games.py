@@ -3,6 +3,7 @@
 
 import contextlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -208,6 +209,55 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(root, base / "release" / "1.26.42.1")
             self.assertTrue(all("1.26.4201" in url
                                 for url in install.call_args[0][0]))
+
+    def test_an_install_first_removes_other_builds_unfinished_downloads(self):
+        # The part file of a download nobody went back to is the size of
+        # the whole package. It stayed for good, in a folder the list of
+        # builds does not show and Remove refuses, and took the room the
+        # next download measured.
+        stage = games.xodus._DOWNLOAD_STAGE
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            orphan = base / "release" / "1.26.30.5"
+            partial = base / "release" / "1.26.20.0"
+            beside = _write_store_game(base / "release" / "1.26.42.1")
+            target = base / "release" / "1.26.44.3"
+            for folder in (orphan, partial, beside, target):
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / (stage + ".part")).write_bytes(os.urandom(8192))
+                (folder / (stage + ".part.meta")).write_text("{}")
+            (partial / "data").mkdir()
+            (beside / ".xodus-streaming-tmp.msixvc").write_bytes(b"cache")
+            seen = []
+
+            def fake_install(url, dest, progress=None):
+                seen.append(sorted(
+                    str(path.relative_to(base)) for path in base.rglob(".*")
+                    if path.name.startswith(".xodus-")))
+                _write_game(Path(dest))
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games, "info") as said, \
+                    mock.patch.object(games.xodus, "install",
+                                      side_effect=fake_install):
+                games.install_game(self._edition(), "1.26.44.3")
+            left = sorted(path.relative_to(base).as_posix()
+                          for path in (base / "release").iterdir())
+            self.assertTrue(games._game_root(beside))
+
+        self.assertEqual(seen, [[
+            "release/1.26.42.1/.xodus-streaming.msixvc",
+            f"release/1.26.44.3/{stage}.part",
+            f"release/1.26.44.3/{stage}.part.meta"]])
+        # A folder that held only the download goes with it; one that holds
+        # anything else keeps it.
+        self.assertEqual(left, ["release/1.26.20.0", "release/1.26.42.1",
+                                "release/1.26.44.3"])
+        said_lines = [call.args[0] for call in said.call_args_list]
+        self.assertIn(
+            "Removed what unfinished downloads of Minecraft for Windows "
+            "1.26.20.0, Minecraft for Windows 1.26.30.5 and Minecraft for "
+            "Windows 1.26.42.1 left behind (24 KiB).", said_lines)
 
     def test_a_build_already_on_disk_is_not_downloaded_again(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -508,6 +558,50 @@ class LegacyArchiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnfinishedDownloadTests(unittest.TestCase):
+    def _part(self, folder, age):
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / (games.xodus._DOWNLOAD_STAGE + ".part")
+        part.write_bytes(os.urandom(4096))
+        stamp = 1_000_000_000 - age
+        os.utime(part, (stamp, stamp))
+        return part
+
+    def test_setup_spares_a_download_written_to_lately(self):
+        # Setup removes the ones left a week or more, for when no build is
+        # ever installed again; a recent one is there to be resumed.
+        week = games.UNFINISHED_DOWNLOAD_AGE
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            recent = self._part(base / "release" / "1.26.44.3", week - 60)
+            stale = self._part(base / "preview" / "1.26.50.20", week + 60)
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games, "info") as said:
+                freed = games.prune_unfinished_downloads(
+                    max_age=week, now=1_000_000_000)
+            self.assertTrue(recent.exists())
+            self.assertFalse(stale.parent.exists())
+        self.assertEqual(freed, 4096)
+        said.assert_called_once_with(
+            "Removed what an unfinished download of Minecraft Preview for "
+            "Windows 1.26.50.20 left behind (4 KiB).")
+
+    def test_nothing_to_remove_says_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(games, "info") as said:
+            base = Path(tmp)
+            _write_game(base / "release" / "1.26.44.3")
+            # A build from before the Store, its own empty folder included.
+            (_write_game(base / "1.20.0") / "empty").mkdir()
+            with mock.patch.object(games, "GAMES", base):
+                self.assertEqual(games.prune_unfinished_downloads(), 0)
+            with mock.patch.object(games, "GAMES", base / "missing"):
+                self.assertEqual(games.prune_unfinished_downloads(), 0)
+            self.assertTrue((base / "release" / "1.26.44.3").is_dir())
+            self.assertTrue((base / "1.20.0" / "empty").is_dir())
+        said.assert_not_called()
 
 
 class InstalledBuildTests(unittest.TestCase):
