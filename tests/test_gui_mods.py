@@ -1,6 +1,9 @@
 """The Mods page: what it shows for a build, and what its buttons do."""
 # SPDX-License-Identifier: MIT
 
+import datetime
+import os
+import re
 import tempfile
 import time
 import unittest
@@ -11,8 +14,8 @@ from unittest import mock
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QMessageBox
 
-from bol import gui, gui_mods, mods
-from tests.guiharness import headless_window, qt_app
+from bol import gui, gui_mods, i18n, mods
+from tests.guiharness import headless_window, qt_app, shown_texts
 
 BUILD = Path("/games/release/1.26.60.5")
 CATALOGUE = [
@@ -263,6 +266,94 @@ class ModsPageTests(unittest.TestCase):
             set_enabled.assert_called_once_with(BUILD, "Mine", False)
             page.mods_switch.switch.setChecked(False)
             set_all.assert_called_once_with(BUILD, False)
+
+    def test_the_page_speaks_the_players_language(self):
+        """In French the cards said "by A", "★ 50 · updated 1 months ago"
+        and "made for 1.26.51", the status card "No Minecraft build is
+        installed", the Installed tab "Enabled", "Folder", "Remove"..."""
+        self.addCleanup(i18n.set_language, "en")
+        english = re.compile(
+            r"\b(by|updated|ago|today|yesterday|made for|for Minecraft|"
+            r"client mods?|Installed|Install|Enabled|Disabled|Folder|"
+            r"Remove|from levimc\.org|imported|the mod loader|needed by|"
+            r"Switched off|selected|Loads|All categories|Update to|"
+            r"Checking|No Minecraft build|PLAY|does not support|is made for|"
+            r"You have|is ready for|No mod|Loading)\b")
+        items = [
+            {"folder": "LeviLamina", "path": BUILD / "mods/LeviLamina",
+             "name": "LeviLamina", "version": "26.60.5", "enabled": True,
+             "package": "github.com/LiteLDev/LeviLamina#client",
+             "id": "github.com/LiteLDev/LeviLamina", "explicit": True,
+             "source": "catalogue", "core": True, "type": ""},
+            {"folder": "Mine", "path": BUILD / "mods/Mine", "name": "Mine",
+             "version": "1.0", "enabled": False, "package": None, "id": None,
+             "explicit": False, "source": "imported", "core": False,
+             "type": "native", "blocked": "it needs Dep, which cannot load"},
+        ]
+        packages = {"github.com/LiteLDev/LeviLamina#client":
+                    {"version": "26.60.5"},
+                    "github.com/A/Fast#client": {"id": "github.com/A/Fast",
+                                                 "version": "1.0"}}
+        for state, rows in ((_state(installed="26.60.5"), items),
+                            (_state(supported=False), ())):
+            with self.subTest(supported=state["supported"]), \
+                    mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                    headless_window() as window:
+                page = self._page(window, state, rows, packages)
+                page.compat_switch.switch.setChecked(False)
+                texts = shown_texts(page)
+                self.maxDiff = None
+                self.assertEqual([t for t in texts if english.search(t)], [])
+                self.assertIn("par A", texts)
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window, \
+                mock.patch.object(gui_mods, "installed_builds",
+                                  return_value=[]), \
+                mock.patch.object(mods, "catalogue",
+                                  lambda refresh=False: CATALOGUE), \
+                mock.patch.object(mods, "logo", lambda url: None):
+            window.toggle_mods()
+            page = window.mods_page
+            self.assertTrue(_wait(lambda: page.catalogue))
+            self.assertEqual(page.status_title.text(),
+                             "Aucune version de Minecraft n'est installée")
+            self.assertIn("JOUER", page.status_detail.text())
+
+    def test_a_card_button_fits_its_words_in_every_language(self):
+        """98 px wide whatever it said: "✓ Nainstalováno" was cut."""
+        self.addCleanup(i18n.set_language, "en")
+        cut = {}
+        with headless_window() as window:
+            page = self._page(window, _state(installed="26.60.6"), (),
+                              {"github.com/A/Fast#client":
+                               {"id": "github.com/A/Fast",
+                                "version": "1.0"}})
+            window.resize(1120, 700)
+            window.show()
+            card = page._cards[0]
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                card.refresh()
+                _wait(lambda: False, 0.05)
+                button = card.action
+                if button.width() < button.sizeHint().width():
+                    cut[code] = button.text()
+        self.assertEqual(cut, {})
+
+    def test_a_date_is_said_with_the_plural_its_number_takes(self):
+        """"1 months ago": the English plural, whatever the number."""
+        def ago(days):
+            when = (datetime.datetime.now(datetime.timezone.utc)
+                    - datetime.timedelta(days=days, hours=1))
+            return gui_mods._ago(when.isoformat())
+        self.assertEqual([ago(d) for d in (0, 1, 2, 40, 90, 400, 800)],
+                         ["today", "yesterday", "2 days ago", "1 month ago",
+                          "3 months ago", "1 year ago", "2 years ago"])
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+        self.assertEqual([ago(d) for d in (1, 2, 40, 400, 800)],
+                         ["hier", "il y a 2 jours", "il y a 1 mois",
+                          "il y a 1 an", "il y a 2 ans"])
 
     def test_details_show_the_readme_without_its_images(self):
         document = {"versions": [{"version": "1.0.0"}],
