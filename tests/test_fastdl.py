@@ -700,6 +700,86 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             left = sorted(p.name for p in dest.iterdir() if "xodus-download" in p.name)
             self.assertEqual(left, [])
 
+    def _install_over_a_killed_attempt(self, url, free_after_part, dl=None):
+        """Install into a folder where a killed launcher left a fast
+        download's part file and checkpoint, with ``free_after_part``
+        bytes free beside them on the disk.
+
+        Returns (whether the fast download ran, what the folder holds of
+        the stage afterwards, the exception install raised or None)."""
+        package = 256 * 1024
+        ran = []
+
+        def fake_dl(urls, dest, **_kw):
+            ran.append(Path(str(dest) + ".part").is_file())
+            Path(str(dest) + ".part.meta").unlink()
+            Path(str(dest) + ".part").replace(dest)
+            return Path(dest)
+
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            target = Path(cmd[3])
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        raised = None
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            dest.mkdir()
+            part = dest / (xodus._DOWNLOAD_STAGE + ".part")
+            part.write_bytes(os.urandom(package))
+            os.fsync(os.open(part, os.O_RDONLY))
+            fastdl._save_meta(fastdl._meta_path(part), package,
+                              [(package // 2, package)])
+            free = xodus._room_needed(package) + free_after_part
+            with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                    mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_package_size", return_value=package), \
+                    mock.patch.object(xodus, "_free_space", return_value=free), \
+                    mock.patch.object(xodus, "require_licence", return_value=True), \
+                    mock.patch.object(fastdl, "download_segmented",
+                                      side_effect=dl or fake_dl), \
+                    mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+                try:
+                    xodus.install([url], dest)
+                except xodus.XodusError as exc:
+                    raised = exc
+            left = sorted(p.name for p in dest.iterdir()
+                          if "xodus-download" in p.name)
+        return ran, left, raised
+
+    _CDN = ("http://assets1.xboxlive.com/14/abc/"
+            "7792d9ce-355a-493c-afbd-768f4a77c3b0/1.26.70.3/pkg.msixvc")
+
+    def test_a_part_left_by_a_killed_launcher_is_resumed(self):
+        # Exactly the room for a fresh fast download, once the part's own
+        # room is counted: the part went unused, and stayed beside the
+        # game once the streaming download had installed it.
+        ran, left, raised = self._install_over_a_killed_attempt(
+            self._CDN, free_after_part=0)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [True])
+        self.assertEqual(left, [])
+
+    def test_a_part_left_by_a_killed_launcher_does_not_refuse_the_install(self):
+        # Room for the streaming download once the part is gone: counted
+        # as taken, the part refused it as "not enough room".
+        ran, left, raised = self._install_over_a_killed_attempt(
+            self._CDN, free_after_part=-4096)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [])
+        self.assertEqual(left, [])
+
+    def test_a_part_left_beside_a_streamed_install_is_removed(self):
+        # A package the fast download does not take: nothing resumes the
+        # part, and it stayed beside the game, the size of the package.
+        ran, left, raised = self._install_over_a_killed_attempt(
+            "http://assets1.xboxlive.com/14/a.msixvc", free_after_part=2 << 30)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [])
+        self.assertEqual(left, [])
 
 if __name__ == "__main__":
     unittest.main()
