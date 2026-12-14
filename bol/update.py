@@ -232,11 +232,21 @@ def update_kind():
     if (package.parent.name in ("site-packages", "dist-packages")
             or p.parent == package):
         return package_format() or "system"
-    if str(p).startswith(("/usr/", "/app/", "/bin/")) or not os.access(p, os.W_OK):
-        # Packaged or read-only. The release's own .deb and .rpm can be
-        # updated from here, through the package manager that installed
-        # them (#294); anything else is left to whoever packaged it.
+    if str(p).startswith(("/usr/", "/app/", "/bin/")):
+        # Packaged. The release's own .deb and .rpm can be updated from
+        # here, through the package manager that installed them (#294);
+        # anything else is left to whoever packaged it.
         return package_format() or "system"
+    if package.parent == p:
+        # A .pyz: the package is inside the file argv[0] names. Whether the
+        # file itself may be written is beside the point -- the update is
+        # renamed over it -- and a folder that may not be written is said
+        # as such by _swap_update. It was "Installed from a package —
+        # update with your package manager", of a file no package manager
+        # ever installed.
+        return "file"
+    if not os.access(p, os.W_OK):
+        return package_format() or "system"   # read-only: not ours
     return "file"                          # a plain user-writable script
 
 
