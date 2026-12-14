@@ -1,6 +1,7 @@
 """Unit tests for bol.fastdl and its integration with bol.xodus."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import hashlib
 import http.server
 import os
@@ -381,6 +382,51 @@ class SegmentedDownloadTests(unittest.TestCase):
                 mock.patch.object(fastdl.os, "open", refuse):
             with self.assertRaises(fastdl.FastDownloadError):
                 fastdl.download_segmented(server.url, Path(tmp) / "game")
+
+    def test_a_disk_without_room_is_said_before_anything_downloads(self):
+        # The failed preallocation used to fall back to a sparse file: the
+        # download then ran until the disk was full and failed every write.
+        server = _RangeServer(os.urandom(1024 * 1024))
+        self.addCleanup(server.close)
+        no_room = OSError(errno.ENOSPC, "No space left on device")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "posix_fallocate",
+                                  side_effect=no_room):
+            with self.assertRaises(fastdl.FastDownloadError) as caught:
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+        self.assertIn("No space left on device", str(caught.exception))
+        self.assertIn("1.0 MiB for", str(caught.exception))
+        self.assertEqual(server.requests, 1)    # The probe alone.
+
+    def test_a_file_system_that_cannot_preallocate_still_downloads(self):
+        payload = os.urandom(1024 * 1024)
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "posix_fallocate",
+                                  side_effect=OSError(errno.EOPNOTSUPP,
+                                                      "Not supported")):
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented(server.url, dest)
+            self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_write_the_disk_refuses_stops_the_download_at_once(self):
+        # It was retried like a network fault, by every worker: 40 s of
+        # requests before giving up, and counted as connection errors.
+        server = _RangeServer(os.urandom(1024 * 1024))
+        self.addCleanup(server.close)
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 2), \
+                mock.patch.object(fastdl.os, "pwrite", side_effect=OSError(
+                    errno.ENOSPC, "No space left on device")):
+            with self.assertRaises(fastdl.FastDownloadError) as caught:
+                fastdl.download_segmented(server.url, Path(tmp) / "game",
+                                          workers=1, note=lines.append)
+        self.assertIn("No space left on device", str(caught.exception))
+        self.assertIn("game.part", str(caught.exception))
+        self.assertEqual(server.requests, 2)    # The probe and one range.
+        self.assertEqual(lines, ["-- fast download: failed writes: 1"])
 
     def test_the_note_says_what_the_download_ran_into(self):
         bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
