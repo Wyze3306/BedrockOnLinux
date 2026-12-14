@@ -4,6 +4,7 @@ game, no menu file outside a temporary folder, no second launcher."""
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -14,8 +15,8 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog, QLabel
 
-from bol import gui_shortcuts, shortcuts
-from tests.guiharness import headless_window, qt_app
+from bol import gui_shortcuts, i18n, shortcuts
+from tests.guiharness import headless_window, qt_app, shown_texts
 from tests.test_shortcuts import _Isolated
 
 
@@ -171,6 +172,139 @@ class PageTests(_Page):
                          "command again. It is in: "
                          "/opt/My\\nGames/BOL.AppImage")
         self.assertEqual(QGuiApplication.clipboard().text(), "before")
+
+
+class FrenchPageTests(_Page):
+    """The page, its ⋯ menu and its boxes in the player's language."""
+
+    ENGLISH = re.compile(
+        r"\b(?:Your shortcuts|No shortcut yet|A shortcut starts|"
+        r"Installed, no shortcut|Add shortcut|Tracks newest|Pinned to|"
+        r"\(Latest\)|Not installed|Game only|Hidden window|Installs the|"
+        r"Profile:|Default|In:|Opens the launcher|Starts the game|"
+        r"newest installed|Play|Edit|New shortcut|Copy the command|"
+        r"Show it|Remove)(?![a-z])", re.IGNORECASE)
+
+    def setUp(self):
+        lang = mock.patch.dict(os.environ, {"BOL_LANG": "fr"})
+        lang.start()
+        self.addCleanup(lang.stop)
+        self.addCleanup(i18n.set_language, "en")
+        super().setUp()
+
+    def test_the_page_speaks_the_players_language(self):
+        """In French the page said "YOUR SHORTCUTS", "No shortcut yet",
+        "INSTALLED, NO SHORTCUT YET", "Minecraft Bedrock (Latest)", "Tracks
+        newest installed build", "+ Add shortcut", and its cards "Game
+        only", "Profile: Default", "In: App menu · Desktop", "Play",
+        "Edit", "Copy the command for Steam", "Remove…"."""
+        page = self.page()
+        empty = shown_texts(page)
+        self.assertIn("Aucun raccourci pour l'instant", empty)
+        self.assertIn("Nouveau raccourci", empty)
+        self.assertIn("Minecraft Bedrock (dernière version)", empty)
+        self.assertIn("Minecraft Bedrock · Suit la version installée la "
+                      "plus récente", empty)
+        self.assertIn("+ Ajouter un raccourci", empty)
+        self.make(version="1.21.120.4", desktop=True)
+        self.make(edition="preview", start="direct", hidden=True,
+                  update=True)
+        self.make(edition="education")
+        page.refresh()
+        cards = shown_texts(page)
+        self.assertEqual([t for t in empty + cards if self.ENGLISH.search(t)],
+                         [])
+        self.assertIn("VOS RACCOURCIS", cards)
+        self.assertIn("INSTALLÉS, SANS RACCOURCI", cards)
+        first, second, third = page.cards
+        self.assertEqual(first.summary.text(),
+                         "Minecraft Bedrock 1.21.120.4  ·  Profil\u00a0: "
+                         "Par défaut")
+        self.assertEqual(first.where.text(),
+                         "Dans\u00a0: Menu d'applications · Bureau  ·  Ouvre "
+                         "le lanceur")
+        self.assertEqual([first.play.text(), first.edit.text()],
+                         ["Jouer", "Modifier"])
+        self.assertEqual([entry[0] for entry in first.menu_actions()],
+                         ["Copier la commande pour Steam",
+                          "Le montrer dans le dossier du bureau", "Retirer…"])
+        self.assertTrue(second.summary.text().startswith(
+            "Minecraft Preview, la plus récente installée (1.26.70.26)"))
+        self.assertEqual([b.text() for b in second.badges],
+                         ["Jeu seul", "Fenêtre masquée",
+                          "Installe d'abord la plus récente"])
+        self.assertEqual(second.where.text(),
+                         "Dans\u00a0: Menu d'applications  ·  Lance le jeu "
+                         "sans la fenêtre du lanceur")
+        self.assertEqual(third.badges[0].text(), "Non installé")
+        self.assertEqual(third.play.toolTip(),
+                         "Minecraft Education n'est pas installé. Le lanceur "
+                         "propose de l'installer.")
+
+    def test_a_suggested_shortcut_is_named_in_the_players_language(self):
+        page = self.page()
+        row = next(r for r in page.suggestions
+                   if (r.edition_id, r.version) == ("preview", "latest"))
+        row.add.click()
+        _pump()
+        item, = shortcuts.load()
+        self.assertEqual(item["name"], "Minecraft Preview (dernière version)")
+
+    def test_its_boxes_speak_the_players_language(self):
+        item = self.make(name="Serveur")
+        page = self.page()
+        with mock.patch.object(self.window, "question_box",
+                               return_value=False) as asked:
+            page.remove(item)
+        self.assertEqual(asked.call_args.args, (
+            "Retirer le raccourci",
+            "Retirer «\u00a0Serveur\u00a0» du menu d'applications et du "
+            "bureau\u00a0? Le jeu, ses mondes et ses paramètres restent."))
+        with mock.patch.object(self.window, "info_box") as told:
+            page.copy_command(item)
+        title, text = told.call_args.args
+        self.assertEqual(title, "Commande pour Steam")
+        self.assertTrue(text.startswith(
+            "Copié\u00a0:\n\n'/opt/My Games/BedrockOnLinux.AppImage' "
+            "shortcuts run "), text)
+        self.assertIn("Dans Steam, «\u00a0Ajouter un jeu non-Steam\u00a0»", text)
+        with mock.patch.object(self.window, "error_box") as refused:
+            gui_shortcuts.start_in_window(self.window, "nothing1")
+        self.assertEqual(refused.call_args.args[0], "Raccourci")
+
+    def test_starting_one_speaks_the_players_language(self):
+        """"Starting 'Serveur'…", "Install it?", "'Serveur' could not
+        start: the list of Minecraft versions did not load"."""
+        item = self.make(name="Serveur", version="1.20.0.1")
+        self.window.ui_state["versions"] = []
+        with mock.patch.object(self.window, "select_build"), \
+                mock.patch.object(self.window, "set_status") as status, \
+                mock.patch.object(self.window, "error_box") as told:
+            starter = gui_shortcuts.start_in_window(self.window, item["id"])
+            starter.timer.stop()
+            starter.waited = gui_shortcuts.START_TIMEOUT_MS
+            starter._wait_more()
+        self.assertEqual(status.call_args_list[0].args[0],
+                         "Lancement de «\u00a0Serveur\u00a0»…")
+        self.assertEqual(told.call_args.args, (
+            "Raccourci",
+            "«\u00a0Serveur\u00a0» n'a pas pu démarrer\u00a0: la liste des "
+            "versions de Minecraft ne s'est pas chargée. Vérifiez la "
+            "connexion, puis appuyez sur JOUER."))
+        self.window.ui_state["versions"] = [
+            {"tag": tag, "edition": {"id": "release"},
+             "installed": installed, "beta": False}
+            for tag, installed in (("1.26.65.1", True), ("1.20.0.1", False))]
+        with mock.patch.object(self.window, "question_box",
+                               return_value=False) as asked, \
+                mock.patch.object(self.window, "set_status"):
+            gui_shortcuts.start_in_window(self.window, item["id"])
+            _pump(5)
+        self.assertEqual(asked.call_args.args, (
+            "L'installer\u00a0?",
+            "Minecraft Bedrock 1.20.0.1, que lance le raccourci "
+            "«\u00a0Serveur\u00a0», n'est plus installé.\n\nLe télécharger et "
+            "l'installer maintenant\u00a0?"))
 
 
 class DialogTests(_Page):

@@ -110,18 +110,53 @@ def _pixmap(item, size, art=None):
 
 
 def _target(item):
-    """(build it starts now or None, why not)."""
+    """(build it starts now or None, why not in the player's language)."""
     try:
         _entry, version, _folder = shortcuts.resolve(item)
         return version, ""
     except BolError as exc:
-        return None, str(exc)
+        if shortcuts.edition(item["edition"]) is None:
+            return None, str(exc)
+        game = shortcuts.game_name(item["edition"])
+        if item["version"] == shortcuts.LATEST:
+            return None, tr("{game} is not installed.", game=game)
+        return None, tr("{game} {version} is not installed any more.",
+                        game=game, version=item["version"])
 
 
 def _places(item):
-    places = [label for label, on in (("App menu", item["menu"]),
-                                      ("Desktop", item["desktop"])) if on]
+    places = [label for label, on in ((tr("App menu"), item["menu"]),
+                                      (tr("Desktop"), item["desktop"])) if on]
     return " · ".join(places)
+
+
+def _default_name(edition_id, version=shortcuts.LATEST):
+    """shortcuts.default_name() in the player's language: the name a new
+    shortcut gets, and so its app menu entry's."""
+    name = shortcuts.game_name(edition_id)
+    if shortcuts.single_build(edition_id):
+        return name
+    if version == shortcuts.LATEST:
+        return tr("{game} (Latest)", game=name)
+    return f"{name} ({version})"
+
+
+def _describe(item):
+    """shortcuts.describe() in the player's language: "Minecraft Bedrock,
+    newest installed", "Minecraft Bedrock 1.21.120.4"."""
+    name = shortcuts.game_name(item["edition"])
+    if shortcuts.single_build(item["edition"]):
+        return name
+    if item["version"] == shortcuts.LATEST:
+        return tr("{game}, newest installed", game=name)
+    return f"{name} {item['version']}"
+
+
+def _profile_label(item):
+    """The profile a shortcut plays in, "Default" in the player's language."""
+    if not item["profile"]:
+        return tr("Default")
+    return shortcuts.profile_label(item)
 
 
 def _warn_badge(text):
@@ -157,50 +192,54 @@ class ShortcutCard(_Card):
         self.missing = why
         self.badges = []
         if version is None:
-            self.badges.append(_warn_badge("Not installed"))
+            self.badges.append(_warn_badge(tr("Not installed")))
         if item["start"] == shortcuts.START_DIRECT:
-            self.badges.append(badge("Game only", "quiet"))
+            self.badges.append(badge(tr("Game only"), "quiet"))
         if item["editor"]:
             self.badges.append(badge("Bedrock Editor", "quiet"))
         if item["hidden"]:
-            self.badges.append(badge("Hidden window", "quiet"))
+            self.badges.append(badge(tr("Hidden window"), "quiet"))
         if item["update"]:
-            self.badges.append(badge("Installs the newest first", "quiet"))
+            self.badges.append(badge(tr("Installs the newest first"),
+                                     "quiet"))
         for one in self.badges:
             top.addWidget(one)
         top.addStretch(1)
         text.addLayout(top)
 
-        what = shortcuts.describe(item)
+        what = _describe(item)
         if item["version"] == shortcuts.LATEST and version \
                 and not shortcuts.single_build(item["edition"]):
             what += f" ({version})"
         self.summary = ElidedLabel(
-            f"{what}  ·  Profile: {shortcuts.profile_label(item)}",
+            what + "  ·  " + tr("Profile: {name}", name=_profile_label(item)),
             Qt.ElideRight)
         self.summary.setObjectName("Sub")
         text.addWidget(self.summary)
         where = _places(item)
-        how = ("opens the launcher" if item["start"] == shortcuts.START_LAUNCHER
-               else "starts the game with no launcher window")
+        how = (tr("Opens the launcher")
+               if item["start"] == shortcuts.START_LAUNCHER
+               else tr("Starts the game with no launcher window"))
         self.where = ElidedLabel(
-            f"In: {where}  ·  {how[0].upper() + how[1:]}" if where else
-            "Not in the app menu or on the desktop any more: Edit puts "
-            "it back", Qt.ElideRight)
+            tr("In: {places}", places=where) + "  ·  " + how if where else
+            tr("Not in the app menu or on the desktop any more: {edit} puts "
+               "it back", edit=tr("Edit")), Qt.ElideRight)
         self.where.setObjectName("Muted")
         text.addWidget(self.where)
         body.addLayout(text, 1)
         self.finish(body)
 
         self.play = action_button(
-            "Play", lambda: page.play(item), kind="Primary")
+            tr("Play"), lambda: page.play(item), kind="Primary")
         if version is None and item["start"] == shortcuts.START_DIRECT:
             self.play.setEnabled(False)
-            self.play.setToolTip(why)
+            self.play.setToolTip(
+                why + " " + tr("Install it, then use the shortcut again."))
         elif version is None:
-            self.play.setToolTip(why + " The launcher offers to install it.")
+            self.play.setToolTip(
+                why + " " + tr("The launcher offers to install it."))
         self.flow.addWidget(self.play)
-        self.edit = action_button("Edit", lambda: page.edit(item))
+        self.edit = action_button(tr("Edit"), lambda: page.edit(item))
         self.flow.addWidget(self.edit)
         theme = page.window_.theme
         self.more = QPushButton()
@@ -219,19 +258,19 @@ class ShortcutCard(_Card):
 
     def menu_actions(self):
         item, page = self.item, self.page
-        entries = [("Copy the command for Steam",
+        entries = [(tr("Copy the command for Steam"),
                     lambda: page.copy_command(item), True)]
         if item.get("desktop_file") and item["desktop"]:
-            entries.append(("Show it on the desktop folder",
+            entries.append((tr("Show it in the desktop folder"),
                             lambda: page.show_file(item["desktop_file"]),
                             True))
-        entries.append(("Remove…", lambda: page.remove(item), True))
+        entries.append((tr("Remove…"), lambda: page.remove(item), True))
         return entries
 
     def open_menu(self):
         menu = QMenu(self)
         for label, slot, enabled in self.menu_actions():
-            if label == "Remove…":
+            if label == tr("Remove…"):
                 menu.addSeparator()
             action = menu.addAction(label)
             action.setEnabled(enabled)
@@ -266,13 +305,14 @@ class SuggestionRow(_Card):
         meta = QVBoxLayout()
         meta.setContentsMargins(0, 0, 0, 0)
         meta.setSpacing(2)
-        self.label = ElidedLabel(
-            shortcuts.default_name(edition_id, version), Qt.ElideRight)
+        self.label = ElidedLabel(_default_name(edition_id, version),
+                                 Qt.ElideRight)
         self.label.setStyleSheet("font-weight: 700; font-size: 14px;")
         meta.addWidget(self.label)
         ver_note = (
-            "Tracks newest installed build"
-            if version == shortcuts.LATEST else f"Pinned to version {version}"
+            tr("Tracks newest installed build")
+            if version == shortcuts.LATEST
+            else tr("Pinned to version {version}", version=version)
         )
         sub = ElidedLabel(
             f"{shortcuts.game_name(edition_id)}  ·  {ver_note}",
@@ -283,7 +323,7 @@ class SuggestionRow(_Card):
 
         self.finish(body)
         self.add = action_button(
-            "+ Add shortcut", lambda: page.add(edition_id, version))
+            "+ " + tr("Add shortcut"), lambda: page.add(edition_id, version))
         self.flow.addWidget(self.add)
 
 
@@ -397,7 +437,7 @@ class ShortcutsPage(QFrame):
             note.setObjectName("Warn")
             note.setWordWrap(True)
             self.column.addWidget(note)
-        self._section("Your shortcuts", len(items))
+        self._section(tr("Your shortcuts"), len(items))
         if items:
             for item in items:
                 card = ShortcutCard(self, item)
@@ -405,22 +445,23 @@ class ShortcutsPage(QFrame):
                 self.column.addWidget(card)
         else:
             self.empty = self._hint(
-                "No shortcut yet",
-                "A shortcut starts one Minecraft straight from your app menu "
-                "or your desktop: the newest Minecraft, Preview, an older "
-                "build you keep for a server, Education, the Windows 10 "
-                "edition, another profile's game.",
-                action_button("New shortcut", self.new))
+                tr("No shortcut yet"),
+                tr("A shortcut starts one Minecraft straight from your app "
+                   "menu or your desktop: the newest Minecraft, Preview, an "
+                   "older build you keep for a server, Education, the "
+                   "Windows 10 edition, another profile's game."),
+                action_button(tr("New shortcut"), self.new))
         if in_flatpak:
-            note = QLabel(
+            note = QLabel(tr(
                 "The Flatpak asks your desktop to add each shortcut, and it "
                 "asks you to confirm. They go to the app menu; from there "
-                "most desktops can put one on the desktop or a panel.")
+                "most desktops can put one on the desktop or a panel."))
             note.setObjectName("Muted")
             note.setWordWrap(True)
             self.column.addWidget(note)
         if missing:
-            self._section("Installed, no shortcut yet", len(missing), top_pad=14)
+            self._section(tr("Installed, no shortcut yet"), len(missing),
+                          top_pad=14)
             for edition_id, version in missing:
                 row = SuggestionRow(self, edition_id, version)
                 self.suggestions.append(row)
@@ -544,35 +585,37 @@ class ShortcutsPage(QFrame):
 
     def add(self, edition_id, version):
         try:
-            shortcuts.create({"edition": edition_id, "version": version})
+            shortcuts.create({"edition": edition_id, "version": version,
+                              "name": _default_name(edition_id, version)})
         except BolError as exc:
-            self.window_.error_box("Add shortcut", str(exc))
+            self.window_.error_box(tr("Add shortcut"), str(exc))
         self.refresh()
 
     def remove(self, item):
         if not self.window_.question_box(
-                "Remove shortcut",
-                f"Remove '{item['name']}' from the app menu and the "
-                "desktop? The game, its worlds and its settings stay."):
+                tr("Remove shortcut"),
+                tr("Remove “{name}” from the app menu and the desktop? The "
+                   "game, its worlds and its settings stay.",
+                   name=item["name"])):
             return
         try:
             shortcuts.remove(item["id"])
         except BolError as exc:
-            self.window_.error_box("Remove shortcut", str(exc))
+            self.window_.error_box(tr("Remove shortcut"), str(exc))
         self.refresh()
 
     def copy_command(self, item):
         try:
             command = shortcuts.steam_command(item)
         except BolError as exc:
-            self.window_.error_box("Command for Steam", str(exc))
+            self.window_.error_box(tr("Command for Steam"), str(exc))
             return
         QGuiApplication.clipboard().setText(command)
         self.window_.info_box(
-            "Command for Steam",
-            "Copied:\n\n" + command + "\n\nIn Steam, \"Add a Non-Steam "
-            "Game\", then put this in the shortcut's properties: the first "
-            "word as Target, the rest as Launch Options.")
+            tr("Command for Steam"),
+            tr("Copied:\n\n{command}\n\nIn Steam, “Add a Non-Steam Game”, "
+               "then put this in the shortcut's properties: the first word "
+               "as Target, the rest as Launch Options.", command=command))
 
     def show_file(self, path):
         self.window_.open_target(Path(path).parent)
@@ -593,7 +636,7 @@ class ShortcutsPage(QFrame):
                 start_new_session=True, stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as exc:
-            self.window_.error_box("Play", str(exc))
+            self.window_.error_box(tr("Play"), str(exc))
 
 
 class _ChoiceCard(QFrame):
@@ -975,7 +1018,7 @@ def start_in_window(window, ident):
     try:
         item = shortcuts.get(ident)
     except BolError as exc:
-        window.error_box("Shortcut", str(exc))
+        window.error_box(tr("Shortcut"), str(exc))
         return None
     starter = _Starter(window, item)
     window._shortcut_starter = starter
@@ -997,7 +1040,8 @@ class _Starter:
 
     def begin(self):
         self.window.go_home()
-        self.window.set_status(f"Starting '{self.item['name']}'…")
+        self.window.set_status(tr("Starting “{name}”…",
+                                  name=self.item["name"]))
         self.timer.start()
         self._try()
 
@@ -1032,9 +1076,10 @@ class _Starter:
         if not window.select_build(version, self.item["edition"] == "preview",
                                    self.item["edition"]):
             window.error_box(
-                "Shortcut",
-                f"{shortcuts.game_name(self.item['edition'])} {version} is "
-                "not in the list of versions next to PLAY.")
+                tr("Shortcut"),
+                tr("{game} {version} is not in the list of versions next to "
+                   "{play}.", game=shortcuts.game_name(self.item["edition"]),
+                   version=version, play=tr("PLAY")))
             window._show_idle_status(force=True)
             return
         self._apply_env()
@@ -1050,10 +1095,10 @@ class _Starter:
         if self.waited >= START_TIMEOUT_MS:
             self.timer.stop()
             self.window.error_box(
-                "Shortcut",
-                f"'{self.item['name']}' could not start: the list of "
-                "Minecraft versions did not load. Check the connection, "
-                "then press PLAY.")
+                tr("Shortcut"),
+                tr("“{name}” could not start: the list of Minecraft versions "
+                   "did not load. Check the connection, then press {play}.",
+                   name=self.item["name"], play=tr("PLAY")))
             self.window._show_idle_status(force=True)
         return None
 
@@ -1066,15 +1111,16 @@ class _Starter:
                 return item["version"]
             if any(v.get("tag") == item["version"] for v in listed) and \
                     window.question_box(
-                        "Install it?",
-                        f"{name} {item['version']}, which the shortcut "
-                        f"'{item['name']}' starts, is not installed any more."
-                        "\n\nDownload and install it now?"):
+                        tr("Install it?"),
+                        tr("{game} {version}, which the shortcut “{name}” "
+                           "starts, is not installed any more.\n\nDownload "
+                           "and install it now?", game=name,
+                           version=item["version"], name=item["name"])):
                 return item["version"]
             if not any(v.get("tag") == item["version"] for v in listed):
-                window.error_box("Shortcut", f"{name} {item['version']} is "
-                                 "not installed, and can no longer be "
-                                 "downloaded.")
+                window.error_box(tr("Shortcut"), tr(
+                    "{game} {version} is not installed, and can no longer "
+                    "be downloaded.", game=name, version=item["version"]))
             return None
         from .gamesetup import AUTO_UPDATE_SETTING
         from .util import load_settings
@@ -1086,9 +1132,9 @@ class _Starter:
         if installed_here:
             return newest
         if newest and window.question_box(
-                "Install it?",
-                f"{name} is not installed yet.\n\nDownload and install "
-                "the newest build now?"):
+                tr("Install it?"),
+                tr("{game} is not installed yet.\n\nDownload and install "
+                   "the newest build now?", game=name)):
             return newest
         return None
 
