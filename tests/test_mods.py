@@ -602,6 +602,28 @@ def test_a_colon_in_a_mods_file_name_follows_the_content_rule(tmp_path):
         "mods/Cool/a:b.json"
 
 
+def test_a_mod_import_a_killed_launcher_left_goes(tmp_path):
+    """An import killed half-way left its ".bol-import-*" in mods/."""
+    from tests.test_content import _leftovers
+    game = _game(tmp_path)
+    (game / "mods").mkdir()
+    dead, live, holder = _leftovers(game / "mods")
+    source = tmp_path / "cool.zip"
+    source.write_bytes(_zip({
+        "Cool/manifest.json": json.dumps({"name": "Cool", "entry": "c.dll",
+                                          "type": "native"}),
+        "Cool/c.dll": b"MZ"}))
+    try:
+        with mock.patch.object(mods, "_refuse_while_running",
+                               lambda d: None):
+            assert mods.import_mod(game, source) == "Cool"
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not dead.exists()
+    assert live.is_dir()
+
+
 def test_importing_a_folder_leaves_out_what_its_links_reach(tmp_path):
     """A link in the mod's folder to the home folder copied all of it into
     mods/; a link to the folder itself ended on shutil.Error with every

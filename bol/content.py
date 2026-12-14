@@ -13,7 +13,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from . import ziparchive
+from . import staging, ziparchive
 from .archive import UnsafeMember, copy_picked_folder, safe_extract_tar
 from .log import die, ok, warn
 from .perfcheck import find_options_file
@@ -637,7 +637,11 @@ def import_content(src, prefix=None, destinations=None):
         _check_folder(src)
     base = _mojang_dir(prefix)
     base.mkdir(parents=True, exist_ok=True)
+    # An import killed half-way (a world of gigabytes, say) left its copy
+    # in com.mojang for good: each one holds its folder now.
+    staging.sweep(base, ".bol-import-*")
     work = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=base))
+    held = staging.hold(work)
     try:
         tmp = work / "content"
         if src.is_dir():
@@ -665,6 +669,7 @@ def import_content(src, prefix=None, destinations=None):
             "data is full. Free some space, then import it again.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        staging.release(held)
 
 
 def cmd_import(paths):

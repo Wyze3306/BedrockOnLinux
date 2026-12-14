@@ -45,6 +45,7 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from . import staging as leftovers
 from . import ziparchive
 from .archive import copy_picked_folder, leaves_folder
 from .config import APP, CACHE
@@ -1881,7 +1882,10 @@ def import_mod(game_dir, source, overwrite=False):
     source = Path(source)
     mods = Path(game_dir) / "mods"
     mods.mkdir(parents=True, exist_ok=True)
+    # What an import killed half-way left in mods/ stayed there for good.
+    leftovers.sweep(mods, ".bol-import-*")
     staging = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=mods))
+    held = leftovers.hold(staging)
     try:
         if source.is_dir():
             copy_picked_folder(source, staging / "mod")
@@ -1940,6 +1944,7 @@ def import_mod(game_dir, source, overwrite=False):
         return name
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+        leftovers.release(held)
 
 
 def _unpack_mod_zip(source, staging):

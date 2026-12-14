@@ -658,3 +658,54 @@ def test_a_colon_in_a_name_follows_the_mods_rule(tmp_path):
     content.import_content(inside, prefix=prefix)
     assert [p.name for p in content._mojang_dir(prefix).rglob("notes*")] \
         == ["notes:v2.txt"]
+
+
+def _leftovers(folder):
+    """A working folder of a launcher killed half-way (unlocked, old), and
+    one another launcher is still filling (locked by a live process)."""
+    import os
+    import subprocess
+    import sys
+    import time
+    dead = folder / ".bol-import-k1ll3d"
+    (dead / "content" / "db").mkdir(parents=True)
+    (dead / "content" / "db" / "000001.ldb").write_bytes(b"x" * 4096)
+    (dead / ".in-use").write_bytes(b"")
+    live = folder / ".bol-import-l1ve"
+    (live / "content").mkdir(parents=True)
+    (live / ".in-use").write_bytes(b"")
+    old = time.time() - 600
+    for path in (dead, live):
+        os.utime(path, (old, old))
+    holder = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, time\n"
+         f"fd = os.open({str(live / '.in-use')!r}, os.O_RDWR)\n"
+         "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+         "print('held', flush=True)\n"
+         "time.sleep(60)\n"],
+        stdout=subprocess.PIPE, text=True)
+    assert holder.stdout.readline().strip() == "held"
+    return dead, live, holder
+
+
+def test_an_import_a_killed_launcher_left_goes_and_a_live_one_stays(
+        tmp_path):
+    """An import killed half-way left its copy, a world of gigabytes say,
+    in a hidden folder of com.mojang for good."""
+    prefix = tmp_path / "prefix"
+    base = content._mojang_dir(prefix)
+    base.mkdir(parents=True)
+    dead, live, holder = _leftovers(base)
+    pack = tmp_path / "pack.mcpack"
+    with zipfile.ZipFile(pack, "w") as archive:
+        archive.writestr("manifest.json", _PACK_MANIFEST)
+    try:
+        content.import_content(pack, prefix=prefix)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not dead.exists()
+    assert live.is_dir()
+    assert not [p for p in base.iterdir() if p.name.startswith(".bol-import")
+                and p != live]
