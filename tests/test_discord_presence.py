@@ -122,6 +122,29 @@ class FakeDiscord(threading.Thread):
             pass
 
 
+class FrameTests(unittest.TestCase):
+    def test_a_frame_too_big_for_discord_is_not_read(self):
+        """A header that said 4 GiB was read for as long as the other end
+        kept sending, all of it held in memory, and the thread outlived the
+        launch it decorated."""
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        theirs.sendall(struct.pack("<II", 1, 0xFFFFFFF0) + b"x" * 4096)
+        ours.settimeout(2)
+        started = time.monotonic()
+        self.assertIsNone(discord._recv(ours))
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_a_frame_of_ordinary_size_still_reads(self):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        body = json.dumps({"evt": "READY", "data": "x" * 70000}).encode()
+        theirs.sendall(struct.pack("<II", 1, len(body)) + body)
+        self.assertEqual(discord._recv(ours)[1]["evt"], "READY")
+
+
 class SocketDiscoveryTests(unittest.TestCase):
     def test_the_runtime_directory_is_searched_before_tmp(self):
         paths = discord.socket_candidates(

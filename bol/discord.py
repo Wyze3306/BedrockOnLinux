@@ -70,6 +70,7 @@ _SOCKET_SUBDIRS = (
 
 _CONNECT_TIMEOUT = 2.0   # a local socket answers at once or not at all
 _REPLY_TIMEOUT = 5.0     # Discord answers a SET_ACTIVITY within milliseconds
+_FRAME_LIMIT = 1 << 20   # its largest frame, READY, is a few kilobytes
 _POLL_SECONDS = 1.0      # how often the session thread notices it must stop
 # Discord is often started after the game, or restarted during it. Looking
 # for its socket is a handful of stat() calls, so this can be short enough
@@ -135,13 +136,13 @@ def discord_socket(environ=None):
 
 def _read_exactly(sock, size):
     """Exactly ``size`` bytes, or None if Discord closed the connection."""
-    chunks = b""
+    chunks = bytearray()
     while len(chunks) < size:
-        block = sock.recv(size - len(chunks))
+        block = sock.recv(min(size - len(chunks), 1 << 16))
         if not block:
             return None
         chunks += block
-    return chunks
+    return bytes(chunks)
 
 
 def _send(sock, opcode, payload):
@@ -155,6 +156,11 @@ def _recv(sock):
     if header is None:
         return None
     opcode, length = struct.unpack("<II", header)
+    if length > _FRAME_LIMIT:
+        # Not Discord: a frame said it held up to 4 GiB, and the thread
+        # read it for as long as the other end kept sending, holding all
+        # of it in memory, then outlived the launch it decorated.
+        return None
     body = _read_exactly(sock, length) if length else b""
     if body is None:
         return None
