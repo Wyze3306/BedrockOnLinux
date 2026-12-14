@@ -261,6 +261,12 @@ For every kind that installs something:
    version later would mix two versions. The update says what is running
    and asks to close it first.
 
+`bedrock-on-linux update` installs a launcher update only on a yes: it asks
+in the terminal, and without one to ask in (a script, a cron job, output
+sent to a file) it installs nothing and exits with 1 unless `--yes` was
+given. git checkouts, Flatpak, Nix and distribution packages only print who
+updates them.
+
 ### Channels
 
 *Settings ▸ Network ▸ Release channel*, or `bedrock-on-linux update

@@ -697,14 +697,34 @@ def _cmd_update(a):
         ok(f"{PRETTY} {VERSION} is up to date.")
         return
     info(f"Update available: v{rel['version']} (you have {VERSION}).")
-    go = (update_kind() in ("git", "system", "flatpak", "nix") or not IS_TTY
-          or input(f"Install v{rel['version']} now? [y/N] ")
-          .strip().lower() == "y")
-    if go:
-        state, msg = self_update(rel)
-        (ok if state == "ok" else warn)(msg)
-    else:
-        info("Update skipped.")
+    # git, a distribution's package, Flatpak and Nix only say who updates
+    # them. Everything else installs, and only on a yes: without a terminal
+    # to ask in, it used to install unasked -- from a script, a cron job,
+    # or a terminal whose output went to a file.
+    installs = update_kind() not in ("git", "system", "flatpak", "nix")
+    if installs and not getattr(a, "yes", False):
+        if not _can_ask():
+            die(f"v{rel['version']} was not installed: there is no terminal "
+                "to ask you in. To install it without being asked: "
+                f"{APP} update --yes")
+        try:
+            answer = input(f"Install v{rel['version']} now? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() != "y":
+            info("Update skipped.")
+            return
+    state, msg = self_update(rel)
+    (ok if state == "ok" else warn)(msg)
+
+
+def _can_ask():
+    """Whether a question can be put to someone: a terminal shows it, and
+    a terminal gives the answer."""
+    try:
+        return bool(IS_TTY and sys.stdin and sys.stdin.isatty())
+    except (AttributeError, ValueError):
+        return False
 
 
 def _cmd_report(a, ask=input, out=print):
@@ -998,6 +1018,10 @@ def main():
                     help="follow this release channel from now on")
     up.add_argument("--data-only", action="store_true",
                     help="refresh the signed data file only")
+    up.add_argument("--yes", action="store_true",
+                    help="install a launcher update without asking (from a "
+                         "script: without a terminal, nothing is installed "
+                         "otherwise)")
     np = sub.add_parser(
         "network",
         help="show every host the launcher contacts, and choose whether it "
