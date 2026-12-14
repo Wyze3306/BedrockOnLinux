@@ -618,5 +618,13 @@
   "Mod loader log": "Nhật ký trình tải mod",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Trình tải chưa ghi gì: nó ghi khi trò chơi khởi động với mod đang bật.",
   "Pick {version} in the version list next to {play}.": "Chọn {version} trong danh sách phiên bản cạnh {play}.",
-  "Replaced {name}.": "Đã thay {name}."
+  "Replaced {name}.": "Đã thay {name}.",
+  "Loading mod details…": "Đang tải chi tiết mod…",
+  "levimc.org has no page for this mod.": "levimc.org không có trang cho mod này.",
+  "Latest version {version}": "Phiên bản mới nhất {version}",
+  "{n} versions": "{n} phiên bản",
+  "has a build for Minecraft {version}": "có bản dựng cho Minecraft {version}",
+  "no build listed for Minecraft {version}": "không có bản dựng cho Minecraft {version}",
+  "needs {mods}": "cần {mods}",
+  "This mod has no README.": "Mod này không có README."
 }

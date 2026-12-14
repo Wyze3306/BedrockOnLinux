@@ -618,5 +618,13 @@
   "Mod loader log": "Dziennik programu ładującego mody",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Program ładujący jeszcze nic nie zapisał: zapisuje, gdy gra startuje z włączonymi modami.",
   "Pick {version} in the version list next to {play}.": "Wybierz {version} na liście wersji obok przycisku {play}.",
-  "Replaced {name}.": "Zastąpiono {name}."
+  "Replaced {name}.": "Zastąpiono {name}.",
+  "Loading mod details…": "Wczytywanie szczegółów moda…",
+  "levimc.org has no page for this mod.": "levimc.org nie ma strony tego moda.",
+  "Latest version {version}": "Najnowsza wersja {version}",
+  "{n} versions": "{n} wersja|{n} wersje|{n} wersji",
+  "has a build for Minecraft {version}": "ma kompilację dla Minecrafta {version}",
+  "no build listed for Minecraft {version}": "brak kompilacji dla Minecrafta {version}",
+  "needs {mods}": "wymaga {mods}",
+  "This mod has no README.": "Ten mod nie ma pliku README."
 }

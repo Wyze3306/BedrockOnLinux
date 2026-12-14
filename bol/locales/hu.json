@@ -618,5 +618,13 @@
   "Mod loader log": "A modbetöltő naplója",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "A betöltő még nem írt semmit: akkor ír, amikor a játék bekapcsolt modokkal indul.",
   "Pick {version} in the version list next to {play}.": "Válaszd ki a(z) {version} verziót a(z) {play} melletti verziólistában.",
-  "Replaced {name}.": "A(z) {name} lecserélve."
+  "Replaced {name}.": "A(z) {name} lecserélve.",
+  "Loading mod details…": "A mod részleteinek betöltése…",
+  "levimc.org has no page for this mod.": "A levimc.org-on nincs oldala ennek a modnak.",
+  "Latest version {version}": "Legújabb verzió: {version}",
+  "{n} versions": "{n} verzió|{n} verzió",
+  "has a build for Minecraft {version}": "van buildje a Minecraft {version} verzióhoz",
+  "no build listed for Minecraft {version}": "nincs build a Minecraft {version} verzióhoz",
+  "needs {mods}": "szükséges hozzá: {mods}",
+  "This mod has no README.": "Ennek a modnak nincs README fájlja."
 }

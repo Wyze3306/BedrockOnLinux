@@ -618,5 +618,13 @@
   "Mod loader log": "Modloader-logboek",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "De loader heeft nog niets geschreven: hij schrijft wanneer de game start met mods aan.",
   "Pick {version} in the version list next to {play}.": "Kies {version} in de versielijst naast {play}.",
-  "Replaced {name}.": "{name} vervangen."
+  "Replaced {name}.": "{name} vervangen.",
+  "Loading mod details…": "Moddetails laden…",
+  "levimc.org has no page for this mod.": "levimc.org heeft geen pagina voor deze mod.",
+  "Latest version {version}": "Nieuwste versie {version}",
+  "{n} versions": "{n} versie|{n} versies",
+  "has a build for Minecraft {version}": "heeft een build voor Minecraft {version}",
+  "no build listed for Minecraft {version}": "geen build voor Minecraft {version}",
+  "needs {mods}": "heeft {mods} nodig",
+  "This mod has no README.": "Deze mod heeft geen README."
 }

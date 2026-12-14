@@ -618,5 +618,13 @@
   "Mod loader log": "Αρχείο καταγραφής του φορτωτή mod",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Ο φορτωτής δεν έχει γράψει τίποτα ακόμα: γράφει όταν το παιχνίδι ξεκινά με ενεργά mod.",
   "Pick {version} in the version list next to {play}.": "Επιλέξτε {version} στη λίστα εκδόσεων δίπλα στο {play}.",
-  "Replaced {name}.": "Το {name} αντικαταστάθηκε."
+  "Replaced {name}.": "Το {name} αντικαταστάθηκε.",
+  "Loading mod details…": "Φόρτωση λεπτομερειών mod…",
+  "levimc.org has no page for this mod.": "Το levimc.org δεν έχει σελίδα για αυτό το mod.",
+  "Latest version {version}": "Τελευταία έκδοση {version}",
+  "{n} versions": "{n} έκδοση|{n} εκδόσεις",
+  "has a build for Minecraft {version}": "έχει build για το Minecraft {version}",
+  "no build listed for Minecraft {version}": "κανένα build για το Minecraft {version}",
+  "needs {mods}": "χρειάζεται {mods}",
+  "This mod has no README.": "Αυτό το mod δεν έχει README."
 }

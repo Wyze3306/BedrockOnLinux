@@ -618,5 +618,13 @@
   "Mod loader log": "Jurnalul încărcătorului de moduri",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Încărcătorul nu a scris încă nimic: scrie când jocul pornește cu modurile activate.",
   "Pick {version} in the version list next to {play}.": "Alege {version} în lista de versiuni de lângă {play}.",
-  "Replaced {name}.": "{name} a fost înlocuit."
+  "Replaced {name}.": "{name} a fost înlocuit.",
+  "Loading mod details…": "Se încarcă detaliile modului…",
+  "levimc.org has no page for this mod.": "levimc.org nu are o pagină pentru acest mod.",
+  "Latest version {version}": "Ultima versiune {version}",
+  "{n} versions": "{n} versiune|{n} versiuni|{n} de versiuni",
+  "has a build for Minecraft {version}": "are un build pentru Minecraft {version}",
+  "no build listed for Minecraft {version}": "niciun build listat pentru Minecraft {version}",
+  "needs {mods}": "are nevoie de {mods}",
+  "This mod has no README.": "Acest mod nu are README."
 }

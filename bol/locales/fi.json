@@ -618,5 +618,13 @@
   "Mod loader log": "Modien lataajan loki",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Lataaja ei ole vielä kirjoittanut mitään: se kirjoittaa, kun peli käynnistyy modit päällä.",
   "Pick {version} in the version list next to {play}.": "Valitse {version} versioluettelosta painikkeen {play} vierestä.",
-  "Replaced {name}.": "{name} korvattiin."
+  "Replaced {name}.": "{name} korvattiin.",
+  "Loading mod details…": "Ladataan modin tietoja…",
+  "levimc.org has no page for this mod.": "levimc.orgissa ei ole sivua tälle modille.",
+  "Latest version {version}": "Uusin versio {version}",
+  "{n} versions": "{n} versio|{n} versiota",
+  "has a build for Minecraft {version}": "sillä on koontiversio Minecraftille {version}",
+  "no build listed for Minecraft {version}": "ei koontiversiota Minecraftille {version}",
+  "needs {mods}": "tarvitsee: {mods}",
+  "This mod has no README.": "Tällä modilla ei ole README-tiedostoa."
 }

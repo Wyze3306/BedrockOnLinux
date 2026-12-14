@@ -618,5 +618,13 @@
   "Mod loader log": "سجل محمّل التعديلات",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "لم يكتب المحمّل شيئًا بعد: يكتب عندما تبدأ اللعبة والتعديلات مفعّلة.",
   "Pick {version} in the version list next to {play}.": "اختر {version} في قائمة الإصدارات بجوار {play}.",
-  "Replaced {name}.": "تم استبدال {name}."
+  "Replaced {name}.": "تم استبدال {name}.",
+  "Loading mod details…": "جارٍ تحميل تفاصيل التعديل…",
+  "levimc.org has no page for this mod.": "لا توجد صفحة لهذا التعديل على levimc.org.",
+  "Latest version {version}": "أحدث إصدار {version}",
+  "{n} versions": "{n} إصدار|إصدار واحد|إصداران|{n} إصدارات|{n} إصدارًا|{n} إصدار",
+  "has a build for Minecraft {version}": "له نسخة لـ Minecraft {version}",
+  "no build listed for Minecraft {version}": "لا توجد نسخة مدرجة لـ Minecraft {version}",
+  "needs {mods}": "يحتاج {mods}",
+  "This mod has no README.": "لا يحتوي هذا التعديل على ملف README."
 }

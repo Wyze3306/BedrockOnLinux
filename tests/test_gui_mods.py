@@ -319,6 +319,33 @@ class ModsPageTests(unittest.TestCase):
                              "Aucune version de Minecraft n'est installée")
             self.assertIn("JOUER", page.status_detail.text())
 
+    def test_a_mods_page_speaks_the_players_language(self):
+        """In French a mod's page said "by A · ★ 50 · updated 1 months
+        ago", "Latest version 1.0.0 · 1 versions · has a build for
+        Minecraft 1.26.60 · needs Dep" and "Install", "Close"."""
+        document = {"versions": [{"version": "1.0.0"}],
+                    "latest": {"version": "1.0.0"},
+                    "dependencies": {"github.com/D/Dep": {"name": "Dep"}},
+                    "readmes": []}
+        english = re.compile(
+            r"\b(by|updated|ago|Latest version|has a build|"
+            r"no build listed|needs|Loading|Install|Remove|Close|README)\b")
+        self.addCleanup(i18n.set_language, "en")
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window, \
+                mock.patch.object(mods, "detail",
+                                  lambda pid, refresh=False: document):
+            page = self._page(window, _state())
+            page.open_details(CATALOGUE[1])
+            details = page._details
+            self.assertTrue(_wait(lambda: "1.0.0" in details.info.text()))
+            texts = shown_texts(details)
+            details.close()
+        self.maxDiff = None
+        self.assertEqual([t for t in texts if english.search(t)], [])
+        self.assertIn("Dernière version 1.0.0 · 1 version · compatible avec "
+                      "Minecraft 1.26.60 · requiert Dep", texts)
+
     def test_a_card_button_fits_its_words_in_every_language(self):
         """98 px wide whatever it said: "✓ Nainstalováno" was cut."""
         self.addCleanup(i18n.set_language, "en")

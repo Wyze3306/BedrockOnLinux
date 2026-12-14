@@ -618,5 +618,13 @@
   "Mod loader log": "模組載入器紀錄",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "載入器尚未寫入任何內容：遊戲在啟用模組的狀態下啟動時才會寫入。",
   "Pick {version} in the version list next to {play}.": "請在{play}旁的版本清單中選取 {version}。",
-  "Replaced {name}.": "已取代 {name}。"
+  "Replaced {name}.": "已取代 {name}。",
+  "Loading mod details…": "正在載入模組詳細資料…",
+  "levimc.org has no page for this mod.": "levimc.org 上沒有此模組的頁面。",
+  "Latest version {version}": "最新版本 {version}",
+  "{n} versions": "{n} 個版本",
+  "has a build for Minecraft {version}": "有適用於 Minecraft {version} 的版本",
+  "no build listed for Minecraft {version}": "沒有適用於 Minecraft {version} 的版本",
+  "needs {mods}": "需要 {mods}",
+  "This mod has no README.": "此模組沒有 README。"
 }

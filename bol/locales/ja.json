@@ -618,5 +618,13 @@
   "Mod loader log": "Mod ローダーのログ",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "ローダーはまだ何も書き込んでいません。Mod をオンにしてゲームを起動すると書き込まれます。",
   "Pick {version} in the version list next to {play}.": "{play} の横のバージョン一覧で {version} を選んでください。",
-  "Replaced {name}.": "{name} を置き換えました。"
+  "Replaced {name}.": "{name} を置き換えました。",
+  "Loading mod details…": "Mod の詳細を読み込み中…",
+  "levimc.org has no page for this mod.": "levimc.org にはこの Mod のページがありません。",
+  "Latest version {version}": "最新バージョン {version}",
+  "{n} versions": "{n} 個のバージョン",
+  "has a build for Minecraft {version}": "Minecraft {version} 用のビルドあり",
+  "no build listed for Minecraft {version}": "Minecraft {version} 用のビルドなし",
+  "needs {mods}": "必要: {mods}",
+  "This mod has no README.": "この Mod には README がありません。"
 }

@@ -618,5 +618,13 @@
   "Mod loader log": "Protokol zavaděče modů",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Zavaděč zatím nic nezapsal: zapisuje, když se hra spustí se zapnutými mody.",
   "Pick {version} in the version list next to {play}.": "Vyberte {version} v seznamu verzí vedle {play}.",
-  "Replaced {name}.": "{name} byl nahrazen."
+  "Replaced {name}.": "{name} byl nahrazen.",
+  "Loading mod details…": "Načítání podrobností o modu…",
+  "levimc.org has no page for this mod.": "levimc.org pro tento mod nemá stránku.",
+  "Latest version {version}": "Nejnovější verze {version}",
+  "{n} versions": "{n} verze|{n} verze|{n} verzí",
+  "has a build for Minecraft {version}": "má sestavení pro Minecraft {version}",
+  "no build listed for Minecraft {version}": "pro Minecraft {version} není uvedeno žádné sestavení",
+  "needs {mods}": "vyžaduje {mods}",
+  "This mod has no README.": "Tento mod nemá README."
 }

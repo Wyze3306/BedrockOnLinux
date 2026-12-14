@@ -618,5 +618,13 @@
   "Mod loader log": "모드 로더 로그",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "로더가 아직 아무것도 기록하지 않았습니다. 모드를 켠 상태로 게임이 시작되면 기록합니다.",
   "Pick {version} in the version list next to {play}.": "{play} 옆의 버전 목록에서 {version}을(를) 선택하세요.",
-  "Replaced {name}.": "{name}을(를) 교체했습니다."
+  "Replaced {name}.": "{name}을(를) 교체했습니다.",
+  "Loading mod details…": "모드 세부 정보를 불러오는 중…",
+  "levimc.org has no page for this mod.": "levimc.org에 이 모드의 페이지가 없습니다.",
+  "Latest version {version}": "최신 버전 {version}",
+  "{n} versions": "버전 {n}개",
+  "has a build for Minecraft {version}": "Minecraft {version}용 빌드 있음",
+  "no build listed for Minecraft {version}": "Minecraft {version}용 빌드 없음",
+  "needs {mods}": "필요: {mods}",
+  "This mod has no README.": "이 모드에는 README가 없습니다."
 }

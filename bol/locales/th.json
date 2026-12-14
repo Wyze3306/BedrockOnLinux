@@ -618,5 +618,13 @@
   "Mod loader log": "บันทึกของตัวโหลดมอด",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "ตัวโหลดยังไม่ได้เขียนอะไร: มันจะเขียนเมื่อเกมเริ่มโดยเปิดมอดไว้",
   "Pick {version} in the version list next to {play}.": "เลือก {version} ในรายการเวอร์ชันข้างปุ่ม {play}",
-  "Replaced {name}.": "แทนที่ {name} แล้ว"
+  "Replaced {name}.": "แทนที่ {name} แล้ว",
+  "Loading mod details…": "กำลังโหลดรายละเอียดมอด…",
+  "levimc.org has no page for this mod.": "levimc.org ไม่มีหน้าของมอดนี้",
+  "Latest version {version}": "เวอร์ชันล่าสุด {version}",
+  "{n} versions": "{n} เวอร์ชัน",
+  "has a build for Minecraft {version}": "มีบิลด์สำหรับ Minecraft {version}",
+  "no build listed for Minecraft {version}": "ไม่มีบิลด์สำหรับ Minecraft {version}",
+  "needs {mods}": "ต้องใช้ {mods}",
+  "This mod has no README.": "มอดนี้ไม่มี README"
 }

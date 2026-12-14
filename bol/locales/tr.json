@@ -618,5 +618,13 @@
   "Mod loader log": "Mod yükleyici günlüğü",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Yükleyici henüz bir şey yazmadı: oyun modlar açıkken başladığında yazar.",
   "Pick {version} in the version list next to {play}.": "{play} yanındaki sürüm listesinden {version} sürümünü seçin.",
-  "Replaced {name}.": "{name} değiştirildi."
+  "Replaced {name}.": "{name} değiştirildi.",
+  "Loading mod details…": "Mod ayrıntıları yükleniyor…",
+  "levimc.org has no page for this mod.": "levimc.org'da bu modun sayfası yok.",
+  "Latest version {version}": "En son sürüm {version}",
+  "{n} versions": "{n} sürüm|{n} sürüm",
+  "has a build for Minecraft {version}": "Minecraft {version} için derlemesi var",
+  "no build listed for Minecraft {version}": "Minecraft {version} için derleme yok",
+  "needs {mods}": "gerekenler: {mods}",
+  "This mod has no README.": "Bu modun README dosyası yok."
 }

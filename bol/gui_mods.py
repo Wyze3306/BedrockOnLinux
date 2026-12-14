@@ -630,11 +630,11 @@ class ModDetails(TabShowsFocus, QDialog):
         title.setStyleSheet("font-size:19px;")
         title.setWordWrap(True)
         titles.addWidget(title)
-        owner = QLabel(f"by {mod.get('owner') or '?'}   ·   ★ "
-                       f"{mod.get('stars', 0)}   ·   updated "
-                       f"{_ago(mod.get('updated'))}"
-                       + (f"   ·   {mod['license']}" if mod.get("license")
-                          else ""))
+        said = [tr("by {owner}", owner=mod.get("owner") or "?"),
+                _stars_and_age(mod)]
+        if mod.get("license"):
+            said.append(mod["license"])
+        owner = QLabel("   ·   ".join(said))
         owner.setObjectName("Muted")
         titles.addWidget(owner)
         desc = QLabel(mod.get("description") or "")
@@ -680,7 +680,7 @@ class ModDetails(TabShowsFocus, QDialog):
         bv.setContentsMargins(24, 16, 24, 16)
         bv.setSpacing(10)
 
-        self.info = QLabel("Loading mod details…")
+        self.info = QLabel(tr("Loading mod details…"))
         self.info.setObjectName("Muted")
         self.info.setWordWrap(True)
         bv.addWidget(self.info)
@@ -711,9 +711,10 @@ class ModDetails(TabShowsFocus, QDialog):
         foot.setContentsMargins(24, 10, 10, 10)
         foot.setSpacing(10)
         foot.addStretch(1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setObjectName("Ghost")
-        close.setFixedSize(96, 32)
+        close.setFixedHeight(32)
+        close.setMinimumWidth(96)
         close.setStyleSheet("padding: 0px 12px;")
         close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.close)
@@ -738,10 +739,10 @@ class ModDetails(TabShowsFocus, QDialog):
     def refresh(self):
         installed = self.page.installed_ids.get(self.mod["id"])
         if installed:
-            self.install_btn.setText("Remove")
+            self.install_btn.setText(tr("Remove"))
             self.install_btn.setObjectName("Danger")
         else:
-            self.install_btn.setText("Install")
+            self.install_btn.setText(tr("Install"))
             self.install_btn.setObjectName("Primary")
         self.install_btn.setEnabled(not self.page.busy and (
             bool(installed) or bool(self.page.state.get("supported"))))
@@ -758,7 +759,7 @@ class ModDetails(TabShowsFocus, QDialog):
         self.readme_skeleton.hide()
         self.readme.show()
         if document is None:
-            self.info.setText("levimc.org has no page for this mod.")
+            self.info.setText(tr("levimc.org has no page for this mod."))
             self.readme.setPlainText(self.mod.get("description") or "")
             return
         versions = document.get("versions") or []
@@ -766,16 +767,18 @@ class ModDetails(TabShowsFocus, QDialog):
         game = self.page.state.get("game_version")
         parts = []
         if latest:
-            parts.append(f"Latest version {latest}")
-        parts.append(f"{len(versions)} versions")
+            parts.append(tr("Latest version {version}", version=latest))
+        parts.append(trn("{n} version", "{n} versions", len(versions)))
         if self.page.compatible(self.mod):
-            parts.append(f"has a build for Minecraft {mods.mc_line(game)}")
+            parts.append(tr("has a build for Minecraft {version}",
+                            version=mods.mc_line(game)))
         elif game:
-            parts.append(f"no build listed for Minecraft {mods.mc_line(game)}")
+            parts.append(tr("no build listed for Minecraft {version}",
+                            version=mods.mc_line(game)))
         deps = [d.get("name") or k.rsplit("/", 1)[-1]
                 for k, d in (document.get("dependencies") or {}).items()]
         if deps:
-            parts.append("needs " + ", ".join(deps[:6]))
+            parts.append(tr("needs {mods}", mods=", ".join(deps[:6])))
         self.info.setText("   ·   ".join(parts))
         text = _readable_markdown(mods.readme(document))
         if text:
@@ -788,7 +791,7 @@ class ModDetails(TabShowsFocus, QDialog):
             self.readme.setHtml(html)
         else:
             self.readme.setPlainText(document.get("description") or
-                                     "This mod has no README.")
+                                     tr("This mod has no README."))
 
 
 class ModsPage(QFrame):

@@ -618,5 +618,13 @@
   "Mod loader log": "Moddinnlasterens logg",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Innlasteren har ikke skrevet noe ennå: den skriver når spillet starter med modder på.",
   "Pick {version} in the version list next to {play}.": "Velg {version} i versjonslisten ved siden av {play}.",
-  "Replaced {name}.": "{name} er erstattet."
+  "Replaced {name}.": "{name} er erstattet.",
+  "Loading mod details…": "Henter detaljer om modden…",
+  "levimc.org has no page for this mod.": "levimc.org har ingen side for denne modden.",
+  "Latest version {version}": "Nyeste versjon {version}",
+  "{n} versions": "{n} versjon|{n} versjoner",
+  "has a build for Minecraft {version}": "har et bygg for Minecraft {version}",
+  "no build listed for Minecraft {version}": "ingen bygg oppført for Minecraft {version}",
+  "needs {mods}": "krever {mods}",
+  "This mod has no README.": "Denne modden har ingen README."
 }

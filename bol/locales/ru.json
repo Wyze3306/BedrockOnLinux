@@ -618,5 +618,13 @@
   "Mod loader log": "Журнал загрузчика модов",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Загрузчик ещё ничего не записал: он пишет, когда игра запускается с включёнными модами.",
   "Pick {version} in the version list next to {play}.": "Выберите {version} в списке версий рядом с {play}.",
-  "Replaced {name}.": "{name} заменён."
+  "Replaced {name}.": "{name} заменён.",
+  "Loading mod details…": "Загрузка сведений о моде…",
+  "levimc.org has no page for this mod.": "На levimc.org нет страницы этого мода.",
+  "Latest version {version}": "Последняя версия {version}",
+  "{n} versions": "{n} версия|{n} версии|{n} версий",
+  "has a build for Minecraft {version}": "есть сборка для Minecraft {version}",
+  "no build listed for Minecraft {version}": "нет сборки для Minecraft {version}",
+  "needs {mods}": "требует {mods}",
+  "This mod has no README.": "У этого мода нет README."
 }

@@ -618,5 +618,13 @@
   "Mod loader log": "Log pemuat mod",
   "The loader has not written anything yet: it writes when the game starts with mods on.": "Pemuat belum menulis apa pun: ia menulis saat game dimulai dengan mod aktif.",
   "Pick {version} in the version list next to {play}.": "Pilih {version} di daftar versi di samping {play}.",
-  "Replaced {name}.": "{name} diganti."
+  "Replaced {name}.": "{name} diganti.",
+  "Loading mod details…": "Memuat detail mod…",
+  "levimc.org has no page for this mod.": "levimc.org tidak punya halaman untuk mod ini.",
+  "Latest version {version}": "Versi terbaru {version}",
+  "{n} versions": "{n} versi",
+  "has a build for Minecraft {version}": "punya build untuk Minecraft {version}",
+  "no build listed for Minecraft {version}": "tidak ada build untuk Minecraft {version}",
+  "needs {mods}": "butuh {mods}",
+  "This mod has no README.": "Mod ini tidak punya README."
 }
