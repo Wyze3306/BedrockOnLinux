@@ -1,6 +1,8 @@
 """The Add-ons & Maps page, the navigation rail and the home shelf."""
 # SPDX-License-Identifier: MIT
 
+import os
+import re
 import time
 import unittest
 from unittest import mock
@@ -8,9 +10,9 @@ from unittest import mock
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QLabel, QMessageBox
 
-from bol import catalog, gui_content
+from bol import catalog, gui_content, i18n
 from bol.i18n import tr
-from tests.guiharness import headless_window, qt_app
+from tests.guiharness import headless_window, qt_app, shown_texts
 
 
 def _item(slug, title=None, kind="addons"):
@@ -300,6 +302,91 @@ class ContentPageTests(unittest.TestCase):
                     page.remove(entries[0])
                     self.assertTrue(_wait(lambda: remove.called))
                 remove.assert_called_with(entries[0]["path"])
+
+
+class FrenchContentPageTests(unittest.TestCase):
+    """In French the page said "by Someone", "6 add-ons", "Library (2)",
+    "World", "Behaviour pack", "Folder", "Remove" and its import summary
+    "Imported:" with the game's English menu names."""
+
+    ENGLISH = re.compile(
+        r"\b(by|Installed|Install|Loading|Library|World|Behaviour pack|"
+        r"Resource pack|Folder|Remove|add-ons?|maps?|texture packs?|"
+        r"skin packs?|for|from MCPEDL|Nothing|No match|Imported|"
+        r"Where to find|Problems|Minecraft is running|Play|Worlds|Edit|"
+        r"Settings|Dressing Room)\b")
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def setUp(self):
+        self.addCleanup(i18n.set_language, "en")
+        patch = mock.patch.dict(os.environ, {"BOL_LANG": "fr"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _english(self, texts):
+        return [t for t in texts if self.ENGLISH.search(t)]
+
+    def test_discover_and_library_speak_the_players_language(self):
+        items = [_item(f"pack-{i}", title=f"Pack {i}") for i in range(3)]
+        entries = [{"name": "Mon monde", "kind": "World",
+                    "sub": "minecraftWorlds", "path": "/x/com.mojang/"
+                    "minecraftWorlds/w", "icon": "", "description": "",
+                    "slug": None, "modified": 1},
+                   {"name": "Cool", "kind": "Behaviour pack",
+                    "sub": "behavior_packs", "path": "/x/com.mojang/"
+                    "behavior_packs/c", "icon": "", "description": "",
+                    "slug": "cool", "modified": 0}]
+        with headless_window() as window, \
+                mock.patch.object(catalog, "search",
+                                  lambda *a, **k: _page(items)):
+            window.open_content()
+            page = window.content_page
+            self.assertTrue(_wait(lambda: page.items))
+            texts = shown_texts(page)
+            self.assertEqual(self._english(texts), [])
+            self.assertIn("par Someone", texts)
+            self.assertTrue(page.count_label.text().startswith(
+                "6 extensions"), page.count_label.text())
+            with mock.patch.object(catalog, "library",
+                                   return_value=entries):
+                page.tabs.setCurrentIndex(1)
+                self.assertTrue(_wait(lambda: page.library_entries))
+                self.assertEqual(page.tabs.tabText(1), "Bibliothèque (2)")
+                rows = page.findChildren(gui_content.LibraryRow)
+                texts = [t for row in rows for t in shown_texts(row)]
+                self.assertEqual(self._english(texts), [])
+                self.assertIn("Pack de comportement", " ".join(texts))
+                with mock.patch.object(gui_content.OreMessageBox, "question",
+                                       return_value=QMessageBox.Cancel) as ask:
+                    page.remove(entries[0])
+                title, text = ask.call_args.args[1:3]
+            self.assertEqual(title, "Retirer du jeu")
+            self.assertTrue(text.startswith(
+                "Retirer «\u00a0Mon monde\u00a0» (monde) du jeu\u00a0?"), text)
+
+    def test_an_import_summary_names_the_games_own_menus(self):
+        i18n.set_language("fr")
+        summary = gui_content.import_summary(
+            ["behavior pack: Cool", "world: Castle"],
+            ["broken.zip: not a Minecraft file"], running=True)
+        self.assertEqual(self._english(summary.splitlines()[:-3]), [])
+        self.assertIn("• Pack de comportement\u00a0: Cool", summary)
+        self.assertIn("• Mondes\u00a0: Jouer ▸ Mondes.", summary)
+        self.assertIn("Problèmes\u00a0:", summary)
+        self.assertTrue(summary.endswith(
+            "redémarrez-le pour voir le nouveau contenu."), summary)
+
+    def test_a_count_takes_its_plural_and_groups_its_thousands(self):
+        i18n.set_language("fr")
+        self.assertEqual(gui_content._kind_count("maps", 1), "1 carte")
+        self.assertRegex(gui_content._kind_count("maps", 1234),
+                         r"^1\W234 cartes$")
+        i18n.set_language("ru")
+        self.assertEqual(gui_content._kind_count("maps", 3), "3 карты")
+        self.assertEqual(gui_content._kind_count("maps", 5), "5 карт")
 
 
 class LibraryRowTests(unittest.TestCase):

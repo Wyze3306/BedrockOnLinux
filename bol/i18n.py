@@ -280,25 +280,26 @@ def plural_category(n: int, code: Optional[str] = None) -> str:
     return "other"
 
 
-def trn(one: str, other: str, n: int, **kwargs) -> str:
-    """Translate a text that counts ``n`` things, in the form the active
-    language gives that number, formatting ``n`` and ``**kwargs``.
+def trn(one: str, other: str, count: int, **kwargs) -> str:
+    """Translate a text that counts ``count`` things, in the form the active
+    language gives that number, formatting ``{n}`` (``count`` unless given,
+    e.g. with its thousands grouped) and ``**kwargs``.
 
     ``one`` and ``other`` are the English text for one thing and for any
     other number. A catalog keys the text by ``other`` and writes each of its
     language's ``PLURAL_FORMS`` in turn, ``PLURAL_SEPARATOR`` between them:
     ``"il y a {n} jour|il y a {n} jours"``.
     """
-    kwargs.setdefault("n", n)
+    kwargs.setdefault("n", count)
     code = _CURRENT_LANG
-    english = one if abs(int(n)) == 1 else other
+    english = one if abs(int(count)) == 1 else other
     translated = _load_catalog(code).get(other)
     if translated is None:
         text = english
     else:
         forms = translated.split(PLURAL_SEPARATOR)
         wanted = PLURAL_FORMS.get(code, ("other",))
-        category = plural_category(n, code)
+        category = plural_category(count, code)
         if len(forms) == len(wanted) and category in wanted:
             text = forms[wanted.index(category)]
         else:

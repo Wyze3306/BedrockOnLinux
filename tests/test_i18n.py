@@ -90,6 +90,7 @@ def dynamic_sources():
     texts.update(label for label, _api in catalog.SORTS.values())
     texts.update(label for label, _type, _cf in catalog.KINDS.values())
     texts.update(label + "s" for label in catalog.LIBRARY_KINDS.values())
+    texts.update(catalog.LIBRARY_KINDS.values())
     texts.update(mc_style.OreMessageBox._KIND_LABELS.values())
     return texts
 
@@ -215,6 +216,10 @@ class PluralTest(unittest.TestCase):
         self.assertEqual(
             i18n.trn("{n} mod in {build}", "{n} mods in {build}", 1,
                      build="1.26"), "1 mod in 1.26")
+
+    def test_the_number_can_be_said_with_its_thousands_grouped(self):
+        self.assertEqual(i18n.trn("{n} map", "{n} maps", 1234, n="1,234"),
+                         "1,234 maps")
 
 
 class CatalogTest(unittest.TestCase):
