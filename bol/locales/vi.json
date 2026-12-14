@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift không phải là cõi duy nhất bị xâm nhập!",
   "ACTIVITY LOG": "NHẬT KÝ HOẠT ĐỘNG",
   "Accent color": "Màu nhấn",
-  "Accent {color}": "Màu nhấn {color}",
   "Accounts": "Tài khoản",
   "Acknowledge previous GPU incident…": "Xác nhận sự cố GPU trước đó…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Thêm hồ sơ để chơi bằng tài khoản Xbox thứ hai, giữ riêng một bộ thế giới và cài đặt, hoặc chạy hai trò chơi song song.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Đang tải xuống engine trò chơi…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Đang tải xuống bản cập nhật trình khởi chạy…  {pct}%",
   "Show the activity log": "Hiện nhật ký hoạt động",
-  "Hide the activity log": "Ẩn nhật ký hoạt động"
+  "Hide the activity log": "Ẩn nhật ký hoạt động",
+  "More actions": "Thêm thao tác",
+  "More actions for {name}": "Thêm thao tác cho {name}",
+  "Open {name} in a new window": "Mở {name} trong cửa sổ mới",
+  "Green": "Xanh lá",
+  "Gold": "Vàng kim",
+  "Red": "Đỏ",
+  "Blue": "Xanh dương",
+  "Purple": "Tím",
+  "Teal": "Xanh mòng két"
 }

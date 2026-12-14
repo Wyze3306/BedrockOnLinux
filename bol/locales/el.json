@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "Το The Sift δεν είναι το μόνο βασίλειο που παραβιάστηκε!",
   "ACTIVITY LOG": "ΑΡΧΕΙΟ ΔΡΑΣΤΗΡΙΟΤΗΤΑΣ",
   "Accent color": "Χρώμα έμφασης",
-  "Accent {color}": "Έμφαση {color}",
   "Accounts": "Λογαριασμοί",
   "Acknowledge previous GPU incident…": "Επιβεβαίωση προηγούμενου συμβάντος GPU…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Προσθέστε ένα προφίλ για να παίξετε με δεύτερο λογαριασμό Xbox, να κρατάτε ξεχωριστούς κόσμους και ρυθμίσεις ή να τρέχετε δύο παιχνίδια δίπλα δίπλα.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Λήψη της μηχανής του παιχνιδιού…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Λήψη της ενημέρωσης του εκκινητή…  {pct}%",
   "Show the activity log": "Εμφάνιση αρχείου δραστηριότητας",
-  "Hide the activity log": "Απόκρυψη αρχείου δραστηριότητας"
+  "Hide the activity log": "Απόκρυψη αρχείου δραστηριότητας",
+  "More actions": "Περισσότερες ενέργειες",
+  "More actions for {name}": "Περισσότερες ενέργειες για {name}",
+  "Open {name} in a new window": "Άνοιγμα του {name} σε νέο παράθυρο",
+  "Green": "Πράσινο",
+  "Gold": "Χρυσό",
+  "Red": "Κόκκινο",
+  "Blue": "Μπλε",
+  "Purple": "Μωβ",
+  "Teal": "Γαλαζοπράσινο"
 }

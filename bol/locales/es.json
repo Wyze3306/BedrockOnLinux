@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "¡El Sift no es el único reino que han invadido!",
   "ACTIVITY LOG": "REGISTRO DE ACTIVIDAD",
   "Accent color": "Color de acento",
-  "Accent {color}": "Acento {color}",
   "Accounts": "Cuentas",
   "Acknowledge previous GPU incident…": "Confirmar el incidente de GPU anterior…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Añade un perfil para jugar con una segunda cuenta de Xbox, tener mundos y ajustes por separado o ejecutar dos juegos a la vez.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Descargando el motor del juego…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Descargando la actualización del lanzador…  {pct}%",
   "Show the activity log": "Mostrar el registro de actividad",
-  "Hide the activity log": "Ocultar el registro de actividad"
+  "Hide the activity log": "Ocultar el registro de actividad",
+  "More actions": "Más acciones",
+  "More actions for {name}": "Más acciones para {name}",
+  "Open {name} in a new window": "Abrir {name} en una ventana nueva",
+  "Green": "Verde",
+  "Gold": "Dorado",
+  "Red": "Rojo",
+  "Blue": "Azul",
+  "Purple": "Morado",
+  "Teal": "Verde azulado"
 }

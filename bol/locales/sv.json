@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift är inte det enda riket som har forcerats!",
   "ACTIVITY LOG": "AKTIVITETSLOGG",
   "Accent color": "Accentfärg",
-  "Accent {color}": "Accent {color}",
   "Accounts": "Konton",
   "Acknowledge previous GPU incident…": "Bekräfta föregående GPU-incident…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Lägg till en profil för att spela med ett andra Xbox-konto, hålla världar och inställningar åtskilda eller köra två spel sida vid sida.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Laddar ned spelmotorn…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Laddar ned uppdateringen av startprogrammet…  {pct}%",
   "Show the activity log": "Visa aktivitetsloggen",
-  "Hide the activity log": "Dölj aktivitetsloggen"
+  "Hide the activity log": "Dölj aktivitetsloggen",
+  "More actions": "Fler åtgärder",
+  "More actions for {name}": "Fler åtgärder för {name}",
+  "Open {name} in a new window": "Öppna {name} i ett nytt fönster",
+  "Green": "Grön",
+  "Gold": "Guld",
+  "Red": "Röd",
+  "Blue": "Blå",
+  "Purple": "Lila",
+  "Teal": "Blågrön"
 }

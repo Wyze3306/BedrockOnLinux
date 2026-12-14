@@ -998,6 +998,15 @@ ORE_ACCENT_PRESETS = (
 )
 
 
+def _accent_name(hexv):
+    """What a preset is called, for its tip and for a screen reader: its
+    hex code was all either had to say."""
+    return {
+        "#3c8527": tr("Green"), "#e3a832": tr("Gold"), "#c2352b": tr("Red"),
+        "#4a90d9": tr("Blue"), "#8b5cf6": tr("Purple"), "#14b8a6": tr("Teal"),
+    }.get(hexv, hexv)
+
+
 def _auto_accent_pixmap(size: int) -> QPixmap:
     """The "follow game" swatch: pizza-cut wedges in the editions' accents."""
     pm = QPixmap(size, size)
@@ -3308,7 +3317,7 @@ class ProfileMenu(Popup):
             h.addWidget(b, 1)
 
             wb = QPushButton("↗")
-            wb.setAccessibleName(f"Open {name} in a new window")
+            wb.setAccessibleName(tr("Open {name} in a new window", name=name))
             wb.setCursor(Qt.PointingHandCursor)
             wb.setFixedSize(34, self.ROW_H)
             wb.setStyleSheet(
@@ -6503,6 +6512,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             gt or (tr("Signing in…") if signing_in else tr("Sign in")))
         if getattr(self, "acct_sub_label", None) is not None:
             self.acct_sub_label.setText(sub_text)
+        # A frame drawing its labels: it had no name to be read by.
+        self.acct_card.setAccessibleName(self.acct_text.text())
+        self.acct_card.setAccessibleDescription(sub_text)
 
         menu = getattr(self, "accounts_menu", None)
         if _alive(menu):
@@ -7957,7 +7969,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             sw.setCheckable(True)
             sw.setFixedSize(30, 30)
             sw.setCursor(Qt.PointingHandCursor)
-            sw.setAccessibleName(tr("Accent {color}", color=hexv))
+            colour_name = _accent_name(hexv)
+            sw.setAccessibleName(colour_name)
+            sw.setToolTip(colour_name)
             sw.clicked.connect(lambda _=False, h=hexv: self._pick_accent(h))
             self._accent_group.addButton(sw)
             self._accent_swatches[hexv] = sw
@@ -7971,6 +7985,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
             QIcon(icons.pixmap("plus", "#ffffff", 14)))
         self.accent_custom_btn.setIconSize(QSize(14, 14))
         self.accent_custom_btn.setAccessibleName(tr("Custom accent colour"))
+        self.accent_custom_btn.setToolTip(tr("Custom accent colour"))
         self.accent_custom_btn.clicked.connect(self._pick_accent_custom)
         self._accent_group.addButton(self.accent_custom_btn)
         accent_row.addWidget(self.accent_custom_btn)

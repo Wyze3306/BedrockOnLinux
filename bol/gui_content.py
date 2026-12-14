@@ -894,7 +894,8 @@ class ContentPage(QFrame):
         self.sort.currentIndexChanged.connect(lambda _: self.load())
         bar.addWidget(self.sort)
         refresh = _button("↻", "IconBtn", lambda: self.load(refresh=True),
-                          width=36, height=36)
+                          width=36, height=36, tip=tr("Refresh"))
+        refresh.setAccessibleName(tr("Refresh"))
         bar.addWidget(refresh)
         v.addLayout(bar)
 
@@ -981,8 +982,10 @@ class ContentPage(QFrame):
         bar.addWidget(self.library_kind)
         bar.addWidget(_button(tr("Trash"), "Ghost", self._open_trash,
                               height=36))
-        bar.addWidget(_button("↻", "IconBtn", self.load_library,
-                              width=36, height=36))
+        reload_library = _button("↻", "IconBtn", self.load_library,
+                                 width=36, height=36, tip=tr("Refresh"))
+        reload_library.setAccessibleName(tr("Refresh"))
+        bar.addWidget(reload_library)
         v.addLayout(bar)
         hint = QLabel("Your own add-ons: drop .mcpack, .mcaddon, .mcworld, "
                       ".mctemplate, .mcskin or .zip files (or an unpacked "

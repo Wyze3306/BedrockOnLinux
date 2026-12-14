@@ -323,5 +323,76 @@ class SwitchNameTests(unittest.TestCase):
         self.assertEqual(unnamed, [])
 
 
+class IconButtonNameTests(unittest.TestCase):
+    """A button that shows no word says what it does, in the player's
+    language: a name for a screen reader, a tip for the mouse."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_every_icon_button_is_named_and_has_a_tip(self):
+        """Mods' and Add-ons & Maps' ↻ had neither; the profiles' ⋯ had an
+        English name and no tip; the accent swatches were named by their
+        hex codes, with no tip."""
+        import re  # noqa: PLC0415
+
+        from PySide6.QtWidgets import QAbstractButton  # noqa: PLC0415
+
+        from bol import i18n  # noqa: PLC0415
+        from bol.gui import ToggleSwitch  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        missing = {}
+        said = []
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            for opener in ("open_content", "open_mods", "open_profiles",
+                           "open_settings"):
+                getattr(window, opener)()
+                for _ in range(10):     # the page fills itself in after
+                    QCoreApplication.processEvents()
+                page = window.stack.currentWidget()
+                said += [(b.accessibleName(), b.toolTip())
+                         for b in page.findChildren(QAbstractButton)
+                         if b.objectName() == "MoreBtn" and b.isVisible()]
+                for button in page.findChildren(QAbstractButton):
+                    if (not button.isVisible()
+                            or isinstance(button, ToggleSwitch)
+                            or re.search(r"\w", button.text())):
+                        continue
+                    if not (button.accessibleName() and button.toolTip()):
+                        missing.setdefault(opener, []).append(
+                            (button.objectName(), button.text(),
+                             button.accessibleName(), button.toolTip()))
+        self.assertEqual(missing, {})
+        self.assertEqual(said[:1], [("Plus d'actions pour Par défaut",
+                                     "Plus d'actions")])
+
+    def test_the_accent_swatches_are_named_by_colour(self):
+        from bol import i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window:
+            window.open_settings()
+            QCoreApplication.processEvents()
+            names = [(sw.accessibleName(), sw.toolTip())
+                     for sw in window._accent_swatches.values()]
+        self.assertEqual(names, [("Vert", "Vert"), ("Or", "Or"),
+                                 ("Rouge", "Rouge"), ("Bleu", "Bleu"),
+                                 ("Violet", "Violet"),
+                                 ("Sarcelle", "Sarcelle")])
+
+    def test_the_account_tile_is_named_as_it_reads(self):
+        with headless_window() as window:
+            window.show()
+            QCoreApplication.processEvents()
+            name = window.acct_card.accessibleName()
+            shown = window.acct_text.text()
+        self.assertTrue(name)
+        self.assertEqual(name, shown)
+
+
 if __name__ == "__main__":
     unittest.main()

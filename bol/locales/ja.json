@@ -6,7 +6,6 @@
   "ACTIVITY LOG": "アクティビティログ",
   "Accounts": "アカウント",
   "Accent color": "テーマカラー",
-  "Accent {color}": "テーマカラー {color}",
   "Acknowledge previous GPU incident…": "前回の GPU 障害を確認…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "別の Xbox アカウントでのプレイ、ワールドや設定の分離、複数ウィンドウの同時起動用にプロファイルを追加します。",
   "Add worlds, resource/behaviour packs, add-ons or skins to Minecraft.": "ワールド、リソース/ビヘイビアーパック、アドオン、スキンを Minecraft にインポートします。",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "ゲームエンジンをダウンロード中…  {pct}%",
   "Downloading the launcher update…  {pct}%": "ランチャーのアップデートをダウンロード中…  {pct}%",
   "Show the activity log": "アクティビティログを表示",
-  "Hide the activity log": "アクティビティログを隠す"
+  "Hide the activity log": "アクティビティログを隠す",
+  "More actions": "その他の操作",
+  "More actions for {name}": "{name} のその他の操作",
+  "Open {name} in a new window": "{name} を新しいウィンドウで開く",
+  "Green": "緑",
+  "Gold": "ゴールド",
+  "Red": "赤",
+  "Blue": "青",
+  "Purple": "紫",
+  "Teal": "ティール"
 }

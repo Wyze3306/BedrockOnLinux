@@ -210,7 +210,9 @@ class ShortcutCard(_Card):
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setMinimumHeight(32)
         self.more.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self.more.setAccessibleName(f"More actions for {item['name']}")
+        self.more.setAccessibleName(
+            tr("More actions for {name}", name=item['name']))
+        self.more.setToolTip(tr("More actions"))
         self.more.clicked.connect(self.open_menu)
         self.flow.addWidget(self.more)
         self.name.setStyleSheet(f"color:{theme.fg};")

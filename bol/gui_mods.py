@@ -956,6 +956,8 @@ class ModsPage(QFrame):
                               height=36)
         refresh.setFixedWidth(36)
         refresh.setStyleSheet("padding: 0px;")
+        refresh.setToolTip(tr("Refresh"))
+        refresh.setAccessibleName(tr("Refresh"))
         bar.addWidget(refresh)
         v.addLayout(bar)
 

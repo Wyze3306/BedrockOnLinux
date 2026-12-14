@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift není jediná prolomená říše!",
   "ACTIVITY LOG": "PROTOKOL AKTIVITY",
   "Accent color": "Barva zvýraznění",
-  "Accent {color}": "Zvýraznění {color}",
   "Accounts": "Účty",
   "Acknowledge previous GPU incident…": "Potvrdit předchozí incident GPU…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Přidejte profil, abyste mohli hrát s druhým účtem Xbox, mít oddělené světy a nastavení nebo spustit dvě hry vedle sebe.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Stahování herního enginu…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Stahování aktualizace launcheru…  {pct}%",
   "Show the activity log": "Zobrazit protokol aktivity",
-  "Hide the activity log": "Skrýt protokol aktivity"
+  "Hide the activity log": "Skrýt protokol aktivity",
+  "More actions": "Další akce",
+  "More actions for {name}": "Další akce pro {name}",
+  "Open {name} in a new window": "Otevřít {name} v novém okně",
+  "Green": "Zelená",
+  "Gold": "Zlatá",
+  "Red": "Červená",
+  "Blue": "Modrá",
+  "Purple": "Fialová",
+  "Teal": "Modrozelená"
 }

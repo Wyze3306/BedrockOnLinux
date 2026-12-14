@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "Aşılan tek diyar The Sift değil!",
   "ACTIVITY LOG": "ETKİNLİK GÜNLÜĞÜ",
   "Accent color": "Vurgu rengi",
-  "Accent {color}": "Vurgu {color}",
   "Accounts": "Hesaplar",
   "Acknowledge previous GPU incident…": "Önceki GPU olayını onayla…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "İkinci bir Xbox hesabıyla oynamak, ayrı bir dünya ve ayar seti tutmak ya da iki oyunu yan yana çalıştırmak için bir profil ekle.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Oyun motoru indiriliyor…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Başlatıcı güncellemesi indiriliyor…  {pct}%",
   "Show the activity log": "Etkinlik günlüğünü göster",
-  "Hide the activity log": "Etkinlik günlüğünü gizle"
+  "Hide the activity log": "Etkinlik günlüğünü gizle",
+  "More actions": "Diğer işlemler",
+  "More actions for {name}": "{name} için diğer işlemler",
+  "Open {name} in a new window": "{name} öğesini yeni pencerede aç",
+  "Green": "Yeşil",
+  "Gold": "Altın",
+  "Red": "Kırmızı",
+  "Blue": "Mavi",
+  "Purple": "Mor",
+  "Teal": "Camgöbeği"
 }

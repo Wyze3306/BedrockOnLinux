@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift is niet het enige rijk dat is doorbroken!",
   "ACTIVITY LOG": "ACTIVITEITENLOGBOEK",
   "Accent color": "Accentkleur",
-  "Accent {color}": "Accent {color}",
   "Accounts": "Accounts",
   "Acknowledge previous GPU incident…": "Vorig GPU-incident bevestigen…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Voeg een profiel toe om met een tweede Xbox-account te spelen, werelden en instellingen apart te houden of twee games naast elkaar te draaien.",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "Game-engine downloaden…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Launcherupdate downloaden…  {pct}%",
   "Show the activity log": "Activiteitenlogboek tonen",
-  "Hide the activity log": "Activiteitenlogboek verbergen"
+  "Hide the activity log": "Activiteitenlogboek verbergen",
+  "More actions": "Meer acties",
+  "More actions for {name}": "Meer acties voor {name}",
+  "Open {name} in a new window": "{name} openen in een nieuw venster",
+  "Green": "Groen",
+  "Gold": "Goud",
+  "Red": "Rood",
+  "Blue": "Blauw",
+  "Purple": "Paars",
+  "Teal": "Blauwgroen"
 }

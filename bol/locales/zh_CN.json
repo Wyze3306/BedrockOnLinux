@@ -6,7 +6,6 @@
   "ACTIVITY LOG": "活动日志",
   "Accounts": "账户",
   "Accent color": "主题色",
-  "Accent {color}": "主题色 {color}",
   "Acknowledge previous GPU incident…": "确认先前的显卡异常事件…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "添加新配置文件以使用另一个 Xbox 账户游玩、隔离存档与设置，或同时运行多个游戏实例。",
   "Add worlds, resource/behaviour packs, add-ons or skins to Minecraft.": "向 Minecraft 导入存档、资源包/行为包、附加包或皮肤。",
@@ -524,5 +523,14 @@
   "Downloading the game engine…  {pct}%": "正在下载游戏引擎…  {pct}%",
   "Downloading the launcher update…  {pct}%": "正在下载启动器更新…  {pct}%",
   "Show the activity log": "显示活动日志",
-  "Hide the activity log": "隐藏活动日志"
+  "Hide the activity log": "隐藏活动日志",
+  "More actions": "更多操作",
+  "More actions for {name}": "{name} 的更多操作",
+  "Open {name} in a new window": "在新窗口中打开 {name}",
+  "Green": "绿色",
+  "Gold": "金色",
+  "Red": "红色",
+  "Blue": "蓝色",
+  "Purple": "紫色",
+  "Teal": "青色"
 }
