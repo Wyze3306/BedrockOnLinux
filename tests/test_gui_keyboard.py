@@ -488,5 +488,57 @@ class CardKeyboardTests(unittest.TestCase):
             opened.assert_called_once_with(card.mod)
 
 
+class DialogFirstFocusTests(unittest.TestCase):
+    """A dialog opens on something to do, not on its ✕."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        environ = mock.patch.dict(os.environ, {"BOL_CONTROLLER": "0"})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def _first_focus(self, window, dialog):
+        dialog.show()
+        dialog.activateWindow()
+        for _ in range(10):
+            QCoreApplication.processEvents()
+        focused = QApplication.focusWidget()
+        dialog.hide()
+        dialog.deleteLater()
+        QCoreApplication.processEvents()
+        return focused
+
+    def test_new_installation_and_report_open_on_a_control(self):
+        """Both opened with the title bar's ✕ in focus: Enter or Space
+        closed them, and Tab started from the corner."""
+        from bol import gui_installations, gui_report  # noqa: PLC0415
+        from bol.mc_style import _OreTitleCloseButton  # noqa: PLC0415
+        from PySide6.QtWidgets import QLineEdit  # noqa: PLC0415
+        with headless_window() as window:
+            window.show()
+            new = self._first_focus(
+                window, gui_installations.NewInstallationDialog(window))
+            report = self._first_focus(
+                window, gui_report.ReportDialog(window))
+        self.assertIsNotNone(new)
+        self.assertNotIsInstance(new, _OreTitleCloseButton)
+        self.assertIsInstance(report, QLineEdit)
+
+    def test_a_question_still_opens_on_its_default_answer(self):
+        from PySide6.QtWidgets import QMessageBox  # noqa: PLC0415
+        from bol import mc_style  # noqa: PLC0415
+        with headless_window() as window:
+            window.show()
+            box = mc_style.OreMessageBox(window)
+            box.setText("Delete?")
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.No)
+            default = box._std_btns[QMessageBox.No]
+            self.assertIs(self._first_focus(window, box), default)
+
+
 if __name__ == "__main__":
     unittest.main()

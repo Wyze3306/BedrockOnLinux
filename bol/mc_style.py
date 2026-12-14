@@ -2838,6 +2838,40 @@ class OreDialogTitleBar(QFrame):
         self._drag_offset = None
         super().mouseReleaseEvent(event)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Once the window has picked its first focus.
+        QTimer.singleShot(0, self._focus_past_close)
+
+    def _focus_past_close(self):
+        """A dialog with nothing it asked to start on opened with the
+        title bar's ✕ in focus: Enter or Space then closed it, and Tab began
+        from the corner. Start on the default button, or else on the first
+        control after the title bar; the ✕ stays a Tab stop."""
+        window = self.window()
+        if window is None or not window.isVisible():
+            return
+        focused = window.focusWidget()
+        if focused is not None and focused is not self.close_btn:
+            return
+
+        def takes_tab(widget):
+            return (widget.focusPolicy() & Qt.TabFocus
+                    and widget.isVisible() and widget.isEnabled()
+                    and not self.isAncestorOf(widget))
+
+        target = next((b for b in window.findChildren(QPushButton)
+                       if b.isDefault() and takes_tab(b)), None)
+        widget = self.close_btn.nextInFocusChain()
+        while target is None and widget is not self.close_btn:
+            if widget is window or not window.isAncestorOf(widget):
+                break
+            if takes_tab(widget):
+                target = widget
+            widget = widget.nextInFocusChain()
+        if target is not None:
+            target.setFocus(Qt.OtherFocusReason)
+
 
 class _OreFadeVeil(QWidget):
     """Lightweight QPainter veil overlay (avoids heavy QGraphicsOpacityEffect)."""
