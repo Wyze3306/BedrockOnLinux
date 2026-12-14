@@ -152,6 +152,24 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(state, "error")
         self.assertEqual(self.target.read_bytes(), self.old)
 
+    def test_a_folder_that_cannot_be_written_is_said_before_downloading(self):
+        """The download started, then failed on "could not be saved: this
+        account may not write in <folder>/.<name>.3.0.1.new.part"."""
+        with mock.patch.object(update.os, "access",
+                               lambda path, mode: Path(path) != self.dir):
+            state, message = self._update(
+                _release("BedrockOnLinux-3.0.1-x86_64.AppImage", self.new),
+                kind="appimage")
+        self.assertEqual(state, "error")
+        self.assertEqual(
+            message,
+            f"The update cannot replace {self.target}: this account may not "
+            f"write in {self.dir}. Move the AppImage to a folder of yours, "
+            "your home folder say, then update again; or download v3.0.1 "
+            "from https://example.invalid/v3.0.1.")
+        self.assertEqual(self.downloads, 0)
+        self.assertEqual(self.target.read_bytes(), self.old)
+
     def test_bytes_that_do_not_match_the_signed_digest_change_nothing(self):
         state, message = self._update(_release(self.name, self.new),
                                       served=_pyz(b"someone else's"))

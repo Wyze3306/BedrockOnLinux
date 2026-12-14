@@ -436,6 +436,18 @@ def _swap_update(rel, kind, progress=None):
         return ("error", f"No {plan.suffix.lstrip('.')} in release "
                          f"v{rel['version']} to update from — download it "
                          f"from {rel['url']}")
+    if not os.access(dest.parent, os.W_OK | os.X_OK):
+        # The new file is downloaded beside the old one and renamed over
+        # it. In a folder this account may not write in, the download
+        # started, then failed on "could not be saved: this account may not
+        # write in <folder>/.<name>.<version>.new.part", a hidden file the
+        # player never asked about.
+        what = "AppImage" if kind == "appimage" else "launcher"
+        return ("error", f"The update cannot replace {dest}: this account "
+                         f"may not write in {dest.parent}. Move the {what} "
+                         "to a folder of yours, your home folder say, then "
+                         f"update again; or download v{rel['version']} from "
+                         f"{rel['url']}.")
     staged = _staging(dest, rel)
     delta = _appimage_delta(dest, name) if kind == "appimage" else None
     problem = _fetch_checked(rel, url, name, staged, progress, delta)
