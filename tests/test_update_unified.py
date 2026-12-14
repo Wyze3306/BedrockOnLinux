@@ -1,9 +1,14 @@
 """One update path per install kind: checked, started once, reversible."""
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import hashlib
 import io
+import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -285,6 +290,136 @@ class PackageProbeTests(unittest.TestCase):
         self.assertEqual(state, "error")
         self.assertIn("does not start", message)
         self.assertIn(f"v{update.VERSION}", message)
+
+
+class PackageInUseTests(unittest.TestCase):
+    """The package manager replaces the files a running launcher imports
+    from: a window watching a game, or another launcher, read the new
+    version's modules into the old one the next time it needed one."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.dir = Path(holder.name)
+        self.data = b"deb bytes"
+        self.rel = _release("bedrock-on-linux_3.0.1_amd64.deb", self.data)
+        self.ran = []
+
+    def _update(self, **patches):
+        def fetch(url, dest, label=None, progress=None):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(self.data)
+
+        def run(argv, **_kwargs):
+            self.ran.append(argv)
+            return SimpleNamespace(returncode=0, stdout="BedrockOnLinux "
+                                   "3.0.1\n", stderr="")
+
+        # What is running is told as asked; None keeps the real probe.
+        quiet = {"_running_games": [], "_busy_here": False,
+                 "_other_launchers": []}
+        quiet.update(patches)
+        with mock.patch.object(update, "CACHE", self.dir), \
+                mock.patch.object(update, "update_kind", return_value="deb"), \
+                mock.patch.object(update, "download",
+                                  side_effect=fetch) as download, \
+                mock.patch.object(update.shutil, "which",
+                                  side_effect=lambda t: "/usr/bin/" + t), \
+                mock.patch.object(update.subprocess, "run", side_effect=run):
+            with contextlib.ExitStack() as stack:
+                for name, value in quiet.items():
+                    if value is None:
+                        continue
+                    if not callable(value):
+                        value = mock.Mock(return_value=value)
+                    stack.enter_context(
+                        mock.patch.object(update, name, value, create=True))
+                result = update.self_update(self.rel)
+        self.downloads = download.call_count
+        return result
+
+    def _installed(self):
+        return any(argv[0] == "pkexec" for argv in self.ran)
+
+    def test_nothing_running_installs_as_before(self):
+        self.assertEqual(self._update()[0], "ok")
+        self.assertTrue(self._installed())
+
+    def test_a_running_game_keeps_the_package_from_being_installed(self):
+        from bol import instances
+        root = self.dir / "instances"
+        instances.register(profile="Default", slug="default",
+                           home=str(self.dir), prefix=str(self.dir / "pfx"),
+                           game_pid=os.getpid(), root=root)
+        real = instances.instances_root
+        with mock.patch.object(
+                instances, "instances_root",
+                lambda base=None: real(root if base is None else base)):
+            state, message = self._update(_running_games=None)
+        self.assertEqual((state, message), (
+            "error", "v3.0.1 was not installed: Minecraft is running, and "
+            "the update would replace the launcher under it. Close "
+            "Minecraft, then update again."))
+        self.assertFalse(self._installed())
+        self.assertEqual(self.downloads, 0)
+
+    def test_an_installation_in_this_window_keeps_it_back(self):
+        state, message = self._update(_busy_here=True)
+        self.assertEqual(state, "error")
+        self.assertIn("Minecraft is being installed or repaired", message)
+        self.assertFalse(self._installed())
+
+    def test_another_launcher_keeps_it_back(self):
+        script = self.dir / "lib/bedrock-on-linux/bedrock-on-linux"
+        script.parent.mkdir(parents=True)
+        script.write_text("import time\ntime.sleep(60)\n")
+        link = self.dir / "bin/bedrock-on-linux"
+        link.parent.mkdir()
+        link.symlink_to(script)
+        other = subprocess.Popen([sys.executable, str(link), "gui"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        for _ in range(100):            # until its argv is the script's
+            if str(link).encode() in Path(
+                    f"/proc/{other.pid}/cmdline").read_bytes():
+                break
+            time.sleep(0.02)
+        with mock.patch.object(update, "_self_path", return_value=script):
+            state, message = self._update(_other_launchers=None)
+            self.assertEqual(state, "error")
+            self.assertEqual(update._other_launchers(), [other.pid])
+        self.assertTrue(message.startswith(
+            "v3.0.1 was not installed: another BedrockOnLinux is running "
+            f"(PID {other.pid}: bedrock-on-linux gui"), message)
+        self.assertIn("Close it, then update again.", message)
+        self.assertIn(f"end it with 'kill {other.pid}'", message)
+        self.assertFalse(self._installed())
+
+    def test_a_game_started_during_the_download_is_seen_before_installing(
+            self):
+        games = mock.Mock(side_effect=[[], ["a game"]])
+        state, message = self._update(_running_games=games)
+        self.assertEqual(state, "error")
+        self.assertIn("Minecraft is running", message)
+        self.assertEqual(self.downloads, 1)
+        self.assertFalse(self._installed())
+        self.assertEqual(list(self.dir.glob("*.deb")), [])
+
+    def test_this_process_and_other_programs_are_not_launchers(self):
+        proc = self.dir / "proc"
+        script = self.dir / "bedrock-on-linux"
+        script.write_text("")
+        for pid, argv in ((os.getpid(), ["python3", str(script), "gui"]),
+                          (11, ["vim", str(script)]),
+                          (12, ["python3", "-m", "pytest"]),
+                          (13, ["/usr/bin/python3.13", "-X", "dev",
+                                str(script), "play"]),
+                          (14, ["python3", "./bedrock-on-linux"])):
+            (proc / str(pid)).mkdir(parents=True)
+            (proc / str(pid) / "cmdline").write_bytes(
+                b"\0".join(arg.encode() for arg in argv) + b"\0")
+        (proc / "14" / "cwd").symlink_to(self.dir)
+        self.assertEqual(update._other_launchers(script, proc), [13, 14])
 
 
 class CheckTests(unittest.TestCase):
