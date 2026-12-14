@@ -669,7 +669,8 @@ def _safe_member_path(name):
     """
     decoded = urllib.parse.unquote(name).replace("\\", "/")
     path = PurePosixPath(decoded)
-    if (not decoded or decoded.endswith("/") or path.is_absolute()
+    # No part at all: "." (or "%2E") names the folder itself, not a file.
+    if (not path.parts or decoded.endswith("/") or path.is_absolute()
             or any(part in ("", "..") for part in path.parts)
             or ":" in path.parts[0]):
         return None

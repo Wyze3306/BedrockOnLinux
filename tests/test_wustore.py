@@ -333,6 +333,24 @@ class UnpackTests(unittest.TestCase):
         # Only the package's own metadata at its root is dropped.
         self.assertIsNotNone(safe("data/AppxBlockMap.xml"))
 
+    def test_a_member_named_after_the_folder_itself_is_no_file(self):
+        # "." has no part to write: it stopped the whole install with
+        # "IndexError: tuple index out of range".
+        for name in (".", "%2E", "./.", ".\\."):
+            with self.subTest(name=name):
+                self.assertIsNone(wustore._safe_member_path(name))
+        with tempfile.TemporaryDirectory() as td:
+            package = Path(td) / "game.appx"
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr(".", b"")
+                archive.writestr("Minecraft.Windows.exe", b"MZ")
+            dest = Path(td) / "out"
+            dest.mkdir()
+            with zipfile.ZipFile(package) as archive:
+                wustore._unpack_zip(archive, dest)
+            self.assertEqual([p.name for p in dest.iterdir()],
+                             ["Minecraft.Windows.exe"])
+
     def test_a_bundle_unpacks_to_a_game_the_launcher_recognises(self):
         from bol import games, xodus
 
