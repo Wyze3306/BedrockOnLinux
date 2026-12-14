@@ -247,6 +247,8 @@ class NetworkArchiveIntegrationTests(unittest.TestCase):
         self.assertEqual(list(umu_dir.glob(".umu-run-*")), [])
 
     def test_umu_archive_hash_mismatch_is_rejected_after_download(self):
+        """PLAY said "umu-launcher archive SHA-256 mismatch (expected <64
+        hex digits>, got <64 more>)"; the sums go to the log now."""
         cache = self.base / "cache"
         umu_dir = self.base / "umu"
         umu_dir.mkdir()
@@ -267,11 +269,19 @@ class NetworkArchiveIntegrationTests(unittest.TestCase):
                 ), \
                 mock.patch.object(
                     prefix, "download", side_effect=bad_download
-                ):
-            with self.assertRaisesRegex(
-                    ValueError, "archive SHA-256 mismatch"):
+                ), mock.patch.object(prefix, "warn") as logged:
+            with self.assertRaises(BolError) as raised:
                 prefix.ensure_umu(force=True)
 
+        self.assertEqual(
+            str(raised.exception),
+            "The umu-launcher download is not the file it should be: "
+            "something between this computer and GitHub (a Wi-Fi sign-in "
+            "page, a proxy or a filtering antivirus) changed it on the way. "
+            "It was deleted, so PLAY downloads it again; if this keeps "
+            "happening, sign in to the network in a web browser first.")
+        self.assertIn("archive SHA-256 mismatch (expected " + "0" * 64,
+                      logged.call_args.args[0])
         self.assertEqual(launcher.read_bytes(), b"known-good launcher")
         self.assertFalse(package.exists())
 
