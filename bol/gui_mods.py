@@ -56,7 +56,12 @@ from .mc_style import (
     fade_in_widget,
     make_levilamina_pixmap,
 )
-from .navigation import TabShowsFocus
+from .navigation import (
+    TabShowsFocus,
+    card_arrow,
+    card_focus_policy,
+    card_tab_stop,
+)
 from .neterrors import said_plainly
 
 LOGO_SIZE = 52
@@ -348,9 +353,10 @@ class ModCard(QFrame):
         self.mod = mod
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
-        # A Tab stop that Enter or Space opens, as a click does: without a
-        # mouse, no mod's page could be opened. Never a click's focus.
-        self.setFocusPolicy(Qt.TabFocus)
+        # Enter or Space opens it, as a click does: without a mouse, no
+        # mod's page could be opened. The list is one Tab stop, the arrow
+        # keys go from card to card; never a click's focus.
+        self.setFocusPolicy(card_focus_policy(page._cards))
         self.setAccessibleName(str(mod.get("name")
                                    or mod["id"].rsplit("/", 1)[-1]))
         self.setFixedHeight(124)
@@ -471,7 +477,14 @@ class ModCard(QFrame):
                 self.page.open_details(self.mod)
             event.accept()
             return
+        if card_arrow(self, self.page._cards, event.key()):
+            event.accept()
+            return
         super().keyPressEvent(event)
+
+    def focusInEvent(self, event):  # noqa: N802 - Qt override
+        card_tab_stop(self.page._cards, self)
+        super().focusInEvent(event)
 
 
 class InstalledRow(QFrame):

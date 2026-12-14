@@ -300,6 +300,66 @@ def keyboard_tabbed():
             _KEYBOARD_RINGS.remove(keeper)
 
 
+# A grid of cards is one Tab stop, and the arrow keys go from card to card,
+# as in a list: Tab through a page of 171 mods was 171 presses.
+_CARD_ARROWS = {Qt.Key_Left: "left", Qt.Key_Right: "right",
+                Qt.Key_Up: "up", Qt.Key_Down: "down"}
+
+
+def _live_cards(cards):
+    live = []
+    for card in cards:
+        try:
+            card.focusPolicy()
+        except RuntimeError:        # deleted with an older page of results
+            continue
+        live.append(card)
+    return live
+
+
+def card_focus_policy(cards) -> Qt.FocusPolicy:
+    """The focus policy of a card about to join `cards`: the grid's Tab
+    stop if it has none yet, else none of its own."""
+    held = any(card.focusPolicy() & Qt.TabFocus
+               for card in _live_cards(cards))
+    return Qt.NoFocus if held else Qt.TabFocus
+
+
+def card_tab_stop(cards, current):
+    """Make `current` the grid's one Tab stop."""
+    for card in _live_cards(cards):
+        card.setFocusPolicy(Qt.TabFocus if card is current else Qt.NoFocus)
+
+
+def card_arrow(card, cards, key) -> bool:
+    """Move the focus from `card` to the card an arrow key points at; True
+    when the key was an arrow, whether or not there was a card that way."""
+    direction = _CARD_ARROWS.get(key)
+    if direction is None:
+        return False
+    shown = [other for other in _live_cards(cards) if other.isVisible()]
+    if not any(other is card for other in shown):
+        return False
+    top = card.window()
+    rects = []
+    for other in shown:
+        corner = other.mapTo(top, QPoint(0, 0))
+        rects.append((corner.x(), corner.y(), other.width(), other.height()))
+    current = next(i for i, other in enumerate(shown) if other is card)
+    index = choose_neighbour(rects, current, direction, wrap=False)
+    if index is None:
+        return True
+    target = shown[index]
+    card_tab_stop(cards, target)
+    target.setFocus(Qt.OtherFocusReason)
+    area = target.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    if area is not None:
+        area.ensureWidgetVisible(target, 0, 12)
+    return True
+
+
 class TabShowsFocus:
     """For a window of the launcher's own: its Tab brings up the outline.
 

@@ -54,7 +54,12 @@ from .mc_style import (
     make_block_pixmap,
     make_instant_press,
 )
-from .navigation import TabShowsFocus
+from .navigation import (
+    TabShowsFocus,
+    card_arrow,
+    card_focus_policy,
+    card_tab_stop,
+)
 
 CARD_WIDTH = 236
 THUMB_HEIGHT = 128
@@ -241,10 +246,11 @@ class ContentCard(QFrame):
         self.item = item
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
-        # A Tab stop that Enter or Space opens, as a click does: without a
-        # mouse, no add-on could be opened. Never a click's focus, so a
-        # click brings up no outline.
-        self.setFocusPolicy(Qt.TabFocus)
+        # Enter or Space opens it, as a click does: without a mouse, no
+        # add-on could be opened. The grid is one Tab stop, the arrow keys
+        # go from card to card; never a click's focus, so a click brings up
+        # no outline.
+        self.setFocusPolicy(card_focus_policy(page._cards))
         self.setAccessibleName(str(item.get("title") or item.get("slug")
                                    or ""))
         self.setFixedWidth(width)
@@ -314,7 +320,14 @@ class ContentCard(QFrame):
                 self.page.open_details(self.item)
             event.accept()
             return
+        if card_arrow(self, self.page._cards, event.key()):
+            event.accept()
+            return
         super().keyPressEvent(event)
+
+    def focusInEvent(self, event):  # noqa: N802 - Qt override
+        card_tab_stop(self.page._cards, self)
+        super().focusInEvent(event)
 
 
 class LibraryRow(QFrame):

@@ -458,13 +458,13 @@ class CardKeyboardTests(unittest.TestCase):
                 QTest.keyClick(card, Qt.Key_Return)
             opened.assert_called_once_with(card.item)
 
-    def test_tab_reaches_a_mod_and_space_opens_it(self):
+    def _mods_page(self, stack, count=3):
+        from pathlib import Path  # noqa: PLC0415
         from bol import gui_mods, mods  # noqa: PLC0415
         catalogue = [{"id": f"github.com/Someone/Mod{n}", "name": f"Mod {n}",
                       "owner": "Someone", "description": "d", "tags": [],
-                      "gameVersions": ["1.26.60"], "stars": 3}
-                     for n in range(3)]
-        from pathlib import Path  # noqa: PLC0415
+                      "gameVersions": ["1.26.60"], "stars": 100 - n}
+                     for n in range(count)]
         state = {"game_dir": Path("/games/release/1.26.60.5"),
                  "game_version": "1.26.60.5", "supported": True,
                  "levilamina_versions": ["26.60.6"], "levilamina": None,
@@ -473,33 +473,72 @@ class CardKeyboardTests(unittest.TestCase):
         build = {"edition": "release", "version": "1.26.60.5",
                  "path": "/games/release/1.26.60.5", "playable": True,
                  "in_use": True}
-        with headless_window() as window, \
+        for patch in (
                 mock.patch.object(gui_mods, "installed_builds",
-                                  return_value=[build]), \
+                                  return_value=[build]),
                 mock.patch.object(mods, "catalogue",
-                                  lambda refresh=False: catalogue), \
-                mock.patch.object(mods, "describe", lambda d: dict(state)), \
-                mock.patch.object(mods, "installed", lambda d: []), \
-                mock.patch.object(mods, "packages", lambda d: {}), \
+                                  lambda refresh=False: catalogue),
+                mock.patch.object(mods, "describe", lambda d: dict(state)),
+                mock.patch.object(mods, "installed", lambda d: []),
+                mock.patch.object(mods, "packages", lambda d: {}),
                 mock.patch.object(mods, "supported_builds",
-                                  lambda refresh=False: ["1.26.60.05"]), \
-                mock.patch.object(mods, "logo", lambda url: None):
-            window.resize(1280, 800)
-            window.show()
-            window.activateWindow()
-            window.open_mods()
-            page = window.mods_page
-            for _ in range(400):
-                QCoreApplication.processEvents()
-                if page.findChildren(gui_mods.ModCard):
-                    break
-            page.setFocus(Qt.TabFocusReason)
+                                  lambda refresh=False: ["1.26.60.05"]),
+                mock.patch.object(mods, "logo", lambda url: None)):
+            stack.enter_context(patch)
+        window = stack.enter_context(headless_window())
+        window.resize(1280, 800)
+        window.show()
+        window.activateWindow()
+        window.open_mods()
+        page = window.mods_page
+        for _ in range(400):
+            QCoreApplication.processEvents()
+            if len(page.findChildren(gui_mods.ModCard)) >= count:
+                break
+        page.setFocus(Qt.TabFocusReason)
+        return window, page
+
+    def test_tab_reaches_a_mod_and_space_opens_it(self):
+        import contextlib  # noqa: PLC0415
+        from bol import gui_mods  # noqa: PLC0415
+        with contextlib.ExitStack() as stack:
+            window, page = self._mods_page(stack)
             card = self._tab_until(window, gui_mods.ModCard)
             self.assertIsNotNone(card)
             self.assertTrue(card.accessibleName().startswith("Mod "))
             with mock.patch.object(page, "open_details") as opened:
                 QTest.keyClick(card, Qt.Key_Space)
             opened.assert_called_once_with(card.mod)
+
+    def test_a_list_of_mods_is_one_tab_stop_with_arrows_inside(self):
+        """Each card was its own Tab stop: past 171 mods to reach the
+        rail. The list is now one stop, and the arrow keys go from card to
+        card."""
+        import contextlib  # noqa: PLC0415
+        from bol import gui_mods  # noqa: PLC0415
+        with contextlib.ExitStack() as stack:
+            window, page = self._mods_page(stack, count=6)
+            first = self._tab_until(window, gui_mods.ModCard)
+            self.assertIsNotNone(first)
+            QTest.keyClick(first, Qt.Key_Tab)
+            QCoreApplication.processEvents()
+            self.assertNotIsInstance(QApplication.focusWidget(),
+                                     gui_mods.ModCard)
+            first.setFocus(Qt.TabFocusReason)
+            QTest.keyClick(first, Qt.Key_Right)
+            QCoreApplication.processEvents()
+            beside = QApplication.focusWidget()
+            self.assertIsInstance(beside, gui_mods.ModCard)
+            self.assertIsNot(beside, first)
+            QTest.keyClick(beside, Qt.Key_Down)
+            QCoreApplication.processEvents()
+            below = QApplication.focusWidget()
+            self.assertIsInstance(below, gui_mods.ModCard)
+            self.assertGreater(below.mapTo(window, below.rect().topLeft()).y(),
+                               beside.mapTo(window, beside.rect().topLeft()).y())
+            stops = [card for card in page._cards
+                     if card.focusPolicy() & Qt.TabFocus]
+            self.assertEqual(stops, [below])
 
 
 class DialogFirstFocusTests(unittest.TestCase):
