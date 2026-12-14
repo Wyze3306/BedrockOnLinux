@@ -290,6 +290,27 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(fake.hung_up.wait(_TIMEOUT),
                         "the socket was left open after the session")
 
+    def test_the_end_of_a_session_does_not_wait_on_discord(self):
+        """stop() waited for the thread's next look at its socket, up to a
+        second at the end of every play session, before the launcher came
+        back."""
+        fake = FakeDiscord(self.folder)
+        self.addCleanup(fake.close)
+        fake.start()
+        with mock.patch.object(discord, "_POLL_SECONDS", 30), \
+                mock.patch.object(discord, "socket_candidates",
+                                  return_value=[fake.path]):
+            session = discord.start_session(
+                {}, environ={"XDG_RUNTIME_DIR": self.folder,
+                             "BOL_DISCORD_APP_ID": "424242"})
+            self.addCleanup(session.stop)
+            self.assertTrue(session.announced.wait(_TIMEOUT))
+            time.sleep(0.3)     # the thread is back to watching its socket
+            started = time.monotonic()
+            session.stop(timeout=3.0)
+            self.assertLess(time.monotonic() - started, 1.0)
+        self.assertTrue(fake.cleared.wait(_TIMEOUT))
+
     def test_a_socket_that_never_says_ready_is_let_go(self):
         """Something on Discord's socket that answered every frame with a
         ping, and never READY, held the thread in the handshake for good."""
