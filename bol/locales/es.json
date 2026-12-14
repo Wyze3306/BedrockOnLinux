@@ -671,5 +671,14 @@
   "{n} maps": "{n} mapa|{n} mapas",
   "{n} scripts": "{n} script|{n} scripts",
   "{n} skin packs": "{n} pack de aspectos|{n} packs de aspectos",
-  "{n} texture packs": "{n} pack de texturas|{n} packs de texturas"
+  "{n} texture packs": "{n} pack de texturas|{n} packs de texturas",
+  "FILES": "ARCHIVOS",
+  "DESCRIPTION": "DESCRIPCIÓN",
+  "Could not load project details: {message}": "No se pudieron cargar los detalles del proyecto: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Sin conexión o no se puede acceder a MCPEDL en este momento.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "No figura para {version}: puede que funcione igual, o que necesite una versión más nueva o más antigua del juego.",
+  "This project lists no file to download.": "Este proyecto no ofrece ningún archivo para descargar.",
+  "Installation": "Instalación",
+  "external link · {host}": "enlace externo · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Instalado: está en las listas de complementos y mundos del juego."
 }

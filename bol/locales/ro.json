@@ -671,5 +671,14 @@
   "{n} maps": "{n} hartă|{n} hărți|{n} de hărți",
   "{n} scripts": "{n} script|{n} scripturi|{n} de scripturi",
   "{n} skin packs": "{n} pachet de skinuri|{n} pachete de skinuri|{n} de pachete de skinuri",
-  "{n} texture packs": "{n} pachet de texturi|{n} pachete de texturi|{n} de pachete de texturi"
+  "{n} texture packs": "{n} pachet de texturi|{n} pachete de texturi|{n} de pachete de texturi",
+  "FILES": "FIȘIERE",
+  "DESCRIPTION": "DESCRIERE",
+  "Could not load project details: {message}": "Detaliile proiectului nu au putut fi încărcate: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Ești offline sau MCPEDL nu poate fi accesat acum.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Nu e listat pentru {version}: poate merge totuși sau poate avea nevoie de un joc mai nou sau mai vechi.",
+  "This project lists no file to download.": "Acest proiect nu are niciun fișier de descărcat.",
+  "Installation": "Instalare",
+  "external link · {host}": "link extern · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Instalat — se află în listele de suplimente și lumi ale jocului."
 }

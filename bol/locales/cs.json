@@ -671,5 +671,14 @@
   "{n} maps": "{n} mapa|{n} mapy|{n} map",
   "{n} scripts": "{n} skript|{n} skripty|{n} skriptů",
   "{n} skin packs": "{n} sada skinů|{n} sady skinů|{n} sad skinů",
-  "{n} texture packs": "{n} balíček textur|{n} balíčky textur|{n} balíčků textur"
+  "{n} texture packs": "{n} balíček textur|{n} balíčky textur|{n} balíčků textur",
+  "FILES": "SOUBORY",
+  "DESCRIPTION": "POPIS",
+  "Could not load project details: {message}": "Podrobnosti projektu se nepodařilo načíst: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Jste offline nebo MCPEDL teď není dostupný.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Není uvedeno pro {version}: může fungovat i tak, nebo potřebovat novější či starší hru.",
+  "This project lists no file to download.": "Tento projekt neuvádí žádný soubor ke stažení.",
+  "Installation": "Instalace",
+  "external link · {host}": "externí odkaz · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Nainstalováno — najdete to v seznamech doplňků a světů ve hře."
 }

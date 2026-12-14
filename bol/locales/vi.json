@@ -671,5 +671,14 @@
   "{n} maps": "{n} bản đồ",
   "{n} scripts": "{n} script",
   "{n} skin packs": "{n} gói skin",
-  "{n} texture packs": "{n} gói kết cấu"
+  "{n} texture packs": "{n} gói kết cấu",
+  "FILES": "TỆP",
+  "DESCRIPTION": "MÔ TẢ",
+  "Could not load project details: {message}": "Không thể tải chi tiết dự án: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Đang ngoại tuyến hoặc hiện không thể kết nối tới MCPEDL.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Không được liệt kê cho {version}: có thể vẫn chạy, hoặc cần bản trò chơi mới hơn hay cũ hơn.",
+  "This project lists no file to download.": "Dự án này không có tệp nào để tải xuống.",
+  "Installation": "Cài đặt",
+  "external link · {host}": "liên kết ngoài · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Đã cài đặt — có trong danh sách tiện ích bổ sung và thế giới của trò chơi."
 }

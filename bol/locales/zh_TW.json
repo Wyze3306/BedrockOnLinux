@@ -671,5 +671,14 @@
   "{n} maps": "{n} 張地圖",
   "{n} scripts": "{n} 個指令碼",
   "{n} skin packs": "{n} 個外觀包",
-  "{n} texture packs": "{n} 個材質包"
+  "{n} texture packs": "{n} 個材質包",
+  "FILES": "檔案",
+  "DESCRIPTION": "說明",
+  "Could not load project details: {message}": "無法載入專案詳細資料：{message}",
+  "Offline or unable to reach MCPEDL right now.": "目前離線，或現在無法連線到 MCPEDL。",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "未標明支援 {version}：可能仍可執行，也可能需要更新或更舊的遊戲版本。",
+  "This project lists no file to download.": "此專案沒有可下載的檔案。",
+  "Installation": "安裝方式",
+  "external link · {host}": "外部連結 · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ 已安裝 — 可在遊戲的附加包和世界清單中找到。"
 }

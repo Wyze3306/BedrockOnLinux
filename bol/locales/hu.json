@@ -671,5 +671,14 @@
   "{n} maps": "{n} pálya|{n} pálya",
   "{n} scripts": "{n} szkript|{n} szkript",
   "{n} skin packs": "{n} kinézetcsomag|{n} kinézetcsomag",
-  "{n} texture packs": "{n} textúracsomag|{n} textúracsomag"
+  "{n} texture packs": "{n} textúracsomag|{n} textúracsomag",
+  "FILES": "FÁJLOK",
+  "DESCRIPTION": "LEÍRÁS",
+  "Could not load project details: {message}": "Nem sikerült betölteni a projekt részleteit: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Nincs kapcsolat, vagy a MCPEDL most nem érhető el.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Nincs feltüntetve ehhez: {version}. Lehet, hogy így is működik, vagy újabb vagy régebbi játékot igényel.",
+  "This project lists no file to download.": "Ez a projekt nem kínál letölthető fájlt.",
+  "Installation": "Telepítés",
+  "external link · {host}": "külső hivatkozás · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Telepítve — megtalálod a játék bővítmény- és világlistáiban."
 }

@@ -671,5 +671,14 @@
   "{n} maps": "{n} peta",
   "{n} scripts": "{n} skrip",
   "{n} skin packs": "{n} paket skin",
-  "{n} texture packs": "{n} paket tekstur"
+  "{n} texture packs": "{n} paket tekstur",
+  "FILES": "BERKAS",
+  "DESCRIPTION": "DESKRIPSI",
+  "Could not load project details: {message}": "Tidak dapat memuat detail proyek: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Sedang offline atau MCPEDL tidak dapat dijangkau saat ini.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Tidak tercantum untuk {version}: mungkin tetap berfungsi, atau butuh game yang lebih baru atau lebih lama.",
+  "This project lists no file to download.": "Proyek ini tidak mencantumkan berkas untuk diunduh.",
+  "Installation": "Pemasangan",
+  "external link · {host}": "tautan eksternal · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Terpasang — ada di daftar add-on dan dunia di game."
 }

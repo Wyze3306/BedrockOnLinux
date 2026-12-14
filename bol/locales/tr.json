@@ -671,5 +671,14 @@
   "{n} maps": "{n} harita|{n} harita",
   "{n} scripts": "{n} betik|{n} betik",
   "{n} skin packs": "{n} dış görünüş paketi|{n} dış görünüş paketi",
-  "{n} texture packs": "{n} doku paketi|{n} doku paketi"
+  "{n} texture packs": "{n} doku paketi|{n} doku paketi",
+  "FILES": "DOSYALAR",
+  "DESCRIPTION": "AÇIKLAMA",
+  "Could not load project details: {message}": "Proje ayrıntıları yüklenemedi: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Çevrimdışısın ya da MCPEDL'e şu anda ulaşılamıyor.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "{version} için belirtilmemiş: yine de çalışabilir ya da daha yeni veya daha eski bir oyun gerektirebilir.",
+  "This project lists no file to download.": "Bu proje indirilecek bir dosya sunmuyor.",
+  "Installation": "Kurulum",
+  "external link · {host}": "dış bağlantı · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Kuruldu — oyunun eklenti ve dünya listelerinde."
 }

@@ -367,6 +367,57 @@ class FrenchContentPageTests(unittest.TestCase):
             self.assertTrue(text.startswith(
                 "Retirer «\u00a0Mon monde\u00a0» (monde) du jeu\u00a0?"), text)
 
+    def _details(self, window):
+        page = window.content_page
+        dialog = gui_content.ContentDetails(page, page.items[0])
+        dialog.show()
+        self.assertTrue(_wait(lambda: dialog.detail is not None))
+        _wait(lambda: False, 0.05)
+        return dialog
+
+    def test_a_projects_page_speaks_the_players_language(self):
+        """It said "by Someone", "FILES", "Install", "external link",
+        "Open ↗", "DESCRIPTION", "✓ Installed — it is in the game's
+        Add-Ons and worlds lists." and "Close"."""
+        english = re.compile(
+            r"\b(by|FILES|Install|Installed|Download|Open|"
+            r"external link|Close|Add-ons|Not listed|game's)\b")
+        with headless_window() as window, \
+                mock.patch.object(catalog, "search",
+                                  lambda *a, **k: _page([_item("cool")])), \
+                mock.patch.object(catalog, "details", return_value=DETAIL), \
+                mock.patch.object(catalog, "installed_slugs",
+                                  return_value={"cool"}):
+            window.open_content()
+            self.assertTrue(_wait(lambda: window.content_page.items))
+            dialog = self._details(window)
+            texts = shown_texts(dialog)
+            self.assertEqual([t for t in texts if english.search(t)], [])
+            self.assertIn("par Someone", dialog.byline.text())
+            self.assertIn("FICHIERS", texts)
+            dialog.close()
+
+    def test_a_projects_buttons_fit_their_words_in_every_language(self):
+        """96 px whatever they said: "Herunterladen", "Nainstalovat" and
+        "Télécharger" were cut."""
+        cut = {}
+        with headless_window() as window, \
+                mock.patch.object(catalog, "search",
+                                  lambda *a, **k: _page([_item("cool")])), \
+                mock.patch.object(catalog, "details", return_value=DETAIL):
+            window.open_content()
+            self.assertTrue(_wait(lambda: window.content_page.items))
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                dialog = self._details(window)
+                for button in dialog.findChildren(gui_content.QPushButton):
+                    if (button.isVisibleTo(dialog) and button.text() and
+                            button.width() < button.sizeHint().width()):
+                        cut.setdefault(code, []).append(button.text())
+                dialog.close()
+                dialog.deleteLater()
+        self.assertEqual(cut, {})
+
     def test_an_import_summary_names_the_games_own_menus(self):
         i18n.set_language("fr")
         summary = gui_content.import_summary(

@@ -671,5 +671,14 @@
   "{n} maps": "{n} 個のマップ",
   "{n} scripts": "{n} 個のスクリプト",
   "{n} skin packs": "{n} 個のスキンパック",
-  "{n} texture packs": "{n} 個のテクスチャパック"
+  "{n} texture packs": "{n} 個のテクスチャパック",
+  "FILES": "ファイル",
+  "DESCRIPTION": "説明",
+  "Could not load project details: {message}": "プロジェクトの詳細を読み込めませんでした: {message}",
+  "Offline or unable to reach MCPEDL right now.": "オフラインか、現在 MCPEDL に接続できません。",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "{version} 向けとは記載されていません。そのまま動く場合もあれば、より新しいか古いゲームが必要な場合もあります。",
+  "This project lists no file to download.": "このプロジェクトにはダウンロードできるファイルがありません。",
+  "Installation": "インストール方法",
+  "external link · {host}": "外部リンク · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ インストール済み — ゲームのアドオンとワールドの一覧にあります。"
 }

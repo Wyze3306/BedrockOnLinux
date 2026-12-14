@@ -233,6 +233,12 @@ def said_item(item):
     return tr("{kind}: {name}", kind=kinds[kind], name=name)
 
 
+def _byline(item):
+    """"by Someone   ·   ⬇ 1.2k   ·   ★ 4.5" under a project's title."""
+    return (tr("by {owner}", owner=item.get("author") or "?") + "   ·   "
+            + _stats(item))
+
+
 def _stats(item):
     parts = []
     if item.get("downloads") is not None:
@@ -255,12 +261,18 @@ def _chip(text, color=None):
     return label
 
 
-def _button(text, kind, slot, width=None, height=30, tip=None):
+def _button(text, kind, slot, width=None, height=30, tip=None,
+            fit=False):
+    """A button; with ``fit`` its ``width`` is only its least width, so a
+    translated word longer than the English one is not cut."""
     b = QPushButton(text)
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     b.setFixedHeight(height)
-    if width:
+    if width and fit:
+        b.setMinimumWidth(width)
+        b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    elif width:
         b.setFixedWidth(width)
     if tip:
         b.setToolTip(tip)
@@ -474,8 +486,7 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.title_label.setWordWrap(True)
         titles.addWidget(self.title_label)
 
-        self.byline = QLabel(f"by {item.get('author') or '?'}   ·   "
-                             + _stats(item))
+        self.byline = QLabel(_byline(item))
         self.byline.setObjectName("Muted")
         titles.addWidget(self.byline)
 
@@ -516,7 +527,7 @@ class ContentDetails(TabShowsFocus, QDialog):
         bv.setContentsMargins(24, 18, 24, 20)
         bv.setSpacing(10)
 
-        files_title = QLabel("FILES")
+        files_title = QLabel(tr("FILES"))
         files_title.setObjectName("SectionTitle")
         bv.addWidget(files_title)
 
@@ -528,7 +539,7 @@ class ContentDetails(TabShowsFocus, QDialog):
             self.files_layout.addWidget(OreSkeletonRow(height=48, theme=theme))
         bv.addWidget(self.files_host)
 
-        desc_title = QLabel("DESCRIPTION")
+        desc_title = QLabel(tr("DESCRIPTION"))
         desc_title.setObjectName("SectionTitle")
         bv.addSpacing(8)
         bv.addWidget(desc_title)
@@ -568,7 +579,8 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.op_label = QLabel("")
         self.op_label.setObjectName("Muted")
         foot.addWidget(self.op_label, 1)
-        close = _button("Close", "Ghost", self.close, width=96, height=32)
+        close = _button(tr("Close"), "Ghost", self.close, width=96,
+                        height=32, fit=True)
         foot.addWidget(close)
         grip = QSizeGrip(self)
         grip.setFixedSize(14, 14)
@@ -617,14 +629,15 @@ class ContentDetails(TabShowsFocus, QDialog):
         self._detail_loading = False
         self.set_image()
         self._clear(self.files_layout)
-        err_lbl = QLabel(f"Could not load project details: {message}")
+        err_lbl = QLabel(tr("Could not load project details: {message}",
+                            message=message))
         err_lbl.setObjectName("Sub")
         err_lbl.setWordWrap(True)
         self.files_layout.addWidget(err_lbl)
         self.desc_skeleton.hide()
         self.text.setPlainText(
             self.item.get("summary")
-            or "Offline or unable to reach MCPEDL right now."
+            or tr("Offline or unable to reach MCPEDL right now.")
         )
         self.text.show()
         self._fit_description_height()
@@ -644,11 +657,10 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.set_image()
 
         theme = self.page.win.theme
-        self.byline.setText(f"by {detail.get('author') or '?'}   ·   "
-                            + _stats(detail))
+        self.byline.setText(_byline(detail))
         self._clear(self.chips)
-        self.chips.addWidget(_chip(catalog.KINDS.get(
-            detail.get("kind"), ("Content",))[0]))
+        self.chips.addWidget(_chip(tr(catalog.KINDS.get(
+            detail.get("kind"), ("Content",))[0])))
         for tag in (detail.get("tags") or [])[:2]:
             self.chips.addWidget(_chip(tag))
         version = self.page.game_version()
@@ -659,8 +671,9 @@ class ContentDetails(TabShowsFocus, QDialog):
             color = theme.accent if fits else theme.gold
             chip = _chip(text, color)
             if fits is False:
-                chip.setToolTip(f"Not listed for {version}: it may still "
-                                "work, or need a newer or older game.")
+                chip.setToolTip(tr("Not listed for {version}: it may still "
+                                   "work, or need a newer or older game.",
+                                   version=version))
             self.chips.addWidget(chip)
         self.chips.addStretch(1)
         self.cf_button.setVisible(bool(detail.get("curseforge")))
@@ -672,13 +685,13 @@ class ContentDetails(TabShowsFocus, QDialog):
         for link in (detail.get("links") or [])[:4]:
             self.files_layout.addWidget(self._link_row(link))
         if not files and not detail.get("links"):
-            empty = QLabel("This project lists no file to download.")
+            empty = QLabel(tr("This project lists no file to download."))
             empty.setObjectName("Sub")
             self.files_layout.addWidget(empty)
 
         text = detail.get("description") or detail.get("summary") or ""
         if detail.get("installation"):
-            text += "\n\nInstallation\n" + detail["installation"]
+            text += "\n\n" + tr("Installation") + "\n" + detail["installation"]
         self.desc_skeleton.hide()
         self.text.setPlainText(text)
         self.text.show()
@@ -717,14 +730,14 @@ class ContentDetails(TabShowsFocus, QDialog):
         info.setObjectName("Muted")
         h.addWidget(info)
         if file.get("installable"):
-            action = _button("Install", "Primary" if latest else "Ghost",
+            action = _button(tr("Install"), "Primary" if latest else "Ghost",
                              lambda: self.page.install(self.item, file, self),
-                             width=96, height=32)
+                             width=96, height=32, fit=True)
             action.setProperty("file_row", True)
         else:
-            action = _button("Download", "Ghost",
+            action = _button(tr("Download"), "Ghost",
                              lambda: self.page.open_url(file["url"]),
-                             width=96, height=32)
+                             width=96, height=32, fit=True)
         action.setStyleSheet("padding: 0px 12px;")
         h.addWidget(action)
         return row
@@ -740,12 +753,13 @@ class ContentDetails(TabShowsFocus, QDialog):
         name = QLabel(link["name"])
         name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         h.addWidget(name, 1)
-        host = QLabel(f"external link · {link.get('host') or '?'}")
+        host = QLabel(tr("external link · {host}",
+                         host=link.get("host") or "?"))
         host.setObjectName("Muted")
         h.addWidget(host)
-        open_btn = _button("Open ↗", "Ghost",
+        open_btn = _button(tr("Open") + " ↗", "Ghost",
                            lambda: self.page.open_url(link["url"]),
-                           width=96, height=32)
+                           width=96, height=32, fit=True)
         open_btn.setStyleSheet("padding: 0px 12px;")
         h.addWidget(open_btn)
         return row
@@ -757,7 +771,7 @@ class ContentDetails(TabShowsFocus, QDialog):
                 button.setEnabled(not busy)
         installed = self.item.get("slug") in self.page.installed
         self.op_label.setText(self.page.op_text if busy else (
-            "✓ Installed — it is in the game's Add-Ons and worlds lists."
+            tr("✓ Installed — it is in the game's Add-Ons and worlds lists.")
             if installed else ""))
 
 

@@ -671,5 +671,14 @@
   "{n} maps": "{n} χάρτης|{n} χάρτες",
   "{n} scripts": "{n} σενάριο|{n} σενάρια",
   "{n} skin packs": "{n} πακέτο εμφανίσεων|{n} πακέτα εμφανίσεων",
-  "{n} texture packs": "{n} πακέτο υφών|{n} πακέτα υφών"
+  "{n} texture packs": "{n} πακέτο υφών|{n} πακέτα υφών",
+  "FILES": "ΑΡΧΕΙΑ",
+  "DESCRIPTION": "ΠΕΡΙΓΡΑΦΗ",
+  "Could not load project details: {message}": "Δεν ήταν δυνατή η φόρτωση των λεπτομερειών του έργου: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Εκτός σύνδεσης ή το MCPEDL δεν είναι προσβάσιμο αυτή τη στιγμή.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Δεν αναφέρεται για το {version}: μπορεί να λειτουργεί ούτως ή άλλως ή να χρειάζεται νεότερη ή παλαιότερη έκδοση του παιχνιδιού.",
+  "This project lists no file to download.": "Αυτό το έργο δεν παρέχει κανένα αρχείο για λήψη.",
+  "Installation": "Εγκατάσταση",
+  "external link · {host}": "εξωτερικός σύνδεσμος · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Εγκαταστάθηκε — βρίσκεται στις λίστες προσθέτων και κόσμων του παιχνιδιού."
 }

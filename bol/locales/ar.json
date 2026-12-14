@@ -671,5 +671,14 @@
   "{n} maps": "لا خرائط|خريطة واحدة|خريطتان|{n} خرائط|{n} خريطة|{n} خريطة",
   "{n} scripts": "لا برامج نصية|برنامج نصي واحد|برنامجان نصيان|{n} برامج نصية|{n} برنامجًا نصيًا|{n} برنامج نصي",
   "{n} skin packs": "لا حزم أشكال|حزمة أشكال واحدة|حزمتا أشكال|{n} حزم أشكال|{n} حزمة أشكال|{n} حزمة أشكال",
-  "{n} texture packs": "لا حزم أنسجة|حزمة أنسجة واحدة|حزمتا أنسجة|{n} حزم أنسجة|{n} حزمة أنسجة|{n} حزمة أنسجة"
+  "{n} texture packs": "لا حزم أنسجة|حزمة أنسجة واحدة|حزمتا أنسجة|{n} حزم أنسجة|{n} حزمة أنسجة|{n} حزمة أنسجة",
+  "FILES": "الملفات",
+  "DESCRIPTION": "الوصف",
+  "Could not load project details: {message}": "تعذّر تحميل تفاصيل المشروع: {message}",
+  "Offline or unable to reach MCPEDL right now.": "غير متصل أو تعذّر الوصول إلى MCPEDL الآن.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "غير مدرج لـ {version}: قد يعمل رغم ذلك، أو قد يحتاج إلى إصدار أحدث أو أقدم من اللعبة.",
+  "This project lists no file to download.": "لا يذكر هذا المشروع أي ملف للتنزيل.",
+  "Installation": "التثبيت",
+  "external link · {host}": "رابط خارجي · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ مثبّت — تجده في قوائم الإضافات والعوالم في اللعبة."
 }

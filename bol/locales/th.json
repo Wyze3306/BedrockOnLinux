@@ -671,5 +671,14 @@
   "{n} maps": "แผนที่ {n} แผนที่",
   "{n} scripts": "สคริปต์ {n} รายการ",
   "{n} skin packs": "แพ็กสกิน {n} แพ็ก",
-  "{n} texture packs": "แพ็กพื้นผิว {n} แพ็ก"
+  "{n} texture packs": "แพ็กพื้นผิว {n} แพ็ก",
+  "FILES": "ไฟล์",
+  "DESCRIPTION": "คำอธิบาย",
+  "Could not load project details: {message}": "โหลดรายละเอียดโปรเจกต์ไม่ได้: {message}",
+  "Offline or unable to reach MCPEDL right now.": "ออฟไลน์อยู่ หรือขณะนี้ไม่สามารถเข้าถึง MCPEDL ได้",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "ไม่ได้ระบุไว้สำหรับ {version}: อาจยังใช้ได้ หรืออาจต้องใช้เกมเวอร์ชันที่ใหม่กว่าหรือเก่ากว่า",
+  "This project lists no file to download.": "โปรเจกต์นี้ไม่มีไฟล์ให้ดาวน์โหลด",
+  "Installation": "การติดตั้ง",
+  "external link · {host}": "ลิงก์ภายนอก · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ ติดตั้งแล้ว — อยู่ในรายการส่วนเสริมและโลกของเกม"
 }

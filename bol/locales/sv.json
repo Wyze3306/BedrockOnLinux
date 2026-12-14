@@ -671,5 +671,14 @@
   "{n} maps": "{n} karta|{n} kartor",
   "{n} scripts": "{n} skript|{n} skript",
   "{n} skin packs": "{n} utseendepaket|{n} utseendepaket",
-  "{n} texture packs": "{n} texturpaket|{n} texturpaket"
+  "{n} texture packs": "{n} texturpaket|{n} texturpaket",
+  "FILES": "FILER",
+  "DESCRIPTION": "BESKRIVNING",
+  "Could not load project details: {message}": "Det gick inte att läsa in projektets detaljer: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Offline, eller så går MCPEDL inte att nå just nu.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Inte angivet för {version}: det kan fungera ändå, eller kräva ett nyare eller äldre spel.",
+  "This project lists no file to download.": "Det här projektet har ingen fil att ladda ned.",
+  "Installation": "Installation",
+  "external link · {host}": "extern länk · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Installerat — det finns i spelets listor över tillägg och världar."
 }

@@ -671,5 +671,14 @@
   "{n} maps": "{n} kartta|{n} karttaa",
   "{n} scripts": "{n} skripti|{n} skriptiä",
   "{n} skin packs": "{n} olemuspaketti|{n} olemuspakettia",
-  "{n} texture packs": "{n} tekstuuripaketti|{n} tekstuuripakettia"
+  "{n} texture packs": "{n} tekstuuripaketti|{n} tekstuuripakettia",
+  "FILES": "TIEDOSTOT",
+  "DESCRIPTION": "KUVAUS",
+  "Could not load project details: {message}": "Projektin tietoja ei voitu ladata: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Ei yhteyttä, tai MCPEDL ei ole juuri nyt tavoitettavissa.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Ei listattu versiolle {version}: se voi silti toimia tai vaatia uudemman tai vanhemman pelin.",
+  "This project lists no file to download.": "Tässä projektissa ei ole ladattavaa tiedostoa.",
+  "Installation": "Asennus",
+  "external link · {host}": "ulkoinen linkki · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Asennettu — se löytyy pelin lisäosa- ja maailmaluetteloista."
 }

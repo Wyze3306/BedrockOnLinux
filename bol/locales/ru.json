@@ -671,5 +671,14 @@
   "{n} maps": "{n} карта|{n} карты|{n} карт",
   "{n} scripts": "{n} скрипт|{n} скрипта|{n} скриптов",
   "{n} skin packs": "{n} набор скинов|{n} набора скинов|{n} наборов скинов",
-  "{n} texture packs": "{n} набор текстур|{n} набора текстур|{n} наборов текстур"
+  "{n} texture packs": "{n} набор текстур|{n} набора текстур|{n} наборов текстур",
+  "FILES": "ФАЙЛЫ",
+  "DESCRIPTION": "ОПИСАНИЕ",
+  "Could not load project details: {message}": "Не удалось загрузить сведения о проекте: {message}",
+  "Offline or unable to reach MCPEDL right now.": "Нет сети, или MCPEDL сейчас недоступен.",
+  "Not listed for {version}: it may still work, or need a newer or older game.": "Не указан для {version}: может работать и так, а может требовать более новую или старую игру.",
+  "This project lists no file to download.": "В этом проекте нет файлов для загрузки.",
+  "Installation": "Установка",
+  "external link · {host}": "внешняя ссылка · {host}",
+  "✓ Installed — it is in the game's Add-Ons and worlds lists.": "✓ Установлено — он есть в списках аддонов и миров игры."
 }
