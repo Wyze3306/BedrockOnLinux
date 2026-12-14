@@ -205,5 +205,29 @@ class DockKeyboardTests(unittest.TestCase):
         self.assertEqual(policy, Qt.TabFocus)
 
 
+class SwitchNameTests(unittest.TestCase):
+    """What a screen reader says for each switch."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def test_every_switch_is_named_after_its_row(self):
+        """The switch takes the focus and has no text of its own: it was
+        read as a bare "toggle button", with nothing of what it turns on."""
+        from bol.gui import SwitchRow  # noqa: PLC0415
+        with headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            window.open_settings()
+            QCoreApplication.processEvents()
+            rows = [row for row in window.findChildren(SwitchRow)
+                    if row.label.text()]
+            unnamed = [row.label.text() for row in rows
+                       if row.switch.accessibleName() != row.label.text()]
+        self.assertTrue(rows)
+        self.assertEqual(unnamed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

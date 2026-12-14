@@ -2753,11 +2753,17 @@ class SwitchRow(QWidget):
         self.switch = ToggleSwitch(theme or Theme())
         self.switch.setChecked(checked)
         self.switch.toggled.connect(self.toggled)
+        # The switch is what takes the focus, and it has no text of its
+        # own: a screen reader said "toggle button" and nothing of what it
+        # turns on. It is named after its row, which says just that.
+        self.switch.setAccessibleName(text)
+        label.setBuddy(self.switch)
         lay.addWidget(self.switch)
         if tip:
             self.setToolTip(tip)
             label.setToolTip(tip)
             self.switch.setToolTip(tip)
+            self.switch.setAccessibleDescription(tip)
 
     def set_nav_focused(self, focused: bool):
         self.switch.set_nav_focused(focused)
