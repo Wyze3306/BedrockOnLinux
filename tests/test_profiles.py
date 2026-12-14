@@ -430,6 +430,26 @@ def test_delete_profile_removes_folder_and_shortcuts(tmp_path):
     assert (base / "games").is_dir()  # Shared assets must remain intact
 
 
+@pytest.mark.parametrize("held", ["[]", "null", '"alice"', "3"])
+def test_a_profile_json_that_is_not_an_object_is_a_damaged_one(tmp_path,
+                                                                held):
+    """A valid JSON file that is not an object raised AttributeError at its
+    first .get(), where a damaged one is said to be unreadable or taken for
+    no profile."""
+    from bol import profiles
+    base = tmp_path / "data"
+    folder = base / "profiles" / "alice"
+    folder.mkdir(parents=True)
+    (folder / "profile.json").write_text(held)
+    with pytest.raises(BolError, match="Profile metadata is unreadable"):
+        create_profile("Alice", base)
+    assert profiles.check_profile_name("Alice", base) == "alice"
+    assert list_profiles(base) == []
+    with mock.patch.object(profiles, "DATA", folder):
+        assert current_profile_info()["slug"] == "default"
+        assert profiles.profiles_root() == folder / "profiles"
+
+
 def test_no_creation_lock_is_left_in_profiles(tmp_path):
     """Every profile ever made left a ".<slug>.create.lock" in profiles/,
     deleted ones too; one left by an older version stays after deletion."""

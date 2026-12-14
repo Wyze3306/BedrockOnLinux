@@ -126,11 +126,10 @@ def check_profile_name(name, base_data=None, renaming=None):
             raise BolError(f"A profile named '{display}' already exists.")
         return slug
     try:
-        existing = json.loads(
-            _metadata_path(folder).read_text(encoding="utf-8"))
+        existing = _read_metadata(folder)
     except (OSError, ValueError):
         return slug     # free, or a folder create_profile completes
-    if isinstance(existing, dict) and existing.get("name") != display:
+    if existing.get("name") != display:
         raise BolError(
             f"Profile identifier '{slug}' is already used by "
             f"'{existing.get('name', 'another profile')}'."
@@ -142,13 +141,29 @@ def _metadata_path(profile_dir):
     return Path(profile_dir) / "profile.json"
 
 
+def _read_metadata(profile_dir):
+    """A profile's profile.json, as the object it is.
+
+    ValueError when it is not one: a valid JSON file that holds a list,
+    null or a string passed for a profile, then raised AttributeError at
+    its first .get(): creating it again, and the launcher's own window
+    started in it, which asks which profile it is in, failed on it, where
+    a damaged one is said to be unreadable or taken for none.
+    """
+    metadata = json.loads(
+        _metadata_path(profile_dir).read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        raise ValueError(f"{_metadata_path(profile_dir)} holds no profile")
+    return metadata
+
+
 def _profile_base(base_data=None):
     base = Path(DATA if base_data is None else base_data).expanduser().resolve()
     if base_data is not None or base.parent.name != "profiles":
         return base
     try:
-        metadata = json.loads(_metadata_path(base).read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+        metadata = _read_metadata(base)
+    except (OSError, ValueError):
         return base
     if metadata.get("name") and metadata.get("slug") == base.name:
         return base.parent.parent
@@ -305,9 +320,7 @@ def create_profile(name, base_data=None):
         metadata_path = _metadata_path(profile_dir)
         if metadata_path.exists():
             try:
-                existing = json.loads(
-                    metadata_path.read_text(encoding="utf-8")
-                )
+                existing = _read_metadata(profile_dir)
             except Exception as exc:
                 raise BolError(
                     f"Profile metadata is unreadable: {metadata_path}"
@@ -345,7 +358,7 @@ def list_profiles(base_data=None):
     found = []
     for metadata in root.glob("*/profile.json"):
         try:
-            item = json.loads(metadata.read_text(encoding="utf-8"))
+            item = _read_metadata(metadata.parent)
             item["path"] = str(metadata.parent)
             if item.get("name") and item.get("slug"):
                 found.append(item)
@@ -764,7 +777,7 @@ def current_profile_info(base_data=None):
     base = Path(DATA if base_data is None else base_data).expanduser().resolve()
     if base.parent.name == "profiles":
         try:
-            metadata = json.loads(_metadata_path(base).read_text(encoding="utf-8"))
+            metadata = _read_metadata(base)
             if metadata.get("name") and metadata.get("slug") == base.name:
                 return {
                     "name": metadata["name"],
