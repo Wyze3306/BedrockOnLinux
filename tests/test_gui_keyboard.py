@@ -460,6 +460,7 @@ class CardKeyboardTests(unittest.TestCase):
 
     def _mods_page(self, stack, count=3):
         from pathlib import Path  # noqa: PLC0415
+
         from bol import gui_mods, mods  # noqa: PLC0415
         catalogue = [{"id": f"github.com/Someone/Mod{n}", "name": f"Mod {n}",
                       "owner": "Someone", "description": "d", "tags": [],
@@ -500,6 +501,7 @@ class CardKeyboardTests(unittest.TestCase):
 
     def test_tab_reaches_a_mod_and_space_opens_it(self):
         import contextlib  # noqa: PLC0415
+
         from bol import gui_mods  # noqa: PLC0415
         with contextlib.ExitStack() as stack:
             window, page = self._mods_page(stack)
@@ -515,6 +517,7 @@ class CardKeyboardTests(unittest.TestCase):
         rail. The list is now one stop, and the arrow keys go from card to
         card."""
         import contextlib  # noqa: PLC0415
+
         from bol import gui_mods  # noqa: PLC0415
         with contextlib.ExitStack() as stack:
             window, page = self._mods_page(stack, count=6)
@@ -567,9 +570,10 @@ class DialogFirstFocusTests(unittest.TestCase):
     def test_new_installation_and_report_open_on_a_control(self):
         """Both opened with the title bar's ✕ in focus: Enter or Space
         closed them, and Tab started from the corner."""
+        from PySide6.QtWidgets import QLineEdit  # noqa: PLC0415
+
         from bol import gui_installations, gui_report  # noqa: PLC0415
         from bol.mc_style import _OreTitleCloseButton  # noqa: PLC0415
-        from PySide6.QtWidgets import QLineEdit  # noqa: PLC0415
         with headless_window() as window:
             window.show()
             new = self._first_focus(
@@ -582,6 +586,7 @@ class DialogFirstFocusTests(unittest.TestCase):
 
     def test_a_question_still_opens_on_its_default_answer(self):
         from PySide6.QtWidgets import QMessageBox  # noqa: PLC0415
+
         from bol import mc_style  # noqa: PLC0415
         with headless_window() as window:
             window.show()
