@@ -510,7 +510,28 @@ def _install_prebuilt_winegdk(progress=None, force=False, eng=None):
     eng = eng or engine_for(engine_arch.X86_64)
     with managed_engine_lock(PROTON_DIR):
         _recover_interrupted_engine_swap_locked(eng)
+        _drop_abandoned_unpacking_locked()
         return _install_prebuilt_winegdk_locked(progress, force, eng)
+
+
+def _drop_abandoned_unpacking_locked():
+    """Remove the engines a launcher was unpacking when it was killed.
+
+    Each is unpacked into a ".xuser-dl-*" folder of PROTON_DIR, a few
+    gigabytes, which the unpacking removes when it ends; a launcher killed
+    meanwhile (kill -9, a crash, a power cut) never got there, and nothing
+    removed it later: every interrupted install kept its own. The caller
+    owns ``managed_engine_lock(PROTON_DIR)``, which every unpacking holds
+    from start to end, so none found then is still being written.
+    """
+    try:
+        found = list(PROTON_DIR.glob(".xuser-dl-*"))
+    except OSError:
+        return
+    for stale in found:
+        if stale.is_dir() and not stale.is_symlink():
+            info("Removing a game engine left half-unpacked: %s" % stale)
+            shutil.rmtree(stale, ignore_errors=True)
 
 
 def _current_archive_names():

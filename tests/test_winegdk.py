@@ -895,6 +895,22 @@ class WineGDKInstallTests(unittest.TestCase):
             exc = self._ensure_fails(self._download_as(archive))
         self.assertIn("not enough free disk space", str(exc))
 
+    def test_an_engine_left_half_unpacked_by_a_killed_launcher_goes(self):
+        """A launcher killed while it unpacked an engine left its
+        ".xuser-dl-*" folder, gigabytes of it, and nothing removed it."""
+        stale = self.proton_dir / ".xuser-dl-k1ll3d"
+        (stale / "files" / "lib").mkdir(parents=True)
+        (stale / "files" / "lib" / "wine.so").write_bytes(b"x" * 4096)
+        other = self.proton_dir / ".xuser-dl-link"
+        other.symlink_to(self.base)
+        archive = self._archive(marker="good")
+        with mock.patch.object(winegdk, "download",
+                               side_effect=self._download_as(archive)):
+            self.assertTrue(winegdk._install_prebuilt_winegdk())
+        self.assertFalse(stale.exists())
+        self.assertTrue(other.is_symlink())
+        self.assertTrue(self.base.is_dir())
+
     def test_a_reason_does_not_outlive_a_later_success(self):
         archive = self._archive(marker="good")
         winegdk._INSTALL_FAILURES[self.REV] = ("network", "earlier")
