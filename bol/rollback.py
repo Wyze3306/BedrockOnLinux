@@ -32,12 +32,36 @@ MAX_UNCONFIRMED = 2
 PROBE_ENV = "BOL_UPDATE_PROBE"
 
 
+def _data_root():
+    """The data folder updates are recorded in: the main one, for a launcher
+    started in a profile too.
+
+    A profile is a data folder of its own (profiles/<name>, as BOL_HOME),
+    and the launcher file it runs is the same one. An update made from a
+    profile's window was recorded in that profile's folder: the next starts,
+    from the menu in the main profile, never looked there, and a new
+    launcher that did not come up was never put back. The reverse held for
+    an update from the main window and starts in a profile.
+    """
+    data = Path(DATA)
+    if data.parent.name != "profiles":
+        return data
+    try:
+        meta = json.loads((data / "profile.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return data
+    if isinstance(meta, dict) and meta.get("name") \
+            and meta.get("slug") == data.name:
+        return data.parent.parent
+    return data
+
+
 def marker_path():
-    return DATA / "update-pending.json"
+    return _data_root() / "update-pending.json"
 
 
 def note_path():
-    return DATA / "update-rolled-back.json"
+    return _data_root() / "update-rolled-back.json"
 
 
 def backup_path(target):
