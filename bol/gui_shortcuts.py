@@ -559,7 +559,11 @@ class ShortcutsPage(QFrame):
         self.refresh()
 
     def copy_command(self, item):
-        command = shortcuts.steam_command(item)
+        try:
+            command = shortcuts.steam_command(item)
+        except BolError as exc:
+            self.window_.error_box("Command for Steam", str(exc))
+            return
         QGuiApplication.clipboard().setText(command)
         self.window_.info_box(
             "Command for Steam",
