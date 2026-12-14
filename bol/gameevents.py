@@ -32,6 +32,7 @@ upload runs on a thread of its own and gives up quietly.
 """
 # SPDX-License-Identifier: MIT
 
+import atexit
 import json
 import os
 import random
@@ -215,6 +216,27 @@ def _mint(relying_party):
     return mint_xsts_from_preauth(relying_party)
 
 
+# Sessions sending their last events in the background: (thread, deadline).
+# A launcher that exits first gives each what is left of its few seconds, so
+# the achievements of a session still reach Xbox Live from the command line,
+# where the process ends with the game.
+_FINISHING = []
+_FINISHING_LOCK = threading.Lock()
+
+
+def _finish_at_exit():
+    with _FINISHING_LOCK:
+        finishing = list(_FINISHING)
+        del _FINISHING[:]
+    for thread, deadline in finishing:
+        left = deadline - time.monotonic()
+        if left > 0:
+            thread.join(left)
+
+
+atexit.register(_finish_at_exit)
+
+
 class Forwarder:
     """Reads the engine's event file and uploads what it finds.
 
@@ -231,6 +253,11 @@ class Forwarder:
         self._clock = clock or time.time
         self._stopped = threading.Event()
         self._thread = None
+        # What to do once the thread is over, and whether it is: a stop in
+        # the background hands the end of the session to the thread.
+        self._lock = threading.Lock()
+        self._finished = False
+        self._then = None
         self._offset = 0
         self._partial = b""
         self._pending = []
@@ -254,12 +281,32 @@ class Forwarder:
         self._thread.start()
         return self
 
-    def stop(self, timeout=STOP_TIMEOUT_SECONDS):
-        """Send what is left, briefly, and let the thread go."""
-        self._stopped.set()
+    def stop(self, timeout=STOP_TIMEOUT_SECONDS, background=False,
+             then=None):
+        """Send what is left, briefly, and let the thread go; then ``then()``.
+
+        ``background`` does not wait at all: the end of a play session must
+        not hold the launcher's window back on a slow Xbox Live. The thread
+        sends what is left in its own time and calls ``then`` when it is
+        done, and a launcher that exits before that waits for it at exit,
+        for no longer than ``timeout`` from now.
+        """
         thread, self._thread = self._thread, None
-        if thread is not None:
-            thread.join(timeout)
+        if background and thread is not None:
+            with self._lock:
+                if not self._finished:
+                    self._then, then = then, None
+            with _FINISHING_LOCK:
+                _FINISHING[:] = [entry for entry in _FINISHING
+                                 if entry[0].is_alive()]
+                _FINISHING.append((thread, time.monotonic() + timeout))
+            self._stopped.set()
+        else:
+            self._stopped.set()
+            if thread is not None:
+                thread.join(timeout)
+        if then is not None:
+            then()
 
     # -- reading
 
@@ -391,6 +438,12 @@ class Forwarder:
         except Exception:
             # What other people see is never worth a traceback in a launch.
             pass
+        finally:
+            with self._lock:
+                self._finished = True
+                then, self._then = self._then, None
+            if then is not None:
+                then()
 
     def summary(self):
         """One line for the launch log, or None when nothing happened."""
@@ -420,12 +473,22 @@ def start_session(title, path=None):
         return Forwarder()
 
 
-def stop_session(forwarder, timeout=STOP_TIMEOUT_SECONDS):
-    """Stop forwarding and say in the log what was sent."""
+def stop_session(forwarder, timeout=STOP_TIMEOUT_SECONDS, background=False):
+    """Stop forwarding and say in the log what was sent.
+
+    ``background`` returns at once and says it once the last events are
+    sent; see :meth:`Forwarder.stop`.
+    """
+
+    def report():
+        try:
+            line = forwarder.summary()
+            if line:
+                info(line)
+        except Exception:
+            pass
+
     try:
-        forwarder.stop(timeout)
-        line = forwarder.summary()
-        if line:
-            info(line)
+        forwarder.stop(timeout, background=background, then=report)
     except Exception:
         pass

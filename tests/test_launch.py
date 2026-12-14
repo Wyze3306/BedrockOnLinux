@@ -1837,6 +1837,14 @@ class XboxPresenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         # Taken down in the background: the window does not wait on Xbox.
         self.xbl.stop.assert_called_once_with(background=True)
 
+    def test_the_last_game_events_go_out_in_the_background(self):
+        # The window came back only once they were sent, up to 5 s later on
+        # a slow Xbox Live.
+        with mock.patch.object(launch.gameevents, "stop_session") as stopped:
+            self.assertEqual(self._run(), 0)
+        stopped.assert_called_once()
+        self.assertEqual(stopped.call_args.kwargs, {"background": True})
+
     def test_a_game_that_publishes_its_own_presence_is_left_to_it(self):
         # A title token makes the game's own Rich Presence go through (#386);
         # a heartbeat would overwrite it with a bare "Minecraft".

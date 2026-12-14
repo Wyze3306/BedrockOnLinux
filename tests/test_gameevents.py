@@ -1,6 +1,12 @@
 """bol.gameevents: the game's Xbox Live events, forwarded (#152)."""
+import http.server
 import json
+import subprocess
+import sys
 import tempfile
+import textwrap
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -222,6 +228,135 @@ class ForwarderTests(unittest.TestCase):
         self.assertFalse(forwarder.active)
         forwarder.stop()
         self.assertIsNone(forwarder.summary())
+
+
+class SlowCollector:
+    """Xbox Live's event collector, here, answering ``delay`` seconds late.
+
+    A real HTTP server on 127.0.0.1: the forwarder's own upload code is what
+    waits on it. ``delay=None`` never answers until the test is over.
+    """
+
+    def __init__(self, delay):
+        self.received = []
+        self._lock = threading.Lock()
+        self._over = threading.Event()
+        collector = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                collector._over.wait(delay)
+                if collector._over.is_set() and delay is None:
+                    return
+                with collector._lock:
+                    collector.received.append(body)
+                lines = body.count(b"\n")
+                answer = json.dumps({"acc": lines, "rej": 0}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            def log_message(self, *_args):
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                                       Handler)
+        self._server.daemon_threads = True
+        host, port = self._server.server_address
+        self.url = "http://%s:%d/collect/v1" % (host, port)
+        threading.Thread(target=self._server.serve_forever,
+                         kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def events(self):
+        with self._lock:
+            return [json.loads(line)["data"]["baseData"]["name"]
+                    for body in self.received
+                    for line in body.decode().splitlines()]
+
+    def close(self):
+        self._over.set()
+        self._server.shutdown()
+        self._server.server_close()
+
+
+class EndOfSessionTests(unittest.TestCase):
+    """The end of a play session waited for the last upload, up to 5 s on a
+    slow Xbox Live, before the launcher's window came back. The events now
+    go in the background, and a launcher that exits first waits for them."""
+
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "game-events.jsonl"
+        self.path.write_text("")
+
+    def collector(self, delay):
+        collector = SlowCollector(delay)
+        self.addCleanup(collector.close)
+        patch = mock.patch.object(gameevents, "COLLECTOR_URL", collector.url)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return collector
+
+    def test_the_window_does_not_wait_on_a_slow_xbox_live(self):
+        collector = self.collector(delay=1.0)
+        tickets = _tickets()
+        forwarder = gameevents.Forwarder(self.path, TITLE, mint=tickets.get)
+        forwarder.start()
+        with open(self.path, "a") as handle:
+            handle.write(json.dumps(RECORD) + "\n")
+        with mock.patch.object(gameevents, "info") as said:
+            started = time.monotonic()
+            gameevents.stop_session(forwarder, background=True)
+            self.assertLess(time.monotonic() - started, 0.5)
+            self.assertEqual(collector.events(), [])
+            said.assert_not_called()
+            # What a launcher that exits now does before it is gone.
+            gameevents._finish_at_exit()
+        self.assertEqual(collector.events(), ["AwardAchievement"])
+        self.assertEqual((forwarder.sent, forwarder.awarded), (1, 1))
+        said.assert_called_once()
+        self.assertIn("1 achievement report", said.call_args.args[0])
+
+    def _exit_right_after(self, collector, timeout):
+        """A launcher process that stops the session and exits at once,
+        as the command line does when the game closes."""
+        script = textwrap.dedent("""
+            import json, sys
+            sys.path.insert(0, sys.argv[1])
+            from bol import gameevents
+            gameevents.COLLECTOR_URL = sys.argv[2]
+            tickets = json.loads(sys.argv[5])
+            forwarder = gameevents.Forwarder(sys.argv[3], int(sys.argv[4]),
+                                             mint=tickets.get)
+            forwarder.start()
+            with open(sys.argv[3], "a") as handle:
+                handle.write(sys.argv[6] + "\\n")
+            gameevents.stop_session(forwarder, timeout=float(sys.argv[7]),
+                                    background=True)
+        """)
+        root = Path(__file__).resolve().parent.parent
+        started = time.monotonic()
+        subprocess.run(
+            [sys.executable, "-c", script, str(root), collector.url,
+             str(self.path), str(TITLE), json.dumps(_tickets()),
+             json.dumps(RECORD), str(timeout)],
+            check=True, timeout=60, stdout=subprocess.DEVNULL)
+        return time.monotonic() - started
+
+    def test_a_launcher_that_exits_at_once_still_sends_them(self):
+        collector = self.collector(delay=0.5)
+        self._exit_right_after(collector, timeout=gameevents
+                               .STOP_TIMEOUT_SECONDS)
+        self.assertEqual(collector.events(), ["AwardAchievement"])
+
+    def test_the_wait_at_exit_has_an_end(self):
+        # A collector that never answers: the upload alone would wait 20 s.
+        collector = self.collector(delay=None)
+        elapsed = self._exit_right_after(collector, timeout=0.5)
+        self.assertLess(elapsed, 10)
+        self.assertEqual(collector.events(), [])
 
 
 if __name__ == "__main__":
