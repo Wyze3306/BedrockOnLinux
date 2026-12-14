@@ -257,6 +257,31 @@ class UnreadableDownloadTests(unittest.TestCase):
                 self.assertIn("the address in Settings", message)
                 self.assertEqual(list(self.cache.iterdir()), [])
 
+    def test_an_engine_a_killed_launcher_left_half_unpacked_goes(self):
+        """A launcher killed while it unpacked GDK-Proton left its
+        ".proton-dl-*", about 1.5 GiB, for good."""
+        import os
+        import time
+
+        from tests.test_content import _leftovers
+        proton_dir = self.base / "proton"
+        dead, live, holder = _leftovers(proton_dir)
+        dead = dead.rename(proton_dir / ".proton-dl-k1ll3d")
+        live = live.rename(proton_dir / ".proton-dl-l1ve")
+        for path in (dead, live):
+            os.utime(path, (time.time() - 600,) * 2)
+        settings = {"proton": str(self.active), "proton_tag": "old"}
+        try:
+            self._play(settings, self.bodies["cut short"], force=True)
+        finally:
+            holder.kill()
+            holder.wait()
+        self.assertFalse(dead.exists())
+        self.assertTrue(live.is_dir())
+        self.assertEqual([p.name for p in proton_dir.iterdir()
+                          if p.name.startswith(".proton-dl-")],
+                         [".proton-dl-l1ve"])
+
     def _whole(self):
         whole = io.BytesIO()
         with tarfile.open(fileobj=whole, mode="w:gz") as tf:

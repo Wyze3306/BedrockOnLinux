@@ -12,6 +12,7 @@ import tempfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from . import staging as leftovers
 from .config import (
     CACHE,
     GDK_PROTON_REPO,
@@ -325,11 +326,13 @@ def ensure_proton(tag=None, force=False, progress=None):
             info("Downloading custom GDK-Proton …")
             download(purl, tar, "GDK-Proton (custom)", progress)
         info("Extracting and validating custom GDK-Proton …")
-        staging = None
+        staging = held = None
         try:
             PROTON_DIR.mkdir(parents=True, exist_ok=True)
+            leftovers.sweep(PROTON_DIR, ".proton-dl-*")
             staging = Path(tempfile.mkdtemp(prefix=".proton-dl-",
                                             dir=PROTON_DIR))
+            held = leftovers.hold(staging)
             with tarfile.open(tar) as archive:
                 _extract_proton_archive(archive, staging)
             root = _find_proton_root(staging)
@@ -350,6 +353,7 @@ def ensure_proton(tag=None, force=False, progress=None):
         finally:
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)
+            leftovers.release(held)
         ok(f"GDK-Proton (custom URL) ready: {target}")
         return target
 
@@ -371,10 +375,14 @@ def ensure_proton(tag=None, force=False, progress=None):
         info(f"Downloading GDK-Proton {tag} …")
         download(url, tar, f"GDK-Proton {tag}", progress)
     info("Extracting and validating GDK-Proton (~1.5 GiB) …")
-    staging = None
+    staging = held = None
     try:
         PROTON_DIR.mkdir(parents=True, exist_ok=True)
+        # A launcher killed while it unpacked left its ".proton-dl-*", about
+        # 1.5 GiB, for good: each unpacking holds its folder now.
+        leftovers.sweep(PROTON_DIR, ".proton-dl-*")
         staging = Path(tempfile.mkdtemp(prefix=".proton-dl-", dir=PROTON_DIR))
+        held = leftovers.hold(staging)
         with tarfile.open(tar) as archive:
             _extract_proton_archive(archive, staging)
         root = _find_proton_root(staging)
@@ -393,6 +401,7 @@ def ensure_proton(tag=None, force=False, progress=None):
     finally:
         if staging is not None:
             shutil.rmtree(staging, ignore_errors=True)
+        leftovers.release(held)
     ok(f"GDK-Proton {tag} ready")
     return target
 
