@@ -4488,10 +4488,23 @@ class MainWindow(TabShowsFocus, QMainWindow):
         tabs = QHBoxLayout()
         tabs.setContentsMargins(0, 0, 0, 0)
         tabs.setSpacing(12)
-        # One Tab stop, the tab last focused, and the arrow keys from tab to
-        # tab, as in a tab bar.
+        # One Tab stop, the tab of the page shown, and the arrow keys from
+        # tab to tab, as in a tab bar.
         self.header_tab_group = QButtonGroup(self)
         self.header_tab_group.setExclusive(True)
+
+        def tab_stop_on_page(button, checked):
+            # Qt keeps the Tab stop on the tab last focused: a page opened
+            # from the rail or by the game's card left it on another tab, so
+            # Tab landed on "Play" while Add-ons & Maps was shown.
+            if not checked:
+                return
+            for other in self.header_tab_group.buttons():
+                policy = other.focusPolicy()
+                other.setFocusPolicy(policy | Qt.TabFocus if other is button
+                                     else policy & ~Qt.TabFocus)
+
+        self.header_tab_group.buttonToggled.connect(tab_stop_on_page)
 
         def add_tab(key, label, slot, _tip=""):
             tb = McHeaderTab(label, self.theme)

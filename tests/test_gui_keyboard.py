@@ -414,6 +414,20 @@ class CardKeyboardTests(unittest.TestCase):
                 return QApplication.focusWidget()
         return None
 
+    def test_tab_reaches_the_tab_of_the_page_shown(self):
+        """The header's one Tab stop stayed on the tab last focused: with
+        Add-ons & Maps open, Tab reached "Play"."""
+        from bol.mc_style import McHeaderTab  # noqa: PLC0415
+        with headless_window() as window:
+            window.resize(1280, 800)
+            window.show()
+            window.activateWindow()
+            window.open_content()
+            QCoreApplication.processEvents()
+            window.content_page.setFocus(Qt.TabFocusReason)
+            reached = self._tab_until(window, McHeaderTab, presses=120)
+            self.assertIs(reached, window.rail_buttons["content"])
+
     def test_tab_reaches_an_add_on_and_enter_opens_it(self):
         """Tab went from "Extensions" to the list's scroll bar, then to
         "Load more": no add-on could be opened without a mouse."""
