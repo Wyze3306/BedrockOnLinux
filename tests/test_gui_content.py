@@ -514,6 +514,14 @@ class FeaturedShelfTests(unittest.TestCase):
             # item's details dialog there rather than passing a slug.
             open_content.assert_called_once_with()
 
+    def test_an_unreachable_mcpedl_is_said_in_their_language(self):
+        self.addCleanup(i18n.set_language, "en")
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window(home_featured=True) as window:
+            window.featured._failed("offline")
+            self.assertEqual(window.featured.note.text(),
+                             "MCPEDL est injoignable pour le moment.")
+
     def test_turning_the_shelf_off_hides_it(self):
         with headless_window(home_featured=False) as window:
             self.assertTrue(window.featured.isHidden())

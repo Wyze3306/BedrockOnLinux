@@ -1790,7 +1790,7 @@ class FeaturedShelf(QFrame):
         self._skeleton_key = None
         self._clear_row()
         self._lock_grid_height(0, 1, 0)
-        self.note = QLabel("MCPEDL cannot be reached right now.")
+        self.note = QLabel(tr("MCPEDL cannot be reached right now."))
         self.note.setObjectName("Sub")
         self.row.addWidget(self.note, 0, 0)
 
