@@ -130,5 +130,83 @@ class AdvancedTabTests(_French):
         self.assertEqual(refused.call_args.args[0], "Déplacement désactivé")
 
 
+class ToolsTabTests(_French):
+    """Settings ▸ Tools opened BetterRTX, import, DLL injector, account
+    profile and direct launch boxes in English in every language."""
+
+    def setUp(self):
+        super().setUp()
+        self.shown = []
+        for name in ("info_box", "warn_box", "error_box"):
+            patch = mock.patch.object(
+                gui.MainWindow, name,
+                lambda _w, title, message, *_a, **_k: self.shown.append(
+                    (title, message)))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_betterrtx_asks_and_answers_in_the_players_language(self):
+        presets = [{"name": "Default", "material_version": None}]
+        with headless_window() as window, \
+                mock.patch.object(gui.OreInputDialog, "getItem",
+                                  return_value=("", False)) as asked:
+            window._pick_betterrtx(([], 3, {}))
+            window._pick_betterrtx((presets, 3, {"installed": "Ultra"}))
+        self.assertEqual(self.shown[0][0], "BetterRTX")
+        self.assertTrue(self.shown[0][1].startswith(
+            "Aucun préréglage BetterRTX n'est encore fait pour cette version "
+            f"de Minecraft (ses shaders sont au format 3{NB};"),
+            self.shown[0][1])
+        self.assertEqual(asked.call_args.args[2:4], (
+            f"Installé actuellement{NB}: Ultra\n\nPréréglage à installer{NB}:",
+            ["Default  (préréglage plus ancien)"]))
+
+    def test_the_dll_injector_speaks_the_players_language(self):
+        with headless_window(injector_dll_type="file") as window, \
+                mock.patch.object(gui, "_mc_running", return_value=False), \
+                mock.patch.object(gui, "dll_settings_dir",
+                                  return_value=None):
+            page = window.settings_page
+            window._do_inject()
+            window.open_dll_settings()
+            hints = [edit.placeholderText()
+                     for edit in page.findChildren(QLineEdit)]
+        self.assertEqual(self.shown, [
+            ("Injecteur de DLL", "Lancez d'abord Minecraft et attendez le "
+                                 "menu principal, puis injectez."),
+            ("Paramètres de la DLL",
+             f"Jouez une fois d'abord{NB}: les DLL client gardent leurs "
+             "paramètres dans le préfixe Wine du jeu, que le premier "
+             "lancement crée.")])
+        self.assertIn("Chemin vers client.dll", hints)
+
+    def test_import_and_shortcuts_speak_the_players_language(self):
+        with headless_window() as window, \
+                mock.patch.object(gui, "pick_paths") as picked, \
+                mock.patch.object(gui.OreInputDialog, "getText",
+                                  return_value=("", False)) as named, \
+                mock.patch.object(gui, "require_shortcuts_supported"), \
+                mock.patch.object(gui, "write_play_shortcut",
+                                  return_value="/apps/play.desktop"), \
+                mock.patch.object(gui, "play_launch_command",
+                                  return_value="bol play"), \
+                mock.patch.object(gui, "direct_launch_readiness",
+                                  return_value=["Sign in."]):
+            window._do_import()
+            window._do_create_profile_shortcut()
+            window._do_play_shortcut()
+        title, filters = picked.call_args.args[1:3]
+        self.assertEqual(title, "Importer du contenu Minecraft")
+        self.assertTrue(filters.startswith("Contenu Minecraft (*.mcpack"))
+        self.assertIn(";;Tous les fichiers (*.*)", filters)
+        self.assertEqual(named.call_args.args[1], "Nouveau profil")
+        self.assertEqual(self.shown, [(
+            "Raccourci de lancement direct",
+            f"Créé{NB}:\n/apps/play.desktop\n\nIl démarre Minecraft tout de "
+            "suite, sans fenêtre du lanceur. Ajoutez-le à Steam avec "
+            f"«{NB}Ajouter un jeu non-Steam{NB}».\n\nCommande directe{NB}:\n"
+            f"bol play\n\nReste à faire dans le lanceur{NB}:\n• Sign in.")])
+
+
 if __name__ == "__main__":
     unittest.main()

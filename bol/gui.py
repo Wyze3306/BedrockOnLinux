@@ -9569,55 +9569,64 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if not usable:
             self.info_box(
                 "BetterRTX",
-                "No BetterRTX preset is made for this Minecraft version yet "
-                f"(its shaders are format {version}; the newest presets are "
-                "made for an older version). Try again after BetterRTX "
-                "updates, or play a Minecraft version a preset was made for.")
+                tr("No BetterRTX preset is made for this Minecraft version "
+                   "yet (its shaders are format {version}; the newest "
+                   "presets are made for an older version). Try again after "
+                   "BetterRTX updates, or play a Minecraft version a preset "
+                   "was made for.", version=version))
             return
         labels = [p["name"] + ("" if p["material_version"] is not None
-                               else "  (older preset)") for p in usable]
-        header = (f"Installed now: {current['installed']}\n\n"
-                  if current.get("installed") else "")
+                               else "  " + tr("(older preset)"))
+                  for p in usable]
+        header = (tr("Installed now: {preset}", preset=current["installed"])
+                  + "\n\n" if current.get("installed") else "")
         label, chosen = OreInputDialog.getItem(
-            self, "BetterRTX", header + "Preset to install:", labels, 0, False)
+            self, "BetterRTX", header + tr("Preset to install:"), labels, 0,
+            False)
         if not chosen:
             return
         preset = usable[labels.index(label)]
         self._betterrtx_job(
             "betterrtx-install", lambda: betterrtx.install_preset(preset),
             lambda _game: self.info_box(
-                "BetterRTX", f"{preset['name']} is installed. Use the Ray "
-                "Traced graphics mode in a ray tracing world to see it."))
+                "BetterRTX",
+                tr("{preset} is installed. Use the Ray Traced graphics mode "
+                   "in a ray tracing world to see it.",
+                   preset=preset["name"])))
 
     def _do_betterrtx_rtpack(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Install a BetterRTX pack", "",
-            "BetterRTX pack (*.rtpack *.zip);;All files (*.*)")
+            self, tr("Install a BetterRTX pack"), "",
+            tr("BetterRTX pack") + " (*.rtpack *.zip);;"
+            + tr("All files") + " (*.*)")
         if not path:
             return
         self._betterrtx_job(
             "betterrtx-install", lambda: betterrtx.install_rtpack(path),
             lambda _game: self.info_box(
-                "BetterRTX", f"{Path(path).stem} is installed."))
+                "BetterRTX",
+                tr("{preset} is installed.", preset=Path(path).stem)))
 
     def _do_betterrtx_restore(self):
         self._betterrtx_job(
             "betterrtx-restore", betterrtx.restore,
             lambda changed: self.info_box(
                 "BetterRTX",
-                "Minecraft's own ray tracing shaders are back." if changed
-                else "BetterRTX is not installed in this Minecraft version."))
+                tr("Minecraft's own ray tracing shaders are back.") if changed
+                else tr("BetterRTX is not installed in this Minecraft "
+                        "version.")))
 
     def _do_import(self, files=None):
         if not files:
-            pick_paths(self, "Import Minecraft content",
-                       "Minecraft content (*.mcpack *.mcaddon *.mcworld "
-                       "*.mctemplate *.mcskin *.zip);;Minecraft for Windows "
-                       "UWP package (*.appx *.msix *.appxbundle "
-                       "*.msixbundle);;All files (*.*)",
+            pick_paths(self, tr("Import Minecraft content"),
+                       tr("Minecraft content") + " (*.mcpack *.mcaddon "
+                       "*.mcworld *.mctemplate *.mcskin *.zip);;"
+                       + tr("Minecraft for Windows UWP package")
+                       + " (*.appx *.msix *.appxbundle *.msixbundle);;"
+                       + tr("All files") + " (*.*)",
                        self._do_import)
             return
-        self.tools_status_label.setText("Importing…")
+        self.tools_status_label.setText(tr("Importing…"))
         from .gui_content import import_problem, import_summary  # noqa: PLC0415
 
         def work():
@@ -9634,11 +9643,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.tools_status_label.setText("")
             if any(item.startswith("Minecraft build:") for item in done):
                 self.refresh_versions()
-            self.info_box("Import", import_summary(done, errs, running))
+            self.info_box(tr("Import"), import_summary(done, errs, running))
 
         def failed(message):
             self.tools_status_label.setText("")
-            self.error_box("Import", f"Could not import:\n{message}")
+            self.error_box(tr("Import"), tr("Could not import:\n{message}",
+                                            message=message))
 
         w = Worker(work)
         w.done.connect(finished)
@@ -9647,16 +9657,19 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _do_inject(self):
         if not _mc_running():
-            self.warn_box("DLL injector",
-                "Start Minecraft first and wait for the main menu, then inject.")
+            self.warn_box(
+                tr("DLL injector"),
+                tr("Start Minecraft first and wait for the main menu, then "
+                   "inject."))
             return
         last = self.settings.get("injector_dll") or ""
-        dll, _ = QFileDialog.getOpenFileName(self, "Choose a client .dll to inject",
-                                              str(Path(last).parent) if last else "",
-                                              "Client DLL (*.dll);;All files (*.*)")
+        dll, _ = QFileDialog.getOpenFileName(
+            self, tr("Choose a client .dll to inject"),
+            str(Path(last).parent) if last else "",
+            tr("Client DLL") + " (*.dll);;" + tr("All files") + " (*.*)")
         if not dll:
             return
-        self.tools_status_label.setText("Injecting…")
+        self.tools_status_label.setText(tr("Injecting…"))
 
         def work():
             return run_injector(dll)
@@ -9666,12 +9679,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
             # reassigns self.settings, which the GUI thread reads.
             self._save_setting("injector_dll", dll)
             self.tools_status_label.setText("")
-            self.info_box("DLL injector", f"Injected {name} into Minecraft. ✓\n\n"
-                           "(Native / AppImage only — not inside the Flatpak sandbox.)")
+            self.info_box(
+                tr("DLL injector"),
+                tr("Injected {name} into Minecraft. ✓\n\n(Native / AppImage "
+                   "only — not inside the Flatpak sandbox.)", name=name))
 
         def failed(msg):
             self.tools_status_label.setText("")
-            self.error_box("DLL injector", f"Couldn't inject:\n{msg}")
+            self.error_box(tr("DLL injector"),
+                           tr("Couldn't inject:\n{message}", message=msg))
 
         w = Worker(work)
         w.done.connect(finished)
@@ -9692,9 +9708,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _do_browse_dll(self):
         last = self.settings.get("injector_dll_path") or ""
-        dll, _ = QFileDialog.getOpenFileName(self, "Choose a client .dll to inject",
-                                              str(Path(last).parent) if last else "",
-                                              "Client DLL (*.dll);;All files (*.*)")
+        dll, _ = QFileDialog.getOpenFileName(
+            self, tr("Choose a client .dll to inject"),
+            str(Path(last).parent) if last else "",
+            tr("Client DLL") + " (*.dll);;" + tr("All files") + " (*.*)")
         if dll:
             self.dll_input.setText(dll)
             self._save_setting("injector_dll_path", dll)
@@ -9708,14 +9725,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
         try:
             folder = dll_settings_dir(dll or None, create=True)
         except OSError as error:
-            self.error_box("DLL settings",
-                           f"Could not make the settings folder:\n{error}")
+            self.error_box(tr("DLL settings"),
+                           tr("Could not make the settings folder:\n{error}",
+                              error=error))
             return
         if folder is None:
             self.info_box(
-                "DLL settings",
-                "Play once first: client DLLs keep their settings in the "
-                "game's Wine prefix, which the first launch creates.")
+                tr("DLL settings"),
+                tr("Play once first: client DLLs keep their settings in the "
+                   "game's Wine prefix, which the first launch creates."))
             return
         self._open_folder(folder)
 
@@ -9725,11 +9743,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if is_url:
             self.dll_input.setPlaceholderText("https://example.com/client.dll")
         else:
-            self.dll_input.setPlaceholderText("Path to client.dll")
+            self.dll_input.setPlaceholderText(tr("Path to client.dll"))
 
     def _do_create_profile_shortcut(self):
-        name, ok = OreInputDialog.getText(self, "Create account profile",
-            "Profile name (each profile has its own Xbox login, prefix and worlds):",
+        name, ok = OreInputDialog.getText(
+            self, tr("New profile"),
+            tr("Profile name (each profile has its own Xbox sign-in, worlds "
+               "and settings):"),
             validate=self._profile_name_refusal)
         if not ok or not name:
             return
@@ -9739,12 +9759,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
             shortcut = write_profile_shortcut(name, profile_dir=profile)
             command = profile_launch_command(profile)
         except Exception as exc:
-            self.error_box("Account profile", str(exc))
+            self.error_box(tr("New profile"), str(exc))
             return
-        self.info_box("Account profile created",
-            f"Created:\n{profile}\n\nDesktop shortcut:\n{shortcut}\n\n"
-            "Add that shortcut as a non-Steam game for the matching Steam "
-            f"user.\n\nDirect command:\n{command}")
+        self.info_box(
+            tr("Profile created"),
+            tr("Created:\n{profile}\n\nDesktop shortcut:\n{shortcut}\n\n"
+               "Add that shortcut as a non-Steam game for the matching Steam "
+               "user.\n\nDirect command:\n{command}", profile=str(profile),
+               shortcut=str(shortcut), command=command))
 
     def _do_play_shortcut(self):
         try:
@@ -9753,14 +9775,18 @@ class MainWindow(TabShowsFocus, QMainWindow):
             command = play_launch_command()
             pending = direct_launch_readiness()
         except Exception as exc:
-            self.error_box("Direct launch shortcut", str(exc))
+            self.error_box(tr("Direct launch shortcut"), str(exc))
             return
-        message = (f"Created:\n{shortcut}\n\nIt starts Minecraft straight away, with "
-                   "no launcher window. Add it to Steam with 'Add a Non-Steam Game'.\n\n"
-                   f"Direct command:\n{command}")
+        message = tr(
+            "Created:\n{shortcut}\n\nIt starts Minecraft straight away, with "
+            "no launcher window. Add it to Steam with “Add a Non-Steam "
+            "Game”.\n\nDirect command:\n{command}", shortcut=str(shortcut),
+            command=command)
         if pending:
-            message += "\n\nStill to do in the launcher:\n• " + "\n• ".join(pending)
-        self.info_box("Direct launch shortcut", message)
+            # bol.launch's own words, which the command line says too.
+            message += ("\n\n" + tr("Still to do in the launcher:") + "\n• "
+                        + "\n• ".join(pending))
+        self.info_box(tr("Direct launch shortcut"), message)
 
     # ------------------------------------------------------------ changelog page
     def _build_changelog(self) -> QWidget:
