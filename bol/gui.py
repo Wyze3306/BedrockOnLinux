@@ -5623,8 +5623,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _copy_log(self):
         QApplication.clipboard().setText(self.log_view.toPlainText())
-        self.copy_log_btn.setText("Copied ✓")
-        QTimer.singleShot(1200, lambda: _alive(self.copy_log_btn) and self.copy_log_btn.setText("Copy"))
+        self.copy_log_btn.setText(tr("Copied") + " ✓")
+        QTimer.singleShot(1200, lambda: _alive(self.copy_log_btn)
+                          and self.copy_log_btn.setText(tr("Copy")))
 
     def toggle_details(self):
         self.ui_state["details"] = not self.ui_state["details"]
@@ -7503,7 +7504,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                        "internet connection, then click the version beside "
                        "PLAY to read the list again.", why=why))
                 return
-            self.warn_box("No version selected", "Pick a Minecraft version first.")
+            self.warn_box(tr("No version selected"),
+                          tr("Pick a Minecraft version first."))
             return
         installing = self._installations_page
         if installing is not None and getattr(installing, "_installing", False):
@@ -7511,9 +7513,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             # the launch could only fail -- and used to fail saying "other
             # games" were running (#412).
             self.warn_box(
-                "Installation in progress",
-                "A Minecraft build is being installed on the Installations "
-                "page. Wait for it to finish, or cancel it, then click PLAY.")
+                tr("Installation in progress"),
+                tr("A Minecraft build is being installed on the "
+                   "Installations page. Wait for it to finish, or cancel it, "
+                   "then click PLAY."))
             return
         if self.ui_state.get("store_login_active"):
             # The download needs the account that sign-in is for, so starting
@@ -7595,14 +7598,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 or not saves.preview_copy_pending()):
             return True
         box = self._box(
-            QMessageBox.Question, "Bring your worlds to Preview?",
-            "Minecraft Preview keeps its own worlds, settings and servers, "
-            "apart from Minecraft's, and has none yet.\n\n"
-            "Copy yours into it? Minecraft keeps the originals: a world "
-            "Preview opens is upgraded to a version Minecraft does not have "
-            "yet, so the two never share one.")
-        copy = box.addButton("Copy my worlds", QMessageBox.AcceptRole)
-        empty = box.addButton("Start Preview empty", QMessageBox.DestructiveRole)
+            QMessageBox.Question, tr("Bring your worlds to Preview?"),
+            tr("Minecraft Preview keeps its own worlds, settings and "
+               "servers, apart from Minecraft's, and has none yet.\n\n"
+               "Copy yours into it? Minecraft keeps the originals: a world "
+               "Preview opens is upgraded to a version Minecraft does not "
+               "have yet, so the two never share one."))
+        copy = box.addButton(tr("Copy my worlds"), QMessageBox.AcceptRole)
+        empty = box.addButton(tr("Start Preview empty"),
+                              QMessageBox.DestructiveRole)
         box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(copy)
         box.exec()
@@ -7652,7 +7656,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self.ui_state.get("window_gone"):
             QApplication.instance().quit()
             return
-        self.set_status("Minecraft closed.")
+        self.set_status(tr("Minecraft closed."))
         self.end_progress()
         self._set_busy(False)
         self._show_refused_sign_in()
@@ -7816,7 +7820,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         worker = self._workers.get("play")
         if isinstance(worker, LaunchWorker) and worker.isRunning() \
                 and worker.cancel():
-            self.set_status("Stopping the download…", self.theme.gold)
+            self.set_status(tr("Stopping the download…"), self.theme.gold)
             return
         kill_wine()
 
@@ -7837,10 +7841,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.ui_state.pop("store_signin_offered", None)
         log._LOG_SINK(f"xx {message}")
         if self.ui_state.get("window_gone"):
-            desktop_notify(message[:400], "Minecraft could not start")
+            desktop_notify(message[:400], tr("Minecraft could not start"))
             QApplication.instance().quit()
             return
-        self.set_status("Minecraft could not start.", self.theme.red)
+        self.set_status(tr("Minecraft could not start."), self.theme.red)
         self.end_progress()
         self._set_busy(False)
         # PLAY resumes by itself after an acknowledgement, once: should that
@@ -7852,13 +7856,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
             ack = None
         if ack and ack.can_acknowledge and not resumed:
             self._offer_gpu_ack(ack, prefix=message[:2000] + "\n\n",
-                                 title="Minecraft could not start",
+                                 title=tr("Minecraft could not start"),
                                  then=self._play_again_after_ack)
         else:
             # With the way to report it one click away (see error_box).
             # With the way to report it one click away (see error_box), but
             # only for what the launcher may have got wrong.
-            self.error_box("Minecraft could not start", message[:2000],
+            self.error_box(tr("Minecraft could not start"), message[:2000],
                            report=report)
         self._offer_pending_restart()
 
@@ -7881,7 +7885,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
             # was modal: this is a matter of milliseconds.
             previous.wait(5000)
         self.ui_state["gpu_ack_resumed"] = True
-        self.set_status("Acknowledged — starting Minecraft…")
+        self.set_status(tr("Acknowledged — starting Minecraft…"))
         self.do_play()
 
     def _store_signin_needed(self, message):
@@ -7895,18 +7899,19 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.ui_state["launch_active"] = False
         log._LOG_SINK(f"xx {message}")
         if self.ui_state.get("window_gone"):
-            desktop_notify(message[:400], "Minecraft could not start")
+            desktop_notify(message[:400], tr("Minecraft could not start"))
             QApplication.instance().quit()
             return
         self.end_progress()
         self._set_busy(False)
-        self.set_status("Microsoft sign-in needed to download Minecraft.",
+        self.set_status(tr("Microsoft sign-in needed to download Minecraft."),
                         self.theme.gold)
         if self.ui_state.pop("store_signin_offered", False):
             # PLAY already went through the sign-in once for this attempt and
             # the download still says there is no account. Offering the same
             # window again is the loop from issue #214, not a fix.
-            self.error_box("Minecraft could not be downloaded", message[:2000])
+            self.error_box(tr("Minecraft could not be downloaded"),
+                           message[:2000])
         elif self._offer_store_account_link(message):
             self.ui_state["store_signin_offered"] = True
             self._link_store_account(then=self.do_play)
@@ -7928,8 +7933,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.play_btn.style().polish(self.play_btn)
         self.play_btn.update()
 
-    def _offer_gpu_ack(self, ack_status, prefix="", title="Acknowledge previous GPU incident",
-                       then=None):
+    def _offer_gpu_ack(self, ack_status, prefix="", title=None, then=None):
         return _offer_gpu_incident_acknowledgement(
             self, ack_status, prefix=prefix, title=title, then=then)
 
@@ -11017,15 +11021,16 @@ def _gpu_incident_safety_instruction(status):
     can be acknowledged. Module-level so it, and the confirmation flow
     below, are importable/testable without a QApplication."""
     return (
-        "Continue only after repairing/updating the graphics driver and rebooting."
+        tr("Continue only after repairing/updating the graphics driver and "
+           "rebooting.")
         if status.previous_boot_fault else
-        "No fatal driver event was detected for this marker. Continue only "
-        "after checking why the previous session or machine stopped.")
+        tr("No fatal driver event was detected for this marker. Continue "
+           "only after checking why the previous session or machine "
+           "stopped."))
 
 
 def _offer_gpu_incident_acknowledgement(
-        window, status, prefix="",
-        title="Acknowledge previous GPU incident", then=None):
+        window, status, prefix="", title=None, then=None):
     """Confirm + acknowledge a GPU safety incident marker.
 
     `window` only needs question_box/info_box/error_box(title, message). The
@@ -11037,19 +11042,22 @@ def _offer_gpu_incident_acknowledgement(
     it was.
     """
     instruction = _gpu_incident_safety_instruction(status)
-    message = prefix + status.message + "\n\n" + instruction + " Acknowledge now?"
-    if not window.question_box(title, message):
+    message = (prefix + status.message + "\n\n" + instruction + " "
+               + tr("Acknowledge now?"))
+    if not window.question_box(
+            title or tr("Acknowledge previous GPU incident"), message):
         return False
     if acknowledge_gpu_crash():
         if then is not None:
             then()
             return True
         window.info_box(
-            "GPU safety",
-            "The previous-boot incident was acknowledged. "
-            "PLAY will still run all current graphics safety checks.")
+            tr("GPU safety"),
+            tr("The previous-boot incident was acknowledged. PLAY will "
+               "still run all current graphics safety checks."))
         return True
-    window.error_box("GPU safety", gpu_crash_acknowledgement_status().message)
+    window.error_box(tr("GPU safety"),
+                     gpu_crash_acknowledgement_status().message)
     return False
 
 
