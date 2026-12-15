@@ -8461,10 +8461,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.installations_page.set_backups([], summary)
             return
         total = sum(backup.get("size") or 0 for backup in backups)
-        summary = (
-            f"{len(backups)} backup{'s' if len(backups) != 1 else ''}, "
-            f"{self._fmt_size(total)} in total."
-        )
+        summary = trn("{n} backup, {size} in total.",
+                      "{n} backups, {size} in total.", len(backups),
+                      size=self._fmt_size(total))
         self.installations_page.set_backups(backups, summary)
 
     def refresh_backups(self):
@@ -8486,22 +8485,25 @@ class MainWindow(TabShowsFocus, QMainWindow):
         edition = saves.EDITION_NAMES.get(backup.get("edition"), "Minecraft")
         reason = backup.get("reason")
         if reason == "version-change" and backup.get("version"):
-            return f"{edition}, before {backup['version']}"
+            return tr("{edition}, before {version}", edition=edition,
+                      version=backup["version"])
         if reason == "before-restore":
-            return f"{edition}, before a restore"
+            return tr("{edition}, before a restore", edition=edition)
         if reason == "before-preview-copy":
-            return f"{edition}, before the copy from Minecraft"
+            return tr("{edition}, before the copy from Minecraft",
+                      edition=edition)
         if reason == "after-interrupted-swap":
-            return f"{edition}, made while a restore was interrupted"
+            return tr("{edition}, made while a restore was interrupted",
+                      edition=edition)
         return edition
 
     def _backup_notes(self, backup):
         notes = [time.strftime("%Y-%m-%d %H:%M",
                                time.localtime(backup.get("created") or 0))]
         if backup.get("reason") == "version-change" and backup.get("previous"):
-            notes.append(f"saved by {backup['previous']}")
+            notes.append(tr("saved by {version}", version=backup["previous"]))
         worlds = backup.get("worlds") or 0
-        notes.append(f"{worlds} world{'s' if worlds != 1 else ''}")
+        notes.append(trn("{n} world", "{n} worlds", worlds))
         notes.append(self._fmt_size(backup.get("size") or 0))
         return "  ·  ".join(notes)
 
@@ -8524,9 +8526,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
         text.addWidget(notes)
         layout.addLayout(text, 1)
 
-        layout.addWidget(btn("Open", lambda: self._open_folder(backup["path"]),
+        layout.addWidget(btn(tr("Open"),
+                             lambda: self._open_folder(backup["path"]),
                              kind="ghost-small", w=64, h=28))
-        layout.addWidget(btn("Restore", lambda: self._restore_backup(backup),
+        layout.addWidget(btn(tr("Restore"),
+                             lambda: self._restore_backup(backup),
                              kind="ghost-small", w=76, h=28))
         return row
 
@@ -8549,37 +8553,41 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         edition = saves.EDITION_NAMES.get(backup.get("edition"), "Minecraft")
         box = self._box(
-            QMessageBox.Question, f"Restore {self._backup_title(backup)}?",
-            f"Your {edition} worlds, settings and servers go back to how "
-            f"they were on {self._backup_notes(backup).split('  ·  ')[0]}."
-            "\n\nWhat is there now is backed up first, so this can be "
-            "undone from this list.")
-        restore = box.addButton("Restore", QMessageBox.AcceptRole)
-        box.addButton("Cancel", QMessageBox.RejectRole)
+            QMessageBox.Question,
+            tr("Restore {backup}?", backup=self._backup_title(backup)),
+            tr("Your {edition} worlds, settings and servers go back to how "
+               "they were on {date}.\n\nWhat is there now is backed up "
+               "first, so this can be undone from this list.",
+               edition=edition,
+               date=self._backup_notes(backup).split("  ·  ")[0]))
+        restore = box.addButton(tr("Restore"), QMessageBox.AcceptRole)
+        box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is not restore:
             return
-        self.backups_summary.setText("Restoring…")
+        self.backups_summary.setText(tr("Restoring…"))
         self._run_saved_data_job(
             "backup-restore", saves.restore_backup, backup["path"],
-            done=f"{edition} worlds and settings restored.",
-            title="Restore backup")
+            done=tr("{edition} worlds and settings restored.",
+                    edition=edition),
+            title=tr("Restore backup"))
 
     def _copy_to_preview(self):
         if self._saved_data_blocked(
                 tr("Close the game before you copy your worlds.")):
             return
         if not self.question_box(
-                "Copy your worlds to Preview?",
-                "Minecraft Preview gets a copy of Minecraft's worlds, "
-                "settings and servers in place of its own. What Preview has "
-                "now is backed up first, and Minecraft keeps its originals."):
+                tr("Copy your worlds to Preview?"),
+                tr("Minecraft Preview gets a copy of Minecraft's worlds, "
+                   "settings and servers in place of its own. What Preview "
+                   "has now is backed up first, and Minecraft keeps its "
+                   "originals.")):
             return
-        self.backups_summary.setText("Copying into Preview…")
+        self.backups_summary.setText(tr("Copying into Preview…"))
         self._run_saved_data_job(
             "preview-copy", saves.copy_to_preview_when_idle,
-            done="Minecraft Preview now has a copy of your worlds.",
-            title="Copy to Preview")
+            done=tr("Minecraft Preview now has a copy of your worlds."),
+            title=tr("Copy to Preview"))
 
     def _run_saved_data_job(self, slot, func, *args, done, title):
         worker = Worker(func, *args)

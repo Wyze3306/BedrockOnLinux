@@ -17,7 +17,7 @@ from PySide6.QtCore import QCoreApplication, Qt  # noqa: E402
 from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from bol import gui  # noqa: E402
-from tests.guiharness import headless_window, qt_app  # noqa: E402
+from tests.guiharness import headless_window, qt_app, shown_texts  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -190,6 +190,56 @@ class InstallationsLanguageTests(unittest.TestCase):
             "Installation en cours",
             "Attendez la fin du téléchargement ou du lancement en cours "
             "avant d'installer une autre version."))
+
+    def test_the_world_backups_speak_the_players_language(self):
+        """The backups said "2 backups, 3.0 GB in total.", "Minecraft,
+        before 1.26.60.5", "saved by 1.26.50.1 · 1 world", "Open",
+        "Restore", and asked "Restore Minecraft, before 1.26.60.5?" and
+        "Copy your worlds to Preview?" in English."""
+        backups = [
+            {"edition": "release", "reason": "version-change",
+             "version": "1.26.60.5", "previous": "1.26.50.1", "worlds": 1,
+             "size": 1 << 30, "created": 0, "path": "/nowhere/a"},
+            {"edition": "preview", "reason": "before-restore", "worlds": 3,
+             "size": 2 << 30, "created": 0, "path": "/nowhere/b"},
+        ]
+        boxes = []
+
+        def box(_kind, title, text):
+            shown = mock.Mock()
+            shown.clickedButton.return_value = None
+            boxes.append((title, text, shown))
+            return shown
+        with headless_window() as window, \
+                mock.patch.object(gui, "_mc_running", return_value=False), \
+                mock.patch.object(window, "_box", side_effect=box), \
+                mock.patch.object(window, "question_box",
+                                  return_value=False) as asked:
+            window._show_backups(backups)
+            summary = window.backups_summary.text()
+            texts = shown_texts(window.installations_page)
+            window._restore_backup(backups[0])
+            window._copy_to_preview()
+        self.assertEqual(summary, "2 sauvegardes, 3.0 GB au total.")
+        self.assertIn("Minecraft, avant 1.26.60.5", texts)
+        self.assertIn("Minecraft Preview, avant une restauration", texts)
+        self.assertTrue(any(text.endswith(
+            " · enregistrée par 1.26.50.1 · 1 monde · 1.0 GB")
+            for text in texts), texts)
+        self.assertTrue(any(text.endswith(" · 3 mondes · 2.0 GB")
+                            for text in texts), texts)
+        self.assertIn("Ouvrir", texts)
+        self.assertIn("Restaurer", texts)
+        (title, text, shown), = boxes
+        self.assertEqual(title, "Restaurer Minecraft, avant 1.26.60.5\u00a0?")
+        self.assertTrue(text.startswith(
+            "Vos mondes, paramètres et serveurs de Minecraft reviennent à "
+            "leur état du "), text)
+        self.assertEqual([call.args[0] for call in
+                          shown.addButton.call_args_list],
+                         ["Restaurer", "Annuler"])
+        self.assertEqual(asked.call_args.args[0],
+                         "Copier vos mondes vers Preview\u00a0?")
 
 
 class NewInstallationWidthTests(unittest.TestCase):
