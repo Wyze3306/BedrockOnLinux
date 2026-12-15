@@ -889,5 +889,18 @@
   "Select cover image": "Виберіть зображення обкладинки",
   "Select cover image for {edition}": "Виберіть зображення обкладинки для {edition}",
   "The selected file is not a supported image format.": "Вибраний файл не має підтримуваного формату зображення.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Очікування контролера. Під'єднаний зараз контролер буде знайдено без перезапуску лаунчера."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Очікування контролера. Під'єднаний зараз контролер буде знайдено без перезапуску лаунчера.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — замінює себе сам, зберігає попередню версію",
+  "Portable .pyz — replaces itself, keeps the previous one": "Портативний .pyz — замінює себе сам, зберігає попередню версію",
+  ".deb — installed through apt, with your password": ".deb — встановлюється через apt, з вашим паролем",
+  ".rpm — installed through your package manager, with your password": ".rpm — встановлюється через менеджер пакунків, з вашим паролем",
+  "Flatpak — updated with flatpak": "Flatpak — оновлюється через flatpak",
+  "Nix — updated through your flake or channel": "Nix — оновлюється через ваш flake або канал",
+  "git checkout — updated with git pull": "копія git — оновлюється через git pull",
+  "distribution package — updated by your package manager": "пакунок дистрибутива — оновлюється менеджером пакунків",
+  "This install: {install}": "Це встановлення: {install}",
+  "Data file: not in service in this build.": "Файл даних: не використовується в цій збірці.",
+  "Data file: ignored (updates are off).": "Файл даних: ігнорується (оновлення вимкнено).",
+  "Data file: {serial}, signature valid.": "Файл даних: {serial}, підпис дійсний.",
+  "Data file: none fetched yet.": "Файл даних: ще не завантажено."
 }

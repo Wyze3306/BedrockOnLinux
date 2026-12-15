@@ -889,5 +889,18 @@
   "Select cover image": "Choisir une image de couverture",
   "Select cover image for {edition}": "Choisir une image de couverture pour {edition}",
   "The selected file is not a supported image format.": "Le fichier choisi n'est pas dans un format d'image pris en charge.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "En attente d'une manette. Une manette branchée maintenant est reconnue sans redémarrer le lanceur."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "En attente d'une manette. Une manette branchée maintenant est reconnue sans redémarrer le lanceur.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — se remplace elle-même, garde la précédente",
+  "Portable .pyz — replaces itself, keeps the previous one": "fichier .pyz portable — se remplace lui-même, garde le précédent",
+  ".deb — installed through apt, with your password": ".deb — installé avec apt, avec votre mot de passe",
+  ".rpm — installed through your package manager, with your password": ".rpm — installé avec votre gestionnaire de paquets, avec votre mot de passe",
+  "Flatpak — updated with flatpak": "Flatpak — mis à jour avec flatpak",
+  "Nix — updated through your flake or channel": "Nix — mis à jour par votre flake ou votre canal",
+  "git checkout — updated with git pull": "copie git — mise à jour avec git pull",
+  "distribution package — updated by your package manager": "paquet de la distribution — mis à jour par votre gestionnaire de paquets",
+  "This install: {install}": "Cette installation : {install}",
+  "Data file: not in service in this build.": "Fichier de données : pas en service dans cette version.",
+  "Data file: ignored (updates are off).": "Fichier de données : ignoré (les mises à jour sont désactivées).",
+  "Data file: {serial}, signature valid.": "Fichier de données : {serial}, signature valide.",
+  "Data file: none fetched yet.": "Fichier de données : aucun récupéré pour l'instant."
 }

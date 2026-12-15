@@ -889,5 +889,18 @@
   "Select cover image": "Kies een omslagafbeelding",
   "Select cover image for {edition}": "Kies een omslagafbeelding voor {edition}",
   "The selected file is not a supported image format.": "Het gekozen bestand heeft geen ondersteunde afbeeldingsindeling.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Wachten op een controller. Een controller die je nu aansluit, wordt herkend zonder de launcher opnieuw te starten."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Wachten op een controller. Een controller die je nu aansluit, wordt herkend zonder de launcher opnieuw te starten.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — vervangt zichzelf, bewaart de vorige",
+  "Portable .pyz — replaces itself, keeps the previous one": "Draagbare .pyz — vervangt zichzelf, bewaart de vorige",
+  ".deb — installed through apt, with your password": ".deb — geïnstalleerd via apt, met je wachtwoord",
+  ".rpm — installed through your package manager, with your password": ".rpm — geïnstalleerd via je pakketbeheerder, met je wachtwoord",
+  "Flatpak — updated with flatpak": "Flatpak — bijgewerkt met flatpak",
+  "Nix — updated through your flake or channel": "Nix — bijgewerkt via je flake of channel",
+  "git checkout — updated with git pull": "git-checkout — bijgewerkt met git pull",
+  "distribution package — updated by your package manager": "distributiepakket — bijgewerkt door je pakketbeheerder",
+  "This install: {install}": "Deze installatie: {install}",
+  "Data file: not in service in this build.": "Gegevensbestand: niet in gebruik in deze build.",
+  "Data file: ignored (updates are off).": "Gegevensbestand: genegeerd (updates staan uit).",
+  "Data file: {serial}, signature valid.": "Gegevensbestand: {serial}, handtekening geldig.",
+  "Data file: none fetched yet.": "Gegevensbestand: nog niets opgehaald."
 }

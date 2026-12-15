@@ -889,5 +889,18 @@
   "Select cover image": "Alege o imagine de copertă",
   "Select cover image for {edition}": "Alege o imagine de copertă pentru {edition}",
   "The selected file is not a supported image format.": "Fișierul ales nu are un format de imagine acceptat.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Se așteaptă un controler. Unul conectat acum este recunoscut fără repornirea lansatorului."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Se așteaptă un controler. Unul conectat acum este recunoscut fără repornirea lansatorului.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — se înlocuiește singur, păstrează versiunea anterioară",
+  "Portable .pyz — replaces itself, keeps the previous one": ".pyz portabil — se înlocuiește singur, păstrează versiunea anterioară",
+  ".deb — installed through apt, with your password": ".deb — instalat prin apt, cu parola ta",
+  ".rpm — installed through your package manager, with your password": ".rpm — instalat prin managerul de pachete, cu parola ta",
+  "Flatpak — updated with flatpak": "Flatpak — actualizat cu flatpak",
+  "Nix — updated through your flake or channel": "Nix — actualizat prin flake-ul sau canalul tău",
+  "git checkout — updated with git pull": "checkout git — actualizat cu git pull",
+  "distribution package — updated by your package manager": "pachet al distribuției — actualizat de managerul de pachete",
+  "This install: {install}": "Această instalare: {install}",
+  "Data file: not in service in this build.": "Fișier de date: nefolosit în această versiune.",
+  "Data file: ignored (updates are off).": "Fișier de date: ignorat (actualizările sunt oprite).",
+  "Data file: {serial}, signature valid.": "Fișier de date: {serial}, semnătură validă.",
+  "Data file: none fetched yet.": "Fișier de date: niciunul preluat încă."
 }

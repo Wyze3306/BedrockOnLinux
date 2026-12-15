@@ -889,5 +889,18 @@
   "Select cover image": "커버 이미지 선택",
   "Select cover image for {edition}": "{edition} 커버 이미지 선택",
   "The selected file is not a supported image format.": "선택한 파일은 지원되는 이미지 형식이 아닙니다.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "컨트롤러를 기다리는 중입니다. 지금 연결한 컨트롤러도 런처를 다시 시작하지 않고 인식됩니다."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "컨트롤러를 기다리는 중입니다. 지금 연결한 컨트롤러도 런처를 다시 시작하지 않고 인식됩니다.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — 스스로 교체되며 이전 버전을 보관",
+  "Portable .pyz — replaces itself, keeps the previous one": "포터블 .pyz — 스스로 교체되며 이전 버전을 보관",
+  ".deb — installed through apt, with your password": ".deb — apt로 설치, 비밀번호 필요",
+  ".rpm — installed through your package manager, with your password": ".rpm — 패키지 관리자로 설치, 비밀번호 필요",
+  "Flatpak — updated with flatpak": "Flatpak — flatpak으로 업데이트",
+  "Nix — updated through your flake or channel": "Nix — flake 또는 채널로 업데이트",
+  "git checkout — updated with git pull": "git 체크아웃 — git pull로 업데이트",
+  "distribution package — updated by your package manager": "배포판 패키지 — 패키지 관리자가 업데이트",
+  "This install: {install}": "이 설치: {install}",
+  "Data file: not in service in this build.": "데이터 파일: 이 빌드에서는 사용되지 않습니다.",
+  "Data file: ignored (updates are off).": "데이터 파일: 무시됨(업데이트가 꺼져 있음).",
+  "Data file: {serial}, signature valid.": "데이터 파일: {serial}, 서명 유효.",
+  "Data file: none fetched yet.": "데이터 파일: 아직 받지 않았습니다."
 }

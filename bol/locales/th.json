@@ -889,5 +889,18 @@
   "Select cover image": "เลือกรูปภาพปก",
   "Select cover image for {edition}": "เลือกรูปภาพปกสำหรับ {edition}",
   "The selected file is not a supported image format.": "ไฟล์ที่เลือกไม่ใช่รูปแบบรูปภาพที่รองรับ",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "กำลังรอคอนโทรลเลอร์ คอนโทรลเลอร์ที่เสียบตอนนี้จะถูกตรวจพบโดยไม่ต้องเริ่มตัวเปิดเกมใหม่"
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "กำลังรอคอนโทรลเลอร์ คอนโทรลเลอร์ที่เสียบตอนนี้จะถูกตรวจพบโดยไม่ต้องเริ่มตัวเปิดเกมใหม่",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — แทนที่ตัวเองและเก็บรุ่นก่อนหน้าไว้",
+  "Portable .pyz — replaces itself, keeps the previous one": ".pyz แบบพกพา — แทนที่ตัวเองและเก็บรุ่นก่อนหน้าไว้",
+  ".deb — installed through apt, with your password": ".deb — ติดตั้งผ่าน apt โดยใช้รหัสผ่านของคุณ",
+  ".rpm — installed through your package manager, with your password": ".rpm — ติดตั้งผ่านตัวจัดการแพ็กเกจ โดยใช้รหัสผ่านของคุณ",
+  "Flatpak — updated with flatpak": "Flatpak — อัปเดตด้วย flatpak",
+  "Nix — updated through your flake or channel": "Nix — อัปเดตผ่าน flake หรือ channel ของคุณ",
+  "git checkout — updated with git pull": "สำเนา git — อัปเดตด้วย git pull",
+  "distribution package — updated by your package manager": "แพ็กเกจของดิสโทร — อัปเดตโดยตัวจัดการแพ็กเกจ",
+  "This install: {install}": "การติดตั้งนี้: {install}",
+  "Data file: not in service in this build.": "ไฟล์ข้อมูล: ไม่ได้ใช้งานในบิลด์นี้",
+  "Data file: ignored (updates are off).": "ไฟล์ข้อมูล: ถูกเพิกเฉย (ปิดการอัปเดตอยู่)",
+  "Data file: {serial}, signature valid.": "ไฟล์ข้อมูล: {serial} ลายเซ็นถูกต้อง",
+  "Data file: none fetched yet.": "ไฟล์ข้อมูล: ยังไม่ได้ดึงมา"
 }

@@ -889,5 +889,18 @@
   "Select cover image": "カバー画像を選択",
   "Select cover image for {edition}": "{edition} のカバー画像を選択",
   "The selected file is not a supported image format.": "選んだファイルは対応している画像形式ではありません。",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "コントローラーを待っています。今つないだコントローラーも、ランチャーを再起動せずに認識されます。"
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "コントローラーを待っています。今つないだコントローラーも、ランチャーを再起動せずに認識されます。",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — 自分自身を置き換え、前のものを残します",
+  "Portable .pyz — replaces itself, keeps the previous one": "ポータブル .pyz — 自分自身を置き換え、前のものを残します",
+  ".deb — installed through apt, with your password": ".deb — apt でインストール（パスワードが必要）",
+  ".rpm — installed through your package manager, with your password": ".rpm — パッケージマネージャーでインストール（パスワードが必要）",
+  "Flatpak — updated with flatpak": "Flatpak — flatpak で更新",
+  "Nix — updated through your flake or channel": "Nix — flake またはチャンネルで更新",
+  "git checkout — updated with git pull": "git チェックアウト — git pull で更新",
+  "distribution package — updated by your package manager": "ディストリビューションのパッケージ — パッケージマネージャーが更新",
+  "This install: {install}": "このインストール: {install}",
+  "Data file: not in service in this build.": "データファイル: このビルドでは使われていません。",
+  "Data file: ignored (updates are off).": "データファイル: 無視しています（更新はオフ）。",
+  "Data file: {serial}, signature valid.": "データファイル: {serial}、署名は有効です。",
+  "Data file: none fetched yet.": "データファイル: まだ取得していません。"
 }

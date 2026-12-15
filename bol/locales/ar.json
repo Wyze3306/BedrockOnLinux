@@ -889,5 +889,18 @@
   "Select cover image": "اختر صورة الغلاف",
   "Select cover image for {edition}": "اختر صورة غلاف {edition}",
   "The selected file is not a supported image format.": "الملف المحدد ليس بتنسيق صورة مدعوم.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "في انتظار وحدة تحكم. أي وحدة توصلها الآن تُكتشف دون إعادة تشغيل المشغّل."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "في انتظار وحدة تحكم. أي وحدة توصلها الآن تُكتشف دون إعادة تشغيل المشغّل.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — يستبدل نفسه ويحتفظ بالنسخة السابقة",
+  "Portable .pyz — replaces itself, keeps the previous one": "ملف .pyz محمول — يستبدل نفسه ويحتفظ بالنسخة السابقة",
+  ".deb — installed through apt, with your password": ".deb — يُثبَّت عبر apt، بكلمة مرورك",
+  ".rpm — installed through your package manager, with your password": ".rpm — يُثبَّت عبر مدير الحزم، بكلمة مرورك",
+  "Flatpak — updated with flatpak": "Flatpak — يُحدَّث عبر flatpak",
+  "Nix — updated through your flake or channel": "Nix — يُحدَّث عبر flake أو القناة الخاصة بك",
+  "git checkout — updated with git pull": "نسخة git — تُحدَّث عبر git pull",
+  "distribution package — updated by your package manager": "حزمة التوزيعة — يحدّثها مدير الحزم",
+  "This install: {install}": "هذا التثبيت: {install}",
+  "Data file: not in service in this build.": "ملف البيانات: غير مُفعَّل في هذا الإصدار.",
+  "Data file: ignored (updates are off).": "ملف البيانات: مُتجاهَل (التحديثات متوقفة).",
+  "Data file: {serial}, signature valid.": "ملف البيانات: {serial}، التوقيع صالح.",
+  "Data file: none fetched yet.": "ملف البيانات: لم يُجلب أي ملف بعد."
 }

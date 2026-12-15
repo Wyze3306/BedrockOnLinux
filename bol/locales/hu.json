@@ -889,5 +889,18 @@
   "Select cover image": "Borítókép kiválasztása",
   "Select cover image for {edition}": "Borítókép kiválasztása ehhez: {edition}",
   "The selected file is not a supported image format.": "A kiválasztott fájl nem támogatott képformátumú.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Vezérlőre vár. A most csatlakoztatott vezérlőt az indító újraindítása nélkül felismeri."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Vezérlőre vár. A most csatlakoztatott vezérlőt az indító újraindítása nélkül felismeri.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — lecseréli önmagát, megtartja az előzőt",
+  "Portable .pyz — replaces itself, keeps the previous one": "Hordozható .pyz — lecseréli önmagát, megtartja az előzőt",
+  ".deb — installed through apt, with your password": ".deb — apt-tal települ, a jelszavaddal",
+  ".rpm — installed through your package manager, with your password": ".rpm — a csomagkezelőddel települ, a jelszavaddal",
+  "Flatpak — updated with flatpak": "Flatpak — flatpakkal frissül",
+  "Nix — updated through your flake or channel": "Nix — a flake-eden vagy csatornádon keresztül frissül",
+  "git checkout — updated with git pull": "git checkout — git pull-lal frissül",
+  "distribution package — updated by your package manager": "disztribúciós csomag — a csomagkezelőd frissíti",
+  "This install: {install}": "Ez a telepítés: {install}",
+  "Data file: not in service in this build.": "Adatfájl: ebben a kiadásban nincs használatban.",
+  "Data file: ignored (updates are off).": "Adatfájl: figyelmen kívül hagyva (a frissítések ki vannak kapcsolva).",
+  "Data file: {serial}, signature valid.": "Adatfájl: {serial}, az aláírás érvényes.",
+  "Data file: none fetched yet.": "Adatfájl: még nincs letöltve."
 }

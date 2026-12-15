@@ -889,5 +889,18 @@
   "Select cover image": "Επιλογή εικόνας εξωφύλλου",
   "Select cover image for {edition}": "Επιλογή εικόνας εξωφύλλου για το {edition}",
   "The selected file is not a supported image format.": "Το επιλεγμένο αρχείο δεν είναι σε υποστηριζόμενη μορφή εικόνας.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Αναμονή για χειριστήριο. Όποιο συνδεθεί τώρα θα αναγνωριστεί χωρίς επανεκκίνηση του εκκινητή."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Αναμονή για χειριστήριο. Όποιο συνδεθεί τώρα θα αναγνωριστεί χωρίς επανεκκίνηση του εκκινητή.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — αντικαθιστά τον εαυτό του, κρατά το προηγούμενο",
+  "Portable .pyz — replaces itself, keeps the previous one": "Φορητό .pyz — αντικαθιστά τον εαυτό του, κρατά το προηγούμενο",
+  ".deb — installed through apt, with your password": ".deb — εγκαθίσταται μέσω apt, με τον κωδικό σας",
+  ".rpm — installed through your package manager, with your password": ".rpm — εγκαθίσταται μέσω του διαχειριστή πακέτων, με τον κωδικό σας",
+  "Flatpak — updated with flatpak": "Flatpak — ενημερώνεται με το flatpak",
+  "Nix — updated through your flake or channel": "Nix — ενημερώνεται μέσω του flake ή του καναλιού σας",
+  "git checkout — updated with git pull": "git checkout — ενημερώνεται με git pull",
+  "distribution package — updated by your package manager": "πακέτο διανομής — ενημερώνεται από τον διαχειριστή πακέτων σας",
+  "This install: {install}": "Αυτή η εγκατάσταση: {install}",
+  "Data file: not in service in this build.": "Αρχείο δεδομένων: εκτός λειτουργίας σε αυτήν την έκδοση.",
+  "Data file: ignored (updates are off).": "Αρχείο δεδομένων: αγνοείται (οι ενημερώσεις είναι ανενεργές).",
+  "Data file: {serial}, signature valid.": "Αρχείο δεδομένων: {serial}, έγκυρη υπογραφή.",
+  "Data file: none fetched yet.": "Αρχείο δεδομένων: δεν έχει ληφθεί ακόμη."
 }

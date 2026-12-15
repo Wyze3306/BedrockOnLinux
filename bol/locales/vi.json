@@ -889,5 +889,18 @@
   "Select cover image": "Chọn ảnh bìa",
   "Select cover image for {edition}": "Chọn ảnh bìa cho {edition}",
   "The selected file is not a supported image format.": "Tệp đã chọn không có định dạng hình ảnh được hỗ trợ.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Đang chờ tay cầm. Tay cầm cắm vào bây giờ sẽ được nhận mà không cần khởi động lại trình khởi chạy."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Đang chờ tay cầm. Tay cầm cắm vào bây giờ sẽ được nhận mà không cần khởi động lại trình khởi chạy.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — tự thay thế, giữ lại bản trước",
+  "Portable .pyz — replaces itself, keeps the previous one": ".pyz di động — tự thay thế, giữ lại bản trước",
+  ".deb — installed through apt, with your password": ".deb — cài qua apt, cần mật khẩu của bạn",
+  ".rpm — installed through your package manager, with your password": ".rpm — cài qua trình quản lý gói, cần mật khẩu của bạn",
+  "Flatpak — updated with flatpak": "Flatpak — cập nhật bằng flatpak",
+  "Nix — updated through your flake or channel": "Nix — cập nhật qua flake hoặc channel của bạn",
+  "git checkout — updated with git pull": "bản git checkout — cập nhật bằng git pull",
+  "distribution package — updated by your package manager": "gói của bản phân phối — do trình quản lý gói cập nhật",
+  "This install: {install}": "Bản cài đặt này: {install}",
+  "Data file: not in service in this build.": "Tệp dữ liệu: không được dùng trong bản dựng này.",
+  "Data file: ignored (updates are off).": "Tệp dữ liệu: bị bỏ qua (đã tắt cập nhật).",
+  "Data file: {serial}, signature valid.": "Tệp dữ liệu: {serial}, chữ ký hợp lệ.",
+  "Data file: none fetched yet.": "Tệp dữ liệu: chưa tải tệp nào."
 }

@@ -889,5 +889,18 @@
   "Select cover image": "選擇封面圖片",
   "Select cover image for {edition}": "為 {edition} 選擇封面圖片",
   "The selected file is not a supported image format.": "所選檔案不是支援的圖片格式。",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "正在等待手把。現在接上的手把無需重新啟動啟動器即可辨識。"
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "正在等待手把。現在接上的手把無需重新啟動啟動器即可辨識。",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — 自我取代，保留上一個版本",
+  "Portable .pyz — replaces itself, keeps the previous one": "可攜式 .pyz — 自我取代，保留上一個版本",
+  ".deb — installed through apt, with your password": ".deb — 透過 apt 安裝，需要你的密碼",
+  ".rpm — installed through your package manager, with your password": ".rpm — 透過套件管理員安裝，需要你的密碼",
+  "Flatpak — updated with flatpak": "Flatpak — 透過 flatpak 更新",
+  "Nix — updated through your flake or channel": "Nix — 透過你的 flake 或頻道更新",
+  "git checkout — updated with git pull": "git 檢出 — 透過 git pull 更新",
+  "distribution package — updated by your package manager": "發行版套件 — 由套件管理員更新",
+  "This install: {install}": "此安裝：{install}",
+  "Data file: not in service in this build.": "資料檔：此版本未啟用。",
+  "Data file: ignored (updates are off).": "資料檔：已忽略（更新已關閉）。",
+  "Data file: {serial}, signature valid.": "資料檔：{serial}，簽章有效。",
+  "Data file: none fetched yet.": "資料檔：尚未取得。"
 }

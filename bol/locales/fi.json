@@ -889,5 +889,18 @@
   "Select cover image": "Valitse kansikuva",
   "Select cover image for {edition}": "Valitse kansikuva: {edition}",
   "The selected file is not a supported image format.": "Valittu tiedosto ei ole tuetussa kuvamuodossa.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Odotetaan ohjainta. Nyt kytketty ohjain tunnistetaan ilman käynnistimen uudelleenkäynnistystä."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Odotetaan ohjainta. Nyt kytketty ohjain tunnistetaan ilman käynnistimen uudelleenkäynnistystä.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — korvaa itsensä ja säilyttää edellisen",
+  "Portable .pyz — replaces itself, keeps the previous one": "Siirrettävä .pyz — korvaa itsensä ja säilyttää edellisen",
+  ".deb — installed through apt, with your password": ".deb — asennetaan apt-työkalulla salasanallasi",
+  ".rpm — installed through your package manager, with your password": ".rpm — asennetaan paketinhallinnalla salasanallasi",
+  "Flatpak — updated with flatpak": "Flatpak — päivitetään flatpakilla",
+  "Nix — updated through your flake or channel": "Nix — päivitetään flaken tai kanavan kautta",
+  "git checkout — updated with git pull": "git-kopio — päivitetään komennolla git pull",
+  "distribution package — updated by your package manager": "jakelun paketti — päivitetään paketinhallinnalla",
+  "This install: {install}": "Tämä asennus: {install}",
+  "Data file: not in service in this build.": "Datatiedosto: ei käytössä tässä versiossa.",
+  "Data file: ignored (updates are off).": "Datatiedosto: ohitetaan (päivitykset ovat pois päältä).",
+  "Data file: {serial}, signature valid.": "Datatiedosto: {serial}, allekirjoitus kelvollinen.",
+  "Data file: none fetched yet.": "Datatiedosto: mitään ei ole vielä haettu."
 }

@@ -889,5 +889,18 @@
   "Select cover image": "Kapak görüntüsü seç",
   "Select cover image for {edition}": "{edition} için kapak görüntüsü seç",
   "The selected file is not a supported image format.": "Seçilen dosya desteklenen bir görüntü biçiminde değil.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Kumanda bekleniyor. Şimdi takılan bir kumanda, başlatıcı yeniden başlatılmadan algılanır."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Kumanda bekleniyor. Şimdi takılan bir kumanda, başlatıcı yeniden başlatılmadan algılanır.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — kendini değiştirir, öncekini saklar",
+  "Portable .pyz — replaces itself, keeps the previous one": "Taşınabilir .pyz — kendini değiştirir, öncekini saklar",
+  ".deb — installed through apt, with your password": ".deb — apt ile, parolanla yüklenir",
+  ".rpm — installed through your package manager, with your password": ".rpm — paket yöneticinle, parolanla yüklenir",
+  "Flatpak — updated with flatpak": "Flatpak — flatpak ile güncellenir",
+  "Nix — updated through your flake or channel": "Nix — flake'in veya kanalın üzerinden güncellenir",
+  "git checkout — updated with git pull": "git kopyası — git pull ile güncellenir",
+  "distribution package — updated by your package manager": "dağıtım paketi — paket yöneticin tarafından güncellenir",
+  "This install: {install}": "Bu kurulum: {install}",
+  "Data file: not in service in this build.": "Veri dosyası: bu sürümde kullanılmıyor.",
+  "Data file: ignored (updates are off).": "Veri dosyası: yok sayılıyor (güncellemeler kapalı).",
+  "Data file: {serial}, signature valid.": "Veri dosyası: {serial}, imza geçerli.",
+  "Data file: none fetched yet.": "Veri dosyası: henüz getirilmedi."
 }

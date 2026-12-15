@@ -889,5 +889,18 @@
   "Select cover image": "Selecione uma imagem de capa",
   "Select cover image for {edition}": "Selecione uma imagem de capa para {edition}",
   "The selected file is not a supported image format.": "O ficheiro escolhido não está num formato de imagem suportado.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "À espera de um comando. Um comando ligado agora é reconhecido sem reiniciar o iniciador."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "À espera de um comando. Um comando ligado agora é reconhecido sem reiniciar o iniciador.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — substitui-se a si mesma e guarda a anterior",
+  "Portable .pyz — replaces itself, keeps the previous one": ".pyz portátil — substitui-se a si mesmo e guarda o anterior",
+  ".deb — installed through apt, with your password": ".deb — instalado através do apt, com a sua palavra-passe",
+  ".rpm — installed through your package manager, with your password": ".rpm — instalado através do seu gestor de pacotes, com a sua palavra-passe",
+  "Flatpak — updated with flatpak": "Flatpak — atualizado com flatpak",
+  "Nix — updated through your flake or channel": "Nix — atualizado através do seu flake ou canal",
+  "git checkout — updated with git pull": "checkout do git — atualizado com git pull",
+  "distribution package — updated by your package manager": "pacote da distribuição — atualizado pelo seu gestor de pacotes",
+  "This install: {install}": "Esta instalação: {install}",
+  "Data file: not in service in this build.": "Ficheiro de dados: fora de serviço nesta versão.",
+  "Data file: ignored (updates are off).": "Ficheiro de dados: ignorado (as atualizações estão desativadas).",
+  "Data file: {serial}, signature valid.": "Ficheiro de dados: {serial}, assinatura válida.",
+  "Data file: none fetched yet.": "Ficheiro de dados: nenhum obtido ainda."
 }

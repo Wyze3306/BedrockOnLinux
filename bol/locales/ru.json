@@ -889,5 +889,18 @@
   "Select cover image": "Выберите изображение обложки",
   "Select cover image for {edition}": "Выберите изображение обложки для {edition}",
   "The selected file is not a supported image format.": "Выбранный файл не в поддерживаемом формате изображения.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Ожидание геймпада. Подключённый сейчас геймпад будет найден без перезапуска лаунчера."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Ожидание геймпада. Подключённый сейчас геймпад будет найден без перезапуска лаунчера.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — заменяет себя сам, сохраняет предыдущую версию",
+  "Portable .pyz — replaces itself, keeps the previous one": "Переносной .pyz — заменяет себя сам, сохраняет предыдущую версию",
+  ".deb — installed through apt, with your password": ".deb — устанавливается через apt, с вашим паролем",
+  ".rpm — installed through your package manager, with your password": ".rpm — устанавливается через менеджер пакетов, с вашим паролем",
+  "Flatpak — updated with flatpak": "Flatpak — обновляется через flatpak",
+  "Nix — updated through your flake or channel": "Nix — обновляется через ваш flake или канал",
+  "git checkout — updated with git pull": "копия git — обновляется через git pull",
+  "distribution package — updated by your package manager": "пакет дистрибутива — обновляется менеджером пакетов",
+  "This install: {install}": "Эта установка: {install}",
+  "Data file: not in service in this build.": "Файл данных: не используется в этой сборке.",
+  "Data file: ignored (updates are off).": "Файл данных: игнорируется (обновления выключены).",
+  "Data file: {serial}, signature valid.": "Файл данных: {serial}, подпись действительна.",
+  "Data file: none fetched yet.": "Файл данных: ещё не загружен."
 }

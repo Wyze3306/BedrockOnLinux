@@ -889,5 +889,18 @@
   "Select cover image": "Pilih gambar sampul",
   "Select cover image for {edition}": "Pilih gambar sampul untuk {edition}",
   "The selected file is not a supported image format.": "Berkas yang dipilih bukan format gambar yang didukung.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Menunggu controller. Controller yang dicolokkan sekarang akan dikenali tanpa memulai ulang peluncur."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Menunggu controller. Controller yang dicolokkan sekarang akan dikenali tanpa memulai ulang peluncur.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — mengganti dirinya sendiri, menyimpan versi sebelumnya",
+  "Portable .pyz — replaces itself, keeps the previous one": ".pyz portabel — mengganti dirinya sendiri, menyimpan versi sebelumnya",
+  ".deb — installed through apt, with your password": ".deb — dipasang lewat apt, dengan kata sandi Anda",
+  ".rpm — installed through your package manager, with your password": ".rpm — dipasang lewat pengelola paket Anda, dengan kata sandi Anda",
+  "Flatpak — updated with flatpak": "Flatpak — diperbarui dengan flatpak",
+  "Nix — updated through your flake or channel": "Nix — diperbarui lewat flake atau channel Anda",
+  "git checkout — updated with git pull": "git checkout — diperbarui dengan git pull",
+  "distribution package — updated by your package manager": "paket distribusi — diperbarui oleh pengelola paket Anda",
+  "This install: {install}": "Instalasi ini: {install}",
+  "Data file: not in service in this build.": "Berkas data: tidak digunakan di build ini.",
+  "Data file: ignored (updates are off).": "Berkas data: diabaikan (pembaruan dimatikan).",
+  "Data file: {serial}, signature valid.": "Berkas data: {serial}, tanda tangan valid.",
+  "Data file: none fetched yet.": "Berkas data: belum ada yang diambil."
 }

@@ -889,5 +889,18 @@
   "Select cover image": "Vyberte obrázek obálky",
   "Select cover image for {edition}": "Vyberte obrázek obálky pro {edition}",
   "The selected file is not a supported image format.": "Vybraný soubor není v podporovaném formátu obrázku.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Čeká se na ovladač. Ovladač připojený teď se rozpozná bez restartu launcheru."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Čeká se na ovladač. Ovladač připojený teď se rozpozná bez restartu launcheru.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — nahradí se sám, předchozí verzi ponechá",
+  "Portable .pyz — replaces itself, keeps the previous one": "Přenosný .pyz — nahradí se sám, předchozí verzi ponechá",
+  ".deb — installed through apt, with your password": ".deb — instaluje se přes apt, s vaším heslem",
+  ".rpm — installed through your package manager, with your password": ".rpm — instaluje se přes správce balíčků, s vaším heslem",
+  "Flatpak — updated with flatpak": "Flatpak — aktualizuje se přes flatpak",
+  "Nix — updated through your flake or channel": "Nix — aktualizuje se přes váš flake nebo kanál",
+  "git checkout — updated with git pull": "git checkout — aktualizuje se přes git pull",
+  "distribution package — updated by your package manager": "balíček distribuce — aktualizuje ho správce balíčků",
+  "This install: {install}": "Tato instalace: {install}",
+  "Data file: not in service in this build.": "Datový soubor: v tomto sestavení není v provozu.",
+  "Data file: ignored (updates are off).": "Datový soubor: ignorován (aktualizace jsou vypnuté).",
+  "Data file: {serial}, signature valid.": "Datový soubor: {serial}, podpis platný.",
+  "Data file: none fetched yet.": "Datový soubor: zatím žádný stažen."
 }

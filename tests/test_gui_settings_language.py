@@ -4,13 +4,15 @@
 import os
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QLineEdit
 
-from bol import config, engine_arch, gpus, gui, i18n
+from bol import config, engine_arch, gpus, gui, i18n, update
 from tests.guiharness import headless_window, qt_app, shown_texts
 
 NB = " "
@@ -32,6 +34,16 @@ _ENGINES = [
 
 def _items(combo):
     return [combo.itemText(i) for i in range(combo.count())]
+
+
+def _wait(predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        QCoreApplication.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
 
 
 class _French(unittest.TestCase):
@@ -168,6 +180,48 @@ class GeneralTabTests(_French):
             "Impossible d'ouvrir l'image",
             "Le fichier choisi n'est pas dans un format d'image pris en "
             "charge."))
+
+
+class NetworkTabTests(_French):
+    """Settings ▸ Network said how this install updates and what became of
+    the signed data file in English in every language."""
+
+    def _status(self, feed_state, updates="off"):
+        # conftest turns updates off for every test through the environment.
+        with mock.patch.dict(os.environ, {"BOL_NETWORK_UPDATES": updates}), \
+                headless_window() as window, \
+                mock.patch.object(gui, "update_kind", create=True,
+                                  return_value="appimage"), \
+                mock.patch.object(update, "update_kind",
+                                  return_value="appimage"), \
+                mock.patch.object(gui.feed, "status",
+                                  return_value=feed_state), \
+                mock.patch.object(gui.proxy, "apply", return_value=None):
+            _ = window.settings_page
+            window.network_status.setText("")
+            window._refresh_network_status()
+            self.assertTrue(_wait(lambda: window.network_status.text()))
+            return window.network_status.text().split("\n")
+
+    def test_the_install_and_data_file_lines_speak_the_players_language(self):
+        install = (f"Cette installation{NB}: AppImage — se remplace "
+                   f"elle-même, garde la précédente ({config.PRETTY} "
+                   f"{config.VERSION})")
+        data = f"Fichier de données{NB}: "
+        self.assertEqual(
+            self._status({"in_service": True, "serial": "2026-12-14.1"},
+                         updates="ask"),
+            [install, data + "2026-12-14.1, signature valide."])
+        self.assertEqual(
+            self._status({"in_service": True, "serial": None},
+                         updates="ask"),
+            [install, data + "aucun récupéré pour l'instant."])
+        self.assertEqual(
+            self._status({"in_service": True, "serial": "2026-12-14.1"}),
+            [install, data + "ignoré (les mises à jour sont désactivées)."])
+        self.assertEqual(
+            self._status({"in_service": False, "serial": None}),
+            [install, data + "pas en service dans cette version."])
 
 
 class ToolsTabTests(_French):

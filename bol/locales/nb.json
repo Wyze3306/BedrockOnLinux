@@ -889,5 +889,18 @@
   "Select cover image": "Velg et omslagsbilde",
   "Select cover image for {edition}": "Velg et omslagsbilde for {edition}",
   "The selected file is not a supported image format.": "Den valgte filen har ikke et støttet bildeformat.",
-  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Venter på en kontroller. En som kobles til nå, blir funnet uten å starte oppstartsprogrammet på nytt."
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Venter på en kontroller. En som kobles til nå, blir funnet uten å starte oppstartsprogrammet på nytt.",
+  "AppImage — replaces itself, keeps the previous one": "AppImage — erstatter seg selv, beholder den forrige",
+  "Portable .pyz — replaces itself, keeps the previous one": "Bærbar .pyz — erstatter seg selv, beholder den forrige",
+  ".deb — installed through apt, with your password": ".deb — installeres med apt, med passordet ditt",
+  ".rpm — installed through your package manager, with your password": ".rpm — installeres med pakkebehandleren din, med passordet ditt",
+  "Flatpak — updated with flatpak": "Flatpak — oppdateres med flatpak",
+  "Nix — updated through your flake or channel": "Nix — oppdateres via flaken eller kanalen din",
+  "git checkout — updated with git pull": "git-kopi — oppdateres med git pull",
+  "distribution package — updated by your package manager": "distribusjonspakke — oppdateres av pakkebehandleren din",
+  "This install: {install}": "Denne installasjonen: {install}",
+  "Data file: not in service in this build.": "Datafil: ikke i bruk i denne versjonen.",
+  "Data file: ignored (updates are off).": "Datafil: ignorert (oppdateringer er slått av).",
+  "Data file: {serial}, signature valid.": "Datafil: {serial}, gyldig signatur.",
+  "Data file: none fetched yet.": "Datafil: ingen hentet ennå."
 }

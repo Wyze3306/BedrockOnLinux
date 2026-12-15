@@ -206,7 +206,12 @@ from .profiles import (
     write_profile_shortcut,
 )
 from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
-from .update import check_for_update, describe_install, self_update
+from .update import (
+    check_for_update,
+    describe_install,
+    self_update,
+    update_kind,
+)
 from .util import (
     INJECTOR_DELAY_MAX,
     download_hooks,
@@ -2532,6 +2537,27 @@ class SettingSpinBox(QSpinBox):
             super().wheelEvent(event)
         else:
             event.ignore()
+
+
+def _describe_install():
+    """bol.update.describe_install() in the player's language, for the
+    Network tab; the `network` command keeps its English."""
+    words = {
+        "appimage": tr("AppImage — replaces itself, keeps the previous one"),
+        "file": tr("Portable .pyz — replaces itself, keeps the previous "
+                   "one"),
+        "deb": tr(".deb — installed through apt, with your password"),
+        "rpm": tr(".rpm — installed through your package manager, with "
+                  "your password"),
+        "flatpak": tr("Flatpak — updated with flatpak"),
+        "nix": tr("Nix — updated through your flake or channel"),
+        "git": tr("git checkout — updated with git pull"),
+        "system": tr("distribution package — updated by your package "
+                     "manager"),
+    }.get(update_kind())
+    if words is None:
+        return describe_install()
+    return f"{words} ({PRETTY} {VERSION})"
 
 
 def pick_paths(parent, title, name_filter, on_chosen, multiple=True,
@@ -10467,7 +10493,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         settings_snapshot = dict(self.settings)
 
         def _collect():
-            install_desc = describe_install()
+            install_desc = _describe_install()
             try:
                 state = feed.status()
             except Exception:
@@ -10482,15 +10508,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
             if not _alive(self) or not _alive(getattr(self, "network_status", None)):
                 return
             install_desc, state, proxy_state = result
-            lines = ["This install: " + install_desc]
+            lines = [tr("This install: {install}", install=install_desc)]
             if not state["in_service"]:
-                lines.append("Data file: not in service in this build.")
+                lines.append(tr("Data file: not in service in this build."))
             elif netpolicy.mode(self.settings) == "off":
-                lines.append("Data file: ignored (updates are off).")
+                lines.append(tr("Data file: ignored (updates are off)."))
             elif state["serial"]:
-                lines.append(f"Data file: {state['serial']}, signature valid.")
+                lines.append(tr("Data file: {serial}, signature valid.",
+                                serial=state["serial"]))
             else:
-                lines.append("Data file: none fetched yet.")
+                lines.append(tr("Data file: none fetched yet."))
             self.network_status.setText("\n".join(lines))
             proxy_label = getattr(self, "proxy_status", None)
             if _alive(proxy_label):
