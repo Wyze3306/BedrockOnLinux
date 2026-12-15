@@ -837,8 +837,8 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
         # Skin packs too: the account's own, free ones included, are what a
         # player notices first, in the Dressing Room (#396).
         for missing in ("Realms", "servers", "friends", "skin packs"):
-            self.assertIn(missing, gui.OFFLINE_PLAY_EXPLAINER)
-            self.assertIn(missing, gui.UPDATE_SIGNED_OUT_EXPLAINER)
+            self.assertIn(missing, gui.offline_play_explainer())
+            self.assertIn(missing, gui.update_signed_out_explainer())
 
     def test_an_account_the_update_signed_out_is_told_so(self):
         # #386 signs out, once, every account an earlier version linked.
@@ -887,7 +887,7 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
                 mock.patch.object(gui.OreMessageBox, "exec", answer):
             choice = window._offer_online_sign_in(signed_out_by_update=True)
         self.assertEqual(choice, "play")
-        self.assertEqual(seen["text"], gui.UPDATE_SIGNED_OUT_EXPLAINER)
+        self.assertEqual(seen["text"], gui.update_signed_out_explainer())
         self.assertIn("again", seen["title"])
         self.assertIn("earlier version", seen["text"])
         self.assertIn("Nothing it owns is lost", seen["text"])

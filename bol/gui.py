@@ -3466,31 +3466,36 @@ class ProfileMenu(Popup):
 # Accounts menu
 # ======================================================================
 
-STORE_LINK_EXPLAINER = (
-    "The Microsoft Store hands the game to the account that owns it, over a "
-    "device-bound session the in-game sign-in cannot stand in for. So the "
-    "launcher asks twice, once for each job. Use the same Microsoft account "
-    "for both."
-)
+def store_link_explainer():
+    return tr(
+        "The Microsoft Store hands the game to the account that owns it, "
+        "over a device-bound session the in-game sign-in cannot stand in "
+        "for. So the launcher asks twice, once for each job. Use the same "
+        "Microsoft account for both.")
 
-OFFLINE_PLAY_EXPLAINER = (
-    "Minecraft will start, but in offline mode: no Realms, no servers, no "
-    "friends, no Marketplace, and none of the skin packs your account owns, "
-    "free ones included. Signing in for online play is a separate step from "
-    "the sign-in that downloaded the game — the launcher never does it on "
-    "its own, because playing offline is a legitimate thing to want."
-)
+
+def offline_play_explainer():
+    return tr(
+        "Minecraft will start, but in offline mode: no Realms, no servers, "
+        "no friends, no Marketplace, and none of the skin packs your account "
+        "owns, free ones included. Signing in for online play is a separate "
+        "step from the sign-in that downloaded the game — the launcher never "
+        "does it on its own, because playing offline is a legitimate thing "
+        "to want.")
+
 
 # The same warning for a player this version signed out (#386): they were
 # signed in the day before, so the warning has to say why they no longer
 # are, or the skin packs gone from the Dressing Room read as lost (#396).
-UPDATE_SIGNED_OUT_EXPLAINER = (
-    "Xbox Live now signs in another way, so the Microsoft account an earlier "
-    "version of the launcher linked has to sign in once more. Nothing it "
-    "owns is lost: until it signs in, Minecraft starts in offline mode, "
-    "with no Realms, no servers, no friends, no Marketplace, and none of the "
-    "skin packs your account owns, free ones included."
-)
+def update_signed_out_explainer():
+    return tr(
+        "Xbox Live now signs in another way, so the Microsoft account an "
+        "earlier version of the launcher linked has to sign in once more. "
+        "Nothing it owns is lost: until it signs in, Minecraft starts in "
+        "offline mode, with no Realms, no servers, no friends, no "
+        "Marketplace, and none of the skin packs your account owns, free "
+        "ones included.")
+
 
 # Set once the update's sign-out has been told: that warning shows even to a
 # player who turned the offline one off, but only the one time.
@@ -6840,7 +6845,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         w = Worker(xodus.logout)
         w.done.connect(lambda _r: _alive(self) and self._refresh_store_row())
         w.failed.connect(lambda e: _alive(self) and self.error_box(
-            "Microsoft Store account", e))
+            tr("Microsoft Store account"), e))
         self._start_worker("store-account", w)
 
     # How long a sign-in may sit there before the launcher says something
@@ -6869,7 +6874,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         from . import xodus
         self.ui_state["store_login_active"] = True
         self._refresh_store_row()
-        self.set_status("Finish the Microsoft sign-in in the window that opens…")
+        self.set_status(
+            tr("Finish the Microsoft sign-in in the window that opens…"))
         self._show_bar_busy()
         # Only the hint armed by *this* sign-in may fire: a second one
         # started later must not be talked about by the first one's timer.
@@ -6896,7 +6902,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 return
             self._store_not_owned = False
             self._refresh_accounts()
-            self.set_status("Microsoft account linked.", self.theme.green)
+            self.set_status(tr("Microsoft account linked."),
+                            self.theme.green)
             if then:
                 then()
 
@@ -6912,8 +6919,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 self.set_status(tr("Microsoft sign-in cancelled."),
                                 self.theme.gold)
                 return
-            self.set_status("Microsoft account not linked.", self.theme.red)
-            self.error_box("Microsoft account", message[:2000])
+            self.set_status(tr("Microsoft account not linked."),
+                            self.theme.red)
+            self.error_box(tr("Microsoft account"), message[:2000])
 
         page = self._auth_bridge.page.emit
         self._store_loading_text = ""
@@ -6927,13 +6935,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _store_login_already_open(self):
         """Say where the sign-in that is already running went."""
-        box = self._box(QMessageBox.Warning, "Sign-in already open",
-                        "A Microsoft sign-in window is already open for the "
-                        "Minecraft download.\n\nFinish it, or close it — if "
-                        "it is stuck on a page that never stops loading, "
-                        "cancel it here and start it again.")
-        cancel = box.addButton("Cancel the sign-in", QMessageBox.DestructiveRole)
-        box.addButton("Keep waiting", QMessageBox.RejectRole)
+        box = self._box(QMessageBox.Warning, tr("Sign-in already open"),
+                        tr("A Microsoft sign-in window is already open for "
+                           "the Minecraft download.\n\nFinish it, or close "
+                           "it — if it is stuck on a page that never stops "
+                           "loading, cancel it here and start it again."))
+        cancel = box.addButton(tr("Cancel the sign-in"),
+                               QMessageBox.DestructiveRole)
+        box.addButton(tr("Keep waiting"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is cancel:
             self._cancel_store_login()
@@ -6945,8 +6954,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self.ui_state.get("store_login_token") != token:
             return
         self.set_status(
-            "Still waiting for the Microsoft sign-in. If its window is stuck "
-            "loading, cancel it from the account menu and try again.",
+            tr("Still waiting for the Microsoft sign-in. If its window is "
+               "stuck loading, cancel it from the account menu and try "
+               "again."),
             self.theme.gold)
 
     def _cancel_store_login(self):
@@ -6957,7 +6967,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         failed() reports the cancellation once the process is gone.
         """
         from . import xodus
-        self.set_status("Closing the Microsoft sign-in window…", self.theme.gold)
+        self.set_status(tr("Closing the Microsoft sign-in window…"),
+                        self.theme.gold)
         w = Worker(xodus.cancel_login)
         w.done.connect(lambda closed: _alive(self)
                        and self._store_login_cancel_done(closed))
@@ -6979,9 +6990,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._refresh_store_row()
         self.set_status(tr("Microsoft sign-in cancelled."), self.theme.gold)
 
-    def _offer_store_account_link(self, reason="",
-                                   title="Sign in to download Minecraft",
-                                   action="Sign in", decline="Not now"):
+    def _offer_store_account_link(self, reason="", title=None):
         """Offer the download's sign-in where it is actually missed.
 
         A choice that is really an action reads far better under its own name
@@ -6989,10 +6998,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         out what "Yes" is about to do. Returns True only when they asked to
         sign in now.
         """
-        box = self._box(QMessageBox.Question, title,
-                        (f"{reason}\n\n" if reason else "") + STORE_LINK_EXPLAINER)
-        no = box.addButton(decline, QMessageBox.RejectRole)
-        yes = box.addButton(action, QMessageBox.AcceptRole)
+        box = self._box(QMessageBox.Question,
+                        title or tr("Sign in to download Minecraft"),
+                        (f"{reason}\n\n" if reason else "")
+                        + store_link_explainer())
+        no = box.addButton(tr("Not now"), QMessageBox.RejectRole)
+        yes = box.addButton(tr("Sign in"), QMessageBox.AcceptRole)
         box.setDefaultButton(yes)
         box.exec()
         return box.clickedButton() is not no
@@ -7010,9 +7021,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self.ui_state.get("store_login_active") or xodus.signed_in():
             return False
         if self._offer_store_account_link(
-                "You are signed in for playing online. Minecraft itself is "
-                "downloaded with a second, separate sign-in.",
-                title="One more sign-in"):
+                tr("You are signed in for playing online. Minecraft itself "
+                   "is downloaded with a second, separate sign-in."),
+                title=tr("One more sign-in")):
             self._link_store_account(then=then)
             return True
         return False
@@ -7032,18 +7043,19 @@ class MainWindow(TabShowsFocus, QMainWindow):
         Returns "signin" or "play".
         """
         if signed_out_by_update:
-            box = self._box(QMessageBox.Warning, "Sign in again to play online",
-                            UPDATE_SIGNED_OUT_EXPLAINER)
+            box = self._box(QMessageBox.Warning,
+                            tr("Sign in again to play online"),
+                            update_signed_out_explainer())
         else:
             box = self._box(QMessageBox.Warning,
-                            "Not signed in for online play",
-                            OFFLINE_PLAY_EXPLAINER)
-        again = QCheckBox("Don't warn me again")
+                            tr("Not signed in for online play"),
+                            offline_play_explainer())
+        again = QCheckBox(tr("Don't warn me again"))
         box.setCheckBox(again)
         # RejectRole so Escape lands here too: dismissing the warning leaves
         # the launcher doing what it did before the warning existed.
-        box.addButton("Play offline", QMessageBox.RejectRole)
-        sign = box.addButton("Sign in", QMessageBox.AcceptRole)
+        box.addButton(tr("Play offline"), QMessageBox.RejectRole)
+        sign = box.addButton(tr("Sign in"), QMessageBox.AcceptRole)
         box.setDefaultButton(sign)
         box.exec()
         if again.isChecked():
@@ -7374,7 +7386,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._auth_dialog = dlg
 
         _frame, _tb, outer = wrap_ore_dialog(
-            dlg, "Sign in to Microsoft", self.theme
+            dlg, tr("Sign in to Microsoft"), self.theme
         )
 
         def on_close():
@@ -7384,9 +7396,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             dlg.close()
         dlg.finished.connect(lambda _r: on_close())
 
-        head = QLabel("Sign in with Microsoft"); head.setObjectName("Title")
+        head = QLabel(tr("Sign in with Microsoft"))
+        head.setObjectName("Title")
         outer.addWidget(head)
-        sub = QLabel("Use the account that owns Minecraft.")
+        sub = QLabel(tr("Use the account that owns Minecraft."))
         sub.setObjectName("Sub")
         sub.setWordWrap(True)
         outer.addWidget(sub)
@@ -7396,7 +7409,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         cv.setContentsMargins(18, 18, 18, 18)
         cv.setSpacing(12)
 
-        step1 = QLabel("1. Open the sign-in page")
+        step1 = QLabel(tr("1. Open the sign-in page"))
         step1.setStyleSheet("font-weight:700;")
         cv.addWidget(step1)
         # This dialog covers the window, so it says itself when no browser
@@ -7409,7 +7422,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         unopened.hide()
         self._signin_unopened = unopened
 
-        open_signin = btn("Open Microsoft sign-in \u2197",
+        open_signin = btn(tr("Open Microsoft sign-in") + " \u2197",
                           lambda: opener.open_target(full_url, say=say),
                           kind="primary", h=42)
 
@@ -7426,7 +7439,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         cv.addWidget(open_signin)
         cv.addWidget(unopened)
 
-        step2 = QLabel("2. Enter this code")
+        step2 = QLabel(tr("2. Enter this code"))
         step2.setStyleSheet("font-weight:700; margin-top:4px;")
         cv.addWidget(step2)
 
@@ -7440,19 +7453,23 @@ class MainWindow(TabShowsFocus, QMainWindow):
         code_v.addWidget(code_lbl)
         cv.addWidget(code_pill)
 
-        self._copy_btn = btn("Copy code", lambda: self._copy_signin_code(code), kind="ghost", h=32)
+        self._copy_btn = btn(tr("Copy code"),
+                             lambda: self._copy_signin_code(code),
+                             kind="ghost", h=32)
         cv.addWidget(self._copy_btn)
 
         outer.addWidget(card)
 
-        waiting = QLabel("Waiting for you to finish signing in in your browser\u2026")
+        waiting = QLabel(
+            tr("Waiting for you to finish signing in in your browser…"))
         waiting.setObjectName("Muted")
         waiting.setWordWrap(True)
         outer.addWidget(waiting)
 
         close_row = QHBoxLayout()
         close_row.addStretch(1)
-        close_row.addWidget(btn("Cancel", dlg.close, kind="ghost", w=90, h=32))
+        close_row.addWidget(btn(tr("Cancel"), dlg.close, kind="ghost",
+                                w=90, h=32))
         outer.addLayout(close_row)
 
         dlg.resize(420, 420)
@@ -7461,8 +7478,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
     def _copy_signin_code(self, code):
         QApplication.clipboard().setText(code)
         if getattr(self, "_copy_btn", None):
-            self._copy_btn.setText("Copied \u2713")
-            QTimer.singleShot(1500, lambda: self._copy_btn.setText("Copy code"))
+            self._copy_btn.setText(tr("Copied") + " \u2713")
+            QTimer.singleShot(1500, lambda: _alive(self._copy_btn)
+                              and self._copy_btn.setText(tr("Copy code")))
 
     # ------------------------------------------------------------ play / kill
     def do_play(self, *, editor=False, hidden=False):
