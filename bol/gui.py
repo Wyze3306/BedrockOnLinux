@@ -8723,14 +8723,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
         except Exception:
             cards = []
         for card in cards:
-            suffix = " — runs the display" if card.boot_vga else ""
+            suffix = " — " + tr("runs the display") if card.boot_vga else ""
             combo.addItem(f"{card.name} ({card.slot}){suffix}", card.slot)
         current = str(self.settings.get(gpus.SETTING) or gpus.AUTO)
         index = combo.findData(current)
         if index < 0:
             # Chosen once, gone since (an eGPU): say so rather than show
             # Automatic for a setting that still names a card.
-            combo.addItem(f"Card not found ({current})", current)
+            combo.addItem(tr("Card not found ({card})", card=current),
+                          current)
             index = combo.count() - 1
         combo.setCurrentIndex(index)
         combo.currentIndexChanged.connect(
@@ -8877,13 +8878,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
         env = card_section(v, tr("Environment"))
         env.addWidget(QLabel(tr("Custom environment variables")))
         env_entry = QLineEdit(self.settings.get("custom_env") or "")
-        env_entry.setPlaceholderText("e.g., PROTON_USE_WINED3D=1 KEY=VALUE")
+        env_entry.setPlaceholderText(
+            tr("e.g. {example}", example="PROTON_USE_WINED3D=1 KEY=VALUE"))
         env_entry.textChanged.connect(lambda t: self._save_setting("custom_env", t))
         env.addWidget(env_entry)
 
         env.addWidget(QLabel(tr("Gamescope arguments")))
         gs_entry = QLineEdit(self.settings.get("gamescope") or "")
-        gs_entry.setPlaceholderText("1 for auto, or e.g. -w 1920 -h 1080 -f")
+        gs_entry.setPlaceholderText(
+            tr("1 for auto, or e.g. {example}",
+               example="-w 1920 -h 1080 -f"))
         gs_entry.textChanged.connect(lambda t: self._save_setting("gamescope", t))
         env.addWidget(gs_entry)
 
@@ -8952,24 +8956,37 @@ class MainWindow(TabShowsFocus, QMainWindow):
         combo.blockSignals(True)
         try:
             combo.clear()
-            combo.addItem(f"Automatic — {self._engine_name(WINEGDK_BUILD_REV)}"
-                          " (recommended)", "")
+            combo.addItem(
+                tr("Automatic — {engine} (recommended)",
+                   engine=self._engine_name(WINEGDK_BUILD_REV)), "")
             listed = set()
             for item in engines or ():
                 if item["pinned"]:
                     continue
-                how = ("newer than this version's" if item["newer"]
-                       else "older")
-                when = f", published {item['date']}" if item["date"] else ""
-                combo.addItem(f"{self._engine_name(item['rev'])} — {how}"
-                              f"{when}", item["rev"])
+                name = self._engine_name(item["rev"])
+                if item["newer"] and item["date"]:
+                    label = tr("{engine} — newer than this version's, "
+                               "published {date}", engine=name,
+                               date=item["date"])
+                elif item["newer"]:
+                    label = tr("{engine} — newer than this version's",
+                               engine=name)
+                elif item["date"]:
+                    label = tr("{engine} — older, published {date}",
+                               engine=name, date=item["date"])
+                else:
+                    label = tr("{engine} — older", engine=name)
+                combo.addItem(label, item["rev"])
                 combo.setItemData(combo.count() - 1, item["rev"],
                                   Qt.ItemDataRole.ToolTipRole)
                 listed.add(item["rev"])
             if chosen and chosen not in listed:
-                combo.addItem(f"{self._engine_name(chosen)} — chosen"
-                              + (", not published any more"
-                                 if engines is not None else ""), chosen)
+                combo.addItem(
+                    tr("{engine} — chosen, not published any more",
+                       engine=self._engine_name(chosen))
+                    if engines is not None else
+                    tr("{engine} — chosen", engine=self._engine_name(chosen)),
+                    chosen)
             index = combo.findData(chosen or "")
             combo.setCurrentIndex(max(index, 0))
         finally:
@@ -8991,9 +9008,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         chosen = engine_arch.chosen_rev(self.settings, environ={})
         note.setText(
-            f"⚠ {self._engine_name(chosen)} is not the engine this version "
-            "was made with. It takes effect at the next PLAY. If Minecraft "
-            "does not start or does not sign in, choose Automatic again."
+            "⚠ " + tr("{engine} is not the engine this version was made "
+                      "with. It takes effect at the next {play}. If "
+                      "Minecraft does not start or does not sign in, choose "
+                      "Automatic again.",
+                      engine=self._engine_name(chosen), play=tr("PLAY"))
             if chosen else "")
         note.setVisible(bool(chosen))
 
@@ -9061,27 +9080,31 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if not engine_arch.offered():
             return None
         hard = engine_arch.problem(environ={}, failures=False)
+        # ``hard`` is bol.engine_arch's own words, which the command line
+        # says too.
         engine = card_section(
-            v, "ARM engine",
-            hard or "With the ARM engine, Wine and the graphics run natively "
-            "on this ARM computer, and FEX-Emu translates only the game. "
-            "With the x86-64 engine, all of it runs through the x86-64 "
-            "emulator. Automatic takes the ARM engine for a new setup, and "
-            "keeps the x86-64 engine for a Wine prefix the x86-64 engine "
-            "already made. The x86-64 engine also takes over when the ARM "
-            "one cannot create the Wine prefix.")
+            v, tr("ARM engine"),
+            hard or tr(
+                "With the ARM engine, Wine and the graphics run natively on "
+                "this ARM computer, and FEX-Emu translates only the game. "
+                "With the x86-64 engine, all of it runs through the x86-64 "
+                "emulator. Automatic takes the ARM engine for a new setup, "
+                "and keeps the x86-64 engine for a Wine prefix the x86-64 "
+                "engine already made. The x86-64 engine also takes over when "
+                "the ARM one cannot create the Wine prefix."))
         row = QHBoxLayout()
         engine_label = QLabel(tr("Engine:"))
         row.addWidget(engine_label)
         combo = SettingComboBox()
         engine_label.setBuddy(combo)
-        combo.setToolTip("Takes effect at the next PLAY, which downloads the "
-                         "engine the first time.")
+        combo.setToolTip(tr("Takes effect at the next {play}, which "
+                            "downloads the engine the first time.",
+                            play=tr("PLAY")))
         self.engine_arch_combo = combo
         self._fill_engine_arch_choices()
         combo.currentIndexChanged.connect(self._save_engine_arch)
         row.addWidget(combo, 1)
-        retry = btn("Try the ARM engine again", self._retry_arm_engine,
+        retry = btn(tr("Try the ARM engine again"), self._retry_arm_engine,
                     kind="ghost", w=190, h=30)
         self.engine_arch_retry_btn = retry
         row.addWidget(retry)
@@ -9102,12 +9125,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
         try:
             combo.clear()
             combo.addItem(
-                "Automatic — " + ("ARM engine"
-                                  if automatic == engine_arch.ARM64EC
-                                  else "x86-64 engine"),
+                tr("Automatic — {engine}",
+                   engine=tr("ARM engine")
+                   if automatic == engine_arch.ARM64EC
+                   else tr("x86-64 engine")),
                 engine_arch.AUTO)
-            combo.addItem("ARM engine (experimental)", engine_arch.ARM64EC)
-            combo.addItem("x86-64 engine (emulated)", engine_arch.X86_64)
+            combo.addItem(tr("ARM engine (experimental)"),
+                          engine_arch.ARM64EC)
+            combo.addItem(tr("x86-64 engine (emulated)"), engine_arch.X86_64)
             # It cannot run here: nothing to choose, but one already chosen
             # can still be left.
             if (engine_arch.problem(environ={}, failures=False)
@@ -9243,11 +9268,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self._relocate_blocked():
             return
         if not is_relocation_allowed():
-            self.error_box("Relocation disabled",
-                "BOL_HOME is set in the environment. The location cannot be "
-                "changed via the GUI.")
+            self.error_box(
+                tr("Relocation disabled"),
+                tr("BOL_HOME is set in the environment. The location cannot "
+                   "be changed via the GUI."))
             return
-        chosen = QFileDialog.getExistingDirectory(self, "Choose a folder for BedrockOnLinux's files")
+        chosen = QFileDialog.getExistingDirectory(
+            self, tr("Choose a folder for BedrockOnLinux's files"))
         if not chosen:
             return
         old_dir = Path(get_install_location())
@@ -9255,25 +9282,27 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if paths_overlap(old_dir, new_dir):
             if old_dir.resolve() == new_dir.resolve():
                 return
-            self.error_box("Invalid location",
-                "The new location can't be inside the current location "
-                "(or the other way around). Choose a separate folder.")
+            self.error_box(
+                tr("Invalid location"),
+                tr("The new location can't be inside the current location "
+                   "(or the other way around). Choose a separate folder."))
             return
 
-        warning_msg = (
-            "Game Location Change\n\n"
-            f"Current location: {old_dir}\nNew location: {new_dir}\n\n"
-            "Your worlds, saves, settings, and login tokens will be moved.\n"
-            "The game engine will be re-downloaded for compatibility.\n\n"
-            "Proceed with relocation?")
-        if not self.question_box("Confirm Relocation", warning_msg):
+        warning_msg = tr(
+            "Game Location Change\n\nCurrent location: {old}\nNew location: "
+            "{new}\n\nYour worlds, saves, settings, and login tokens will be "
+            "moved.\nThe game engine will be re-downloaded for "
+            "compatibility.\n\nProceed with relocation?",
+            old=str(old_dir), new=str(new_dir))
+        if not self.question_box(tr("Confirm Relocation"), warning_msg):
             return
 
         existing_data = any((new_dir / item).exists() for item in DIRS_TO_MOVE + FILES_TO_MOVE)
         if existing_data and not self.question_box(
-                "Existing data detected",
-                "The new location already contains user data. Proceeding will "
-                "overwrite matching folders (backed up with .old). Continue?"):
+                tr("Existing data detected"),
+                tr("The new location already contains user data. Proceeding "
+                   "will overwrite matching folders (backed up with .old). "
+                   "Continue?")):
             return
 
         total_size = 0
@@ -9290,16 +9319,18 @@ class MainWindow(TabShowsFocus, QMainWindow):
         try:
             free_space = shutil.disk_usage(new_path).free
         except Exception as e:
-            self.error_box("Could not check free space", str(e))
+            self.error_box(tr("Could not check free space"), str(e))
             return
         if total_size > free_space:
-            self.error_box("Not enough free space",
-                f"The new location has {self._fmt_size(free_space)} free, but "
-                f"you need {self._fmt_size(total_size)}.")
+            self.error_box(
+                tr("Not enough free space"),
+                tr("The new location has {free} free, but you need {need}.",
+                   free=self._fmt_size(free_space),
+                   need=self._fmt_size(total_size)))
             return
 
         self.ui_state["busy"] = True
-        self._set_loc_status("Moving user data…")
+        self._set_loc_status(tr("Moving user data…"))
 
         def work():
             with prefix_operation_lock("relocate user data"):
@@ -9312,15 +9343,19 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._set_loc_status("")
             self.loc_label.setText(str(new_dir))
             self._refresh_free_space()
-            self.info_box("Relocation Successful",
-                "User data moved successfully. The engine will be re-downloaded "
-                "on the next start. The launcher will now restart.")
+            self.info_box(
+                tr("Relocation Successful"),
+                tr("User data moved successfully. The engine will be "
+                   "re-downloaded on the next start. The launcher will now "
+                   "restart."))
             self.relaunch_app()
 
         def fail(msg):
             self.ui_state["busy"] = False
             self._set_loc_status("")
-            self.error_box("Relocation Error", f"Could not relocate user data:\n{msg}")
+            self.error_box(tr("Relocation Error"),
+                           tr("Could not relocate user data:\n{message}",
+                              message=msg))
 
         w.done.connect(ok)
         w.failed.connect(fail)
@@ -9330,21 +9365,26 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self._relocate_blocked():
             return
         if not is_relocation_allowed():
-            self.error_box("Relocation disabled",
-                "BOL_HOME is set in the environment. The location cannot be "
-                "reset via the GUI.")
+            self.error_box(
+                tr("Relocation disabled"),
+                tr("BOL_HOME is set in the environment. The location cannot "
+                   "be reset via the GUI."))
             return
         if get_install_location() == default_install_location():
             return
-        if not self.question_box("Reset location",
-                f"Reset to the default location ({default_install_location()})?\n\n"
-                "This only clears the saved preference — it does not move or "
-                "delete any files. Restart required."):
+        if not self.question_box(
+                tr("Reset location"),
+                tr("Reset to the default location ({path})?\n\nThis only "
+                   "clears the saved preference — it does not move or delete "
+                   "any files. Restart required.",
+                   path=default_install_location())):
             return
         clear_install_location()
         self.loc_label.setText(default_install_location())
         self._refresh_free_space()
-        self.info_box("Reset Complete", "Location reset to default. The launcher will now restart.")
+        self.info_box(tr("Reset Complete"),
+                      tr("Location reset to default. The launcher will now "
+                         "restart."))
         self.relaunch_app()
 
     def _build_tools_tab(self) -> QWidget:
