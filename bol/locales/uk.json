@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} рядок вилучено|{n} рядки вилучено|{n} рядків вилучено",
   "{n} paths": "{n} шлях|{n} шляхи|{n} шляхів",
   "{n} personal names or paths": "{n} особисте ім'я чи шлях|{n} особисті імена чи шляхи|{n} особистих імен чи шляхів",
-  "{n} tokens": "{n} токен|{n} токени|{n} токенів"
+  "{n} tokens": "{n} токен|{n} токени|{n} токенів",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Оновлення до v{version} не запустилося в цій системі, тому повернено v{previous}. Будь ласка, повідомте про це.",
+  "Dismiss": "Сховати",
+  "Check for launcher updates and data fixes?": "Перевірити оновлення лаунчера й виправлення даних?",
+  "Not now": "Не зараз",
+  "Updating to v{version}…": "Оновлення до v{version}…",
+  "Update installed": "Оновлення встановлено",
+  "Restart now to run the new version?": "Перезапустити зараз, щоб запустити нову версію?"
 }

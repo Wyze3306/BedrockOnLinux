@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} 行を削除",
   "{n} paths": "{n} 個のパス",
   "{n} personal names or paths": "{n} 個の個人名またはパス",
-  "{n} tokens": "{n} 個のトークン"
+  "{n} tokens": "{n} 個のトークン",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "v{version} へのアップデートはこのシステムで起動しなかったため、v{previous} に戻しました。報告をお願いします。",
+  "Dismiss": "閉じる",
+  "Check for launcher updates and data fixes?": "ランチャーのアップデートとデータ修正を確認しますか?",
+  "Not now": "今はしない",
+  "Updating to v{version}…": "v{version} にアップデート中…",
+  "Update installed": "アップデートをインストールしました",
+  "Restart now to run the new version?": "今すぐ再起動して新しいバージョンを使いますか?"
 }

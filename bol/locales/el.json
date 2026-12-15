@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} γραμμή αφαιρέθηκε|{n} γραμμές αφαιρέθηκαν",
   "{n} paths": "{n} διαδρομή|{n} διαδρομές",
   "{n} personal names or paths": "{n} προσωπικό όνομα ή διαδρομή|{n} προσωπικά ονόματα ή διαδρομές",
-  "{n} tokens": "{n} διακριτικό|{n} διακριτικά"
+  "{n} tokens": "{n} διακριτικό|{n} διακριτικά",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Η ενημέρωση στην v{version} δεν ξεκίνησε σε αυτό το σύστημα, οπότε επανήλθε η v{previous}. Παρακαλούμε αναφέρετέ το.",
+  "Dismiss": "Απόρριψη",
+  "Check for launcher updates and data fixes?": "Έλεγχος για ενημερώσεις εκκινητή και διορθώσεις δεδομένων;",
+  "Not now": "Όχι τώρα",
+  "Updating to v{version}…": "Ενημέρωση στην v{version}…",
+  "Update installed": "Η ενημέρωση εγκαταστάθηκε",
+  "Restart now to run the new version?": "Επανεκκίνηση τώρα για να τρέξει η νέα έκδοση;"
 }

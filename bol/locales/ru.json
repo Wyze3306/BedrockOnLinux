@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} строка удалена|{n} строки удалены|{n} строк удалено",
   "{n} paths": "{n} путь|{n} пути|{n} путей",
   "{n} personal names or paths": "{n} личное имя или путь|{n} личных имени или пути|{n} личных имён или путей",
-  "{n} tokens": "{n} токен|{n} токена|{n} токенов"
+  "{n} tokens": "{n} токен|{n} токена|{n} токенов",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Обновление до v{version} не запустилось в этой системе, поэтому возвращена v{previous}. Пожалуйста, сообщите об этом.",
+  "Dismiss": "Скрыть",
+  "Check for launcher updates and data fixes?": "Проверить обновления лаунчера и исправления данных?",
+  "Not now": "Не сейчас",
+  "Updating to v{version}…": "Обновление до v{version}…",
+  "Update installed": "Обновление установлено",
+  "Restart now to run the new version?": "Перезапустить сейчас, чтобы запустить новую версию?"
 }

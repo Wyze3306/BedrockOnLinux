@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} satır çıkarıldı|{n} satır çıkarıldı",
   "{n} paths": "{n} yol|{n} yol",
   "{n} personal names or paths": "{n} kişisel ad veya yol|{n} kişisel ad veya yol",
-  "{n} tokens": "{n} belirteç|{n} belirteç"
+  "{n} tokens": "{n} belirteç|{n} belirteç",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "v{version} güncellemesi bu sistemde başlamadı, bu yüzden v{previous} geri yüklendi. Lütfen bildir.",
+  "Dismiss": "Kapat",
+  "Check for launcher updates and data fixes?": "Başlatıcı güncellemeleri ve veri düzeltmeleri denetlensin mi?",
+  "Not now": "Şimdi değil",
+  "Updating to v{version}…": "v{version} sürümüne güncelleniyor…",
+  "Update installed": "Güncelleme yüklendi",
+  "Restart now to run the new version?": "Yeni sürümü çalıştırmak için şimdi yeniden başlatılsın mı?"
 }

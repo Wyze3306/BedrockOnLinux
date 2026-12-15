@@ -976,5 +976,12 @@
   "{n} lines removed": "移除了 {n} 行",
   "{n} paths": "{n} 個路徑",
   "{n} personal names or paths": "{n} 個個人名稱或路徑",
-  "{n} tokens": "{n} 個權杖"
+  "{n} tokens": "{n} 個權杖",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "更新到 v{version} 後無法在此系統上啟動，因此已還原 v{previous}。請回報此問題。",
+  "Dismiss": "關閉",
+  "Check for launcher updates and data fixes?": "檢查啟動器更新與資料修正？",
+  "Not now": "以後再說",
+  "Updating to v{version}…": "正在更新到 v{version}…",
+  "Update installed": "更新已安裝",
+  "Restart now to run the new version?": "立即重新啟動以執行新版本？"
 }

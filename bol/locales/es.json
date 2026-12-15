@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} línea quitada|{n} líneas quitadas",
   "{n} paths": "{n} ruta|{n} rutas",
   "{n} personal names or paths": "{n} nombre o ruta personal|{n} nombres o rutas personales",
-  "{n} tokens": "{n} token|{n} tokens"
+  "{n} tokens": "{n} token|{n} tokens",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "La actualización a v{version} no arrancó en este sistema, así que se ha vuelto a v{previous}. Por favor, infórmalo.",
+  "Dismiss": "Descartar",
+  "Check for launcher updates and data fixes?": "¿Buscar actualizaciones del lanzador y correcciones de datos?",
+  "Not now": "Ahora no",
+  "Updating to v{version}…": "Actualizando a v{version}…",
+  "Update installed": "Actualización instalada",
+  "Restart now to run the new version?": "¿Reiniciar ahora para usar la nueva versión?"
 }

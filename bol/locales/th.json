@@ -976,5 +976,12 @@
   "{n} lines removed": "นำออก {n} บรรทัด",
   "{n} paths": "เส้นทาง {n} รายการ",
   "{n} personal names or paths": "ชื่อหรือเส้นทางส่วนตัว {n} รายการ",
-  "{n} tokens": "โทเค็น {n} รายการ"
+  "{n} tokens": "โทเค็น {n} รายการ",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "การอัปเดตเป็น v{version} ไม่เริ่มทำงานบนระบบนี้ จึงย้อนกลับเป็น v{previous} โปรดรายงานปัญหานี้",
+  "Dismiss": "ปิด",
+  "Check for launcher updates and data fixes?": "ตรวจหาอัปเดตตัวเปิดเกมและการแก้ไขข้อมูลหรือไม่?",
+  "Not now": "ไม่ใช่ตอนนี้",
+  "Updating to v{version}…": "กำลังอัปเดตเป็น v{version}…",
+  "Update installed": "ติดตั้งอัปเดตแล้ว",
+  "Restart now to run the new version?": "รีสตาร์ตตอนนี้เพื่อใช้เวอร์ชันใหม่หรือไม่?"
 }

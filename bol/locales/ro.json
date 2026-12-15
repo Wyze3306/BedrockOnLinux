@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} rând eliminat|{n} rânduri eliminate|{n} de rânduri eliminate",
   "{n} paths": "{n} cale|{n} căi|{n} de căi",
   "{n} personal names or paths": "{n} nume sau cale personală|{n} nume sau căi personale|{n} de nume sau căi personale",
-  "{n} tokens": "{n} token|{n} tokenuri|{n} de tokenuri"
+  "{n} tokens": "{n} token|{n} tokenuri|{n} de tokenuri",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Actualizarea la v{version} nu a pornit pe acest sistem, așa că s-a revenit la v{previous}. Te rugăm să raportezi.",
+  "Dismiss": "Închide",
+  "Check for launcher updates and data fixes?": "Cauți actualizări ale lansatorului și corecturi de date?",
+  "Not now": "Nu acum",
+  "Updating to v{version}…": "Se actualizează la v{version}…",
+  "Update installed": "Actualizare instalată",
+  "Restart now to run the new version?": "Repornești acum pentru a rula versiunea nouă?"
 }

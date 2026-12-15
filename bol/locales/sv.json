@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} rad borttagen|{n} rader borttagna",
   "{n} paths": "{n} sökväg|{n} sökvägar",
   "{n} personal names or paths": "{n} personligt namn eller sökväg|{n} personliga namn eller sökvägar",
-  "{n} tokens": "{n} token|{n} token"
+  "{n} tokens": "{n} token|{n} token",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Uppdateringen till v{version} startade inte på det här systemet, så v{previous} återställdes. Rapportera det gärna.",
+  "Dismiss": "Stäng",
+  "Check for launcher updates and data fixes?": "Söka efter uppdateringar av startprogrammet och datakorrigeringar?",
+  "Not now": "Inte nu",
+  "Updating to v{version}…": "Uppdaterar till v{version}…",
+  "Update installed": "Uppdatering installerad",
+  "Restart now to run the new version?": "Starta om nu för att köra den nya versionen?"
 }

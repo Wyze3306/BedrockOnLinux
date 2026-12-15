@@ -976,5 +976,12 @@
   "{n} lines removed": "{n}줄 제거됨",
   "{n} paths": "경로 {n}개",
   "{n} personal names or paths": "개인 이름 또는 경로 {n}개",
-  "{n} tokens": "토큰 {n}개"
+  "{n} tokens": "토큰 {n}개",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "v{version}(으)로의 업데이트가 이 시스템에서 시작되지 않아 v{previous}(으)로 되돌렸습니다. 보고해 주세요.",
+  "Dismiss": "닫기",
+  "Check for launcher updates and data fixes?": "런처 업데이트와 데이터 수정을 확인할까요?",
+  "Not now": "나중에",
+  "Updating to v{version}…": "v{version}(으)로 업데이트하는 중…",
+  "Update installed": "업데이트 설치됨",
+  "Restart now to run the new version?": "새 버전을 실행하려면 지금 다시 시작할까요?"
 }

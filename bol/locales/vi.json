@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} dòng đã gỡ",
   "{n} paths": "{n} đường dẫn",
   "{n} personal names or paths": "{n} tên hoặc đường dẫn cá nhân",
-  "{n} tokens": "{n} token"
+  "{n} tokens": "{n} token",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Bản cập nhật lên v{version} không khởi động được trên hệ thống này, nên đã khôi phục v{previous}. Vui lòng báo cáo lỗi này.",
+  "Dismiss": "Bỏ qua",
+  "Check for launcher updates and data fixes?": "Kiểm tra bản cập nhật trình khởi chạy và bản sửa dữ liệu?",
+  "Not now": "Để sau",
+  "Updating to v{version}…": "Đang cập nhật lên v{version}…",
+  "Update installed": "Đã cài bản cập nhật",
+  "Restart now to run the new version?": "Khởi động lại ngay để chạy phiên bản mới?"
 }

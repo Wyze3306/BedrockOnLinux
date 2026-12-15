@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} odstraněný řádek|{n} odstraněné řádky|{n} odstraněných řádků",
   "{n} paths": "{n} cesta|{n} cesty|{n} cest",
   "{n} personal names or paths": "{n} osobní jméno či cesta|{n} osobní jména či cesty|{n} osobních jmen či cest",
-  "{n} tokens": "{n} token|{n} tokeny|{n} tokenů"
+  "{n} tokens": "{n} token|{n} tokeny|{n} tokenů",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Aktualizace na v{version} se v tomto systému nespustila, proto byla vrácena v{previous}. Nahlaste to prosím.",
+  "Dismiss": "Zavřít",
+  "Check for launcher updates and data fixes?": "Zkontrolovat aktualizace launcheru a opravy dat?",
+  "Not now": "Teď ne",
+  "Updating to v{version}…": "Aktualizace na v{version}…",
+  "Update installed": "Aktualizace nainstalována",
+  "Restart now to run the new version?": "Restartovat teď a spustit novou verzi?"
 }

@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} regel verwijderd|{n} regels verwijderd",
   "{n} paths": "{n} pad|{n} paden",
   "{n} personal names or paths": "{n} persoonlijke naam of pad|{n} persoonlijke namen of paden",
-  "{n} tokens": "{n} token|{n} tokens"
+  "{n} tokens": "{n} token|{n} tokens",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "De update naar v{version} startte niet op dit systeem, dus is v{previous} teruggezet. Meld dit alsjeblieft.",
+  "Dismiss": "Negeren",
+  "Check for launcher updates and data fixes?": "Zoeken naar updates van de launcher en gegevenscorrecties?",
+  "Not now": "Niet nu",
+  "Updating to v{version}…": "Bijwerken naar v{version}…",
+  "Update installed": "Update geïnstalleerd",
+  "Restart now to run the new version?": "Nu herstarten om de nieuwe versie te gebruiken?"
 }

@@ -3732,10 +3732,20 @@ class OreMessageBox(TabShowsFocus, QDialog):
 
     def addButton(self, text_or_std, role=None) -> QPushButton:
         if isinstance(text_or_std, QMessageBox.StandardButton) or isinstance(text_or_std, int):
-            for std, label, std_role in self._STD_META:
+            # In the player's language, as setStandardButtons names them: an
+            # error box with "Report a problem…" read "OK" in Spanish and
+            # Turkish, and a cancellable one "Cancel" in every language.
+            labels = {
+                QMessageBox.Ok: tr("OK"),
+                QMessageBox.Yes: tr("Yes"),
+                QMessageBox.No: tr("No"),
+                QMessageBox.Cancel: tr("Cancel"),
+                QMessageBox.Close: tr("Close"),
+            }
+            for std, _label, std_role in self._STD_META:
                 if text_or_std == std:
-                    return self._make_btn(label, role or std_role, std_code=std)
-            return self._make_btn("OK", role or QMessageBox.AcceptRole, std_code=int(text_or_std))
+                    return self._make_btn(labels[std], role or std_role, std_code=std)
+            return self._make_btn(tr("OK"), role or QMessageBox.AcceptRole, std_code=int(text_or_std))
         return self._make_btn(str(text_or_std), role or QMessageBox.ActionRole)
 
     def setStandardButtons(self, buttons):

@@ -10532,10 +10532,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
         note = rollback.last_rollback()
         if note and _alive(self) and self.centralWidget() is not None:
             bar, row = self._banner(
-                f"The update to v{note.get('from')} did not start on this "
-                f"system, so v{note.get('to')} was put back. Please report "
-                "it.", self.theme.red)
-            row.addWidget(btn("OK", lambda: bar.setParent(None),
+                tr("The update to v{version} did not start on this system, "
+                   "so v{previous} was put back. Please report it.",
+                   version=note.get("from"), previous=note.get("to")),
+                self.theme.red)
+            row.addWidget(btn(tr("OK"), lambda: bar.setParent(None),
                               kind="flat", w=64, h=30))
 
     def _show_notices(self):
@@ -10564,10 +10565,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
             url = notice.get("url")
             if url:
                 row.addWidget(btn(
-                    "Open", lambda _=False, u=url: self.open_target(u),
+                    tr("Open"), lambda _=False, u=url: self.open_target(u),
                     kind="flat", w=64, h=30))
             row.addWidget(btn(
-                "Dismiss", lambda _=False, b=bar, k=key:
+                tr("Dismiss"), lambda _=False, b=bar, k=key:
                 self._dismiss_notice(b, k), kind="flat", w=80, h=30))
 
     def _dismiss_notice(self, bar, key):
@@ -10608,12 +10609,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._show_notices()
             if mode == "ask" and not _alive(getattr(self, "_ask_bar", None)):
                 bar, row = self._banner(
-                    "Check for launcher updates and data fixes?")
+                    tr("Check for launcher updates and data fixes?"))
                 self._ask_bar = bar
-                row.addWidget(btn("Not now", lambda: bar.setParent(None),
+                row.addWidget(btn(tr("Not now"), lambda: bar.setParent(None),
                                   kind="flat", w=80, h=30))
                 row.addWidget(btn(
-                    "Check now",
+                    tr("Check now"),
                     lambda: (bar.setParent(None),
                              self.check_for_update_async(manual=True)),
                     kind="primary", w=112, h=30))
@@ -10700,7 +10701,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _run_update(self, rel, banner):
         banner.setParent(None)
-        self.set_status(f"Updating to v{rel['version']}…")
+        self.set_status(tr("Updating to v{version}…",
+                           version=rel["version"]))
         self._show_bar_busy()
 
         w = Worker(self_update, rel)
@@ -10735,8 +10737,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         _offer_pending_restart asks it then.
         """
         if not self.ui_state.get("launch_active"):
-            if not self.question_box("Update installed",
-                                     "Restart now to run the new version?"):
+            if not self.question_box(
+                    tr("Update installed"),
+                    tr("Restart now to run the new version?")):
                 return
             # PLAY can start while the question is open: a Store sign-in that
             # completes in the meantime resumes it by itself.
@@ -10930,7 +10933,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if not report:
             box.exec()
             return
-        report_button = box.addButton("Report a problem…",
+        report_button = box.addButton(tr("Report a problem…"),
                                       QMessageBox.ActionRole)
         box.setDefaultButton(box.addButton(QMessageBox.Ok))
         box.exec()

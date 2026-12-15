@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} baris dihapus",
   "{n} paths": "{n} jalur",
   "{n} personal names or paths": "{n} nama atau jalur pribadi",
-  "{n} tokens": "{n} token"
+  "{n} tokens": "{n} token",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Pembaruan ke v{version} tidak berjalan di sistem ini, jadi v{previous} dikembalikan. Mohon laporkan.",
+  "Dismiss": "Tutup",
+  "Check for launcher updates and data fixes?": "Periksa pembaruan peluncur dan perbaikan data?",
+  "Not now": "Jangan sekarang",
+  "Updating to v{version}…": "Memperbarui ke v{version}…",
+  "Update installed": "Pembaruan terpasang",
+  "Restart now to run the new version?": "Mulai ulang sekarang untuk menjalankan versi baru?"
 }

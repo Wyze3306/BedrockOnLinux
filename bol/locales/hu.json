@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} sor eltávolítva|{n} sor eltávolítva",
   "{n} paths": "{n} elérési út|{n} elérési út",
   "{n} personal names or paths": "{n} személyes név vagy elérési út|{n} személyes név vagy elérési út",
-  "{n} tokens": "{n} token|{n} token"
+  "{n} tokens": "{n} token|{n} token",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "A v{version} frissítés nem indult el ezen a rendszeren, ezért visszaállt a v{previous}. Kérjük, jelentsd.",
+  "Dismiss": "Elvetés",
+  "Check for launcher updates and data fixes?": "Keressen indító-frissítéseket és adatjavításokat?",
+  "Not now": "Most nem",
+  "Updating to v{version}…": "Frissítés erre: v{version}…",
+  "Update installed": "Frissítés telepítve",
+  "Restart now to run the new version?": "Újraindítod most az új verzió futtatásához?"
 }

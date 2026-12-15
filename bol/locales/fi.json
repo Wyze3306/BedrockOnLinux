@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} rivi poistettu|{n} riviä poistettu",
   "{n} paths": "{n} polku|{n} polkua",
   "{n} personal names or paths": "{n} henkilökohtainen nimi tai polku|{n} henkilökohtaista nimeä tai polkua",
-  "{n} tokens": "{n} tunnus|{n} tunnusta"
+  "{n} tokens": "{n} tunnus|{n} tunnusta",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Päivitys versioon v{version} ei käynnistynyt tässä järjestelmässä, joten v{previous} palautettiin. Ilmoita siitä.",
+  "Dismiss": "Ohita",
+  "Check for launcher updates and data fixes?": "Tarkistetaanko käynnistimen päivitykset ja datakorjaukset?",
+  "Not now": "Ei nyt",
+  "Updating to v{version}…": "Päivitetään versioon v{version}…",
+  "Update installed": "Päivitys asennettu",
+  "Restart now to run the new version?": "Käynnistetäänkö uudelleen nyt uuden version käyttämiseksi?"
 }

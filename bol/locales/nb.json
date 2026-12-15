@@ -976,5 +976,12 @@
   "{n} lines removed": "{n} linje fjernet|{n} linjer fjernet",
   "{n} paths": "{n} sti|{n} stier",
   "{n} personal names or paths": "{n} personlig navn eller sti|{n} personlige navn eller stier",
-  "{n} tokens": "{n} token|{n} tokener"
+  "{n} tokens": "{n} token|{n} tokener",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "Oppdateringen til v{version} startet ikke på dette systemet, så v{previous} ble satt tilbake. Rapporter det.",
+  "Dismiss": "Avvis",
+  "Check for launcher updates and data fixes?": "Se etter oppdateringer til oppstartsprogrammet og datarettelser?",
+  "Not now": "Ikke nå",
+  "Updating to v{version}…": "Oppdaterer til v{version}…",
+  "Update installed": "Oppdatering installert",
+  "Restart now to run the new version?": "Start på nytt nå for å kjøre den nye versjonen?"
 }

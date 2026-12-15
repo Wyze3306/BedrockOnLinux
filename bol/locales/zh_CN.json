@@ -976,5 +976,12 @@
   "{n} lines removed": "移除了 {n} 行",
   "{n} paths": "{n} 个路径",
   "{n} personal names or paths": "{n} 个个人名称或路径",
-  "{n} tokens": "{n} 个令牌"
+  "{n} tokens": "{n} 个令牌",
+  "The update to v{version} did not start on this system, so v{previous} was put back. Please report it.": "更新到 v{version} 后无法在此系统上启动，因此已恢复 v{previous}。请报告此问题。",
+  "Dismiss": "关闭",
+  "Check for launcher updates and data fixes?": "检查启动器更新和数据修复？",
+  "Not now": "以后再说",
+  "Updating to v{version}…": "正在更新到 v{version}…",
+  "Update installed": "更新已安装",
+  "Restart now to run the new version?": "立即重启以运行新版本？"
 }
