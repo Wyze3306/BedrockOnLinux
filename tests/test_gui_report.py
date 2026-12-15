@@ -19,7 +19,11 @@ from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from bol import gui, gui_report, report  # noqa: E402
-from tests.guiharness import headless_window, qt_app  # noqa: E402
+from tests.guiharness import (  # noqa: E402
+    headless_window,
+    qt_app,
+    shown_texts,
+)
 from tests.test_scrub import KNOWN, TRAPPED  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -453,6 +457,143 @@ class LauncherWindowTests(unittest.TestCase):
                                        box.findChildren(QPushButton))) as _:
                 window.error_box("Other", "message")
             opened.assert_not_called()
+
+
+
+class InTheirLanguageTests(DialogCase):
+    """The window spoke English whatever the player's language: its parts,
+    sizes, notes and both done pages. Sent reports stay English (they are
+    read by the maintainers); only what the window shows changes."""
+    relay = "https://reports.example/v1/report"
+    NB = "\u00a0"
+
+    def setUp(self):
+        super().setUp()
+        from bol import i18n  # noqa: PLC0415
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+
+    def test_the_form_speaks_french(self):
+        many = "\n".join(f"xx Step {i} done" for i in range(400))
+        dialog = self.ready(activity_log=many)
+        texts = shown_texts(dialog.pages.widget(0))
+        for english in ("What will be sent", "System", "Graphics",
+                        "Game log (minecraft.log)", "Show",
+                        "Your title and comment",
+                        "Always part of the report.",
+                        "Title: what goes wrong, in one line"):
+            self.assertNotIn(english, texts)
+        for french in ("Ce qui sera envoyé", "Système", "Graphismes",
+                       "Journal du jeu (minecraft.log)",
+                       "Journal du moteur (proton.log)", "Afficher",
+                       "Votre titre et votre commentaire",
+                       "Fait toujours partie du rapport."):
+            self.assertIn(french, texts)
+        self.assertEqual(dialog.title_edit.placeholderText(),
+                         f"Titre{self.NB}: ce qui ne va pas, en une ligne")
+        self.assertTrue(dialog.comment_edit.placeholderText().startswith(
+            "Que faisiez-vous"))
+        self.assertTrue(dialog.removed.text().startswith(
+            f"Déjà retiré de ce qui suit{self.NB}: "))
+        self.assertIn(f"«{self.NB}Afficher{self.NB}»", dialog.removed.text())
+        self.assertNotIn("Already removed", dialog.removed.text())
+        self.assertTrue(dialog.where.text().startswith(
+            "Envoyé à reports.example"))
+        size = len(dialog.report.piece("activity").text)
+        self.assertGreater(size, 999)
+        self.assertEqual(dialog.rows["activity"].size.text(),
+                         f"{size:,}".replace(",", "\u202f") + " caractères")
+        dialog.rows["message"].toggle.setChecked(True)
+        self.assertEqual(dialog.rows["message"].toggle.text(), "Masquer")
+        # toPlainText() hands a no-break space back as a plain one.
+        self.assertEqual(
+            dialog.rows["message"].view.toPlainText().replace(self.NB, " "),
+            "Titre : (pas encore de titre)\n\n(pas encore de commentaire)")
+
+    def test_what_was_removed_is_counted_in_french(self):
+        self.assertEqual(
+            gui_report.removed_text({"IP addresses": 1, "paths": 3,
+                                     "lines removed": 2, "tokens": 0}),
+            "1 adresse IP, 2 lignes retirées, 3 chemins")
+
+    def test_a_filed_report_is_told_in_french(self):
+        dialog = self.ready()
+        dialog.title_edit.setText("Le jeu se fige au menu")
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        self.assertEqual(dialog.done_title.text(), "Rapport déposé")
+        self.assertTrue(dialog.done_text.text().startswith("Merci."))
+        self.assertIn(ISSUE, dialog.done_text.text())
+        self.assertEqual(dialog.done_open.text(), "Ouvrir le ticket")
+        self.assertEqual(dialog.done_copy.text(), "Copier le lien")
+        dialog.done_copy.click()
+        self.assertEqual(dialog.done_copy.text(), "Copié ✓")
+        # What reached the relay is still the maintainers' English.
+        (payload, _url), = self.sent
+        self.assertIn("== System ==", payload["summary"])
+
+    def test_a_problem_already_reported_is_told_in_french(self):
+        def duplicate(sending, url):
+            filed = report.Filed(ISSUE)
+            filed.duplicate = True
+            return filed
+
+        dialog = self.ready(send=duplicate)
+        dialog.title_edit.setText("Le jeu se fige au menu")
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: dialog.pages.currentIndex() == 1))
+        self.assertEqual(dialog.done_title.text(), "Déjà signalé")
+        self.assertIn(f"«{self.NB}Signaler un problème{self.NB}»",
+                      dialog.done_text.text())
+
+    def test_a_refusal_points_at_the_browser_in_french(self):
+        def refused(_report, _url):
+            raise report.ReportError("Too many reports were sent.")
+
+        dialog = self.ready(send=refused)
+        dialog.title_edit.setText("Le jeu se fige au menu")
+        dialog.send_btn.click()
+        self.assertTrue(pump(lambda: "Too many" in dialog.status.text()))
+        self.assertIn(f"«{self.NB}Utiliser mon navigateur{self.NB}»",
+                      dialog.status.text())
+
+    def test_the_browser_route_is_told_in_french(self):
+        dialog = self.ready()
+        dialog.relay = None
+        dialog.title_edit.setText("Le jeu se fige au menu")
+        dialog.send_btn.click()
+        self.assertEqual(dialog.done_title.text(),
+                         "Terminez dans votre navigateur")
+        text = dialog.done_text.text()
+        self.assertIn("<b>bedrock-on-linux-report-x.txt</b>", text)
+        self.assertIn("Le lanceur n&#x27;a rien envoyé", text)
+        self.assertNotIn("Nothing has been sent", text)
+        self.assertEqual(dialog.done_open.text(), "Ouvrir le formulaire")
+        self.assertEqual(dialog.done_folder.text(), "Afficher le fichier")
+
+    def test_the_done_buttons_fit_in_every_language(self):
+        from bol import i18n  # noqa: PLC0415
+        cut = {}
+        with headless_window() as window:
+            for code, _name in i18n.LANGUAGES:
+                i18n.set_language(code)
+                dialog = gui_report.ReportDialog(
+                    window, theme=window.theme, **self.fakes)
+                dialog.relay = None
+                dialog.show()
+                self.assertTrue(pump(lambda d=dialog: d.report is not None))
+                dialog.title_edit.setText("xyz")
+                dialog.send_btn.click()
+                QCoreApplication.processEvents()
+                squeezed = sorted(
+                    button.text() for button in
+                    dialog.pages.widget(1).findChildren(QPushButton)
+                    if button.isVisible()
+                    and button.width() < button.sizeHint().width())
+                self._dispose(dialog)
+                if squeezed:
+                    cut[code] = squeezed
+        self.assertEqual(cut, {})
 
 
 if __name__ == "__main__":

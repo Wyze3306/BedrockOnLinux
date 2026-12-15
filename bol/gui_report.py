@@ -13,9 +13,10 @@ running, so none outlives the window.
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QLocale, Qt, QTimer
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
@@ -37,11 +38,95 @@ from PySide6.QtWidgets import (
 from . import opener
 from . import report as problem
 from .gui import Worker, _alive, _park_worker, btn
-from .i18n import tr
+from .i18n import get_language, is_rtl, tr, trn
 from .mc_style import OreScrollArea, wrap_ore_dialog
 from .navigation import TabShowsFocus
 
 MESSAGE_KEY = "message"
+
+
+def _grouped(count):
+    """12,345 written the player's way: 12 345, 12.345…, digits as they
+    are everywhere else in the launcher."""
+    sep = "," if is_rtl() else QLocale(get_language()).groupSeparator()
+    return f"{count:,}".replace(",", sep)
+
+
+def piece_title(title):
+    """A part's name in the player's language. bol.report names the parts
+    in English, for the maintainers who read the report; one it names in a
+    way this list does not know keeps that name."""
+    return {
+        "Launcher": tr("Launcher"),
+        "System": tr("System"),
+        "Graphics": tr("Graphics"),
+        "Components": tr("Components"),
+        "In-game settings": tr("In-game settings"),
+        "Launcher settings": tr("Launcher settings"),
+        "System check": tr("System check"),
+        "Launcher's reading of the last launch":
+            tr("Launcher's reading of the last launch"),
+        "Launcher activity (this session)":
+            tr("Launcher activity (this session)"),
+        "Game log (minecraft.log)": tr("Game log ({file})",
+                                       file="minecraft.log"),
+        "Engine log (proton.log)": tr("Engine log ({file})",
+                                      file="proton.log"),
+        "Where Minecraft crashed (crash.txt)":
+            tr("Where Minecraft crashed ({file})", file="crash.txt"),
+        "Previous game log": tr("Previous game log"),
+        "Where the previous launch crashed":
+            tr("Where the previous launch crashed"),
+        "Minecraft download log": tr("Minecraft download log"),
+        "Store sign-in log": tr("Store sign-in log"),
+        "Xbox Live sign-in log": tr("Xbox Live sign-in log"),
+        "Online sign-in log": tr("Online sign-in log"),
+        "DLL injector log": tr("DLL injector log"),
+        "Container locales log": tr("Container locales log"),
+        "Virtual desktop log": tr("Virtual desktop log"),
+        "Fullscreen helper log": tr("Fullscreen helper log"),
+        "UWP prefix log": tr("UWP prefix log"),
+        "UWP install log": tr("UWP install log"),
+    }.get(title, title)
+
+
+def removed_text(stats):
+    """What the privacy pass took out, as bol.report.Report.removed() says
+    it, in the player's language."""
+    words = {
+        "IP addresses": lambda n: trn("{n} IP address", "{n} IP addresses",
+                                      n),
+        "MAC addresses": lambda n: trn("{n} MAC address",
+                                       "{n} MAC addresses", n),
+        "e-mail addresses": lambda n: trn("{n} e-mail address",
+                                          "{n} e-mail addresses", n),
+        "identifiers": lambda n: trn("{n} identifier", "{n} identifiers", n),
+        "lines removed": lambda n: trn("{n} line removed",
+                                       "{n} lines removed", n),
+        "paths": lambda n: trn("{n} path", "{n} paths", n),
+        "personal names or paths": lambda n: trn(
+            "{n} personal name or path", "{n} personal names or paths", n),
+        "tokens": lambda n: trn("{n} token", "{n} tokens", n),
+        "urls": lambda n: trn("{n} URL", "{n} URLs", n),
+    }
+    return ", ".join(
+        words[kind](count) if kind in words else f"{count} {kind}"
+        for kind, count in sorted(stats.items()) if count)
+
+
+def destination():
+    """bol.report.destination() in the player's language."""
+    host = problem.relay_host()
+    if host:
+        return tr("Sent to {host}, the {app} report relay, which files it "
+                  "as a public issue on {site}. Your IP address reaches the "
+                  "relay like any web request and is not kept.",
+                  host=host, app=problem.PRETTY,
+                  site=f"github.com/{problem.ISSUE_REPO}")
+    return tr("Nothing is sent by the launcher: your browser opens {site} "
+              "with the report filled in, and you submit it there with your "
+              "GitHub account. The issue is public.",
+              site=f"github.com/{problem.ISSUE_REPO}")
 
 
 class PieceRow(QFrame):
@@ -62,18 +147,18 @@ class PieceRow(QFrame):
         self.check.setChecked(True)
         self.check.setEnabled(removable)
         if not removable:
-            self.check.setToolTip("Always part of the report.")
+            self.check.setToolTip(tr("Always part of the report."))
         if on_toggle:
             self.check.toggled.connect(lambda on: on_toggle(key, on))
         head.addWidget(self.check, 1)
         self.size = QLabel(size_text)
         self.size.setObjectName("Muted")
         head.addWidget(self.size)
-        self.toggle = QPushButton("Show")
+        self.toggle = QPushButton(tr("Show"))
         self.toggle.setObjectName("GhostSmall")
         self.toggle.setCursor(Qt.PointingHandCursor)
         self.toggle.setCheckable(True)
-        self.toggle.setToolTip("Show exactly what this part contains")
+        self.toggle.setToolTip(tr("Show exactly what this part contains"))
         self.toggle.toggled.connect(self._show)
         head.addWidget(self.toggle)
         outer.addLayout(head)
@@ -93,7 +178,7 @@ class PieceRow(QFrame):
         outer.addWidget(self.view)
 
     def _show(self, on):
-        self.toggle.setText("Hide" if on else "Show")
+        self.toggle.setText(tr("Hide") if on else tr("Show"))
         if on:
             self.view.setPlainText(self._text_for())
         self.view.setVisible(on)
@@ -164,24 +249,24 @@ class ReportDialog(TabShowsFocus, QDialog):
 
         self.title_edit = QLineEdit(title)
         self.title_edit.setPlaceholderText(
-            "Title: what goes wrong, in one line")
+            tr("Title: what goes wrong, in one line"))
         self.title_edit.setMaxLength(problem.MAX_TITLE)
         self.title_edit.textChanged.connect(self._message_changed)
         v.addWidget(self.title_edit)
 
         self.comment_edit = QPlainTextEdit(comment)
         self.comment_edit.setPlaceholderText(
-            "What were you doing, what happened, and what did you expect? "
-            "Since when? Does it happen every time?")
+            tr("What were you doing, what happened, and what did you "
+               "expect? Since when? Does it happen every time?"))
         self.comment_edit.setFixedHeight(96)
         self.comment_edit.setTabChangesFocus(True)
         self.comment_edit.textChanged.connect(self._message_changed)
         v.addWidget(self.comment_edit)
 
-        label = QLabel("What will be sent")
+        label = QLabel(tr("What will be sent"))
         label.setStyleSheet("font-weight:700;")
         v.addWidget(label)
-        self.removed = QLabel("Collecting system information and logs…")
+        self.removed = QLabel(tr("Collecting system information and logs…"))
         self.removed.setObjectName("Muted")
         self.removed.setWordWrap(True)
         v.addWidget(self.removed)
@@ -200,7 +285,7 @@ class ReportDialog(TabShowsFocus, QDialog):
         where.setObjectName("CardFlat")
         wv = QVBoxLayout(where)
         wv.setContentsMargins(12, 10, 12, 10)
-        self.where = QLabel(problem.destination())
+        self.where = QLabel(destination())
         self.where.setWordWrap(True)
         self.where.setTextInteractionFlags(Qt.TextSelectableByMouse)
         wv.addWidget(self.where)
@@ -254,15 +339,17 @@ class ReportDialog(TabShowsFocus, QDialog):
         self.done_said.setVisible(False)
         v.addWidget(self.done_said)
         row = QHBoxLayout()
-        self.done_open = btn("Open the issue", lambda: problem.open_url(
+        self.done_open = btn(tr("Open the issue"), lambda: problem.open_url(
             self.result_url), kind="primary")
         row.addWidget(self.done_open)
-        self.done_copy = btn("Copy the link", self._copy_link, kind="ghost")
+        self.done_copy = btn(tr("Copy the link"), self._copy_link,
+                             kind="ghost")
         row.addWidget(self.done_copy)
-        self.done_folder = btn("Show the file", self._show_file, kind="ghost")
+        self.done_folder = btn(tr("Show the file"), self._show_file,
+                               kind="ghost")
         row.addWidget(self.done_folder)
         row.addStretch(1)
-        row.addWidget(btn("Close", self.accept, kind="ghost"))
+        row.addWidget(btn(tr("Close"), self.accept, kind="ghost"))
         v.addStretch(1)
         v.addLayout(row)
         return page
@@ -298,10 +385,10 @@ class ReportDialog(TabShowsFocus, QDialog):
                   self._collected, self._collect_failed)
 
     def _collect_failed(self, message):
-        self.removed.setText("Could not collect the details.")
-        self._say(f"The technical details could not be collected "
-                  f"({message}). You can still describe the problem and "
-                  f"send that.", error=True)
+        self.removed.setText(tr("Could not collect the details."))
+        self._say(tr("The technical details could not be collected "
+                     "({message}). You can still describe the problem and "
+                     "send that.", message=message), error=True)
         from . import scrub
         self.report = problem.Report(scrub.Scrubber(
             [(str(Path.home()), "~")]))
@@ -315,24 +402,28 @@ class ReportDialog(TabShowsFocus, QDialog):
         report = self.report
         self._apply_message()
         self._add_row(PieceRow(
-            MESSAGE_KEY, "Your title and comment", "", self._message_text,
-            removable=False, prose=True))
+            MESSAGE_KEY, tr("Your title and comment"), "",
+            self._message_text, removable=False, prose=True))
         for piece in report.pieces:
-            row = PieceRow(piece.key, piece.title,
-                           f"{len(piece.text):,} characters",
+            size = len(piece.text)
+            row = PieceRow(piece.key, piece_title(piece.title),
+                           trn("{n} character", "{n} characters", size,
+                               n=_grouped(size)),
                            lambda piece=piece: piece.text,
                            on_toggle=self._toggled)
             row.check.setChecked(piece.included)
             self._add_row(row)
-        removed = report.removed()
+        removed = removed_text(report.scrubber.stats)
         self.removed.setText(
-            ("Already removed from what follows: " + removed + "."
-             if removed else "Nothing personal was found in what follows.")
-            + " Untick a part to leave it out; “Show” displays exactly "
-              "what it contains.")
+            (tr("Already removed from what follows: {removed}.",
+                removed=removed)
+             if removed else tr("Nothing personal was found in what "
+                                "follows."))
+            + " " + tr("Untick a part to leave it out; “{show}” displays "
+                       "exactly what it contains.", show=tr("Show")))
         self.removed.setToolTip(
-            "What the privacy pass took out of the logs and the system "
-            "information before showing them here.")
+            tr("What the privacy pass took out of the logs and the system "
+               "information before showing them here."))
         self._sync_buttons()
 
     def _add_row(self, row):
@@ -354,8 +445,9 @@ class ReportDialog(TabShowsFocus, QDialog):
 
     def _message_text(self):
         self._apply_message()
-        return (f"Title: {self.report.title or '(none yet)'}\n\n"
-                f"{self.report.comment or '(no comment yet)'}")
+        return (tr("Title: {title}",
+                   title=self.report.title or tr("(no title yet)")) + "\n\n"
+                + (self.report.comment or tr("(no comment yet)")))
 
     def _message_changed(self):
         row = self.rows.get(MESSAGE_KEY)
@@ -387,24 +479,25 @@ class ReportDialog(TabShowsFocus, QDialog):
     def _save_as(self):
         self._apply_message()
         name, _ = QFileDialog.getSaveFileName(
-            self, "Save the report",
+            self, tr("Save the report"),
             str(Path.home() / f"{problem.APP}-report.txt"),
-            "Text files (*.txt)")
+            tr("Text files") + " (*.txt)")
         if not name:
             return
         try:
             Path(name).write_text(self.report.full_text(), encoding="utf-8")
         except OSError as exc:
-            self._say(f"The file could not be written: {exc}", error=True)
+            self._say(tr("The file could not be written: {error}",
+                         error=exc), error=True)
             return
-        self._say("Saved. Nothing was sent.")
+        self._say(tr("Saved. Nothing was sent."))
 
     def _copy(self):
         self._apply_message()
         QApplication.clipboard().setText(self.report.full_text())
-        self.copy_btn.setText("Copied ✓")
+        self.copy_btn.setText(tr("Copied") + " ✓")
         QTimer.singleShot(1500, lambda: _alive(self.copy_btn)
-                          and self.copy_btn.setText("Copy"))
+                          and self.copy_btn.setText(tr("Copy")))
 
     def _send_clicked(self):
         if self.relay:
@@ -426,24 +519,27 @@ class ReportDialog(TabShowsFocus, QDialog):
         self.result_url = url
         self.done_folder.setVisible(False)
         if getattr(url, "duplicate", False):
-            self.done_title.setText("Already reported")
+            self.done_title.setText(tr("Already reported"))
             self.done_text.setText(
-                "This problem has already been reported, so no new issue "
-                "was filed. Follow it, and the answer, here:<br><br>"
+                escape(tr("This problem has already been reported, so no "
+                          "new issue was filed. Follow it, and the answer, "
+                          "here:")) + "<br><br>"
                 f"<a href=\"{url}\" style=\"color:{self._link_color()};\">"
                 f"{url}</a><br><br>"
-                "Something different happened, or you have more to say? "
-                "Close this, open “Report a problem” again and describe it "
-                "in your own words: it is then filed on its own.")
+                + escape(tr("Something different happened, or you have more "
+                            "to say? Close this, open “{report}” again and "
+                            "describe it in your own words: it is then filed "
+                            "on its own.", report=tr("Report a problem"))))
             self.pages.setCurrentIndex(1)
             return
-        self.done_title.setText("Report filed")
+        self.done_title.setText(tr("Report filed"))
         self.done_text.setText(
-            "Thank you. Your report is now a public issue, where the answer "
-            "will be posted:<br><br>"
+            escape(tr("Thank you. Your report is now a public issue, where "
+                      "the answer will be posted:")) + "<br><br>"
             f"<a href=\"{url}\" style=\"color:{self._link_color()};\">"
             f"{url}</a><br><br>"
-            "Keep the link: follow-up questions are asked there.")
+            + escape(tr("Keep the link: follow-up questions are asked "
+                        "there.")))
         self.done_folder.setVisible(False)
         self.pages.setCurrentIndex(1)
 
@@ -453,8 +549,9 @@ class ReportDialog(TabShowsFocus, QDialog):
 
     def _send_failed(self, message):
         self._sending = False
-        self._say(f"{message} You can send it with your browser instead: "
-                  "press “Use my browser”.", error=True)
+        self._say(tr("{message} You can send it with your browser instead: "
+                     "press “{button}”.", message=message,
+                     button=tr("Use my browser")), error=True)
         self._sync_buttons()
 
     def _send_by_browser(self):
@@ -462,37 +559,47 @@ class ReportDialog(TabShowsFocus, QDialog):
         try:
             path, url, opened = self._open_in_browser(self.report)
         except OSError as exc:
-            self._say(f"The report could not be saved: {exc}", error=True)
+            self._say(tr("The report could not be saved: {error}",
+                         error=exc), error=True)
             return
         self.saved_path = path
         self.result_url = url
         # A URL cannot hold the logs, so they travel by the clipboard or by
         # the saved file, whichever the player finds easier.
         QApplication.clipboard().setText(self.report.full_text())
-        self.done_title.setText("Finish in your browser" if opened
-                                else "Open the form to finish")
+        self.done_title.setText(tr("Finish in your browser") if opened
+                                else tr("Open the form to finish"))
         self.done_text.setText(
-            ("Your browser is opening GitHub's new-issue form, with your "
-             "title, your comment and the system summary filled in."
-             if opened else
-             "No browser could be opened. Use “Open the form” below, or "
-             "copy the link into a browser.")
-            + "<br><br>The logs do not fit in a link. To add them, do one "
-              "of these in the form before you submit it:<ul>"
-              f"<li>drag the file <b>{path.name}</b> into the text box "
-              "(“Show the file” opens its folder);</li>"
-              "<li>or paste: the full report is in your clipboard.</li></ul>"
-              "Nothing has been sent by the launcher. The issue is created "
-              "when you press Submit on GitHub, under your GitHub account.")
-        self.done_open.setText("Open the form")
+            escape(tr("Your browser is opening GitHub's new-issue form, with "
+                      "your title, your comment and the system summary "
+                      "filled in.")
+                   if opened else
+                   tr("No browser could be opened. Use “{button}” below, or "
+                      "copy the link into a browser.",
+                      button=tr("Open the form")))
+            + "<br><br>"
+            + escape(tr("The logs do not fit in a link. To add them, do one "
+                        "of these in the form before you submit it:"))
+            + "<ul><li>"
+            + escape(tr("drag the file {file} into the text box (“{button}” "
+                        "opens its folder);", file="\0",
+                        button=tr("Show the file"))).replace(
+                "\0", f"<b>{escape(path.name)}</b>")
+            + "</li><li>"
+            + escape(tr("or paste: the full report is in your clipboard."))
+            + "</li></ul>"
+            + escape(tr("Nothing has been sent by the launcher. The issue is "
+                        "created when you press Submit on GitHub, under your "
+                        "GitHub account.")))
+        self.done_open.setText(tr("Open the form"))
         self.done_folder.setVisible(True)
         self.pages.setCurrentIndex(1)
 
     def _copy_link(self):
         QApplication.clipboard().setText(self.result_url or "")
-        self.done_copy.setText("Copied ✓")
+        self.done_copy.setText(tr("Copied") + " ✓")
         QTimer.singleShot(1500, lambda: _alive(self.done_copy)
-                          and self.done_copy.setText("Copy the link"))
+                          and self.done_copy.setText(tr("Copy the link")))
 
     def _show_file(self):
         if self.saved_path is None:
