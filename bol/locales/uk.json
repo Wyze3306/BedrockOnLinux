@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Спершу запустіть Minecraft і дочекайтеся головного меню, потім впроваджуйте.",
   "Still to do in the launcher:": "Залишилося зробити в лаунчері:",
   "{preset} is installed.": "{preset} встановлено.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} встановлено. Щоб побачити його, увімкніть графічний режим «Трасування променів» у світі з трасуванням променів."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} встановлено. Щоб побачити його, увімкніть графічний режим «Трасування променів» у світі з трасуванням променів.",
+  "Controller navigation is off.": "Навігацію контролером вимкнено.",
+  "Could not open image": "Не вдалося відкрити зображення",
+  "Could not save cover": "Не вдалося зберегти обкладинку",
+  "Ready — {controllers}": "Готово — {controllers}",
+  "Select cover image": "Виберіть зображення обкладинки",
+  "Select cover image for {edition}": "Виберіть зображення обкладинки для {edition}",
+  "The selected file is not a supported image format.": "Вибраний файл не має підтримуваного формату зображення.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Очікування контролера. Під'єднаний зараз контролер буде знайдено без перезапуску лаунчера."
 }

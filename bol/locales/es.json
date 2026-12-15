@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Inicia Minecraft primero y espera al menú principal; después, inyecta.",
   "Still to do in the launcher:": "Pendiente en el lanzador:",
   "{preset} is installed.": "{preset} está instalado.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} está instalado. Usa el modo de gráficos «Trazado de rayos» en un mundo con trazado de rayos para verlo."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} está instalado. Usa el modo de gráficos «Trazado de rayos» en un mundo con trazado de rayos para verlo.",
+  "Controller navigation is off.": "La navegación con mando está desactivada.",
+  "Could not open image": "No se pudo abrir la imagen",
+  "Could not save cover": "No se pudo guardar la portada",
+  "Ready — {controllers}": "Listo — {controllers}",
+  "Select cover image": "Elige una imagen de portada",
+  "Select cover image for {edition}": "Elige una imagen de portada para {edition}",
+  "The selected file is not a supported image format.": "El archivo elegido no tiene un formato de imagen compatible.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Esperando un mando. Uno que conectes ahora se detecta sin reiniciar el lanzador."
 }

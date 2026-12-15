@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "شغّل Minecraft أولًا وانتظر القائمة الرئيسية، ثم احقن.",
   "Still to do in the launcher:": "ما تبقّى في المشغّل:",
   "{preset} is installed.": "تم تثبيت {preset}.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "تم تثبيت {preset}. استخدم وضع الرسومات «Ray Traced» في عالم يدعم تتبع الأشعة لرؤيته."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "تم تثبيت {preset}. استخدم وضع الرسومات «Ray Traced» في عالم يدعم تتبع الأشعة لرؤيته.",
+  "Controller navigation is off.": "التنقل بوحدة التحكم متوقف.",
+  "Could not open image": "تعذّر فتح الصورة",
+  "Could not save cover": "تعذّر حفظ الغلاف",
+  "Ready — {controllers}": "جاهزة — {controllers}",
+  "Select cover image": "اختر صورة الغلاف",
+  "Select cover image for {edition}": "اختر صورة غلاف {edition}",
+  "The selected file is not a supported image format.": "الملف المحدد ليس بتنسيق صورة مدعوم.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "في انتظار وحدة تحكم. أي وحدة توصلها الآن تُكتشف دون إعادة تشغيل المشغّل."
 }

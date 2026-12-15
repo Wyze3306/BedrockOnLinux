@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Önce Minecraft'ı başlat ve ana menüyü bekle, sonra enjekte et.",
   "Still to do in the launcher:": "Başlatıcıda yapılacaklar:",
   "{preset} is installed.": "{preset} yüklendi.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} yüklendi. Görmek için ışın izlemeli bir dünyada “İzlenen Işın” grafik modunu kullan."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} yüklendi. Görmek için ışın izlemeli bir dünyada “İzlenen Işın” grafik modunu kullan.",
+  "Controller navigation is off.": "Kumandayla gezinme kapalı.",
+  "Could not open image": "Görüntü açılamadı",
+  "Could not save cover": "Kapak kaydedilemedi",
+  "Ready — {controllers}": "Hazır — {controllers}",
+  "Select cover image": "Kapak görüntüsü seç",
+  "Select cover image for {edition}": "{edition} için kapak görüntüsü seç",
+  "The selected file is not a supported image format.": "Seçilen dosya desteklenen bir görüntü biçiminde değil.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Kumanda bekleniyor. Şimdi takılan bir kumanda, başlatıcı yeniden başlatılmadan algılanır."
 }

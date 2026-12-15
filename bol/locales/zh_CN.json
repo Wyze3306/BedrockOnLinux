@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "请先启动 Minecraft 并等到主菜单出现，然后再注入。",
   "Still to do in the launcher:": "仍需在启动器中完成：",
   "{preset} is installed.": "{preset} 已安装。",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} 已安装。在光线追踪世界中使用“光线追踪”图形模式即可看到效果。"
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} 已安装。在光线追踪世界中使用“光线追踪”图形模式即可看到效果。",
+  "Controller navigation is off.": "手柄导航已关闭。",
+  "Could not open image": "无法打开图片",
+  "Could not save cover": "无法保存封面",
+  "Ready — {controllers}": "已就绪 — {controllers}",
+  "Select cover image": "选择封面图片",
+  "Select cover image for {edition}": "为 {edition} 选择封面图片",
+  "The selected file is not a supported image format.": "所选文件不是支持的图片格式。",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "正在等待手柄。现在插入的手柄无需重启启动器即可识别。"
 }

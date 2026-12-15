@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Start eerst Minecraft en wacht op het hoofdmenu, injecteer dan.",
   "Still to do in the launcher:": "Nog te doen in de launcher:",
   "{preset} is installed.": "{preset} is geïnstalleerd.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} is geïnstalleerd. Gebruik de graphics-modus ‘Geraytraced’ in een raytracing-wereld om het te zien."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} is geïnstalleerd. Gebruik de graphics-modus ‘Geraytraced’ in een raytracing-wereld om het te zien.",
+  "Controller navigation is off.": "Navigeren met een controller staat uit.",
+  "Could not open image": "Kon de afbeelding niet openen",
+  "Could not save cover": "Kon de omslag niet opslaan",
+  "Ready — {controllers}": "Klaar — {controllers}",
+  "Select cover image": "Kies een omslagafbeelding",
+  "Select cover image for {edition}": "Kies een omslagafbeelding voor {edition}",
+  "The selected file is not a supported image format.": "Het gekozen bestand heeft geen ondersteunde afbeeldingsindeling.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Wachten op een controller. Een controller die je nu aansluit, wordt herkend zonder de launcher opnieuw te starten."
 }

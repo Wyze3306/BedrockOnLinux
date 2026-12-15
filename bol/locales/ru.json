@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Сначала запустите Minecraft и дождитесь главного меню, затем внедряйте.",
   "Still to do in the launcher:": "Осталось сделать в лаунчере:",
   "{preset} is installed.": "{preset} установлен.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} установлен. Чтобы увидеть его, включите графический режим «Трассировка лучей» в мире с трассировкой лучей."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} установлен. Чтобы увидеть его, включите графический режим «Трассировка лучей» в мире с трассировкой лучей.",
+  "Controller navigation is off.": "Навигация геймпадом выключена.",
+  "Could not open image": "Не удалось открыть изображение",
+  "Could not save cover": "Не удалось сохранить обложку",
+  "Ready — {controllers}": "Готово — {controllers}",
+  "Select cover image": "Выберите изображение обложки",
+  "Select cover image for {edition}": "Выберите изображение обложки для {edition}",
+  "The selected file is not a supported image format.": "Выбранный файл не в поддерживаемом формате изображения.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Ожидание геймпада. Подключённый сейчас геймпад будет найден без перезапуска лаунчера."
 }

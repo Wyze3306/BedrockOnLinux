@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Ξεκινήστε πρώτα το Minecraft και περιμένετε το κύριο μενού, μετά κάντε έγχυση.",
   "Still to do in the launcher:": "Απομένουν στον εκκινητή:",
   "{preset} is installed.": "Το {preset} εγκαταστάθηκε.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "Το {preset} εγκαταστάθηκε. Χρησιμοποιήστε τη λειτουργία γραφικών «Με ανίχνευση ακτίνων» σε έναν κόσμο με ray tracing για να το δείτε."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "Το {preset} εγκαταστάθηκε. Χρησιμοποιήστε τη λειτουργία γραφικών «Με ανίχνευση ακτίνων» σε έναν κόσμο με ray tracing για να το δείτε.",
+  "Controller navigation is off.": "Η πλοήγηση με χειριστήριο είναι ανενεργή.",
+  "Could not open image": "Δεν ήταν δυνατό το άνοιγμα της εικόνας",
+  "Could not save cover": "Δεν ήταν δυνατή η αποθήκευση του εξωφύλλου",
+  "Ready — {controllers}": "Έτοιμο — {controllers}",
+  "Select cover image": "Επιλογή εικόνας εξωφύλλου",
+  "Select cover image for {edition}": "Επιλογή εικόνας εξωφύλλου για το {edition}",
+  "The selected file is not a supported image format.": "Το επιλεγμένο αρχείο δεν είναι σε υποστηριζόμενη μορφή εικόνας.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Αναμονή για χειριστήριο. Όποιο συνδεθεί τώρα θα αναγνωριστεί χωρίς επανεκκίνηση του εκκινητή."
 }

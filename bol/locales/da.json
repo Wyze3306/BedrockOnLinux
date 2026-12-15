@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Start Minecraft først, vent på hovedmenuen, og injicér så.",
   "Still to do in the launcher:": "Mangler stadig i launcheren:",
   "{preset} is installed.": "{preset} er installeret.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} er installeret. Brug grafiktilstanden „Ray traced“ i en verden med ray tracing for at se den."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} er installeret. Brug grafiktilstanden „Ray traced“ i en verden med ray tracing for at se den.",
+  "Controller navigation is off.": "Navigation med controller er slået fra.",
+  "Could not open image": "Kunne ikke åbne billedet",
+  "Could not save cover": "Kunne ikke gemme coveret",
+  "Ready — {controllers}": "Klar — {controllers}",
+  "Select cover image": "Vælg et coverbillede",
+  "Select cover image for {edition}": "Vælg et coverbillede til {edition}",
+  "The selected file is not a supported image format.": "Den valgte fil er ikke i et understøttet billedformat.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Venter på en controller. En, der tilsluttes nu, bliver fundet uden at genstarte launcheren."
 }

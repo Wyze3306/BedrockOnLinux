@@ -8315,8 +8315,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _replace_cover(self, edition_key: str):
         from .gui_cover import (  # noqa: PLC0415
-            IMAGE_FILE_FILTER,
             CoverCropDialog,
+            image_file_filter,
             save_cover_image,
         )
 
@@ -8328,8 +8328,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             img = QImage(paths[0])
             if img.isNull():
                 OreMessageBox.warning(
-                    self, "Could not open image",
-                    "The selected file is not a supported image format."
+                    self, tr("Could not open image"),
+                    tr("The selected file is not a supported image format.")
                 )
                 return
 
@@ -8349,7 +8349,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             try:
                 save_cover_image(dlg.result_image, dest)
             except OSError as exc:
-                OreMessageBox.warning(self, "Could not save cover", str(exc))
+                OreMessageBox.warning(self, tr("Could not save cover"),
+                                      str(exc))
                 return
 
             self._refresh_cover_previews()
@@ -8361,8 +8362,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         pick_paths(
             self,
-            f"Select cover image for {label}",
-            IMAGE_FILE_FILTER,
+            tr("Select cover image for {edition}", edition=label),
+            image_file_filter(),
             on_chosen,
             multiple=False,
         )
@@ -10875,12 +10876,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if label is None:
             return
         if self.nav is None:
-            label.setText("Controller navigation is off.")
+            label.setText(tr("Controller navigation is off."))
         elif self._nav_devices:
-            label.setText("Ready — " + ", ".join(self._nav_devices))
+            label.setText(tr("Ready — {controllers}",
+                             controllers=", ".join(self._nav_devices)))
         else:
-            label.setText("Waiting for a controller. One plugged in now is "
-                          "picked up without restarting the launcher.")
+            label.setText(tr("Waiting for a controller. One plugged in now "
+                             "is picked up without restarting the "
+                             "launcher."))
 
     # ------------------------------------------------------------ message boxes
     def _box(self, icon, title, message) -> OreMessageBox:

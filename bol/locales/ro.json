@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Pornește mai întâi Minecraft și așteaptă meniul principal, apoi injectează.",
   "Still to do in the launcher:": "Mai e de făcut în lansator:",
   "{preset} is installed.": "{preset} este instalat.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} este instalat. Folosește modul grafic „Ray Traced” într-o lume cu ray tracing ca să-l vezi."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} este instalat. Folosește modul grafic „Ray Traced” într-o lume cu ray tracing ca să-l vezi.",
+  "Controller navigation is off.": "Navigarea cu controlerul este dezactivată.",
+  "Could not open image": "Nu s-a putut deschide imaginea",
+  "Could not save cover": "Nu s-a putut salva coperta",
+  "Ready — {controllers}": "Gata — {controllers}",
+  "Select cover image": "Alege o imagine de copertă",
+  "Select cover image for {edition}": "Alege o imagine de copertă pentru {edition}",
+  "The selected file is not a supported image format.": "Fișierul ales nu are un format de imagine acceptat.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Se așteaptă un controler. Unul conectat acum este recunoscut fără repornirea lansatorului."
 }

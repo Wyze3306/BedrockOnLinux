@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Käynnistä ensin Minecraft ja odota päävalikkoa, injektoi sitten.",
   "Still to do in the launcher:": "Vielä tehtävää käynnistimessä:",
   "{preset} is installed.": "{preset} on asennettu.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} on asennettu. Näet sen grafiikkatilassa ”Säteenseuranta” maailmassa, jossa on säteenseuranta."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} on asennettu. Näet sen grafiikkatilassa ”Säteenseuranta” maailmassa, jossa on säteenseuranta.",
+  "Controller navigation is off.": "Ohjainnavigointi on pois päältä.",
+  "Could not open image": "Kuvaa ei voitu avata",
+  "Could not save cover": "Kansikuvaa ei voitu tallentaa",
+  "Ready — {controllers}": "Valmis — {controllers}",
+  "Select cover image": "Valitse kansikuva",
+  "Select cover image for {edition}": "Valitse kansikuva: {edition}",
+  "The selected file is not a supported image format.": "Valittu tiedosto ei ole tuetussa kuvamuodossa.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Odotetaan ohjainta. Nyt kytketty ohjain tunnistetaan ilman käynnistimen uudelleenkäynnistystä."
 }

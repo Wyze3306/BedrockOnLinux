@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "先に Minecraft を起動してメインメニューを待ってから、インジェクトしてください。",
   "Still to do in the launcher:": "ランチャーでまだやること:",
   "{preset} is installed.": "{preset} をインストールしました。",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} をインストールしました。レイトレーシング対応のワールドでグラフィックモード「レイ トレース」を使うと見られます。"
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} をインストールしました。レイトレーシング対応のワールドでグラフィックモード「レイ トレース」を使うと見られます。",
+  "Controller navigation is off.": "コントローラー操作はオフです。",
+  "Could not open image": "画像を開けませんでした",
+  "Could not save cover": "カバーを保存できませんでした",
+  "Ready — {controllers}": "準備完了 — {controllers}",
+  "Select cover image": "カバー画像を選択",
+  "Select cover image for {edition}": "{edition} のカバー画像を選択",
+  "The selected file is not a supported image format.": "選んだファイルは対応している画像形式ではありません。",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "コントローラーを待っています。今つないだコントローラーも、ランチャーを再起動せずに認識されます。"
 }

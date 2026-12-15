@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "먼저 Minecraft를 시작하고 메인 메뉴가 나올 때까지 기다린 다음 주입하세요.",
   "Still to do in the launcher:": "런처에서 아직 할 일:",
   "{preset} is installed.": "{preset}을(를) 설치했습니다.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset}을(를) 설치했습니다. 광선 추적 세계에서 '광선 추적' 그래픽 모드를 사용하면 볼 수 있습니다."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset}을(를) 설치했습니다. 광선 추적 세계에서 '광선 추적' 그래픽 모드를 사용하면 볼 수 있습니다.",
+  "Controller navigation is off.": "컨트롤러 탐색이 꺼져 있습니다.",
+  "Could not open image": "이미지를 열 수 없습니다",
+  "Could not save cover": "커버를 저장할 수 없습니다",
+  "Ready — {controllers}": "준비됨 — {controllers}",
+  "Select cover image": "커버 이미지 선택",
+  "Select cover image for {edition}": "{edition} 커버 이미지 선택",
+  "The selected file is not a supported image format.": "선택한 파일은 지원되는 이미지 형식이 아닙니다.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "컨트롤러를 기다리는 중입니다. 지금 연결한 컨트롤러도 런처를 다시 시작하지 않고 인식됩니다."
 }

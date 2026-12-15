@@ -130,6 +130,46 @@ class AdvancedTabTests(_French):
         self.assertEqual(refused.call_args.args[0], "Déplacement désactivé")
 
 
+class GeneralTabTests(_French):
+    """Settings ▸ General said what the controller support was doing, and
+    opened the cover picker and its boxes, in English in every language."""
+
+    def test_the_controller_status_speaks_the_players_language(self):
+        with headless_window() as window:
+            _ = window.settings_page
+            said = []
+            for nav, devices in ((None, ()), (object(), ()),
+                                 (object(), ("Xbox Wireless Controller",))):
+                window.nav, window._nav_devices = nav, devices
+                window._refresh_controller_status()
+                said.append(window.controller_status.text())
+            window.nav = None
+        self.assertEqual(said, [
+            "La navigation à la manette est désactivée.",
+            "En attente d'une manette. Une manette branchée maintenant est "
+            "reconnue sans redémarrer le lanceur.",
+            "Prêt — Xbox Wireless Controller"])
+
+    def test_choosing_a_cover_speaks_the_players_language(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                headless_window() as window, \
+                mock.patch.object(gui, "pick_paths") as picked, \
+                mock.patch.object(gui.OreMessageBox, "warning") as warned:
+            not_a_picture = Path(folder, "notes.png")
+            not_a_picture.write_text("not a picture")
+            window._replace_cover("release")
+            title, filters, chosen = picked.call_args.args[1:4]
+            chosen([str(not_a_picture)])
+        self.assertEqual(title, "Choisir une image de couverture pour "
+                                "Minecraft: Bedrock Edition")
+        self.assertEqual(filters, "Images (*.png *.jpg *.jpeg *.webp *.bmp);;"
+                                  "Tous les fichiers (*)")
+        self.assertEqual(warned.call_args.args[1:], (
+            "Impossible d'ouvrir l'image",
+            "Le fichier choisi n'est pas dans un format d'image pris en "
+            "charge."))
+
+
 class ToolsTabTests(_French):
     """Settings ▸ Tools opened BetterRTX, import, DLL injector, account
     profile and direct launch boxes in English in every language."""

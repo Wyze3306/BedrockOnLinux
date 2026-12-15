@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Mulai Minecraft dulu dan tunggu menu utama, lalu suntikkan.",
   "Still to do in the launcher:": "Masih perlu dilakukan di peluncur:",
   "{preset} is installed.": "{preset} sudah terpasang.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} sudah terpasang. Gunakan mode grafis “Dengan Penulusuran Jejak Cahaya” di dunia dengan ray tracing untuk melihatnya."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} sudah terpasang. Gunakan mode grafis “Dengan Penulusuran Jejak Cahaya” di dunia dengan ray tracing untuk melihatnya.",
+  "Controller navigation is off.": "Navigasi dengan controller nonaktif.",
+  "Could not open image": "Tidak dapat membuka gambar",
+  "Could not save cover": "Tidak dapat menyimpan sampul",
+  "Ready — {controllers}": "Siap — {controllers}",
+  "Select cover image": "Pilih gambar sampul",
+  "Select cover image for {edition}": "Pilih gambar sampul untuk {edition}",
+  "The selected file is not a supported image format.": "Berkas yang dipilih bukan format gambar yang didukung.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Menunggu controller. Controller yang dicolokkan sekarang akan dikenali tanpa memulai ulang peluncur."
 }

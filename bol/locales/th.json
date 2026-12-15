@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "เริ่ม Minecraft ก่อนและรอจนถึงเมนูหลัก แล้วจึงฉีด",
   "Still to do in the launcher:": "สิ่งที่ยังต้องทำในตัวเปิดเกม:",
   "{preset} is installed.": "ติดตั้ง {preset} แล้ว",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "ติดตั้ง {preset} แล้ว ใช้โหมดกราฟิก “Ray Traced” ในโลกที่มีเรย์เทรซิงเพื่อดู"
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "ติดตั้ง {preset} แล้ว ใช้โหมดกราฟิก “Ray Traced” ในโลกที่มีเรย์เทรซิงเพื่อดู",
+  "Controller navigation is off.": "การนำทางด้วยคอนโทรลเลอร์ปิดอยู่",
+  "Could not open image": "เปิดรูปภาพไม่ได้",
+  "Could not save cover": "บันทึกภาพปกไม่ได้",
+  "Ready — {controllers}": "พร้อม — {controllers}",
+  "Select cover image": "เลือกรูปภาพปก",
+  "Select cover image for {edition}": "เลือกรูปภาพปกสำหรับ {edition}",
+  "The selected file is not a supported image format.": "ไฟล์ที่เลือกไม่ใช่รูปแบบรูปภาพที่รองรับ",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "กำลังรอคอนโทรลเลอร์ คอนโทรลเลอร์ที่เสียบตอนนี้จะถูกตรวจพบโดยไม่ต้องเริ่มตัวเปิดเกมใหม่"
 }

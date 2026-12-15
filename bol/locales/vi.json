@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Hãy khởi động Minecraft trước và chờ tới menu chính, rồi chèn.",
   "Still to do in the launcher:": "Còn phải làm trong trình khởi chạy:",
   "{preset} is installed.": "Đã cài {preset}.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "Đã cài {preset}. Dùng chế độ đồ họa “Ray Traced” trong một thế giới có dò tia để thấy nó."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "Đã cài {preset}. Dùng chế độ đồ họa “Ray Traced” trong một thế giới có dò tia để thấy nó.",
+  "Controller navigation is off.": "Điều hướng bằng tay cầm đang tắt.",
+  "Could not open image": "Không thể mở hình ảnh",
+  "Could not save cover": "Không thể lưu ảnh bìa",
+  "Ready — {controllers}": "Sẵn sàng — {controllers}",
+  "Select cover image": "Chọn ảnh bìa",
+  "Select cover image for {edition}": "Chọn ảnh bìa cho {edition}",
+  "The selected file is not a supported image format.": "Tệp đã chọn không có định dạng hình ảnh được hỗ trợ.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Đang chờ tay cầm. Tay cầm cắm vào bây giờ sẽ được nhận mà không cần khởi động lại trình khởi chạy."
 }

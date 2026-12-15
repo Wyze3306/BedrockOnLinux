@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Előbb indítsd el a Minecraftot, és várd meg a főmenüt, aztán injektálj.",
   "Still to do in the launcher:": "Még teendő az indítóban:",
   "{preset} is installed.": "A(z) {preset} telepítve.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "A(z) {preset} telepítve. A megtekintéséhez használd a „Ray tracinggel készült” grafikamódot egy sugárkövetéses világban."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "A(z) {preset} telepítve. A megtekintéséhez használd a „Ray tracinggel készült” grafikamódot egy sugárkövetéses világban.",
+  "Controller navigation is off.": "A vezérlős navigáció ki van kapcsolva.",
+  "Could not open image": "Nem sikerült megnyitni a képet",
+  "Could not save cover": "Nem sikerült menteni a borítót",
+  "Ready — {controllers}": "Kész — {controllers}",
+  "Select cover image": "Borítókép kiválasztása",
+  "Select cover image for {edition}": "Borítókép kiválasztása ehhez: {edition}",
+  "The selected file is not a supported image format.": "A kiválasztott fájl nem támogatott képformátumú.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Vezérlőre vár. A most csatlakoztatott vezérlőt az indító újraindítása nélkül felismeri."
 }

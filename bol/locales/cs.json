@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Nejdřív spusťte Minecraft a počkejte na hlavní menu, pak vkládejte.",
   "Still to do in the launcher:": "Zbývá udělat v launcheru:",
   "{preset} is installed.": "{preset} je nainstalováno.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} je nainstalováno. Uvidíte ho v režimu grafiky „Stopa paprsku“ ve světě s ray tracingem."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} je nainstalováno. Uvidíte ho v režimu grafiky „Stopa paprsku“ ve světě s ray tracingem.",
+  "Controller navigation is off.": "Navigace ovladačem je vypnutá.",
+  "Could not open image": "Obrázek nelze otevřít",
+  "Could not save cover": "Obálku nelze uložit",
+  "Ready — {controllers}": "Připraveno — {controllers}",
+  "Select cover image": "Vyberte obrázek obálky",
+  "Select cover image for {edition}": "Vyberte obrázek obálky pro {edition}",
+  "The selected file is not a supported image format.": "Vybraný soubor není v podporovaném formátu obrázku.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Čeká se na ovladač. Ovladač připojený teď se rozpozná bez restartu launcheru."
 }

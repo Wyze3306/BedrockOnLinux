@@ -881,5 +881,13 @@
   "Start Minecraft first and wait for the main menu, then inject.": "Najpierw uruchom Minecrafta i poczekaj na menu główne, potem wstrzyknij.",
   "Still to do in the launcher:": "Do zrobienia w launcherze:",
   "{preset} is installed.": "{preset} jest zainstalowany.",
-  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} jest zainstalowany. Aby go zobaczyć, użyj trybu grafiki „Śledzenie promieni” w świecie ze śledzeniem promieni."
+  "{preset} is installed. Use the Ray Traced graphics mode in a ray tracing world to see it.": "{preset} jest zainstalowany. Aby go zobaczyć, użyj trybu grafiki „Śledzenie promieni” w świecie ze śledzeniem promieni.",
+  "Controller navigation is off.": "Nawigacja kontrolerem jest wyłączona.",
+  "Could not open image": "Nie udało się otworzyć obrazu",
+  "Could not save cover": "Nie udało się zapisać okładki",
+  "Ready — {controllers}": "Gotowe — {controllers}",
+  "Select cover image": "Wybierz obraz okładki",
+  "Select cover image for {edition}": "Wybierz obraz okładki dla {edition}",
+  "The selected file is not a supported image format.": "Wybrany plik nie jest w obsługiwanym formacie obrazu.",
+  "Waiting for a controller. One plugged in now is picked up without restarting the launcher.": "Czekam na kontroler. Kontroler podłączony teraz zostanie wykryty bez ponownego uruchamiania launchera."
 }
