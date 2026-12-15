@@ -379,6 +379,99 @@ class DialogTests(_Page):
         self.assertFalse(dialog.desktop.isChecked())
 
 
+class FrenchDialogTests(DialogTests):
+    """The new shortcut dialog in the player's language."""
+
+    ENGLISH = re.compile(
+        r"\b(?:New shortcut|Edit shortcut|App menu|Desktop|Change icon|"
+        r"Name|Game|Profile|Default|When you open|WHEN YOU OPEN|"
+        r"Open the launcher|It starts the game|Start the game only|"
+        r"No launcher window|Open Bedrock Editor|Keep the game window|"
+        r"The game runs|Install the newest|Before starting|"
+        r"Write the version|So that|Environment variables|e\.g\.|"
+        r"Set for this|Put it in|PUT IT IN|Cancel|Create shortcut|Save|"
+        r"not installed|none yet|Newest installed|From the Microsoft|"
+        r"Latest)(?![a-z])")
+
+    def setUp(self):
+        lang = mock.patch.dict(os.environ, {"BOL_LANG": "fr"})
+        lang.start()
+        self.addCleanup(lang.stop)
+        self.addCleanup(i18n.set_language, "en")
+        super().setUp()
+
+    # DialogTests' own tests read the English words.
+    test_new_shortcut_follows_the_choices = None
+    test_other_titles_lose_what_is_bedrock_only = None
+    test_edit_keeps_a_build_that_is_gone = None
+
+    def test_the_dialog_speaks_the_players_language(self):
+        """In French the dialog said "New shortcut", "Name", "Game", "WHEN
+        YOU OPEN IT", "Open the launcher", "Keep the game window hidden (for
+        tools)", "Newest installed (1.26.65.1)", "Default", "Minecraft
+        Dungeons (not installed)", "Create shortcut"."""
+        dialog = gui_shortcuts.ShortcutDialog(self.window)
+        texts = shown_texts(dialog)
+        self.assertEqual([t for t in texts if self.ENGLISH.search(t)], [])
+        self.assertIn("Nouveau raccourci", texts)
+        self.assertIn("QUAND VOUS L'OUVREZ", texts)
+        self.assertIn("■ Ouvrir le lanceur", texts)
+        self.assertIn("Garder la fenêtre du jeu masquée (pour les outils)",
+                      texts)
+        self.assertEqual(dialog.hidden.toolTip(),
+                         "Le jeu tourne avec sa fenêtre hors de l'écran, "
+                         "pour un outil qui le pilote\u00a0; affichez-la depuis "
+                         "Profils ▸ En cours.")
+        self.assertEqual(dialog.name.text(),
+                         "Minecraft Bedrock (dernière version)")
+        self.assertEqual(dialog.version.itemText(0),
+                         "La plus récente installée (1.26.65.1)")
+        self.assertEqual(dialog.profile.itemText(0), "Par défaut")
+        self.assertEqual(dialog.save.text(), "Créer le raccourci")
+        dungeons = dialog.game.findData("dungeons")
+        self.assertEqual(dialog.game.itemText(dungeons),
+                         "Minecraft Dungeons  (non installé)")
+        dialog.game.setCurrentIndex(dungeons)
+        self.assertEqual(dialog.version.currentText(),
+                         "Depuis le Microsoft Store")
+        dialog.game.setCurrentIndex(dialog.game.findData("preview"))
+        self.assertEqual(dialog.name.text(),
+                         "Minecraft Preview (dernière version)")
+
+    def test_editing_one_speaks_the_players_language(self):
+        """A shortcut named before, in English, still follows its build."""
+        item = self.make(version="1.20.0.1")
+        dialog = gui_shortcuts.ShortcutDialog(self.window, item=item)
+        self.assertIn("Modifier le raccourci", shown_texts(dialog))
+        self.assertEqual(dialog.save.text(), "Enregistrer")
+        self.assertEqual(dialog.version.currentText(),
+                         "1.20.0.1  (non installé)")
+        named = self.make(edition="preview")
+        self.assertEqual(named["name"], "Minecraft Preview (Latest)")
+        dialog = gui_shortcuts.ShortcutDialog(self.window, item=named)
+        dialog.version.setCurrentIndex(
+            dialog.version.findData("1.26.70.26"))
+        self.assertEqual(dialog.name.text(), "Minecraft Preview (1.26.70.26)")
+
+    def test_its_icon_menu_and_picker_speak_the_players_language(self):
+        dialog = gui_shortcuts.ShortcutDialog(self.window)
+        shown = []
+
+        class Menu(gui_shortcuts.QMenu):
+            def exec(self, *_args):
+                shown.append([action.text() for action in self.actions()])
+        with mock.patch.object(gui_shortcuts, "QMenu", Menu):
+            dialog._icon_menu()
+        self.assertEqual(shown, [["L'image du jeu", "L'icône du lanceur",
+                                  "Une image à vous…"]])
+        with mock.patch.object(gui_shortcuts.QFileDialog, "getOpenFileName",
+                               return_value=("", "")) as picker:
+            dialog._pick_icon(shortcuts.ICON_CUSTOM)
+        _parent, title, _folder, kinds = picker.call_args.args
+        self.assertEqual(title, "Choisir une image")
+        self.assertTrue(kinds.startswith("Images (*.png"), kinds)
+
+
 class StartTests(_Page):
 
     def versions(self, *entries):
