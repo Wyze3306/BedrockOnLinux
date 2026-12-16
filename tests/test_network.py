@@ -542,3 +542,59 @@ class XboxSocialLineTests(unittest.TestCase):
         self.assertEqual(
             [c.kind for c in checks if c.kind.startswith("xbox")],
             ["xbox presence", "xbox friends", "xbox sessions"])
+
+
+class SlowXboxLiveTests(unittest.TestCase):
+    """``doctor --network`` waited up to 30 s for the Xbox social lines when
+    Xbox Live did not answer: two signed-in round-trips of 15 s each."""
+
+    def setUp(self):
+        # Xbox Live, here: the connection is taken, and nothing ever answers.
+        server = socket.create_server(("127.0.0.1", 0), backlog=8)
+        self.addCleanup(server.close)
+        base = "http://127.0.0.1:%d" % server.getsockname()[1]
+        presence = network.presence
+        credentials = presence.Credentials(
+            "a-token", "1234", "2535416128702156",
+            expiry=int(time.time()) + 3600)
+        for patch in (
+                mock.patch.object(presence, "PRESENCE_STATE_URL",
+                                  base + "/users/xuid(%s)?level=all"),
+                mock.patch.object(presence, "PEOPLEHUB_URL",
+                                  base + "/users/me/people/social"),
+                mock.patch.object(presence, "load_credentials",
+                                  return_value=credentials)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_silent_xbox_live_is_waited_for_briefly_then_named(self):
+        started = time.monotonic()
+        result, checks = network.diagnose_network(
+            endpoints=(), runner=NetworkDiagnosticsTests._runner,
+            social_timeout=0.3)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+        self.assertTrue(result)
+        social, = [c for c in checks if c.kind.startswith("xbox")]
+        self.assertEqual(social.kind, "xbox social")
+        self.assertIsNone(social.ok)
+        self.assertEqual(
+            social.detail,
+            "Not measured: Xbox Live did not answer within 0.3 s, so whether "
+            "friends can see or join this account is unknown. The checks "
+            "above are not affected by it.")
+
+    def test_each_request_is_given_no_more_than_the_whole(self):
+        asked = []
+
+        def snapshot(*args, **kwargs):
+            asked.append(kwargs.get("timeout"))
+            return network.presence.SocialSnapshot(
+                state="Online", friends=1, in_session=0)
+
+        with mock.patch.object(network.presence, "social_snapshot",
+                               snapshot):
+            network.diagnose_network(
+                endpoints=(), runner=NetworkDiagnosticsTests._runner)
+        self.assertEqual(asked, [network.SOCIAL_TIMEOUT_SECONDS])
+        self.assertLessEqual(network.SOCIAL_TIMEOUT_SECONDS, 10)

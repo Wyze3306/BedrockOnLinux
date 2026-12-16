@@ -15,6 +15,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -38,6 +39,10 @@ _VIRTUAL_INTERFACE_RE = re.compile(
 )
 
 _TLS_ADDRESS_TIMEOUT = 1.0
+# The Xbox social lines take two signed-in round-trips to Xbox Live, one
+# after the other, of 15 s each at most: the report waited up to 30 s on a
+# slow service. This is all it waits for both.
+SOCIAL_TIMEOUT_SECONDS = 8.0
 
 
 @dataclass(frozen=True)
@@ -410,9 +415,41 @@ def _social_checks(snapshot):
     return checks
 
 
+def _social_lines(social, timeout):
+    """The Xbox social lines, waited for no longer than ``timeout`` seconds.
+
+    The question runs on a daemon thread of its own: a service that does not
+    answer is left to it, and never holds the report or the exit after it.
+    """
+
+    answer = {}
+
+    def ask():
+        try:
+            answer["snapshot"] = social()
+        except Exception as exc:  # never let a diagnostic be what fails
+            answer["error"] = exc
+
+    worker = threading.Thread(target=ask, name="bol-netdiag-social",
+                              daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return [NetworkCheck(
+            "xbox social", "peoplehub", None,
+            f"Not measured: Xbox Live did not answer within {timeout:g} s, "
+            "so whether friends can see or join this account is unknown. "
+            "The checks above are not affected by it.")]
+    if "error" in answer:
+        return [NetworkCheck(
+            "xbox social", "peoplehub", None,
+            "Not measured (%s)." % type(answer["error"]).__name__)]
+    return _social_checks(answer["snapshot"])
+
+
 def diagnose_network(host_ip=None, *, endpoints=NETWORK_ENDPOINTS,
                      timeout=3.0, resolver=None, tls_probe=None, runner=None,
-                     social=None):
+                     social=None, social_timeout=SOCIAL_TIMEOUT_SECONDS):
     """Return ``(ok, results)`` for read-only network diagnostics.
 
     Endpoint DNS resolution and certificate-verified TLS handshakes run in
@@ -420,7 +457,8 @@ def diagnose_network(host_ip=None, *, endpoints=NETWORK_ENDPOINTS,
     and is passed to ``ip route get`` only after validation.  ``resolver``,
     ``tls_probe``, ``runner`` and ``social`` are injectable to keep tests
     offline.  Unavailable RTC/NTP information, VPN-interface observations and
-    the Xbox social lines use ``ok=None``.  A positively reported
+    the Xbox social lines use ``ok=None``; the latter are waited for no
+    longer than ``social_timeout`` seconds.  A positively reported
     unsynchronized clock is actionable and fails the report because it can
     invalidate Xbox/TLS authentication.
     """
@@ -479,13 +517,10 @@ def diagnose_network(host_ip=None, *, endpoints=NETWORK_ENDPOINTS,
         checks.append(_route_check(host_ip, runner, timeout))
     # Asked last: it is the only check that spends a signed-in round-trip,
     # and it is worth nothing if the hosts above are unreachable anyway.
-    try:
-        snapshot = (social or presence.social_snapshot)()
-    except Exception as exc:  # never let a diagnostic be the thing that fails
-        checks.append(NetworkCheck(
-            "xbox social", "peoplehub", None,
-            "Not measured (%s)." % type(exc).__name__))
-    else:
-        checks.extend(_social_checks(snapshot))
+    social_timeout = max(0.05, float(social_timeout))
+    if social is None:
+        def social():
+            return presence.social_snapshot(timeout=social_timeout)
+    checks.extend(_social_lines(social, social_timeout))
 
     return all(check.ok is not False for check in checks), checks

@@ -6,7 +6,10 @@ starting one does. No game, no Wine, no desktop and no D-Bus is touched."""
 import argparse
 import json
 import os
+import shlex
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -522,6 +525,82 @@ class LauncherCommandTests(unittest.TestCase):
             shortcuts.desktop_dir(environ={}, config_home=config,
                                   home=self.tmp),
             self.tmp / "Desktop")
+
+
+class SteamCommandTests(unittest.TestCase):
+    """The command for Steam, run the way Steam runs a non-Steam game.
+
+    Steam joins the shortcut's Target and Launch Options after its own
+    wrappers and hands the line to /bin/sh -c: ``steam-launch-wrapper --
+    reaper SteamLaunch AppId=<n> -- <Target> <Launch Options>``. Its shell
+    errors name "/bin/sh: -c" (steam-for-linux#5546, and a Target with
+    "(x86)" in it, 2026-02), a SteamOS process list of 2026-10 shows the
+    line under "/bin/sh -c", and the Steam Runtime's own documentation
+    calls it a shell expression. Whatever the folder of the launcher is
+    called, the launcher must get its arguments back intact.
+    """
+
+    FOLDERS = ("My Games", "Jeux d'été", "Rémy's \"best\" games",
+               "price $HOME", "back`id`tick", "back\\slash",
+               "Program Files (x86)", "100% fun; & | < > * ? ~ #")
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.tmp = Path(self._dir.name)
+        self.said = self.tmp / "argv.json"
+        # Both of Steam's wrappers run what follows their "--".
+        self.wrapper = self.tmp / "wrapper"
+        self.wrapper.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do '
+                                'shift; done\nshift\nexec "$@"\n')
+        self.wrapper.chmod(0o755)
+
+    def program(self, folder, name):
+        """A stand-in for the launcher, or for the Python that runs it,
+        that writes down what it was started with."""
+        path = self.tmp / folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!%s\nimport json, sys\njson.dump(sys.argv, "
+                        "open(%r, 'w'))\n" % (sys.executable, str(self.said)))
+        path.chmod(0o755)
+        return path
+
+    def started_by_steam(self, command):
+        if self.said.exists():
+            self.said.unlink()
+        wrapper = shlex.quote(str(self.wrapper))
+        line = (f"{wrapper} -- {wrapper} SteamLaunch AppId=4095042428 -- "
+                f"{command}")
+        done = subprocess.run(["/bin/sh", "-c", line], capture_output=True,
+                              text=True, timeout=60,
+                              env={"PATH": "/usr/bin:/bin",
+                                   "HOME": "/nowhere"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(self.said.read_text())
+
+    def test_an_appimage_in_any_folder(self):
+        for folder in self.FOLDERS:
+            with self.subTest(folder=folder):
+                image = self.program(folder, "BedrockOnLinux.AppImage")
+                with mock.patch.object(shortcuts, "in_flatpak",
+                                       return_value=False):
+                    command = shortcuts.steam_command({"id": "0a1b2c3d"},
+                                                      argv=[str(image)])
+                self.assertEqual(self.started_by_steam(command),
+                                 [str(image), "shortcuts", "run", "0a1b2c3d"])
+
+    def test_a_pyz_in_any_folder(self):
+        python = self.program("bin", "python3")
+        for folder in self.FOLDERS:
+            with self.subTest(folder=folder):
+                pyz = self.tmp / folder / "bedrock-on-linux.pyz"
+                with mock.patch.object(shortcuts, "in_flatpak",
+                                       return_value=False):
+                    command = shortcuts.steam_command(
+                        {"id": "0a1b2c3d"}, argv=[str(python), str(pyz)])
+                self.assertEqual(self.started_by_steam(command),
+                                 [str(python), str(pyz), "shortcuts", "run",
+                                  "0a1b2c3d"])
 
 
 class RunTests(_Isolated):
