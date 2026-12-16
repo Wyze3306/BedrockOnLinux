@@ -59,6 +59,7 @@ from .mc_style import (
     popup_ore_menu,
     wrap_ore_dialog,
 )
+from .navigation import TabShowsFocus
 from .profiles import current_profile_info, list_profiles
 
 ICON = 48
@@ -209,7 +210,9 @@ class ShortcutCard(_Card):
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setMinimumHeight(32)
         self.more.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self.more.setAccessibleName(f"More actions for {item['name']}")
+        self.more.setAccessibleName(
+            tr("More actions for {name}", name=item['name']))
+        self.more.setToolTip(tr("More actions"))
         self.more.clicked.connect(self.open_menu)
         self.flow.addWidget(self.more)
         self.name.setStyleSheet(f"color:{theme.fg};")
@@ -559,7 +562,11 @@ class ShortcutsPage(QFrame):
         self.refresh()
 
     def copy_command(self, item):
-        command = shortcuts.steam_command(item)
+        try:
+            command = shortcuts.steam_command(item)
+        except BolError as exc:
+            self.window_.error_box("Command for Steam", str(exc))
+            return
         QGuiApplication.clipboard().setText(command)
         self.window_.info_box(
             "Command for Steam",
@@ -631,7 +638,7 @@ class _ChoiceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class ShortcutDialog(QDialog):
+class ShortcutDialog(TabShowsFocus, QDialog):
     """Make or change a shortcut."""
 
     def __init__(self, window, item=None, preset=None):

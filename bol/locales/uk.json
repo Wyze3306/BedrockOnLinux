@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "Сіфт — не єдиний вимір, куди прорвалися!",
   "ACTIVITY LOG": "ЖУРНАЛ ДІЙ",
   "Accent color": "Колір акценту",
-  "Accent {color}": "Акцент {color}",
   "Accounts": "Облікові записи",
   "Acknowledge previous GPU incident…": "Підтвердити попередній збій GPU…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Додайте профіль, щоб грати з другим обліковим записом Xbox, тримати окремий набір світів і налаштувань або запускати дві гри поруч.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "Завантаження ігрового рушія…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Завантаження оновлення лаунчера…  {pct}%",
   "Show the activity log": "Показати журнал дій",
-  "Hide the activity log": "Сховати журнал дій"
+  "Hide the activity log": "Сховати журнал дій",
+  "More actions": "Інші дії",
+  "More actions for {name}": "Інші дії для {name}",
+  "Open {name} in a new window": "Відкрити {name} у новому вікні",
+  "Green": "Зелений",
+  "Gold": "Золотий",
+  "Red": "Червоний",
+  "Blue": "Синій",
+  "Purple": "Фіолетовий",
+  "Teal": "Бірюзовий",
+  "Sort order": "Сортування",
+  "Category": "Категорія",
+  "Kind of content": "Тип вмісту"
 }

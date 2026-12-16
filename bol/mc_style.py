@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import tr
+from .navigation import TabShowsFocus
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 _MC_FONT_FAMILY: Optional[str] = None
@@ -2837,6 +2838,40 @@ class OreDialogTitleBar(QFrame):
         self._drag_offset = None
         super().mouseReleaseEvent(event)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Once the window has picked its first focus.
+        QTimer.singleShot(0, self._focus_past_close)
+
+    def _focus_past_close(self):
+        """A dialog with nothing it asked to start on opened with the
+        title bar's ✕ in focus: Enter or Space then closed it, and Tab began
+        from the corner. Start on the default button, or else on the first
+        control after the title bar; the ✕ stays a Tab stop."""
+        window = self.window()
+        if window is None or not window.isVisible():
+            return
+        focused = window.focusWidget()
+        if focused is not None and focused is not self.close_btn:
+            return
+
+        def takes_tab(widget):
+            return (widget.focusPolicy() & Qt.TabFocus
+                    and widget.isVisible() and widget.isEnabled()
+                    and not self.isAncestorOf(widget))
+
+        target = next((b for b in window.findChildren(QPushButton)
+                       if b.isDefault() and takes_tab(b)), None)
+        widget = self.close_btn.nextInFocusChain()
+        while target is None and widget is not self.close_btn:
+            if widget is window or not window.isAncestorOf(widget):
+                break
+            if takes_tab(widget):
+                target = widget
+            widget = widget.nextInFocusChain()
+        if target is not None:
+            target.setFocus(Qt.OtherFocusReason)
+
 
 class _OreFadeVeil(QWidget):
     """Lightweight QPainter veil overlay (avoids heavy QGraphicsOpacityEffect)."""
@@ -3526,7 +3561,7 @@ def make_ore_status_icon(icon_type, size: int = 44) -> QPixmap:
     return grid.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
 
 
-class OreMessageBox(QDialog):
+class OreMessageBox(TabShowsFocus, QDialog):
     """Flat, 0px Ore-UI message/confirm dialog with Minecraft pixel status icons."""
 
     _STD_META = (
@@ -3847,11 +3882,13 @@ class OreInputDialog(QDialog):
             if 0 <= current < len(items):
                 self._combo.setCurrentIndex(current)
             body.addWidget(self._combo)
+            lbl.setBuddy(self._combo)
         else:
             self._edit = QLineEdit(text)
             self._edit.setFixedHeight(36)
             self._edit.returnPressed.connect(self._try_accept)
             body.addWidget(self._edit)
+            lbl.setBuddy(self._edit)
             self._error_lbl = QLabel("")
             self._error_lbl.setWordWrap(True)
             self._error_lbl.setTextFormat(Qt.PlainText)

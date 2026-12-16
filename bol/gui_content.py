@@ -54,6 +54,12 @@ from .mc_style import (
     make_block_pixmap,
     make_instant_press,
 )
+from .navigation import (
+    TabShowsFocus,
+    card_arrow,
+    card_focus_policy,
+    card_tab_stop,
+)
 
 CARD_WIDTH = 236
 THUMB_HEIGHT = 128
@@ -240,6 +246,13 @@ class ContentCard(QFrame):
         self.item = item
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
+        # Enter or Space opens it, as a click does: without a mouse, no
+        # add-on could be opened. The grid is one Tab stop, the arrow keys
+        # go from card to card; never a click's focus, so a click brings up
+        # no outline.
+        self.setFocusPolicy(card_focus_policy(page._cards))
+        self.setAccessibleName(str(item.get("title") or item.get("slug")
+                                   or ""))
         self.setFixedWidth(width)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -271,7 +284,7 @@ class ContentCard(QFrame):
         stats.setStyleSheet("font-size:11px;")
         foot.addWidget(stats)
         foot.addStretch(1)
-        self.badge = _chip("✓ Installed", page.win.theme.accent)
+        self.badge = _chip("✓ Installed", page.win.theme.accent_ink)
         foot.addWidget(self.badge)
         body.addLayout(foot)
         v.addLayout(body)
@@ -300,6 +313,21 @@ class ContentCard(QFrame):
         if event.button() == Qt.LeftButton:
             self.page.open_details(self.item)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt override
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self.page.open_details(self.item)
+            event.accept()
+            return
+        if card_arrow(self, self.page._cards, event.key()):
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):  # noqa: N802 - Qt override
+        card_tab_stop(self.page._cards, self)
+        super().focusInEvent(event)
 
 
 class LibraryRow(QFrame):
@@ -354,7 +382,7 @@ class LibraryRow(QFrame):
 
 # ---------------------------------------------------------------- details
 
-class ContentDetails(QDialog):
+class ContentDetails(TabShowsFocus, QDialog):
     """Custom Ore-UI frameless detail dialog: smooth async cover, skeletons, files, description."""
 
     def __init__(self, page, item):
@@ -886,6 +914,10 @@ class ContentPage(QFrame):
         bar.addWidget(self.search, 1)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.sort = SettingComboBox()
+        # No label beside them: the tip says what they are, to the mouse
+        # and to a screen reader.
+        self.sort.setToolTip(tr("Sort order"))
+        self.sort.setAccessibleDescription(tr("Sort order"))
         self.sort.setFixedHeight(36)
         self.sort.setMinimumWidth(148)
         for key, (label, _api) in catalog.SORTS.items():
@@ -893,7 +925,8 @@ class ContentPage(QFrame):
         self.sort.currentIndexChanged.connect(lambda _: self.load())
         bar.addWidget(self.sort)
         refresh = _button("↻", "IconBtn", lambda: self.load(refresh=True),
-                          width=36, height=36)
+                          width=36, height=36, tip=tr("Refresh"))
+        refresh.setAccessibleName(tr("Refresh"))
         bar.addWidget(refresh)
         v.addLayout(bar)
 
@@ -970,6 +1003,8 @@ class ContentPage(QFrame):
         bar.addWidget(self.library_filter, 1)
         from .gui import SettingComboBox  # noqa: PLC0415
         self.library_kind = SettingComboBox()
+        self.library_kind.setToolTip(tr("Kind of content"))
+        self.library_kind.setAccessibleDescription(tr("Kind of content"))
         self.library_kind.setFixedHeight(36)
         self.library_kind.setMinimumWidth(148)
         self.library_kind.addItem(tr("Everything"), "")
@@ -980,8 +1015,10 @@ class ContentPage(QFrame):
         bar.addWidget(self.library_kind)
         bar.addWidget(_button(tr("Trash"), "Ghost", self._open_trash,
                               height=36))
-        bar.addWidget(_button("↻", "IconBtn", self.load_library,
-                              width=36, height=36))
+        reload_library = _button("↻", "IconBtn", self.load_library,
+                                 width=36, height=36, tip=tr("Refresh"))
+        reload_library.setAccessibleName(tr("Refresh"))
+        bar.addWidget(reload_library)
         v.addLayout(bar)
         hint = QLabel("Your own add-ons: drop .mcpack, .mcaddon, .mcworld, "
                       ".mctemplate, .mcskin or .zip files (or an unpacked "

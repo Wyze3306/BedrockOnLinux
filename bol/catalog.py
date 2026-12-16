@@ -29,6 +29,7 @@ are offered to open in the browser, through MCPEDL's own exit page.
 from __future__ import annotations
 
 import errno
+import fcntl
 import hashlib
 import html
 import json
@@ -43,7 +44,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import ziparchive
+from . import staging, ziparchive
 from .config import APP, CACHE, DATA, VERSION
 from .log import BolError
 from .util import open_folders_inside
@@ -458,8 +459,16 @@ def download(file, progress=None, cancelled=None):
     target_dir = CATALOG_CACHE / "downloads"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / _safe_filename(file.get("name") or "download")
+    # A download whose launcher was killed kept its ".part-*", up to the
+    # 2 GiB a file may take, and every one after it chose a name of its
+    # own: they piled up. Each is held while it is written now.
+    staging.sweep(target_dir, ".part-*")
     fd, staged = tempfile.mkstemp(dir=target_dir, prefix=".part-")
     try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            pass
         try:
             with _open(url, timeout=60) as response, \
                     os.fdopen(fd, "wb") as out:

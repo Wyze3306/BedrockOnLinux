@@ -45,6 +45,27 @@ class RollbackTests(unittest.TestCase):
         self.execv.assert_not_called()
         self.assertEqual(self.app.read_bytes(), b"new launcher")
 
+    def test_an_update_from_a_profile_is_watched_from_any_profile(self):
+        """The marker was written in the profile's own data folder, where
+        a start in the main profile (the menu's) never looked: a launcher
+        that did not come up was never put back."""
+        import json
+        main = self.dir / "data"
+        profile = main / "profiles" / "alice"
+        profile.mkdir(parents=True)
+        (profile / "profile.json").write_text(
+            json.dumps({"name": "Alice", "slug": "alice"}))
+        with mock.patch.object(rollback, "DATA", profile):
+            rollback.arm(self.app, "3.0.0", "3.0.1")
+        for _ in range(rollback.MAX_UNCONFIRMED):
+            self._start()                       # from the menu: main data
+        self.execv.assert_not_called()
+        with mock.patch.object(rollback, "DATA", profile):
+            self._start()                       # and once in the profile
+        self.assertEqual(self.app.read_bytes(), b"old launcher")
+        self.execv.assert_called_once()
+        self.assertEqual(rollback.last_rollback()["from"], "3.0.1")
+
     def test_a_launcher_that_never_comes_up_is_replaced_by_the_previous(self):
         rollback.arm(self.app, "3.0.0", "3.0.1")
         for _ in range(rollback.MAX_UNCONFIRMED):

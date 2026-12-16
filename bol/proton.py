@@ -1,6 +1,7 @@
 """bol.proton — GDK-Proton acquisition and patching."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import gzip
 import lzma
 import posixpath
@@ -11,6 +12,7 @@ import tempfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from . import staging as leftovers
 from .config import (
     CACHE,
     GDK_PROTON_REPO,
@@ -270,6 +272,33 @@ def _drop_unreadable(archive, exc, what, if_again):
         f"so PLAY downloads it again; if this keeps happening, {if_again}.")
 
 
+def _refuse_for_room(exc, what):
+    """Say in a sentence that ``what`` could not be unpacked for want of
+    room, or of the right to write, when ``exc`` or what caused it says so.
+
+    It was "Invalid GDK-Proton archive ([Errno 28] No space left on
+    device)": the archive was whole, and stays in the cache for the next
+    try.
+    """
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OSError):
+            if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                die(f"{what} could not be unpacked: the drive holding "
+                    f"{PROTON_DIR} is full. It needs a few gigabytes free "
+                    "while it unpacks: free some space, then try again. The "
+                    "download is kept.", fixable=True)
+            where = exc.filename or PROTON_DIR
+            if exc.errno == errno.EROFS:
+                die(f"{what} could not be unpacked: {where} is on a drive "
+                    "that is read-only.", fixable=True)
+            if exc.errno in (errno.EACCES, errno.EPERM):
+                die(f"{what} could not be unpacked: this account may not "
+                    f"write in {where}.", fixable=True)
+        exc = exc.__cause__ or exc.__context__
+
+
 def ensure_proton(tag=None, force=False, progress=None):
     s = load_settings()
     cur = proton_path()
@@ -297,9 +326,13 @@ def ensure_proton(tag=None, force=False, progress=None):
             info("Downloading custom GDK-Proton …")
             download(purl, tar, "GDK-Proton (custom)", progress)
         info("Extracting and validating custom GDK-Proton …")
-        PROTON_DIR.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=".proton-dl-", dir=PROTON_DIR))
+        staging = held = None
         try:
+            PROTON_DIR.mkdir(parents=True, exist_ok=True)
+            leftovers.sweep(PROTON_DIR, ".proton-dl-*")
+            staging = Path(tempfile.mkdtemp(prefix=".proton-dl-",
+                                            dir=PROTON_DIR))
+            held = leftovers.hold(staging)
             with tarfile.open(tar) as archive:
                 _extract_proton_archive(archive, staging)
             root = _find_proton_root(staging)
@@ -315,9 +348,12 @@ def ensure_proton(tag=None, force=False, progress=None):
             _drop_unreadable(tar, exc, "The custom GDK-Proton download",
                              "check that the address in Settings is the "
                              "archive itself rather than a web page")
+            _refuse_for_room(exc, "The custom GDK-Proton")
             die(f"Invalid custom GDK-Proton archive ({exc}).")
         finally:
-            shutil.rmtree(staging, ignore_errors=True)
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)
+            leftovers.release(held)
         ok(f"GDK-Proton (custom URL) ready: {target}")
         return target
 
@@ -339,9 +375,14 @@ def ensure_proton(tag=None, force=False, progress=None):
         info(f"Downloading GDK-Proton {tag} …")
         download(url, tar, f"GDK-Proton {tag}", progress)
     info("Extracting and validating GDK-Proton (~1.5 GiB) …")
-    PROTON_DIR.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".proton-dl-", dir=PROTON_DIR))
+    staging = held = None
     try:
+        PROTON_DIR.mkdir(parents=True, exist_ok=True)
+        # A launcher killed while it unpacked left its ".proton-dl-*", about
+        # 1.5 GiB, for good: each unpacking holds its folder now.
+        leftovers.sweep(PROTON_DIR, ".proton-dl-*")
+        staging = Path(tempfile.mkdtemp(prefix=".proton-dl-", dir=PROTON_DIR))
+        held = leftovers.hold(staging)
         with tarfile.open(tar) as archive:
             _extract_proton_archive(archive, staging)
         root = _find_proton_root(staging)
@@ -355,9 +396,12 @@ def ensure_proton(tag=None, force=False, progress=None):
                          "something between this computer and GitHub (a "
                          "Wi-Fi sign-in page, a proxy or a filtering "
                          "antivirus) is changing it")
+        _refuse_for_room(exc, f"GDK-Proton {tag}")
         die(f"Invalid GDK-Proton archive ({exc}).")
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+        leftovers.release(held)
     ok(f"GDK-Proton {tag} ready")
     return target
 

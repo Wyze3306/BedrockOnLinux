@@ -282,6 +282,162 @@ def test_installing_a_mod_brings_levilamina_its_preloader_and_the_loader(
         "catalogue"
 
 
+def _add_big_mod(registry, size):
+    registry.add("github.com/Example/Big", "1.0.0", {
+        "client": [_entry(deps={LL + "#client": "26.60.*"},
+                          assets=[{"type": "mcmod", "urls": ["https://big"],
+                                   "place": []}])]},
+        {"https://big": _zip({"manifest.json": json.dumps(
+            {"name": "Big", "entry": "Big.dll", "type": "native"}),
+            "Big.dll": b"MZ", "data/zeros.bin": bytes(size)},
+            zipfile.ZIP_DEFLATED)})
+
+
+def test_a_catalogue_file_is_written_without_being_held_whole(
+        tmp_path, registry):
+    """Each file was read whole into memory before it was written: a
+    registry's archive holding gigabytes of zeros, a few kilobytes once
+    compressed, took that much memory first."""
+    import tracemalloc
+    size = 48 << 20
+    _add_big_mod(registry, size)
+    game = _game(tmp_path)
+    tracemalloc.start()
+    try:
+        mods.install(game, ["github.com/Example/Big"], log=lambda m: 0)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (game / "mods/Big/data/zeros.bin").stat().st_size == size
+    assert peak < 16 << 20
+
+
+def test_a_catalogue_package_bigger_than_the_free_room_is_refused_first(
+        tmp_path, registry):
+    _add_big_mod(registry, 8 << 20)
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    usage = shutil.disk_usage(tmp_path)._replace(free=4 << 20)
+    with mock.patch("bol.ziparchive.shutil.disk_usage", return_value=usage):
+        with pytest.raises(mods.ModError) as refusal:
+            mods.install(game, ["github.com/Example/Big"], log=lambda m: 0)
+    assert "once unpacked, and the drive it goes to has" in \
+        str(refusal.value)
+    assert str(refusal.value).startswith("github.com/Example/Big")
+    assert "install it again" in str(refusal.value)
+    assert not (game / "mods/Big").exists()
+
+
+def _tgz(files):
+    import tarfile
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return data.getvalue()
+
+
+def test_a_tar_packages_dotted_names_keep_their_dots(tmp_path, registry):
+    """The leading "./" of a tar member was stripped as characters: every
+    dot at the start went with it, ".gitignore" landing as "gitignore"."""
+    registry.add("github.com/Example/Dots", "1.0.0", {
+        "client": [_entry(deps={LL + "#client": "26.60.*"},
+                          assets=[{"type": "tgz", "urls": ["https://dots"],
+                                   "place": [{"src": "",
+                                              "dest": "mods/Dots/"}]}])]},
+        {"https://dots": _tgz({"./.gitignore": b"*.log",
+                               "./.config/settings.json": b"{}",
+                               "./Dots.dll": b"MZ",
+                               "/absolute.txt": b"a"})})
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Dots"], log=lambda m: 0)
+    folder = game / "mods" / "Dots"
+    assert sorted(p.relative_to(folder).as_posix()
+                  for p in folder.rglob("*") if p.is_file()) == [
+        ".config/settings.json", ".gitignore", "Dots.dll", "absolute.txt"]
+
+
+def test_a_mirror_that_sends_an_empty_file_is_passed_over(tmp_path):
+    """A registry mirror answering "200 OK" with nothing was kept as the
+    asset: a 0-byte DLL installed as the mod."""
+    from bol import util
+    answers = {"https://first.invalid/Mod.dll": b"",
+               "https://second.invalid/Mod.dll": b"MZmod"}
+
+    class Answer(io.BytesIO):
+        status = 200
+
+        def __init__(self, data):
+            super().__init__(data)
+            self.headers = {"Content-Length": str(len(data))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    with mock.patch.object(mods, "MOD_CACHE", tmp_path), \
+            mock.patch.object(util.urllib.request, "urlopen",
+                              lambda req, timeout=None:
+                              Answer(answers[req.full_url])):
+        path, url = mods._download_asset(list(answers), "Mod")
+        assert (url, path.read_bytes()) == ("https://second.invalid/Mod.dll",
+                                            b"MZmod")
+        with pytest.raises(mods.ModError) as refusal:
+            mods._download_asset(["https://first.invalid/Mod.dll"], "Mod")
+    assert "sent an empty file" in str(refusal.value)
+
+
+def test_two_launchers_installing_mods_at_once_both_keep_theirs(
+        tmp_path, registry):
+    """Each install read the state file, worked, and wrote it back: two
+    launchers at once both read it before either wrote, and the second
+    write dropped the first's mod. It stayed in mods/, unknown to the
+    launcher, which could neither update nor remove it."""
+    import subprocess
+    import sys
+    import threading
+    (tmp_path / "elsewhere").mkdir()
+    elsewhere = _game(tmp_path / "elsewhere")
+    mods.install(elsewhere, ["github.com/Example/Engine"], log=lambda m: 0)
+    theirs = mods.load_state(elsewhere)["packages"]
+    game = _game(tmp_path)
+    holder = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, sys\n"
+         f"fd = os.open({str(game / '.bol-mods.lock')!r}, "
+         "os.O_RDWR | os.O_CREAT)\n"
+         "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+         "print('held', flush=True)\n"
+         "sys.stdin.readline()\n"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert holder.stdout.readline().strip() == "held"
+    done = []
+    worker = threading.Thread(target=lambda: done.append(mods.install(
+        game, ["github.com/Example/Mod"], log=lambda m: 0)))
+    try:
+        worker.start()
+        worker.join(0.5)
+        # Another launcher is changing this game's mods: this one waits.
+        assert worker.is_alive() and not done
+        # Meanwhile that one installed a mod of its own.
+        state = mods.load_state(game)
+        state["packages"].update(theirs)
+        mods.save_state(game, state)
+    finally:
+        holder.stdin.write("\n")
+        holder.stdin.flush()
+        holder.wait()
+    worker.join(10)
+    assert done
+    assert {"github.com/Example/Engine#client",
+            "github.com/Example/Mod#client"} <= set(
+        mods.load_state(game)["packages"])
+
+
 def _add_levilamina_by_side(registry, version):
     """LeviLamina as 26.60.9 lays it out: no "client" label, both builds in
     the default variant, told apart by side."""
@@ -471,6 +627,48 @@ def test_importing_a_zip_with_its_mod_one_folder_down(tmp_path):
         assert mods.import_mod(game, source, overwrite=True) == "Cool"
     assert (game / "mods/Cool/c.dll").read_bytes() == b"MZ"
     assert [i["source"] for i in mods.installed(game)] == ["imported"]
+
+
+def test_a_colon_in_a_mods_file_name_follows_the_content_rule(tmp_path):
+    """A ":" anywhere in a name refused the mod as an "unsafe path", where
+    the content importer took the same name: only a drive ("C:/x"), which
+    starts an absolute path as "/" does, leaves the folder."""
+    game = _game(tmp_path)
+    source = tmp_path / "cool.zip"
+    source.write_bytes(_zip({
+        "Cool/manifest.json": json.dumps({"name": "Cool", "entry": "c.dll",
+                                          "type": "native"}),
+        "Cool/c.dll": b"MZ", "Cool/notes:v2.txt": b"kept"}))
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None):
+        assert mods.import_mod(game, source) == "Cool"
+    assert (game / "mods/Cool/notes:v2.txt").read_bytes() == b"kept"
+    for unsafe in ("/etc/x", "C:/Windows/x.dll", "c:x.dll", "a/../../x"):
+        with pytest.raises(mods.ModError):
+            mods._safe_target(game, unsafe)
+    assert mods._safe_target(game, "mods/Cool/a:b.json")[1] == \
+        "mods/Cool/a:b.json"
+
+
+def test_a_mod_import_a_killed_launcher_left_goes(tmp_path):
+    """An import killed half-way left its ".bol-import-*" in mods/."""
+    from tests.test_content import _leftovers
+    game = _game(tmp_path)
+    (game / "mods").mkdir()
+    dead, live, holder = _leftovers(game / "mods")
+    source = tmp_path / "cool.zip"
+    source.write_bytes(_zip({
+        "Cool/manifest.json": json.dumps({"name": "Cool", "entry": "c.dll",
+                                          "type": "native"}),
+        "Cool/c.dll": b"MZ"}))
+    try:
+        with mock.patch.object(mods, "_refuse_while_running",
+                               lambda d: None):
+            assert mods.import_mod(game, source) == "Cool"
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not dead.exists()
+    assert live.is_dir()
 
 
 def test_importing_a_folder_leaves_out_what_its_links_reach(tmp_path):

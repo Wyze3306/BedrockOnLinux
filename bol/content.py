@@ -13,7 +13,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from . import ziparchive
+from . import staging, ziparchive
 from .archive import UnsafeMember, copy_picked_folder, safe_extract_tar
 from .log import die, ok, warn
 from .perfcheck import find_options_file
@@ -375,26 +375,74 @@ def _extract_with_tool(src: Path, kind: str, dest: Path):
         return True
     tools = [("bsdtar", ["-xf", str(src), "-C", str(dest)])]
     if kind in ("RAR", "7-Zip", "zip"):
+        # "-p" with no password: a locked archive fails on it rather than
+        # asking for one on a terminal there is none of ("Break signaled").
         for name in ("7z", "7zz", "7za"):
-            tools.append((name, ["x", "-y", f"-o{dest}", str(src)]))
+            tools.append((name, ["x", "-y", "-p", f"-o{dest}", str(src)]))
     if kind == "RAR":
-        tools.append(("unrar", ["x", "-o+", "-y", str(src), str(dest) + "/"]))
+        tools.append(("unrar", ["x", "-o+", "-y", "-p-", str(src),
+                                str(dest) + "/"]))
     for name, arguments in tools:
         exe = shutil.which(name)
         if not exe:
             continue
         result = subprocess.run([exe, *arguments], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, check=False)
         if result.returncode == 0:
             for path in sorted(dest.rglob("*"), reverse=True):
                 if path.is_symlink():
                     path.unlink()
             return True
-        die(f"{src.name} could not be unpacked ({kind}): "
-            + (result.stderr.decode("utf-8", "replace").strip()
-               .splitlines() or ["unknown error"])[-1])
+        die(_tool_failure(src, kind, name, result.stderr, result.stdout))
     return False
+
+
+# What the unpacking tools say, in their own words, and what it means.
+_TOOL_FAILURES = (
+    (re.compile(r"wrong password|incorrect password|password is incorrect"
+                r"|passphrase|encrypted (?:archive|file)|password required",
+                re.I),
+     "{name} is locked with a password: get it again from where it is "
+     "published, as a file that opens without one."),
+    (re.compile(r"no space left|not enough space|disk full", re.I),
+     "{name} was not imported: the drive holding Minecraft's data is full. "
+     "Free some space, then import it again."),
+    (re.compile(r"unsupported method|unsupported compression", re.I),
+     "{name} uses a compression {tool} cannot unpack on this computer: get "
+     "it again as a .zip, .mcpack or .mcworld."),
+    (re.compile(r"crc failed|bad crc|data error|checksum error|corrupt",
+                re.I),
+     "{name} is damaged: some of its files do not unpack as they were "
+     "packed. Download it again."),
+    (re.compile(r"unexpected end|can ?not open the file as|is not (?:a )?"
+                r"(?:rar )?archive|headers error|unconfirmed start|truncated"
+                r"|damaged archive|unrecognized archive", re.I),
+     "{name} could not be read as a {kind} archive: it is cut short or "
+     "damaged. Download it again."),
+)
+
+
+def _tool_failure(src, kind, tool, *outputs):
+    """Why ``tool`` could not unpack ``src``, in a sentence.
+
+    The last line the tool wrote was the message: "Unexpected end of
+    archive", "ERROR: CRC Failed : pack/blob.bin", or "Break signaled" for
+    a locked 7-Zip archive, which asked for a password nobody could type.
+    The archive's own name is left out of what is matched, so that one
+    called "encrypted.7z" is not taken for a locked one.
+    """
+    texts = [(output or b"").decode("utf-8", "replace")
+             .replace(str(src), "").replace(src.name, "")
+             for output in outputs]
+    for text in texts:
+        for pattern, said in _TOOL_FAILURES:
+            if pattern.search(text):
+                return said.format(name=src.name, kind=kind, tool=tool)
+    last = next((lines[-1] for lines in (t.strip().splitlines()
+                                         for t in texts) if lines),
+                "unknown error")
+    return f"{src.name} could not be unpacked ({kind}) by {tool}: {last}"
 
 
 def _is_levilamina_mod(manifest_path: Path):
@@ -589,7 +637,11 @@ def import_content(src, prefix=None, destinations=None):
         _check_folder(src)
     base = _mojang_dir(prefix)
     base.mkdir(parents=True, exist_ok=True)
+    # An import killed half-way (a world of gigabytes, say) left its copy
+    # in com.mojang for good: each one holds its folder now.
+    staging.sweep(base, ".bol-import-*")
     work = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=base))
+    held = staging.hold(work)
     try:
         tmp = work / "content"
         if src.is_dir():
@@ -617,6 +669,7 @@ def import_content(src, prefix=None, destinations=None):
             "data is full. Free some space, then import it again.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        staging.release(held)
 
 
 def cmd_import(paths):

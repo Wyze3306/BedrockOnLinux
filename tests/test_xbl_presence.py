@@ -310,6 +310,31 @@ class SessionTests(ServiceTestCase):
         session._thread.join(_TIMEOUT)
         self.assertEqual(service.requests, [])
 
+    def test_the_end_of_a_session_does_not_wait_on_a_slow_xbox_live(self):
+        """The launcher's window came back only once "inactive" had been
+        written, up to 5 s later on a slow Xbox Live. It is now written in
+        the background, and a launcher that exits first waits for it."""
+        written = []
+        slow = threading.Event()
+
+        def write_state(_credentials, state, timeout=None):
+            if state == "inactive":
+                slow.wait(1.0)
+            written.append(state)
+            return 200
+
+        with mock.patch.object(presence, "write_state", write_state), \
+                mock.patch.object(presence, "HEARTBEAT_SECONDS", 60):
+            session = presence.Session(_credentials())
+            session.start()
+            self.assertTrue(session.announced.wait(_TIMEOUT))
+            started = time.monotonic()
+            session.stop(background=True)
+            self.assertLess(time.monotonic() - started, 0.5)
+            self.assertEqual(written, ["active"])
+            presence._finish_at_exit()
+        self.assertEqual(written, ["active", "inactive"])
+
     def test_an_inert_session_starts_and_stops_without_a_thread(self):
         session = presence.Session()
         self.assertFalse(session.active)

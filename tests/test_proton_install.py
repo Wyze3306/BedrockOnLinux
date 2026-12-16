@@ -257,6 +257,67 @@ class UnreadableDownloadTests(unittest.TestCase):
                 self.assertIn("the address in Settings", message)
                 self.assertEqual(list(self.cache.iterdir()), [])
 
+    def test_an_engine_a_killed_launcher_left_half_unpacked_goes(self):
+        """A launcher killed while it unpacked GDK-Proton left its
+        ".proton-dl-*", about 1.5 GiB, for good."""
+        import os
+        import time
+
+        from tests.test_content import _leftovers
+        proton_dir = self.base / "proton"
+        dead, live, holder = _leftovers(proton_dir)
+        dead = dead.rename(proton_dir / ".proton-dl-k1ll3d")
+        live = live.rename(proton_dir / ".proton-dl-l1ve")
+        for path in (dead, live):
+            os.utime(path, (time.time() - 600,) * 2)
+        settings = {"proton": str(self.active), "proton_tag": "old"}
+        try:
+            self._play(settings, self.bodies["cut short"], force=True)
+        finally:
+            holder.kill()
+            holder.wait()
+        self.assertFalse(dead.exists())
+        self.assertTrue(live.is_dir())
+        self.assertEqual([p.name for p in proton_dir.iterdir()
+                          if p.name.startswith(".proton-dl-")],
+                         [".proton-dl-l1ve"])
+
+    def _whole(self):
+        whole = io.BytesIO()
+        with tarfile.open(fileobj=whole, mode="w:gz") as tf:
+            member = tarfile.TarInfo("GDK-Proton-new/proton")
+            member.size = 3
+            tf.addfile(member, io.BytesIO(b"#!\n"))
+        return whole.getvalue()
+
+    def test_a_full_or_unwritable_drive_is_said_and_the_download_kept(self):
+        """It was "Invalid GDK-Proton archive ([Errno 28] No space left on
+        device)", for an archive that was whole."""
+        import errno
+        settings = {"proton": str(self.active), "proton_tag": "old"}
+        cases = (
+            (OSError(errno.ENOSPC, "No space left on device"),
+             f"GDK-Proton new could not be unpacked: the drive holding "
+             f"{self.base / 'proton'} is full. It needs a few gigabytes "
+             "free while it unpacks: free some space, then try again. The "
+             "download is kept."),
+            (PermissionError(errno.EACCES, "Permission denied",
+                             str(self.base / "proton")),
+             "GDK-Proton new could not be unpacked: this account may not "
+             f"write in {self.base / 'proton'}."),
+            (OSError(errno.EROFS, "Read-only file system"),
+             f"GDK-Proton new could not be unpacked: {self.base / 'proton'} "
+             "is on a drive that is read-only."))
+        for error, said in cases:
+            with self.subTest(error.strerror), mock.patch.object(
+                    proton, "_extract_proton_archive", side_effect=error):
+                message = self._play(settings, self._whole(), force=True)
+                self.assertEqual(message, said)
+                self.assertEqual([p.name for p in self.cache.iterdir()],
+                                 ["GDK-Proton-new.tar.gz"])
+                self.assertEqual((self.active / "proton").read_text(),
+                                 "known-good")
+
 
 class NewWineGDKPatchTests(unittest.TestCase):
     def test_combase_stub_changes_only_four_bytes_and_is_idempotent(self):

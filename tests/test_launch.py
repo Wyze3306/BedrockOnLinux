@@ -1834,7 +1834,8 @@ class XboxPresenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(len(self.xbl_calls), 1)
         (settings,), _kwargs = self.xbl_calls[0]
         self.assertEqual(settings["mc_version"], "1.26.40.1")
-        self.xbl.stop.assert_called_once_with()
+        # Taken down in the background: the window does not wait on Xbox.
+        self.xbl.stop.assert_called_once_with(background=True)
 
     def test_a_game_that_publishes_its_own_presence_is_left_to_it(self):
         # A title token makes the game's own Rich Presence go through (#386);

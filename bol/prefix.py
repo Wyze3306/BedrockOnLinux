@@ -113,6 +113,16 @@ def _runtime_arch_dirs(eng):
         return _MANAGED_RUNTIME_ARCH_DIRS_ARM64
     return _MANAGED_RUNTIME_ARCH_DIRS
 
+# What PLAY said was "umu-launcher archive SHA-256 mismatch (expected
+# <64 hex digits>, got <64 more>)": the two sums go to the log now.
+_UMU_CHANGED = (
+    "The umu-launcher download is not the file it should be: something "
+    "between this computer and GitHub (a Wi-Fi sign-in page, a proxy or a "
+    "filtering antivirus) changed it on the way. It was deleted, so PLAY "
+    "downloads it again; if this keeps happening, sign in to the network in "
+    "a web browser first.")
+
+
 def ensure_umu(force=False):
     binp = UMU_DIR / "umu-run"
     if binp.is_file() and not force:
@@ -139,9 +149,9 @@ def ensure_umu(force=False):
         actual_archive_hash = hashlib.sha256(pkg.read_bytes()).hexdigest()
     if actual_archive_hash != expected_archive_hash:
         pkg.unlink(missing_ok=True)
-        raise ValueError(
-            "umu-launcher archive SHA-256 mismatch (expected %s, got %s)" %
-            (expected_archive_hash, actual_archive_hash))
+        warn("umu-launcher archive SHA-256 mismatch (expected %s, got %s)" %
+             (expected_archive_hash, actual_archive_hash))
+        raise BolError(_UMU_CHANGED)
     UMU_DIR.mkdir(parents=True, exist_ok=True)
     staging = None
     tmp_fd, tmp_name = tempfile.mkstemp(prefix=".umu-run-", dir=UMU_DIR)

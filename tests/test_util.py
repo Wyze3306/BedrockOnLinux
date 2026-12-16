@@ -200,6 +200,61 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class _Answer(io.BytesIO):
+    status = 200
+
+    def __init__(self, data, headers):
+        super().__init__(data)
+        self.headers = headers
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class EmptyDownloadTests(unittest.TestCase):
+    """A server answering "200 OK" with "Content-Length: 0" gave an empty
+    file, kept as the file asked for: a caller with no checksum to hold it
+    to handed a DLL of 0 bytes to the game."""
+
+    def _fetch(self, **kwargs):
+        def urlopen(req, timeout=None):
+            return _Answer(b"", {"Content-Length": "0"})
+
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        dest = Path(td.name) / "client.dll"
+        with mock.patch.object(util.urllib.request, "urlopen", urlopen):
+            util.download("https://example.invalid/client.dll", dest,
+                          label="Auto-inject DLL", **kwargs)
+        return dest
+
+    def test_an_empty_answer_is_refused_when_asked(self):
+        with self.assertRaises(util.EmptyDownload) as refused:
+            self._fetch(refuse_empty=True)
+        self.assertEqual(str(refused.exception),
+                         "The server at example.invalid sent an empty file "
+                         "for Auto-inject DLL.")
+
+    def test_an_empty_answer_leaves_no_file_behind(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        dest = Path(td.name) / "client.dll"
+        with mock.patch.object(
+                util.urllib.request, "urlopen",
+                lambda req, timeout=None: _Answer(b"",
+                                                  {"Content-Length": "0"})), \
+                self.assertRaises(util.EmptyDownload):
+            util.download("https://example.invalid/client.dll", dest,
+                          refuse_empty=True)
+        self.assertEqual(list(Path(td.name).iterdir()), [])
+
+    def test_a_caller_with_a_checksum_still_gets_the_empty_file(self):
+        self.assertEqual(self._fetch().read_bytes(), b"")
+
+
 class DownloadResumeTests(unittest.TestCase):
     """A TLS connection that drops in the middle of a body raises
     ssl.SSLError from the read, not URLError: it is a dropped connection

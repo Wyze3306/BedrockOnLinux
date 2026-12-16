@@ -183,7 +183,7 @@ from .mc_style import (
     ui_font,
     wrap_ore_dialog,
 )
-from .navigation import ControllerNav
+from .navigation import ControllerNav, KeyboardFocusRing, TabShowsFocus
 from .neterrors import said_plainly, unreachable
 from .playguard import AlreadyRunning
 from .prefix import _mc_running, kill_wine, prefix_operation_lock, reset_prefix
@@ -998,6 +998,15 @@ ORE_ACCENT_PRESETS = (
 )
 
 
+def _accent_name(hexv):
+    """What a preset is called, for its tip and for a screen reader: its
+    hex code was all either had to say."""
+    return {
+        "#3c8527": tr("Green"), "#e3a832": tr("Gold"), "#c2352b": tr("Red"),
+        "#4a90d9": tr("Blue"), "#8b5cf6": tr("Purple"), "#14b8a6": tr("Teal"),
+    }.get(hexv, hexv)
+
+
 def _auto_accent_pixmap(size: int) -> QPixmap:
     """The "follow game" swatch: pizza-cut wedges in the editions' accents."""
     pm = QPixmap(size, size)
@@ -1084,12 +1093,47 @@ class Theme:
         return (q.name(), q.lighter(112).name(),
                 self._mix(q, ground, 0.18 if self.dark else 0.15))
 
+    # The darkest a light theme's text sits on is the rail (#dad7d2): a
+    # colour at most this luminous reads there at 4.5:1, as WCAG asks of
+    # ordinary text, and white reads on it at better than that.
+    _LIGHT_TEXT_LUMINANCE = 0.1127
+
+    @staticmethod
+    def _luminance(colour: QColor) -> float:
+        def channel(value):
+            value /= 255.0
+            return (value / 12.92 if value <= 0.03928
+                    else ((value + 0.055) / 1.055) ** 2.4)
+        return (0.2126 * channel(colour.red())
+                + 0.7152 * channel(colour.green())
+                + 0.0722 * channel(colour.blue()))
+
+    def _legible(self, hexv: str) -> str:
+        """``hexv``, darkened just enough to be read as text in the light
+        theme; as it is in the dark one."""
+        colour = QColor(hexv)
+        if self.dark or not colour.isValid():
+            return hexv
+        for _ in range(60):
+            if self._luminance(colour) <= self._LIGHT_TEXT_LUMINANCE:
+                break
+            colour = colour.darker(104)
+        return colour.name()
+
     def _accent_triplet(self) -> tuple[str, str, str]:
-        """Return (accent, accent_hov, accent_dim) for the active edition."""
+        """Return (accent, accent_hov, accent_dim) for the active edition.
+
+        The accent is text too (badges, links, status lines) and carries
+        white text: in the light theme it is darkened as far as reading
+        either needs, and its hover a step further.
+        """
         custom = self._custom_accent_triplet()
-        if custom is not None:
-            return custom
-        return self._edition_accent_triplet()
+        accent, hover, dim = (custom if custom is not None
+                              else self._edition_accent_triplet())
+        legible = self._legible(accent)
+        if legible != accent:
+            hover = QColor(legible).darker(115).name()
+        return legible, hover, dim
 
     def _edition_accent_triplet(self) -> tuple[str, str, str]:
         """(accent, accent_hov, accent_dim) of the active edition, ignoring
@@ -1136,7 +1180,7 @@ class Theme:
     @property
     def sub(self):       return self._pick("#525252", "#b0b0b0")
     @property
-    def muted(self):     return self._pick("#737373", "#7d7d7d")
+    def muted(self):     return self._pick("#5e5e5e", "#969696")
     @property
     def card(self):      return self._pick("#f5f5f5", "#242424")
     @property
@@ -1162,19 +1206,19 @@ class Theme:
     @property
     def bar_box(self):   return self._pick("#ebebeb", "#202020")
     @property
-    def red(self):       return "#d64237"
+    def red(self):       return self._pick("#b3261e", "#d64237")
     @property
-    def red_hov(self):   return "#be342a"
+    def red_hov(self):   return self._pick("#961d17", "#be342a")
     @property
-    def green(self):     return self._pick("#367d22", "#3c8527")
+    def green(self):     return self._pick("#2d6a1b", "#3c8527")
     @property
-    def green_hov(self): return self._pick("#2e6b1d", "#4ca032")
+    def green_hov(self): return self._pick("#24571a", "#4ca032")
     @property
     def green_dim(self): return self._pick("#dfeedb", "#1e301a")
     @property
-    def gold(self):      return self._pick("#c28419", "#e3a832")
+    def gold(self):      return self._pick("#7f5409", "#e3a832")
     @property
-    def gold_hov(self):  return self._pick("#a87114", "#f2ba49")
+    def gold_hov(self):  return self._pick("#694507", "#f2ba49")
     @property
     def gold_dim(self):  return self._pick("#f7ead0", "#332816")
     @property
@@ -1185,6 +1229,33 @@ class Theme:
     def accent_hov(self): return self._accent_triplet()[1]
     @property
     def accent_dim(self): return self._accent_triplet()[2]
+
+    # The dark theme's lightest surface text sits on is the rail (#312e2d):
+    # a colour at least this luminous reads there at 4.5:1.
+    _DARK_TEXT_LUMINANCE = 0.31
+
+    def _ink(self, hexv: str) -> str:
+        """``hexv`` as text: in the dark theme, lightened just enough to be
+        read on the dark surfaces, its tinted badges included. The fills
+        (buttons, which carry white text) keep ``hexv``."""
+        colour = QColor(hexv)
+        if not self.dark or not colour.isValid():
+            return hexv
+        white = QColor("#ffffff")
+        for _ in range(60):
+            if self._luminance(colour) >= self._DARK_TEXT_LUMINANCE:
+                break
+            colour = QColor(round(colour.red() * 0.94 + white.red() * 0.06),
+                            round(colour.green() * 0.94 + white.green() * 0.06),
+                            round(colour.blue() * 0.94 + white.blue() * 0.06))
+        return colour.name()
+
+    @property
+    def accent_ink(self): return self._ink(self.accent)
+    @property
+    def green_ink(self):  return self._ink(self.green)
+    @property
+    def red_ink(self):    return self._ink(self.red)
     @property
     def console_bg(self): return self._pick("#f3f2ee", "#0e0e0d")
     @property
@@ -1304,7 +1375,7 @@ class Theme:
         QLabel#SectionTitle {{
             color: {self.sub}; font-size: 11px; font-weight: 700; letter-spacing: 0.6px;
         }}
-        QLabel#Warn {{ color: {self.red}; padding: 0px 4px 4px 4px; }}
+        QLabel#Warn {{ color: {self.red_ink}; padding: 0px 4px 4px 4px; }}
         QLabel#Badge {{
             color: {self.sub};
             background: {self.card2};
@@ -1315,14 +1386,14 @@ class Theme:
             font-weight: 700;
         }}
         QLabel#Badge[tone="accent"] {{
-            color: {self.accent}; background: {self.accent_dim}; border-color: {self.accent};
+            color: {self.accent_ink}; background: {self.accent_dim}; border-color: {self.accent};
         }}
         QLabel#Badge[tone="live"] {{
-            color: {self.green}; background: {self.green_dim}; border-color: {self.green};
+            color: {self.green_ink}; background: {self.green_dim}; border-color: {self.green};
         }}
         QPushButton#MoreBtn {{ padding: 6px 9px; }}
         QPushButton#DangerGhost {{
-            background: {self.card2}; border: 1px solid {self.border}; color: {self.red}; font-weight: 600;
+            background: {self.card2}; border: 1px solid {self.border}; color: {self.red_ink}; font-weight: 600;
         }}
         QPushButton#DangerGhost:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
         QPushButton#DangerGhost:disabled {{ color: {self.muted}; background: {self.card2}; }}
@@ -1396,7 +1467,7 @@ class Theme:
         QPushButton#FoldBtn:disabled {{ color: {self.card3}; }}
         QPushButton#DangerSmall {{
             background: {self.card2}; border: 1px solid {self.border};
-            color: {self.red}; font-size: 11px; padding: 4px 8px; border-radius: 0px;
+            color: {self.red_ink}; font-size: 11px; padding: 4px 8px; border-radius: 0px;
         }}
         QPushButton#DangerSmall:hover {{ background: {self.red}; border-color: {self.red}; color: white; }}
         QPushButton#IconBtn {{
@@ -1420,7 +1491,7 @@ class Theme:
         QPushButton#ToolRowDanger {{
             background: {self.card2};
             border: 1px solid {self.border};
-            color: {self.red};
+            color: {self.red_ink};
             border-radius: 0px;
             padding: 10px 14px;
             text-align: left;
@@ -1460,6 +1531,7 @@ class Theme:
             border-radius: 0px;
             padding: 6px 10px;
             selection-background-color: {self.accent};
+            placeholder-text-color: {self.sub};
         }}
         QLineEdit:focus {{ border: 1px solid {self.accent}; }}
         QComboBox, QSpinBox {{
@@ -1517,7 +1589,7 @@ class Theme:
         QComboBox QAbstractItemView::item:selected,
         QComboBox QAbstractItemView::item:hover {{
             background: {self.accent_dim};
-            color: {self.accent};
+            color: {self.accent_ink};
         }}
         QListWidget {{
             background: {self.card};
@@ -1547,11 +1619,11 @@ class Theme:
             padding: 0px;
             outline: none;
             selection-background-color: {self.accent_dim};
-            selection-color: {self.accent};
+            selection-color: {self.accent_ink};
         }}
         QMenu::item {{ padding: 7px 16px; background: transparent; }}
         QMenu::separator {{ height: 1px; background: {self.border}; margin: 0px; }}
-        QMenu::item:selected {{ background: {self.accent_dim}; color: {self.accent}; }}
+        QMenu::item:selected {{ background: {self.accent_dim}; color: {self.accent_ink}; }}
         QMenu::item:disabled {{ color: {self.muted}; }}
         QToolTip {{
             background: {self._pick("#f4f4f4", "#1f1f1f")};
@@ -1860,7 +1932,7 @@ class ChoiceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class NetworkChoiceDialog(QDialog):
+class NetworkChoiceDialog(TabShowsFocus, QDialog):
     """First run: what the launcher contacts and how updates are checked.
 
     Nothing is fetched while it is open. ``chosen`` carries the mode the
@@ -2543,6 +2615,8 @@ def card_section(parent_layout, title, desc=None) -> QVBoxLayout:
     body.setSpacing(8)
     v.addLayout(body)
     parent_layout.addWidget(card)
+    # For a control the card's title names: ``body.title.setBuddy(...)``.
+    body.title = head
     return body
 
 
@@ -2753,11 +2827,17 @@ class SwitchRow(QWidget):
         self.switch = ToggleSwitch(theme or Theme())
         self.switch.setChecked(checked)
         self.switch.toggled.connect(self.toggled)
+        # The switch is what takes the focus, and it has no text of its
+        # own: a screen reader said "toggle button" and nothing of what it
+        # turns on. It is named after its row, which says just that.
+        self.switch.setAccessibleName(text)
+        label.setBuddy(self.switch)
         lay.addWidget(self.switch)
         if tip:
             self.setToolTip(tip)
             label.setToolTip(tip)
             self.switch.setToolTip(tip)
+            self.switch.setAccessibleDescription(tip)
 
     def set_nav_focused(self, focused: bool):
         self.switch.set_nav_focused(focused)
@@ -3302,7 +3382,7 @@ class ProfileMenu(Popup):
             h.addWidget(b, 1)
 
             wb = QPushButton("↗")
-            wb.setAccessibleName(f"Open {name} in a new window")
+            wb.setAccessibleName(tr("Open {name} in a new window", name=name))
             wb.setCursor(Qt.PointingHandCursor)
             wb.setFixedSize(34, self.ROW_H)
             wb.setStyleSheet(
@@ -3722,7 +3802,7 @@ def _play_bar_choices(edition_labels, installed):
             if label == newest or label in installed]
 
 
-class MainWindow(QMainWindow):
+class MainWindow(TabShowsFocus, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setAcceptDrops(True)
@@ -3888,6 +3968,10 @@ class MainWindow(QMainWindow):
 
         if self.settings.get("show_changelog_on_startup", False):
             QTimer.singleShot(0, self.toggle_changelog)
+
+        # Tab's outline: the controller's, drawn for the keyboard.
+        self.keyboard_ring = KeyboardFocusRing(
+            self, accent=self.theme.accent, controller=lambda: self.nav)
 
         # BOL_CONTROLLER=0 turns navigation off for one session without
         # touching the saved setting.
@@ -4189,6 +4273,8 @@ class MainWindow(QMainWindow):
             self._paint_edition_field(cur_eid)
         if getattr(self, "nav", None) is not None:
             self.nav.set_accent(self.theme.accent)
+        if getattr(self, "keyboard_ring", None) is not None:
+            self.keyboard_ring.set_accent(self.theme.accent)
         if getattr(self, "_accent_swatches", None) is not None:
             # The "follow game" swatch wears the edition's own accent.
             self._refresh_accent_row()
@@ -4429,10 +4515,23 @@ class MainWindow(QMainWindow):
         tabs = QHBoxLayout()
         tabs.setContentsMargins(0, 0, 0, 0)
         tabs.setSpacing(12)
-        # One Tab stop, the tab last focused, and the arrow keys from tab to
-        # tab, as in a tab bar.
+        # One Tab stop, the tab of the page shown, and the arrow keys from
+        # tab to tab, as in a tab bar.
         self.header_tab_group = QButtonGroup(self)
         self.header_tab_group.setExclusive(True)
+
+        def tab_stop_on_page(button, checked):
+            # Qt keeps the Tab stop on the tab last focused: a page opened
+            # from the rail or by the game's card left it on another tab, so
+            # Tab landed on "Play" while Add-ons & Maps was shown.
+            if not checked:
+                return
+            for other in self.header_tab_group.buttons():
+                policy = other.focusPolicy()
+                other.setFocusPolicy(policy | Qt.TabFocus if other is button
+                                     else policy & ~Qt.TabFocus)
+
+        self.header_tab_group.buttonToggled.connect(tab_stop_on_page)
 
         def add_tab(key, label, slot, _tip=""):
             tb = McHeaderTab(label, self.theme)
@@ -6491,6 +6590,9 @@ class MainWindow(QMainWindow):
             gt or (tr("Signing in…") if signing_in else tr("Sign in")))
         if getattr(self, "acct_sub_label", None) is not None:
             self.acct_sub_label.setText(sub_text)
+        # A frame drawing its labels: it had no name to be read by.
+        self.acct_card.setAccessibleName(self.acct_text.text())
+        self.acct_card.setAccessibleDescription(sub_text)
 
         menu = getattr(self, "accounts_menu", None)
         if _alive(menu):
@@ -7890,6 +7992,9 @@ class MainWindow(QMainWindow):
         lang_row = QHBoxLayout()
         lang_row.setSpacing(10)
         self.lang_combo = SettingComboBox()
+        # A screen reader names a dropdown by the label tied to it; its
+        # own name is the item it shows.
+        lang_sec.title.setBuddy(self.lang_combo)
         self.lang_combo.setMinimumWidth(216)
         self.lang_combo.setFixedHeight(36)
         cur_lang = i18n.get_language()
@@ -7945,7 +8050,9 @@ class MainWindow(QMainWindow):
             sw.setCheckable(True)
             sw.setFixedSize(30, 30)
             sw.setCursor(Qt.PointingHandCursor)
-            sw.setAccessibleName(tr("Accent {color}", color=hexv))
+            colour_name = _accent_name(hexv)
+            sw.setAccessibleName(colour_name)
+            sw.setToolTip(colour_name)
             sw.clicked.connect(lambda _=False, h=hexv: self._pick_accent(h))
             self._accent_group.addButton(sw)
             self._accent_swatches[hexv] = sw
@@ -7959,6 +8066,7 @@ class MainWindow(QMainWindow):
             QIcon(icons.pixmap("plus", "#ffffff", 14)))
         self.accent_custom_btn.setIconSize(QSize(14, 14))
         self.accent_custom_btn.setAccessibleName(tr("Custom accent colour"))
+        self.accent_custom_btn.setToolTip(tr("Custom accent colour"))
         self.accent_custom_btn.clicked.connect(self._pick_accent_custom)
         self._accent_group.addButton(self.accent_custom_btn)
         accent_row.addWidget(self.accent_custom_btn)
@@ -8596,6 +8704,7 @@ class MainWindow(QMainWindow):
         label.setToolTip(tip)
         row.addWidget(label)
         combo = SettingComboBox()
+        label.setBuddy(combo)
         combo.setToolTip(tip)
         combo.addItem(tr("Automatic (system default)"), gpus.AUTO)
         try:
@@ -8786,8 +8895,10 @@ class MainWindow(QMainWindow):
             v, tr("Game engine"),
             tr("Automatic plays with the engine this version of BedrockOnLinux was made with, and moves to the next one with each update. Choose another published engine to try a newer one before it is the default, or to go back to an older one. It is downloaded at the next PLAY and checked against the SHA-256 published with it."))
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Engine:")))
+        engine_label = QLabel(tr("Engine:"))
+        row.addWidget(engine_label)
         combo = SettingComboBox()
+        engine_label.setBuddy(combo)
         combo.setToolTip(tr("Find engines asks GitHub which ones are published."))
         self.engine_rev_combo = combo
         self._fill_engine_choices(None)
@@ -8949,8 +9060,10 @@ class MainWindow(QMainWindow):
             "already made. The x86-64 engine also takes over when the ARM "
             "one cannot create the Wine prefix.")
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Engine:")))
+        engine_label = QLabel(tr("Engine:"))
+        row.addWidget(engine_label)
         combo = SettingComboBox()
+        engine_label.setBuddy(combo)
         combo.setToolTip("Takes effect at the next PLAY, which downloads the "
                          "engine the first time.")
         self.engine_arch_combo = combo
@@ -9252,6 +9365,7 @@ class MainWindow(QMainWindow):
         mode_layout.addWidget(mode_label)
 
         self.dll_mode_combo = SettingComboBox()
+        mode_label.setBuddy(self.dll_mode_combo)
         self.dll_mode_combo.addItem(tr("File"), "file")
         self.dll_mode_combo.addItem(tr("Download"), "url")
         current_mode = self.settings.get("injector_dll_type", "file")
@@ -9834,10 +9948,10 @@ class MainWindow(QMainWindow):
         h2.release-title {{
             font-size: 17px;
             font-weight: 700;
-            color: {t.accent};
+            color: {t.accent_ink};
             margin: 0 0 2px 0;
         }}
-        h2.release-title a {{ color: {t.accent}; text-decoration: none; }}
+        h2.release-title a {{ color: {t.accent_ink}; text-decoration: none; }}
         div.release-date {{
             font-size: 11.5px;
             font-weight: 600;
@@ -9858,7 +9972,7 @@ class MainWindow(QMainWindow):
             border-left: 3px solid {t.accent};
             color: {t.sub}; background: {t.card2};
         }}
-        a {{ color: {t.accent}; }}
+        a {{ color: {t.accent_ink}; }}
         hr {{
             border: none; border-top: 1px solid {t.border};
             margin: 18px 0;
@@ -10145,8 +10259,10 @@ class MainWindow(QMainWindow):
             v, tr("Updates and data fixes"),
             tr("The launcher can look for its own updates and for a small signed data file: fixes for new Minecraft builds, replacement components and incident notices, without a new release."))
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Check for updates:")))
+        check_label = QLabel(tr("Check for updates:"))
+        row.addWidget(check_label)
         self.network_mode_combo = SettingComboBox()
+        check_label.setBuddy(self.network_mode_combo)
         for key in netpolicy.MODES:
             self.network_mode_combo.addItem(tr(netpolicy.MODE_LABELS[key]), key)
             self.network_mode_combo.setItemData(
@@ -10167,8 +10283,10 @@ class MainWindow(QMainWindow):
         updates.addLayout(row)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Release channel:")))
+        channel_label = QLabel(tr("Release channel:"))
+        row.addWidget(channel_label)
         self.update_channel_combo = SettingComboBox()
+        channel_label.setBuddy(self.update_channel_combo)
         self.update_channel_combo.addItem(tr("Stable"), "stable")
         self.update_channel_combo.addItem(tr("Pre-release"), "prerelease")
         self.update_channel_combo.setCurrentIndex(
@@ -10466,7 +10584,7 @@ class MainWindow(QMainWindow):
         lab = QLabel(
             tr("Update available — v{version} (you have v{current})").format(
                 version=rel["version"], current=VERSION))
-        lab.setStyleSheet(f"color:{self.theme.green}; font-weight:700;")
+        lab.setStyleSheet(f"color:{self.theme.green_ink}; font-weight:700;")
         h.addWidget(lab)
         h.addStretch(1)
         h.addWidget(btn(tr("Later"), lambda: bar.setParent(None), kind="flat", w=72, h=30))
@@ -10655,7 +10773,7 @@ class MainWindow(QMainWindow):
         if legend is None:
             return
         if self._nav_devices and self.nav is not None:
-            accent = self.theme.accent
+            accent = self.theme.accent_ink
             fg = self.theme.sub
             legend.setText("&nbsp;&nbsp;&nbsp;".join(
                 f'<b style="color:{accent};">{key}</b> '

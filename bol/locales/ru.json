@@ -6,7 +6,6 @@
   "ACTIVITY LOG": "ЖУРНАЛ СОБЫТИЙ",
   "Accounts": "Учётные записи",
   "Accent color": "Акцентный цвет",
-  "Accent {color}": "Акцентный цвет {color}",
   "Acknowledge previous GPU incident…": "Подтвердить сбой видеодрайвера…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Добавьте профиль для второго аккаунта Xbox, отдельных миров и настроек или одновременного запуска нескольких окон игры.",
   "Add worlds, resource/behaviour packs, add-ons or skins to Minecraft.": "Импорт миров, наборов ресурсов/поведения, аддонов и скинов в Minecraft.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "Загрузка игрового движка…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Загрузка обновления лаунчера…  {pct}%",
   "Show the activity log": "Показать журнал событий",
-  "Hide the activity log": "Скрыть журнал событий"
+  "Hide the activity log": "Скрыть журнал событий",
+  "More actions": "Другие действия",
+  "More actions for {name}": "Другие действия для {name}",
+  "Open {name} in a new window": "Открыть {name} в новом окне",
+  "Green": "Зелёный",
+  "Gold": "Золотой",
+  "Red": "Красный",
+  "Blue": "Синий",
+  "Purple": "Фиолетовый",
+  "Teal": "Бирюзовый",
+  "Sort order": "Сортировка",
+  "Category": "Категория",
+  "Kind of content": "Тип содержимого"
 }

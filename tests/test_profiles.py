@@ -430,6 +430,66 @@ def test_delete_profile_removes_folder_and_shortcuts(tmp_path):
     assert (base / "games").is_dir()  # Shared assets must remain intact
 
 
+@pytest.mark.parametrize("held", ["[]", "null", '"alice"', "3"])
+def test_a_profile_json_that_is_not_an_object_is_a_damaged_one(tmp_path,
+                                                                held):
+    """A valid JSON file that is not an object raised AttributeError at its
+    first .get(), where a damaged one is said to be unreadable or taken for
+    no profile."""
+    from bol import profiles
+    base = tmp_path / "data"
+    folder = base / "profiles" / "alice"
+    folder.mkdir(parents=True)
+    (folder / "profile.json").write_text(held)
+    with pytest.raises(BolError, match="Profile metadata is unreadable"):
+        create_profile("Alice", base)
+    assert profiles.check_profile_name("Alice", base) == "alice"
+    assert list_profiles(base) == []
+    with mock.patch.object(profiles, "DATA", folder):
+        assert current_profile_info()["slug"] == "default"
+        assert profiles.profiles_root() == folder / "profiles"
+
+
+def test_no_creation_lock_is_left_in_profiles(tmp_path):
+    """Every profile ever made left a ".<slug>.create.lock" in profiles/,
+    deleted ones too; one left by an older version stays after deletion."""
+    base = tmp_path / "data"
+    root = create_profile("Alice", base).parent
+    create_profile("Bob", base)
+    assert sorted(p.name for p in root.iterdir()) == ["alice", "bob"]
+    (root / ".bob.create.lock").write_text("")
+    delete_profile("Bob", base)
+    delete_profile("Alice", base)
+    assert list(root.iterdir()) == []
+
+
+def test_a_creation_waiting_on_the_lock_takes_the_one_in_place(tmp_path):
+    """The lock file goes while it is held: one who waited on it holds a
+    file no longer there, and must not create alongside the next one."""
+    from bol import profiles
+    base = tmp_path / "data"
+    root = base / "profiles"
+    inside = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with profiles._creation_lock(root, "alice"):
+            inside.set()
+            release.wait(timeout=5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert inside.wait(timeout=5)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(create_profile, "Alice", base)
+        threading.Event().wait(0.2)
+        assert not waiting.done()
+        release.set()
+        holder.join(timeout=5)
+        assert waiting.result(timeout=5) == root / "alice"
+    assert sorted(p.name for p in root.iterdir()) == ["alice"]
+
+
 def _read_only_world(profile):
     world = (profile / "compatdata" / "pfx" / "drive_c" / "users"
              / "steamuser" / "minecraftWorlds" / "copied")

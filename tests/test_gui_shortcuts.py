@@ -151,6 +151,28 @@ class PageTests(_Page):
                          f"run {item['id']}")
 
 
+    def test_a_launcher_path_with_a_line_break_is_not_copied(self):
+        """shlex quoted the line break with the rest: Steam's Target and
+        Launch Options hold one line, and the pasted command was cut."""
+        item = self.make()
+        page = self.page()
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.clipboard().setText("before")
+        with mock.patch.object(shortcuts, "launcher_argv",
+                               return_value=["/opt/My\nGames/BOL.AppImage"]), \
+                mock.patch.object(self.window, "info_box") as told, \
+                mock.patch.object(self.window, "error_box") as refused:
+            page.copy_command(item)
+        told.assert_not_called()
+        self.assertEqual(refused.call_args.args[1],
+                         "The launcher is in a folder whose name has a line "
+                         "break in it, and Steam's fields hold one line: "
+                         "move it to a folder without one, then copy the "
+                         "command again. It is in: "
+                         "/opt/My\\nGames/BOL.AppImage")
+        self.assertEqual(QGuiApplication.clipboard().text(), "before")
+
+
 class DialogTests(_Page):
 
     def tearDown(self):

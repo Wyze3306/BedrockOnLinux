@@ -70,6 +70,7 @@ _SOCKET_SUBDIRS = (
 
 _CONNECT_TIMEOUT = 2.0   # a local socket answers at once or not at all
 _REPLY_TIMEOUT = 5.0     # Discord answers a SET_ACTIVITY within milliseconds
+_FRAME_LIMIT = 1 << 20   # its largest frame, READY, is a few kilobytes
 _POLL_SECONDS = 1.0      # how often the session thread notices it must stop
 # Discord is often started after the game, or restarted during it. Looking
 # for its socket is a handful of stat() calls, so this can be short enough
@@ -135,13 +136,13 @@ def discord_socket(environ=None):
 
 def _read_exactly(sock, size):
     """Exactly ``size`` bytes, or None if Discord closed the connection."""
-    chunks = b""
+    chunks = bytearray()
     while len(chunks) < size:
-        block = sock.recv(size - len(chunks))
+        block = sock.recv(min(size - len(chunks), 1 << 16))
         if not block:
             return None
         chunks += block
-    return chunks
+    return bytes(chunks)
 
 
 def _send(sock, opcode, payload):
@@ -155,6 +156,11 @@ def _recv(sock):
     if header is None:
         return None
     opcode, length = struct.unpack("<II", header)
+    if length > _FRAME_LIMIT:
+        # Not Discord: a frame said it held up to 4 GiB, and the thread
+        # read it for as long as the other end kept sending, holding all
+        # of it in memory, then outlived the launch it decorated.
+        return None
     body = _read_exactly(sock, length) if length else b""
     if body is None:
         return None
@@ -167,11 +173,31 @@ def _recv(sock):
     return opcode, payload
 
 
-def _handshake(sock, app_id):
-    """Introduce the application and wait for Discord's READY."""
+def _next_frame(sock, deadline, wake=None):
+    """The next frame before ``deadline`` (monotonic), or None.
+
+    None too once the socket is done or ``wake`` (a socket) is readable.
+    """
+    watched = [sock] + ([wake] if wake is not None else [])
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    readable, _, _ = select.select(watched, [], [], left)
+    if not readable or wake in readable:
+        return None
+    return _recv(sock)
+
+
+def _handshake(sock, app_id, wake=None):
+    """Introduce the application and wait for Discord's READY.
+
+    Within a deadline: something on the socket that kept sending pings or
+    other events and never READY held the thread here for good.
+    """
     _send(sock, _OP_HANDSHAKE, {"v": 1, "client_id": str(app_id)})
+    deadline = time.monotonic() + _REPLY_TIMEOUT
     while True:
-        frame = _recv(sock)
+        frame = _next_frame(sock, deadline, wake)
         if frame is None:
             return False
         opcode, payload = frame
@@ -208,22 +234,17 @@ def _set_activity(sock, activity, pid):
     return nonce
 
 
-def _await_reply(sock, nonce, timeout=None):
+def _await_reply(sock, nonce, timeout=None, wake=None):
     """Discord's answer to one command: True accepted, False refused.
 
     None when no answer came in time (an older client that does not echo
-    nonces) or the socket closed. Pings met on the way are answered.
+    nonces), the socket closed, or ``wake`` (a socket) became readable.
+    Pings met on the way are answered.
     """
     deadline = time.monotonic() + (_REPLY_TIMEOUT if timeout is None
                                    else timeout)
     while True:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return None
-        readable, _, _ = select.select([sock], [], [], left)
-        if not readable:
-            return None
-        frame = _recv(sock)
+        frame = _next_frame(sock, deadline, wake)
         if frame is None:
             return None
         opcode, payload = frame
@@ -432,6 +453,9 @@ class Session:
         # on is the plain one.
         self._plain = False
         self._stopped = threading.Event()
+        # stop() writes to it: what the thread waits on wakes at once. It
+        # waited out its poll, a second, at the end of every play session.
+        self._wake = None
         self._thread = None
         # Set once Discord has accepted the presence; tests and `doctor` read
         # it, nothing else depends on it.
@@ -446,6 +470,10 @@ class Session:
         """Begin announcing, in the background. Returns self."""
         if not self.active or self._thread is not None:
             return self
+        try:
+            self._wake = socket.socketpair()
+        except OSError:
+            self._wake = None
         self._thread = threading.Thread(
             target=self._run, name="discord-presence", daemon=True)
         self._thread.start()
@@ -459,6 +487,11 @@ class Session:
         than holding a launch teardown open.
         """
         self._stopped.set()
+        if self._wake is not None:
+            try:
+                self._wake[1].send(b"!")
+            except OSError:
+                pass
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout)
@@ -484,6 +517,11 @@ class Session:
         finally:
             if sock is not None:
                 self._close(sock, clear=True)
+            for end in self._wake or ():
+                try:
+                    end.close()
+                except OSError:
+                    pass
 
     def _open(self):
         """A handshaken socket with the activity already set, or None."""
@@ -499,7 +537,7 @@ class Session:
             sock.settimeout(_CONNECT_TIMEOUT)
             try:
                 sock.connect(str(path))
-                if _handshake(sock, self._app_id):
+                if _handshake(sock, self._app_id, self._waker()):
                     self._look_for_game()
                     if self._announce(sock):
                         return sock
@@ -511,20 +549,24 @@ class Session:
                 pass
         return None
 
+    def _waker(self):
+        return self._wake[0] if self._wake is not None else None
+
     def _activity_to_send(self):
         return _plain(self._activity) if self._plain else self._activity
 
     def _announce(self, sock):
         """Set the activity; False when Discord would not take it at all."""
         accepted = _await_reply(
-            sock, _set_activity(sock, self._activity_to_send(), self._pid))
+            sock, _set_activity(sock, self._activity_to_send(), self._pid),
+            wake=self._waker())
         if accepted is False and not self._plain:
             # An older client refusing a newer field: what it has always
             # accepted still shows the session.
             self._plain = True
             accepted = _await_reply(
                 sock, _set_activity(sock, self._activity_to_send(),
-                                    self._pid))
+                                    self._pid), wake=self._waker())
         if accepted is False:
             return False
         self.announced.set()
@@ -559,9 +601,14 @@ class Session:
 
     def _serve(self, sock):
         """Answer Discord for a moment. False once the connection is gone."""
+        wake = self._waker()
         try:
-            readable, _, _ = select.select([sock], [], [], _POLL_SECONDS)
-            if not readable:
+            readable, _, _ = select.select(
+                [sock] + ([wake] if wake is not None else []), [], [],
+                _POLL_SECONDS)
+            if not readable or (wake is not None and wake in readable):
+                # Stopping: the loop sees it, and clears the presence on
+                # its way out.
                 return True
             frame = _recv(sock)
         except OSError:

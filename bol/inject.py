@@ -224,7 +224,7 @@ def _auto_inject_dll(settings):
         try:
             from .util import download
             dest = auto_inject_download_path(url)
-            download(url, dest, label="Auto-inject DLL")
+            download(url, dest, label="Auto-inject DLL", refuse_empty=True)
             return dest
         except Exception as error:
             _auto_inject_failed(f"Auto-inject download failed:\n{error}",

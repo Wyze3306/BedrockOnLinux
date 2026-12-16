@@ -430,7 +430,9 @@ class ProfileCard(_Card):
         self.more.setCursor(Qt.PointingHandCursor)
         self.more.setMinimumHeight(32)
         self.more.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self.more.setAccessibleName(f"More actions for {profile['name']}")
+        self.more.setAccessibleName(
+            tr("More actions for {name}", name=profile['name']))
+        self.more.setToolTip(tr("More actions"))
         self.more.clicked.connect(self.open_menu)
         self.flow.addWidget(self.more)
 

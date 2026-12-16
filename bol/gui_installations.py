@@ -42,6 +42,7 @@ from .mc_style import (
     make_instant_press,
     wrap_ore_dialog,
 )
+from .navigation import TabShowsFocus
 from .util import progress_step_name
 
 INSTALL_CANCELLED = "Installation cancelled."
@@ -184,7 +185,7 @@ class _CatalogueVersionDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class NewInstallationDialog(QDialog):
+class NewInstallationDialog(TabShowsFocus, QDialog):
     """Frameless Ore-UI dialog to pick & download a new Minecraft version."""
 
     def __init__(self, win, parent=None):
@@ -495,7 +496,7 @@ def build_source_label(source):
     return ""
 
 
-class AddVersionDialog(QDialog):
+class AddVersionDialog(TabShowsFocus, QDialog):
     """Add a Minecraft build the version list does not show yet (#427).
 
     The list comes from a community index that catches up with the Store

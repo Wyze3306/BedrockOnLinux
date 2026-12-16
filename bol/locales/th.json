@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "ไม่ได้มีแค่ The Sift ที่ถูกบุกทะลวง!",
   "ACTIVITY LOG": "บันทึกกิจกรรม",
   "Accent color": "สีเน้น",
-  "Accent {color}": "สีเน้น {color}",
   "Accounts": "บัญชี",
   "Acknowledge previous GPU incident…": "รับทราบเหตุการณ์ GPU ครั้งก่อน…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "เพิ่มโปรไฟล์เพื่อเล่นด้วยบัญชี Xbox อีกบัญชี เพื่อแยกชุดโลกและการตั้งค่า หรือเพื่อเปิดสองเกมพร้อมกัน",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "กำลังดาวน์โหลดเอนจินเกม…  {pct}%",
   "Downloading the launcher update…  {pct}%": "กำลังดาวน์โหลดอัปเดตของตัวเปิดเกม…  {pct}%",
   "Show the activity log": "แสดงบันทึกกิจกรรม",
-  "Hide the activity log": "ซ่อนบันทึกกิจกรรม"
+  "Hide the activity log": "ซ่อนบันทึกกิจกรรม",
+  "More actions": "การดำเนินการเพิ่มเติม",
+  "More actions for {name}": "การดำเนินการเพิ่มเติมสำหรับ {name}",
+  "Open {name} in a new window": "เปิด {name} ในหน้าต่างใหม่",
+  "Green": "เขียว",
+  "Gold": "ทอง",
+  "Red": "แดง",
+  "Blue": "น้ำเงิน",
+  "Purple": "ม่วง",
+  "Teal": "เขียวอมฟ้า",
+  "Sort order": "การเรียงลำดับ",
+  "Category": "หมวดหมู่",
+  "Kind of content": "ประเภทเนื้อหา"
 }

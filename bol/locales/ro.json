@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift nu este singurul tărâm cucerit!",
   "ACTIVITY LOG": "JURNAL DE ACTIVITATE",
   "Accent color": "Culoare de accent",
-  "Accent {color}": "Accent {color}",
   "Accounts": "Conturi",
   "Acknowledge previous GPU incident…": "Confirmă incidentul GPU anterior…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Adaugă un profil ca să joci cu un al doilea cont Xbox, să păstrezi separat lumi și setări sau să rulezi două jocuri unul lângă altul.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "Se descarcă motorul jocului…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Se descarcă actualizarea lansatorului…  {pct}%",
   "Show the activity log": "Afișează jurnalul de activitate",
-  "Hide the activity log": "Ascunde jurnalul de activitate"
+  "Hide the activity log": "Ascunde jurnalul de activitate",
+  "More actions": "Mai multe acțiuni",
+  "More actions for {name}": "Mai multe acțiuni pentru {name}",
+  "Open {name} in a new window": "Deschide {name} într-o fereastră nouă",
+  "Green": "Verde",
+  "Gold": "Auriu",
+  "Red": "Roșu",
+  "Blue": "Albastru",
+  "Purple": "Mov",
+  "Teal": "Verde-albăstrui",
+  "Sort order": "Ordine",
+  "Category": "Categorie",
+  "Kind of content": "Tip de conținut"
 }

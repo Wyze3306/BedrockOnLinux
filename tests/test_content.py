@@ -582,3 +582,130 @@ def test_a_folder_import_leaves_out_what_its_links_reach(tmp_path):
     imported = content._content_dir("resource_packs", prefix) / \
         "resource_packs" / "Tarred"
     assert sorted(p.name for p in imported.iterdir()) == ["manifest.json"]
+
+
+@pytest.mark.parametrize("stderr, said", [
+    (b"\n\nBreak signaled\n",
+     None),
+    (b"ERROR: Data Error in encrypted file. Wrong password? : pack/blob.bin\n",
+     "pack.7z is locked with a password: get it again from where it is "
+     "published, as a file that opens without one."),
+    (b"ERROR: pack.7z\nCannot open encrypted archive. Wrong password?\n\n",
+     "pack.7z is locked with a password"),
+    (b"ERROR: pack.7z\npack.7z\nOpen ERROR: Cannot open the file as [7z] "
+     b"archive\n\n\nERRORS:\nUnexpected end of archive\n",
+     "pack.7z could not be read as a 7-Zip archive: it is cut short or "
+     "damaged. Download it again."),
+    (b"ERROR: CRC Failed : pack/blob.bin\n",
+     "pack.7z is damaged: some of its files do not unpack as they were "
+     "packed. Download it again."),
+    (b"ERROR: No space left on device : pack/blob.bin\n",
+     "pack.7z was not imported: the drive holding Minecraft's data is full."),
+    (b"ERROR: Unsupported Method : pack/blob.bin\n",
+     "pack.7z uses a compression 7z cannot unpack on this computer"),
+])
+def test_a_7z_that_cannot_be_unpacked_is_said_in_a_sentence(tmp_path, stderr,
+                                                             said):
+    """The last line 7-Zip wrote was the message: "Unexpected end of
+    archive", "ERROR: CRC Failed : pack/blob.bin", and "Break signaled" for
+    a locked archive, which asked for a password nobody could type."""
+    import subprocess
+    src = tmp_path / "pack.7z"
+    src.write_bytes(b"7z\xbc\xaf\x27\x1c")
+    dest = tmp_path / "out"
+    dest.mkdir()
+    calls = []
+
+    def run(argv, **_kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 2, b"", stderr)
+
+    def which(name):
+        return "/usr/bin/7z" if name == "7z" else None
+
+    with mock.patch.object(content.shutil, "which", which), \
+            mock.patch.object(content.subprocess, "run", run), \
+            pytest.raises(BolError) as raised:
+        content._extract_with_tool(src, "7-Zip", dest)
+    # Never asked for a password on a terminal there is none of.
+    assert "-p" in calls[0]
+    if said is not None:
+        assert str(raised.value).startswith(said)
+    assert "Break signaled" not in str(raised.value) or said is None
+
+
+def test_a_colon_in_a_name_follows_the_mods_rule(tmp_path):
+    """The content importer took "C:/Users/x/pack/..." and wrote it under a
+    "C:" folder, where mods refused the same name; and mods refused a ":"
+    inside a name that the content importer took. One rule for both: a
+    drive starts an absolute path, as "/" does; any other ":" is a
+    character."""
+    manifest = _PACK_MANIFEST
+    drive = tmp_path / "drive.zip"
+    with zipfile.ZipFile(drive, "w") as archive:
+        archive.writestr("C:/Users/x/pack/manifest.json", manifest)
+    prefix = tmp_path / "prefix"
+    with pytest.raises(BolError) as raised:
+        content.import_content(drive, prefix=prefix)
+    assert str(raised.value) == (
+        "drive.zip was not imported: “C:/Users/x/pack/manifest.json” in it "
+        "points outside its folder, which Minecraft content never does. Get "
+        "it again from where it is published.")
+    inside = tmp_path / "inside.mcpack"
+    with zipfile.ZipFile(inside, "w") as archive:
+        archive.writestr("manifest.json", manifest)
+        archive.writestr("notes:v2.txt", "kept")
+    content.import_content(inside, prefix=prefix)
+    assert [p.name for p in content._mojang_dir(prefix).rglob("notes*")] \
+        == ["notes:v2.txt"]
+
+
+def _leftovers(folder):
+    """A working folder of a launcher killed half-way (unlocked, old), and
+    one another launcher is still filling (locked by a live process)."""
+    import os
+    import subprocess
+    import sys
+    import time
+    dead = folder / ".bol-import-k1ll3d"
+    (dead / "content" / "db").mkdir(parents=True)
+    (dead / "content" / "db" / "000001.ldb").write_bytes(b"x" * 4096)
+    (dead / ".in-use").write_bytes(b"")
+    live = folder / ".bol-import-l1ve"
+    (live / "content").mkdir(parents=True)
+    (live / ".in-use").write_bytes(b"")
+    old = time.time() - 600
+    for path in (dead, live):
+        os.utime(path, (old, old))
+    holder = subprocess.Popen(
+        [sys.executable, "-c",
+         "import fcntl, os, time\n"
+         f"fd = os.open({str(live / '.in-use')!r}, os.O_RDWR)\n"
+         "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+         "print('held', flush=True)\n"
+         "time.sleep(60)\n"],
+        stdout=subprocess.PIPE, text=True)
+    assert holder.stdout.readline().strip() == "held"
+    return dead, live, holder
+
+
+def test_an_import_a_killed_launcher_left_goes_and_a_live_one_stays(
+        tmp_path):
+    """An import killed half-way left its copy, a world of gigabytes say,
+    in a hidden folder of com.mojang for good."""
+    prefix = tmp_path / "prefix"
+    base = content._mojang_dir(prefix)
+    base.mkdir(parents=True)
+    dead, live, holder = _leftovers(base)
+    pack = tmp_path / "pack.mcpack"
+    with zipfile.ZipFile(pack, "w") as archive:
+        archive.writestr("manifest.json", _PACK_MANIFEST)
+    try:
+        content.import_content(pack, prefix=prefix)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not dead.exists()
+    assert live.is_dir()
+    assert not [p for p in base.iterdir() if p.name.startswith(".bol-import")
+                and p != live]

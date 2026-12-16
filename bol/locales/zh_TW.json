@@ -6,7 +6,6 @@
   "ACTIVITY LOG": "活動紀錄",
   "Accounts": "帳戶",
   "Accent color": "主題色",
-  "Accent {color}": "主題色 {color}",
   "Acknowledge previous GPU incident…": "確認先前的顯示卡異常事件…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "新增設定檔以使用另一個 Xbox 帳戶遊玩、隔離世界與設定，或同時執行多個遊戲視窗。",
   "Add worlds, resource/behaviour packs, add-ons or skins to Minecraft.": "匯入世界、資源包/行為包、附加包或外觀至 Minecraft。",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "正在下載遊戲引擎…  {pct}%",
   "Downloading the launcher update…  {pct}%": "正在下載啟動器更新…  {pct}%",
   "Show the activity log": "顯示活動紀錄",
-  "Hide the activity log": "隱藏活動紀錄"
+  "Hide the activity log": "隱藏活動紀錄",
+  "More actions": "更多動作",
+  "More actions for {name}": "{name} 的更多動作",
+  "Open {name} in a new window": "在新視窗中開啟 {name}",
+  "Green": "綠色",
+  "Gold": "金色",
+  "Red": "紅色",
+  "Blue": "藍色",
+  "Purple": "紫色",
+  "Teal": "青色",
+  "Sort order": "排序方式",
+  "Category": "類別",
+  "Kind of content": "內容類型"
 }

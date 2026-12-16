@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from .artwork import HERO_COVER_HEIGHT, HERO_COVER_WIDTH
 from .i18n import tr
 from .mc_style import OreMessageBox, wrap_ore_dialog
+from .navigation import TabShowsFocus
 
 IMAGE_FILE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
 
@@ -511,7 +512,7 @@ class _CoverEditorCanvas(QWidget):
         return cropped
 
 
-class CoverCropDialog(QDialog):
+class CoverCropDialog(TabShowsFocus, QDialog):
     """Frameless Ore-UI secondary dialog for cropping or fill-scaling a cover image."""
 
     def __init__(

@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "The Sift ei ole ainoa murrettu ulottuvuus!",
   "ACTIVITY LOG": "TOIMINTALOKI",
   "Accent color": "Korostusväri",
-  "Accent {color}": "Korostus {color}",
   "Accounts": "Tilit",
   "Acknowledge previous GPU incident…": "Kuitataan aiempi GPU-tapahtuma…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Lisää profiili pelataksesi toisella Xbox-tilillä, pitääksesi maailmat ja asetukset erillään tai ajaaksesi kahta peliä rinnakkain.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "Ladataan pelimoottoria…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Ladataan käynnistimen päivitystä…  {pct}%",
   "Show the activity log": "Näytä toimintaloki",
-  "Hide the activity log": "Piilota toimintaloki"
+  "Hide the activity log": "Piilota toimintaloki",
+  "More actions": "Lisää toimintoja",
+  "More actions for {name}": "Lisää toimintoja: {name}",
+  "Open {name} in a new window": "Avaa {name} uudessa ikkunassa",
+  "Green": "Vihreä",
+  "Gold": "Kulta",
+  "Red": "Punainen",
+  "Blue": "Sininen",
+  "Purple": "Violetti",
+  "Teal": "Sinivihreä",
+  "Sort order": "Järjestys",
+  "Category": "Luokka",
+  "Kind of content": "Sisällön laji"
 }

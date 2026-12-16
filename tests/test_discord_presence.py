@@ -122,6 +122,29 @@ class FakeDiscord(threading.Thread):
             pass
 
 
+class FrameTests(unittest.TestCase):
+    def test_a_frame_too_big_for_discord_is_not_read(self):
+        """A header that said 4 GiB was read for as long as the other end
+        kept sending, all of it held in memory, and the thread outlived the
+        launch it decorated."""
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        theirs.sendall(struct.pack("<II", 1, 0xFFFFFFF0) + b"x" * 4096)
+        ours.settimeout(2)
+        started = time.monotonic()
+        self.assertIsNone(discord._recv(ours))
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_a_frame_of_ordinary_size_still_reads(self):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        body = json.dumps({"evt": "READY", "data": "x" * 70000}).encode()
+        theirs.sendall(struct.pack("<II", 1, len(body)) + body)
+        self.assertEqual(discord._recv(ours)[1]["evt"], "READY")
+
+
 class SocketDiscoveryTests(unittest.TestCase):
     def test_the_runtime_directory_is_searched_before_tmp(self):
         paths = discord.socket_candidates(
@@ -266,6 +289,61 @@ class SessionTests(unittest.TestCase):
                         "the presence was not cleared when the game closed")
         self.assertTrue(fake.hung_up.wait(_TIMEOUT),
                         "the socket was left open after the session")
+
+    def test_the_end_of_a_session_does_not_wait_on_discord(self):
+        """stop() waited for the thread's next look at its socket, up to a
+        second at the end of every play session, before the launcher came
+        back."""
+        fake = FakeDiscord(self.folder)
+        self.addCleanup(fake.close)
+        fake.start()
+        with mock.patch.object(discord, "_POLL_SECONDS", 30), \
+                mock.patch.object(discord, "socket_candidates",
+                                  return_value=[fake.path]):
+            session = discord.start_session(
+                {}, environ={"XDG_RUNTIME_DIR": self.folder,
+                             "BOL_DISCORD_APP_ID": "424242"})
+            self.addCleanup(session.stop)
+            self.assertTrue(session.announced.wait(_TIMEOUT))
+            time.sleep(0.3)     # the thread is back to watching its socket
+            started = time.monotonic()
+            session.stop(timeout=3.0)
+            self.assertLess(time.monotonic() - started, 1.0)
+        self.assertTrue(fake.cleared.wait(_TIMEOUT))
+
+    def test_a_socket_that_never_says_ready_is_let_go(self):
+        """Something on Discord's socket that answered every frame with a
+        ping, and never READY, held the thread in the handshake for good."""
+        path = Path(self.folder) / "discord-ipc-0"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        server.listen(1)
+        server.settimeout(_TIMEOUT)
+        let_go = threading.Event()
+
+        def pinging():
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(_TIMEOUT)
+                try:
+                    while _read_frame(conn) is not None:
+                        _write_frame(conn, 3, {"ping": 1})
+                except OSError:
+                    pass    # hung up with a ping unread: a reset
+                let_go.set()
+
+        threading.Thread(target=pinging, daemon=True).start()
+        with mock.patch.object(discord, "_REPLY_TIMEOUT", 0.5), \
+                mock.patch.object(discord, "socket_candidates",
+                                  return_value=[path]):
+            session = discord.start_session(
+                {}, environ={"XDG_RUNTIME_DIR": self.folder,
+                             "BOL_DISCORD_APP_ID": "424242"})
+            self.addCleanup(session.stop)
+            self.assertTrue(let_go.wait(3),
+                            "the handshake never gave up on the socket")
+        self.assertFalse(session.announced.is_set())
 
     def test_a_session_with_no_discord_running_stops_at_once(self):
         # The retry between attempts is measured in tens of seconds; stopping

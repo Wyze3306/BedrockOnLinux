@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "뚫린 차원은 The Sift만이 아닙니다!",
   "ACTIVITY LOG": "활동 기록",
   "Accent color": "강조 색상",
-  "Accent {color}": "강조 색상 {color}",
   "Accounts": "계정",
   "Acknowledge previous GPU incident…": "이전 GPU 문제 확인…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "두 번째 Xbox 계정으로 플레이하거나, 세계와 설정을 따로 두거나, 게임 두 개를 나란히 실행하려면 프로필을 추가하세요.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "게임 엔진 다운로드 중…  {pct}%",
   "Downloading the launcher update…  {pct}%": "런처 업데이트 다운로드 중…  {pct}%",
   "Show the activity log": "활동 기록 보기",
-  "Hide the activity log": "활동 기록 숨기기"
+  "Hide the activity log": "활동 기록 숨기기",
+  "More actions": "추가 작업",
+  "More actions for {name}": "{name}에 대한 추가 작업",
+  "Open {name} in a new window": "{name}을(를) 새 창에서 열기",
+  "Green": "초록",
+  "Gold": "금색",
+  "Red": "빨강",
+  "Blue": "파랑",
+  "Purple": "보라",
+  "Teal": "청록",
+  "Sort order": "정렬 순서",
+  "Category": "카테고리",
+  "Kind of content": "콘텐츠 종류"
 }

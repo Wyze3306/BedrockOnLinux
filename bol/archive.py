@@ -41,6 +41,21 @@ def copy_picked_folder(source, destination, **kwargs):
                            ignore=_not_plain, **kwargs)
 
 
+def leaves_folder(name):
+    """True for an archive member's (or a package's) path that leads out of
+    the folder it is unpacked in: an absolute one, as "/x" or "C:/x", or one
+    that goes up with "..".
+
+    The game and its content are made on Windows, where a drive starts an
+    absolute path, so "C:/Users/x/pack" is one too, as "/home/x/pack" is. A
+    ":" anywhere else is a character like any other here: the mods refused
+    it and the content importer took it, for the same file.
+    """
+    name = str(name).replace("\\", "/")
+    return (name.startswith("/") or name[1:2] == ":" and name[:1].isalpha()
+            or ".." in PurePosixPath(name).parts)
+
+
 class UnsafeMember(ValueError):
     """A member whose path, or the link it is, leads outside the
     destination: ``name`` is the member's, for a caller that says so in its
@@ -53,9 +68,7 @@ class UnsafeMember(ValueError):
 
 def _normalise_member_name(member):
     raw_name = member.name
-    raw_path = PurePosixPath(raw_name)
-    if (not raw_name or raw_path.is_absolute()
-            or ".." in raw_path.parts):
+    if not raw_name or leaves_folder(raw_name):
         raise UnsafeMember(f"unsafe path in TAR archive: {raw_name}",
                            raw_name)
     name = posixpath.normpath(raw_name)

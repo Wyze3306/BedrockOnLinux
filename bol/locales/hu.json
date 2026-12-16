@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "Nem csak a The Sift határait törték át!",
   "ACTIVITY LOG": "TEVÉKENYSÉGNAPLÓ",
   "Accent color": "Kiemelőszín",
-  "Accent {color}": "Kiemelés: {color}",
   "Accounts": "Fiókok",
   "Acknowledge previous GPU incident…": "Előző GPU-incidens nyugtázása…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "Adj hozzá egy profilt, hogy egy második Xbox-fiókkal játssz, külön világokat és beállításokat tarts, vagy két játékot futtass egymás mellett.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "A játékmotor letöltése…  {pct}%",
   "Downloading the launcher update…  {pct}%": "Az indító frissítésének letöltése…  {pct}%",
   "Show the activity log": "Tevékenységnapló megjelenítése",
-  "Hide the activity log": "Tevékenységnapló elrejtése"
+  "Hide the activity log": "Tevékenységnapló elrejtése",
+  "More actions": "További műveletek",
+  "More actions for {name}": "További műveletek: {name}",
+  "Open {name} in a new window": "{name} megnyitása új ablakban",
+  "Green": "Zöld",
+  "Gold": "Arany",
+  "Red": "Piros",
+  "Blue": "Kék",
+  "Purple": "Lila",
+  "Teal": "Kékeszöld",
+  "Sort order": "Rendezés",
+  "Category": "Kategória",
+  "Kind of content": "Tartalom típusa"
 }

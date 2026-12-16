@@ -272,6 +272,217 @@ class FocusRing(QWidget):
         painter.fillRect(pw - t, t, t, max(0, ph - 2 * t), col)
 
 
+# ------------------------------------------------------------- the keyboard
+def _visible_area(widget: QWidget) -> QRect:
+    """Where `widget` can show, in global coordinates: its scroll view, or
+    its window."""
+    node = widget
+    while node is not None and not node.isWindow():
+        parent = node.parentWidget()
+        if isinstance(parent, QScrollArea):
+            viewport = parent.viewport()
+            return QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        node = parent
+    top = widget.window()
+    return QRect(top.mapToGlobal(QPoint(0, 0)), top.size())
+
+
+# The window's keyboard outline, once it has one; dialogs tell it of a Tab.
+_KEYBOARD_RINGS: list = []
+
+
+def keyboard_tabbed():
+    """Tab or Shift+Tab just moved the focus, in whatever window."""
+    for keeper in list(_KEYBOARD_RINGS):
+        try:
+            keeper.tabbed()
+        except RuntimeError:        # its window is gone
+            _KEYBOARD_RINGS.remove(keeper)
+
+
+# A grid of cards is one Tab stop, and the arrow keys go from card to card,
+# as in a list: Tab through a page of 171 mods was 171 presses.
+_CARD_ARROWS = {Qt.Key_Left: "left", Qt.Key_Right: "right",
+                Qt.Key_Up: "up", Qt.Key_Down: "down"}
+
+
+def _live_cards(cards):
+    live = []
+    for card in cards:
+        try:
+            card.focusPolicy()
+        except RuntimeError:        # deleted with an older page of results
+            continue
+        live.append(card)
+    return live
+
+
+def card_focus_policy(cards) -> Qt.FocusPolicy:
+    """The focus policy of a card about to join `cards`: the grid's Tab
+    stop if it has none yet, else none of its own."""
+    held = any(card.focusPolicy() & Qt.TabFocus
+               for card in _live_cards(cards))
+    return Qt.NoFocus if held else Qt.TabFocus
+
+
+def card_tab_stop(cards, current):
+    """Make `current` the grid's one Tab stop."""
+    for card in _live_cards(cards):
+        card.setFocusPolicy(Qt.TabFocus if card is current else Qt.NoFocus)
+
+
+def card_arrow(card, cards, key) -> bool:
+    """Move the focus from `card` to the card an arrow key points at; True
+    when the key was an arrow, whether or not there was a card that way."""
+    direction = _CARD_ARROWS.get(key)
+    if direction is None:
+        return False
+    shown = [other for other in _live_cards(cards) if other.isVisible()]
+    if not any(other is card for other in shown):
+        return False
+    top = card.window()
+    rects = []
+    for other in shown:
+        corner = other.mapTo(top, QPoint(0, 0))
+        rects.append((corner.x(), corner.y(), other.width(), other.height()))
+    current = next(i for i, other in enumerate(shown) if other is card)
+    index = choose_neighbour(rects, current, direction, wrap=False)
+    if index is None:
+        return True
+    target = shown[index]
+    card_tab_stop(cards, target)
+    target.setFocus(Qt.OtherFocusReason)
+    area = target.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    if area is not None:
+        area.ensureWidgetVisible(target, 0, 12)
+    return True
+
+
+class TabShowsFocus:
+    """For a window of the launcher's own: its Tab brings up the outline.
+
+    Put before the Qt class: ``class MyDialog(TabShowsFocus, QDialog)``.
+    Tab goes through ``focusNextPrevChild`` of the focused control's window,
+    which is the one place a keyboard move can be told from any other.
+    """
+
+    def focusNextPrevChild(self, next_child):  # noqa: N802 - Qt override
+        moved = super().focusNextPrevChild(next_child)
+        keyboard_tabbed()
+        return moved
+
+
+class KeyboardFocusRing(QObject):
+    """The controller's outline, for the keyboard.
+
+    Most of the window's controls draw nothing of their own when they take
+    the focus -- the rail's tiles, the header's and the pages' tabs, the
+    switches, the dropdowns, the lists -- so Tab went through them with
+    nothing on screen to say where it was. Tab and Shift+Tab now put the
+    controller's outline around where the focus went; it follows the focus
+    from there (arrow keys along a row of tabs, a dialog opening and
+    closing) and goes as soon as the mouse moves, as the controller's does.
+    A control that draws its own outline for the keyboard is left to it.
+    """
+
+    MOUSE_POLL_MS = 250
+    MOUSE_JITTER = 24
+
+    def __init__(self, window: QWidget, accent="#43a047", controller=None):
+        super().__init__(window)
+        self._window = window
+        self._accent = accent
+        # A callable returning the ControllerNav, or None: the two outlines
+        # never show at once.
+        self._controller = controller
+        self._rings = {}
+        self._target = None
+        self._on = False
+        self._mouse_at = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(self.MOUSE_POLL_MS)
+        self._timer.timeout.connect(self._tick)
+        QApplication.instance().focusChanged.connect(self._focus_changed)
+        _KEYBOARD_RINGS[:] = [self]
+
+    @property
+    def shown(self) -> bool:
+        return self._on
+
+    def set_accent(self, accent):
+        self._accent = accent
+        for ring in list(self._rings.values()):
+            try:
+                ring.set_colour(accent)
+            except RuntimeError:
+                pass
+
+    def tabbed(self):
+        self._on = True
+        self._mouse_at = QCursor.pos()
+        self._timer.start()
+        self._follow(QApplication.focusWidget())
+
+    def hide(self):
+        self._on = False
+        self._timer.stop()
+        self._target = None
+        self._hide_rings()
+
+    def _focus_changed(self, _old, new):
+        if self._on:
+            self._follow(new)
+
+    def _follow(self, widget):
+        self._target = widget
+        try:
+            hidden = widget is None or not widget.isVisible()
+        except RuntimeError:
+            hidden = True
+        if hidden or getattr(widget, "_keyboard_focus", None) is not None:
+            self._hide_rings()
+            return
+        nav = self._controller() if self._controller is not None else None
+        if nav is not None and getattr(nav, "_shown", False):
+            nav.hide_ring()
+        ring = self._ring_for(widget.window())
+        self._hide_rings(keep=ring)
+        ring.surround(widget, _visible_area(widget))
+
+    def _ring_for(self, top: QWidget) -> FocusRing:
+        ring = self._rings.get(top)
+        if ring is None:
+            ring = FocusRing(top, self._accent)
+            self._rings[top] = ring
+            # A dialog's ring goes with it.
+            ring.destroyed.connect(
+                lambda _=None, top=top: self._rings.pop(top, None))
+        return ring
+
+    def _hide_rings(self, keep: FocusRing = None):
+        for ring in list(self._rings.values()):
+            if ring is keep:
+                continue
+            try:
+                ring.hide()
+            except RuntimeError:
+                pass
+
+    def _tick(self):
+        position = QCursor.pos()
+        if self._mouse_at is None:
+            self._mouse_at = position
+        moved = (abs(position.x() - self._mouse_at.x())
+                 + abs(position.y() - self._mouse_at.y()))
+        if moved >= self.MOUSE_JITTER:
+            self.hide()
+            return
+        # Keep up with what moved under it: a page scrolled, a row grew.
+        self._follow(self._target)
+
+
 # ------------------------------------------------------------------ the nav
 class ControllerNav(QObject):
     """Focus ring over the launcher window, driven by a controller.
@@ -569,6 +780,11 @@ class ControllerNav(QObject):
     def show_ring(self, widget: QWidget, *, from_move: bool = False):
         if widget is None:
             return
+        for keeper in list(_KEYBOARD_RINGS):
+            try:
+                keeper.hide()       # one outline at a time
+            except RuntimeError:
+                _KEYBOARD_RINGS.remove(keeper)
         if self._current is not None and self._current is not widget:
             self._set_widget_nav_focus(self._current, False)
         self._current = widget

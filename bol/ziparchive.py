@@ -23,6 +23,8 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from .archive import leaves_folder
+
 try:
     from lzma import LZMAError
 except ImportError:  # a Python built without lzma cannot meet one either
@@ -74,7 +76,7 @@ def _size(count):
     return f"{max(1, round(count / (1 << 20)))} MB"
 
 
-def require_room(dest, size, label):
+def require_room(dest, size, label, again="import it again"):
     """Refuse, before anything is written, an archive that takes more room
     once unpacked than the drive holding ``dest`` has: one that said it
     held gigabytes of zeros (a "zip bomb") filled the drive to its last
@@ -86,8 +88,7 @@ def require_room(dest, size, label):
     if size + _HEADROOM > free:
         raise ZipProblem("no-room", (
             f"{label} takes {_size(size)} once unpacked, and the drive it "
-            f"goes to has {_size(free)} free. Free some space, then import "
-            "it again."))
+            f"goes to has {_size(free)} free. Free some space, then {again}."))
 
 
 class UnsafePath(ValueError):
@@ -119,8 +120,7 @@ def looks_like_zip(path):
 def check_names(names):
     """Refuse a member that would land outside the folder it is unpacked in."""
     for name in names:
-        p = PurePosixPath(name.replace("\\", "/"))
-        if p.is_absolute() or ".." in p.parts:
+        if leaves_folder(name):
             raise UnsafePath(name)
 
 

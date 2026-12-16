@@ -862,6 +862,31 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertIn("not enough free disk space", str(exc))
         self.assertTrue(exc.player_fixable)
 
+    def test_a_cache_folder_that_cannot_be_written_is_not_the_network(self):
+        """It was classed "network": check the connection, and a download
+        that stopped resumes, for a folder no retry could write in."""
+        from bol import util
+
+        def refused(_url, dest, label, **_kwargs):
+            try:
+                raise PermissionError(errno.EACCES, "Permission denied",
+                                      str(dest) + ".part")
+            except OSError as e:
+                raise util._not_saved(e, label, Path(dest).parent) from e
+
+        exc = self._ensure_fails(refused)
+        self.assertIn("could not be saved: this account may not write where "
+                      "it goes, or its drive is read-only", str(exc))
+        self.assertIn("This is not a network problem", str(exc))
+        self.assertNotIn("Check the network connection", str(exc))
+        self.assertTrue(exc.player_fixable)
+
+        def read_only(_url, _dest, _label, **_kwargs):
+            raise OSError(errno.EROFS, "Read-only file system")
+
+        exc = self._ensure_fails(read_only)
+        self.assertIn("This is not a network problem", str(exc))
+
     def test_a_full_disk_while_unpacking_says_so(self):
         archive = self._archive(marker="good")
         with mock.patch.object(
@@ -869,6 +894,22 @@ class WineGDKInstallTests(unittest.TestCase):
                 side_effect=OSError(errno.ENOSPC, "No space left on device")):
             exc = self._ensure_fails(self._download_as(archive))
         self.assertIn("not enough free disk space", str(exc))
+
+    def test_an_engine_left_half_unpacked_by_a_killed_launcher_goes(self):
+        """A launcher killed while it unpacked an engine left its
+        ".xuser-dl-*" folder, gigabytes of it, and nothing removed it."""
+        stale = self.proton_dir / ".xuser-dl-k1ll3d"
+        (stale / "files" / "lib").mkdir(parents=True)
+        (stale / "files" / "lib" / "wine.so").write_bytes(b"x" * 4096)
+        other = self.proton_dir / ".xuser-dl-link"
+        other.symlink_to(self.base)
+        archive = self._archive(marker="good")
+        with mock.patch.object(winegdk, "download",
+                               side_effect=self._download_as(archive)):
+            self.assertTrue(winegdk._install_prebuilt_winegdk())
+        self.assertFalse(stale.exists())
+        self.assertTrue(other.is_symlink())
+        self.assertTrue(self.base.is_dir())
 
     def test_a_reason_does_not_outlive_a_later_success(self):
         archive = self._archive(marker="good")

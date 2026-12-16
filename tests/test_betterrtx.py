@@ -269,6 +269,32 @@ class RtpackTests(BuildCase):
         read.assert_not_called()
         self.assertEqual(self._current(), self.originals)
 
+    def test_a_damaged_or_cut_short_pack_is_said_in_a_sentence(self):
+        """zipfile's own words were the message: "Bad CRC-32 for file
+        'RTXStub.material.bin'", "File is not a zip file"."""
+        stub = betterrtx.MATERIALS["stub"]
+        whole = self._pack({stub: _material(25) + b"x" * 4096})
+        data = bytearray(whole.read_bytes())
+        at = data.index(b"x" * 64)
+        data[at] ^= 0xFF
+        damaged = Path(self.tmp.name) / "damaged.rtpack"
+        damaged.write_bytes(bytes(data))
+        cut = Path(self.tmp.name) / "cut.rtpack"
+        cut.write_bytes(whole.read_bytes()[:len(data) // 2])
+        for pack, said in (
+                (damaged, f"damaged.rtpack is damaged: its {stub} does not "
+                          "unpack as it was packed. Download it again from "
+                          "where it is published."),
+                (cut, "cut.rtpack is not a BetterRTX pack: it is not a whole "
+                      "zip archive, as every .rtpack is. If it was "
+                      "downloaded, it may have been cut short on the way: "
+                      "download it again.")):
+            with self.subTest(pack.name):
+                with self.assertRaises(BolError) as raised:
+                    betterrtx.install_rtpack(pack, game_dir=self.game)
+                self.assertEqual(str(raised.exception), said)
+                self.assertEqual(self._current(), self.originals)
+
     def test_something_that_is_not_a_pack_is_named(self):
         bogus = Path(self.tmp.name) / "notes.rtpack"
         bogus.write_text("not a zip")

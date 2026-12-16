@@ -220,6 +220,7 @@ def install_rtpack(path, game_dir=None):
     pack = Path(path).expanduser()
     game = _game_dir(game_dir)
     files = {}
+    reading = None
     try:
         with zipfile.ZipFile(pack) as archive:
             for member in archive.infolist():
@@ -231,6 +232,7 @@ def install_rtpack(path, game_dir=None):
                             f"{name} says it takes "
                             f"{member.file_size / (1 << 30):.1f} GB, and a "
                             "material takes a few megabytes.")
+                    reading = name
                     files[name] = archive.read(member)
     except RuntimeError:
         # zipfile's word for a member that needs a password.
@@ -241,8 +243,21 @@ def install_rtpack(path, game_dir=None):
         raise BolError(f"{pack.name} uses a compression that cannot be "
                        "unpacked here: get it again as a plain .rtpack."
                        ) from None
-    except (OSError, zipfile.BadZipFile, EOFError, zlib.error) as exc:
-        raise BolError(f"{pack.name} is not a BetterRTX pack: {exc}") from exc
+    except (zipfile.BadZipFile, EOFError, zlib.error) as exc:
+        # zipfile's own words were the message: "Bad CRC-32 for file
+        # 'RTXStub.material.bin'", "File is not a zip file".
+        if reading is None:
+            raise BolError(
+                f"{pack.name} is not a BetterRTX pack: it is not a whole zip "
+                "archive, as every .rtpack is. If it was downloaded, it may "
+                "have been cut short on the way: download it again.") from exc
+        raise BolError(
+            f"{pack.name} is damaged: its {reading} does not unpack as it "
+            "was packed. Download it again from where it is published."
+        ) from exc
+    except OSError as exc:
+        raise BolError(f"{pack.name} cannot be read: "
+                       f"{exc.strerror or exc}.") from exc
     if not files:
         raise BolError(f"{pack.name} holds none of the materials BetterRTX "
                        "replaces.")

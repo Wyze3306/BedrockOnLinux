@@ -26,9 +26,13 @@ package removes exactly those files.
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import fcntl
 import fnmatch
+import functools
 import hashlib
+import io
 import json
 import os
 import pkgutil
@@ -37,6 +41,7 @@ import shutil
 import struct
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -44,8 +49,9 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from . import staging as leftovers
 from . import ziparchive
-from .archive import copy_picked_folder
+from .archive import copy_picked_folder, leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
 from .neterrors import note_host
@@ -783,6 +789,64 @@ def effective_build(game_dir, refresh=False):
     return version, False
 
 
+# Changes to one game's mods, one at a time. Each read the state file, did
+# its work and wrote the file back: two launchers (two profiles share the
+# game) installing a mod each at the same time both read the state before
+# either wrote it, and the second write dropped the first's mod. It stayed
+# in mods/, unknown to the launcher, which could neither update nor remove
+# it. A lock file beside the state keeps other processes out; a re-entrant
+# lock keeps out this process's other threads, and lets a change call
+# another without waiting on itself.
+LOCK_NAME = ".bol-mods.lock"
+_LOCKS = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+class _GameLock:
+    def __init__(self):
+        self.thread_lock = threading.RLock()
+        self.depth = 0
+        self.fd = None
+
+
+@contextlib.contextmanager
+def _changing(game_dir):
+    path = Path(game_dir).resolve() / LOCK_NAME
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(str(path), _GameLock())
+    with lock.thread_lock:
+        if lock.depth == 0:
+            try:
+                lock.fd = os.open(path, os.O_RDWR | os.O_CREAT
+                                  | getattr(os, "O_CLOEXEC", 0), 0o644)
+            except OSError:
+                lock.fd = None      # a folder that refuses it: as before
+            if lock.fd is not None:
+                try:
+                    fcntl.flock(lock.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    info("Another launcher window is changing this game's "
+                         "mods; waiting for it to finish …")
+                    fcntl.flock(lock.fd, fcntl.LOCK_EX)
+        lock.depth += 1
+        try:
+            yield
+        finally:
+            lock.depth -= 1
+            if lock.depth == 0 and lock.fd is not None:
+                os.close(lock.fd)
+                lock.fd = None
+
+
+def _one_change_at_a_time(change):
+    @functools.wraps(change)
+    def wrapper(game_dir, *args, **kwargs):
+        with _changing(game_dir):
+            return change(game_dir, *args, **kwargs)
+    return wrapper
+
+
+@_one_change_at_a_time
 def set_force_unsupported(game_dir, on):
     state = load_state(game_dir)
     state["force_unsupported"] = bool(on)
@@ -844,8 +908,8 @@ def _safe_target(game_dir, relative):
     """The absolute path of a workspace-relative path, or ModError."""
     relative = str(relative).replace("\\", "/")
     parts = [p for p in relative.split("/") if p not in ("", ".")]
-    if (not parts or relative.startswith("/") or ".." in parts
-            or ":" in relative or parts[0].lower() in _RESERVED_TOP):
+    if (not parts or leaves_folder(relative)
+            or parts[0].lower() in _RESERVED_TOP):
         raise ModError(f"A package tries to write outside its place: "
                        f"{relative!r}.")
     if len(parts) == 1 and parts[0].lower() in _PROTECTED:
@@ -1102,7 +1166,8 @@ def _download_asset(urls, label, progress=None):
         if target.is_file() and target.stat().st_size:
             return target, url
         try:
-            download(url, target, label=label, progress=progress, attempts=3)
+            download(url, target, label=label, progress=progress, attempts=3,
+                     refuse_empty=True)
             return target, url
         except SystemExit as exc:
             last = exc
@@ -1111,12 +1176,31 @@ def _download_asset(urls, label, progress=None):
     raise ModError(f"{label}: no download worked ({last}).")
 
 
+# How much of a registry's archive is read at a time, and the most a file
+# read whole (a manifest) may take.
+_COPY_CHUNK = 1 << 20
+_READ_LIMIT = 4 << 20
+
+
+def _tar_key(name):
+    """A tar member's path without its leading "./" and "/".
+
+    Stripped as characters, every dot at the start went with them:
+    ".gitignore" was written as "gitignore", and "./.config/x" as
+    "config/x".
+    """
+    while name.startswith(("./", "/")):
+        name = name[2:] if name.startswith("./") else name[1:]
+    return name
+
+
 class _Archive:
     """The files of an asset, by '/'-separated path."""
 
     def __init__(self, kind, path, url):
         self.kind = kind
         self.files = {}
+        self._source = path
         if kind in ("zip", "mcmod", "self"):
             with zipfile.ZipFile(path) as archive:
                 # Archives made on Windows separate with "\" and list their
@@ -1142,8 +1226,8 @@ class _Archive:
             with tarfile.open(path, mode) as archive:
                 for member in archive.getmembers():
                     if member.isfile():
-                        self.files[member.name.lstrip("./")] = (None,
-                                                                member.name)
+                        self.files[_tar_key(member.name)] = (None,
+                                                             member.name)
             self._tar = (path, mode)
         elif kind == "uncompressed":
             self.files[Path(url).name] = (None, None)
@@ -1151,16 +1235,47 @@ class _Archive:
         else:
             raise ModError(f"Unknown asset type {kind!r}.")
 
-    def read(self, key):
-        archive, name = self.files[key]
+    def size(self, key):
+        """What the file ``key`` takes once written, as its archive says."""
+        _archive, name = self.files[key]
         if self.kind in ("zip", "mcmod", "self"):
             with zipfile.ZipFile(self._zip) as z:
-                return z.read(name)
+                return z.getinfo(name).file_size
         if self.kind in ("tar", "tgz"):
             path, mode = self._tar
             with tarfile.open(path, mode) as archive:
-                return archive.extractfile(name).read()
-        return Path(self._raw).read_bytes()
+                return archive.getmember(name).size
+        return Path(self._raw).stat().st_size
+
+    def copy(self, key, stream):
+        """Write the file ``key`` to ``stream`` a piece at a time.
+
+        Each file used to be read whole into memory before it was written:
+        a registry's archive that holds a file of gigabytes (a "zip bomb"
+        is a few kilobytes of them) took as much memory, and the computer
+        to its swap, before anything failed.
+        """
+        _archive, name = self.files[key]
+        if self.kind in ("zip", "mcmod", "self"):
+            with zipfile.ZipFile(self._zip) as z, z.open(name) as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+        elif self.kind in ("tar", "tgz"):
+            path, mode = self._tar
+            with tarfile.open(path, mode) as archive, \
+                    archive.extractfile(name) as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+        else:
+            with open(self._raw, "rb") as source:
+                shutil.copyfileobj(source, stream, _COPY_CHUNK)
+
+    def read(self, key, limit=_READ_LIMIT):
+        """The file ``key`` itself, for a small one such as a manifest."""
+        if self.size(key) > limit:
+            raise ModError(f"{key} in {Path(self._source).name} is too big "
+                           "to be what it says it is.")
+        buffer = io.BytesIO()
+        self.copy(key, buffer)
+        return buffer.getvalue()
 
 
 def _writes_of(package, archives):
@@ -1283,6 +1398,13 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             if old.lower() not in keep and not _matches(
                     entry.get("preserve"), old):
                 _remove_file(game_dir, old)
+    try:
+        ziparchive.require_room(
+            game_dir, sum(archive.size(member)
+                          for _t, _r, archive, member in planned),
+            label, again="install it again")
+    except ziparchive.ZipProblem as problem:
+        raise ModError(str(problem)) from None
     backups = list((previous or {}).get("backups", []))
     files = []
     created = []
@@ -1304,7 +1426,7 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             fd, staged = tempfile.mkstemp(dir=target.parent, prefix=".bol-")
             try:
                 with os.fdopen(fd, "wb") as stream:
-                    stream.write(archive.read(member))
+                    archive.copy(member, stream)
                 # mkstemp makes the file private (0600); a game file is not.
                 os.chmod(staged, mode)
                 os.replace(staged, target)
@@ -1416,6 +1538,7 @@ def _refuse_while_running(game_dir):
         raise ModError("Close Minecraft before changing its mods.")
 
 
+@_one_change_at_a_time
 def install(game_dir, package_ids, progress=None, log=None, update=False,
             levilamina=None):
     """Install packages (and what they need) into a build; LeviLamina comes
@@ -1534,6 +1657,7 @@ def _needed(state):
     return needed
 
 
+@_one_change_at_a_time
 def uninstall(game_dir, key, log=None):
     """Remove a package (by identity or id), and the dependencies nothing
     else needs. Removing LeviLamina removes every catalogue mod."""
@@ -1710,6 +1834,7 @@ def packages(game_dir):
     return load_state(game_dir)["packages"]
 
 
+@_one_change_at_a_time
 def set_enabled(game_dir, folder, enabled):
     """Turn one mod on or off (renames its manifest, as LeviLauncher does)."""
     path = _mod_folder(game_dir, folder)
@@ -1734,6 +1859,7 @@ def _mod_folder(game_dir, folder):
     return path
 
 
+@_one_change_at_a_time
 def remove_folder(game_dir, folder):
     """Delete an imported mod. A catalogue mod is removed with uninstall()."""
     state = load_state(game_dir)
@@ -1773,6 +1899,7 @@ def levilamina_release(source):
     return str(manifest.get("version") or "").lstrip("v") or None
 
 
+@_one_change_at_a_time
 def import_levilamina(game_dir, source, progress=None, log=None):
     """Install LeviLamina from a release .zip downloaded by hand.
 
@@ -1811,6 +1938,7 @@ def import_levilamina(game_dir, source, progress=None, log=None):
                    levilamina=version)
 
 
+@_one_change_at_a_time
 def import_mod(game_dir, source, overwrite=False):
     """Add a mod from a .zip, a folder or a .dll. Returns its folder name.
 
@@ -1822,7 +1950,10 @@ def import_mod(game_dir, source, overwrite=False):
     source = Path(source)
     mods = Path(game_dir) / "mods"
     mods.mkdir(parents=True, exist_ok=True)
+    # What an import killed half-way left in mods/ stayed there for good.
+    leftovers.sweep(mods, ".bol-import-*")
     staging = Path(tempfile.mkdtemp(prefix=".bol-import-", dir=mods))
+    held = leftovers.hold(staging)
     try:
         if source.is_dir():
             copy_picked_folder(source, staging / "mod")
@@ -1881,6 +2012,7 @@ def import_mod(game_dir, source, overwrite=False):
         return name
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+        leftovers.release(held)
 
 
 def _unpack_mod_zip(source, staging):
@@ -1940,8 +2072,7 @@ def _unpack_mod_members(source, staging):
         for number, info_item, name in wanted:
             relative = name[len(prefix):]
             parts = PurePosixPath(relative).parts
-            if not parts or ".." in parts or relative.startswith("/") or \
-                    ":" in relative:
+            if not parts or leaves_folder(relative):
                 raise ModError(f"{source.name} holds an unsafe path: "
                                f"{name}.")
             target = root.joinpath(*parts)
@@ -2073,6 +2204,7 @@ def _set_aside(target):
             if kind == "runtime" else "."))
 
 
+@_one_change_at_a_time
 def install_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     blob = loader_bytes()
@@ -2090,6 +2222,7 @@ def install_loader(game_dir):
     return target
 
 
+@_one_change_at_a_time
 def remove_loader(game_dir):
     target = Path(game_dir) / LOADER_NAME
     if target.exists() and _is_our_loader(target):
@@ -2106,6 +2239,7 @@ def mods_enabled(game_dir):
     return bool(load_state(game_dir).get("enabled", True))
 
 
+@_one_change_at_a_time
 def set_mods_enabled(game_dir, enabled):
     state = load_state(game_dir)
     state["enabled"] = bool(enabled)
@@ -2145,6 +2279,7 @@ def join_launch(game_dir, env):
     return True
 
 
+@_one_change_at_a_time
 def prepare_launch(game_dir, env):
     """Put the loader in front of the game when this build has LeviLamina
     and mods are on; take it away otherwise. Returns whether mods load."""

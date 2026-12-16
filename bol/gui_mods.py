@@ -56,6 +56,12 @@ from .mc_style import (
     fade_in_widget,
     make_levilamina_pixmap,
 )
+from .navigation import (
+    TabShowsFocus,
+    card_arrow,
+    card_focus_policy,
+    card_tab_stop,
+)
 from .neterrors import said_plainly
 
 LOGO_SIZE = 52
@@ -347,6 +353,12 @@ class ModCard(QFrame):
         self.mod = mod
         self.setObjectName("CardFlat")
         self.setCursor(Qt.PointingHandCursor)
+        # Enter or Space opens it, as a click does: without a mouse, no
+        # mod's page could be opened. The list is one Tab stop, the arrow
+        # keys go from card to card; never a click's focus.
+        self.setFocusPolicy(card_focus_policy(page._cards))
+        self.setAccessibleName(str(mod.get("name")
+                                   or mod["id"].rsplit("/", 1)[-1]))
         self.setFixedHeight(124)
         self.setMinimumWidth(260)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -459,6 +471,21 @@ class ModCard(QFrame):
             self.page.open_details(self.mod)
         super().mousePressEvent(event)
 
+    def keyPressEvent(self, event):  # noqa: N802 - Qt override
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self.page.open_details(self.mod)
+            event.accept()
+            return
+        if card_arrow(self, self.page._cards, event.key()):
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):  # noqa: N802 - Qt override
+        card_tab_stop(self.page._cards, self)
+        super().focusInEvent(event)
+
 
 class InstalledRow(QFrame):
     """One folder of mods/."""
@@ -502,7 +529,7 @@ class InstalledRow(QFrame):
         if item.get("blocked"):
             blocked = QLabel(f"Switched off: {item['blocked']}.")
             blocked.setWordWrap(True)
-            blocked.setStyleSheet(f"color:{page.win.theme.red};"
+            blocked.setStyleSheet(f"color:{page.win.theme.red_ink};"
                                   "font-size:11px;")
             text.addWidget(blocked)
         row.addLayout(text, 1)
@@ -538,7 +565,7 @@ class InstalledRow(QFrame):
         self.page.set_mod_enabled(self.item, on)
 
 
-class ModDetails(QDialog):
+class ModDetails(TabShowsFocus, QDialog):
     """Custom Ore-UI frameless mod detail dialog: metadata, README, versions, links."""
 
     def __init__(self, page, mod):
@@ -741,7 +768,7 @@ class ModDetails(QDialog):
             # dark blue Qt's Markdown import hard-codes.
             scratch = QTextDocument()
             scratch.setMarkdown(text)
-            html = re.sub(r"color:#0000ff", f"color:{self.page.win.theme.accent}",
+            html = re.sub(r"color:#0000ff", f"color:{self.page.win.theme.accent_ink}",
                           scratch.toHtml(), flags=re.I)
             self.readme.setHtml(html)
         else:
@@ -808,6 +835,7 @@ class ModsPage(QFrame):
         head.addWidget(build_label)
         from .gui import SettingComboBox  # noqa: PLC0415 - avoids a cycle
         self.build_combo = SettingComboBox()
+        build_label.setBuddy(self.build_combo)
         self.build_combo.setFixedHeight(34)
         self.build_combo.setMinimumWidth(210)
         self.build_combo.currentIndexChanged.connect(self._on_build)
@@ -933,11 +961,17 @@ class ModsPage(QFrame):
         bar.end_first_group()
         from .gui import SettingComboBox  # noqa: PLC0415
         self.category = SettingComboBox()
+        # No label beside them: the tip says what they are, to the mouse
+        # and to a screen reader.
+        self.category.setToolTip(tr("Category"))
+        self.category.setAccessibleDescription(tr("Category"))
         self.category.setFixedHeight(36)
         self.category.addItem(tr("All categories"), "")
         self.category.currentIndexChanged.connect(lambda _: self._render())
         bar.addWidget(self.category)
         self.sort = SettingComboBox()
+        self.sort.setToolTip(tr("Sort order"))
+        self.sort.setAccessibleDescription(tr("Sort order"))
         self.sort.setFixedHeight(36)
         for label, key in ((tr("Most popular"), "stars"),
                            (tr("Recently updated"), "updated"),
@@ -955,6 +989,8 @@ class ModsPage(QFrame):
                               height=36)
         refresh.setFixedWidth(36)
         refresh.setStyleSheet("padding: 0px;")
+        refresh.setToolTip(tr("Refresh"))
+        refresh.setAccessibleName(tr("Refresh"))
         bar.addWidget(refresh)
         v.addLayout(bar)
 

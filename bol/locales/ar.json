@@ -6,7 +6,6 @@
   "The Sift isn't the only realm breached!": "ليس The Sift وحده العالم الذي تم اختراقه!",
   "ACTIVITY LOG": "سجل النشاط",
   "Accent color": "لون التمييز",
-  "Accent {color}": "لون التمييز {color}",
   "Accounts": "الحسابات",
   "Acknowledge previous GPU incident…": "تأكيد حادثة وحدة معالجة الرسومات السابقة…",
   "Add a profile to play with a second Xbox account, to keep a separate set of worlds and settings, or to run two games side by side.": "أضف ملف تعريف للعب بحساب Xbox ثانٍ، أو للاحتفاظ بمجموعة منفصلة من العوالم والإعدادات، أو لتشغيل لعبتين جنبًا إلى جنب.",
@@ -524,5 +523,17 @@
   "Downloading the game engine…  {pct}%": "جارٍ تنزيل محرك اللعبة…  {pct}%",
   "Downloading the launcher update…  {pct}%": "جارٍ تنزيل تحديث المشغّل…  {pct}%",
   "Show the activity log": "إظهار سجل النشاط",
-  "Hide the activity log": "إخفاء سجل النشاط"
+  "Hide the activity log": "إخفاء سجل النشاط",
+  "More actions": "إجراءات أخرى",
+  "More actions for {name}": "إجراءات أخرى لـ {name}",
+  "Open {name} in a new window": "فتح {name} في نافذة جديدة",
+  "Green": "أخضر",
+  "Gold": "ذهبي",
+  "Red": "أحمر",
+  "Blue": "أزرق",
+  "Purple": "بنفسجي",
+  "Teal": "أزرق مخضر",
+  "Sort order": "ترتيب الفرز",
+  "Category": "الفئة",
+  "Kind of content": "نوع المحتوى"
 }
