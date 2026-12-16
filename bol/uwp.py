@@ -1028,13 +1028,17 @@ _D3D11_DLLS = ("dxgi.dll", "d3d11.dll")
 
 
 # The builds before RenderDragon (1.16.100 and older) compile their HLSL
-# shaders (data/shaders/hlsl) when they start, through D3DCompiler_47. Wine's
-# own compiles them to nothing the game can draw with: the title screen stayed
-# black under DXVK's frame counter. Microsoft's compiles them, and it is in the
-# Windows image the other Windows files come from, which wine-uwp's harvest
-# list does not name: the launcher reads it out of the image by itself (about
-# 15 MB), puts it beside such a build and makes it native there through the
-# build's local.env, the file wineuwp-launch reads last.
+# shaders when they start, through D3DCompiler_47. Wine's own compiles them to
+# nothing the game can draw with: the title screen stayed black under DXVK's
+# frame counter. It refuses some outright, too: 0.14's vertex shaders pass
+# SV_InstanceID on to the next stage when the game asks for instanced stereo,
+# which Wine's compiler takes for an invalid semantic. Microsoft's compiles
+# them all, and it is in the Windows image the other Windows files come from,
+# which wine-uwp's harvest list does not name: the launcher reads it out of the
+# image by itself (about 15 MB), puts it beside such a build and makes it
+# native there through the build's local.env, the file wineuwp-launch reads
+# last. Where the sources are: data/shaders/hlsl from 1.2, data/shaders/dx11
+# in 0.14, the vanilla resource pack's shaders/dx11 in 1.1.
 _D3DCOMPILER = "D3DCompiler_47.dll"
 _D3DCOMPILER_IN_IMAGE = "Windows/System32/" + _D3DCOMPILER
 _D3DCOMPILER_OVERRIDE = "WINEDLLOVERRIDES+=d3dcompiler_47=n"
@@ -1085,10 +1089,23 @@ def _link(link, target):
     link.symlink_to(Path(target).resolve())
 
 
+def _compiles_hlsl(game_dir):
+    """Whether a build carries HLSL sources, which it compiles at start."""
+    data = game_dir / "data"
+    if (data / "shaders" / "hlsl").is_dir() \
+            or (data / "shaders" / "dx11").is_dir():
+        return True
+    try:
+        packs = list((data / "resource_packs").iterdir())
+    except OSError:
+        return False
+    return any((pack / "shaders" / "dx11").is_dir() for pack in packs)
+
+
 def _use_d3dcompiler(game_dir, present, progress=None):
     """Microsoft's shader compiler beside a build that compiles HLSL at start,
     and native there."""
-    if not (game_dir / "data" / "shaders" / "hlsl").is_dir():
+    if not _compiles_hlsl(game_dir):
         return
     local = game_dir / "local.env"
     try:

@@ -1198,6 +1198,24 @@ class ShaderCompilerTests(unittest.TestCase):
                          ["WINE_UWP_INJECT=mod.dll!Start",
                           "WINEDLLOVERRIDES+=d3dcompiler_47=n"])
 
+    def test_the_shader_folders_of_the_xaml_builds_count_too(self):
+        # 0.14 keeps its HLSL in data/shaders/dx11, 1.1 in its vanilla
+        # resource pack: without Microsoft's compiler, Wine's refused 0.14's
+        # vertex shaders and the game used the missing shader (#441).
+        for version, where in (
+                ("0.14.2.1", ("shaders", "dx11")),
+                ("1.1.5.0", ("resource_packs", "vanilla", "shaders", "dx11"))):
+            with self.subTest(version=version):
+                folder = _write_build(self.paths.games / "uwp" / version)
+                folder.joinpath("data", *where).mkdir(parents=True)
+                with mock.patch.object(uwp, "ensure_d3dcompiler",
+                                       return_value=self.compiler):
+                    uwp.link_d3d_runtime(folder)
+                self.assertEqual(
+                    (folder / "D3DCompiler_47.dll").resolve(), self.compiler)
+                self.assertIn("WINEDLLOVERRIDES+=d3dcompiler_47=n",
+                              (folder / "local.env").read_text().splitlines())
+
     def test_a_renderdragon_build_needs_none(self):
         folder = self._build(hlsl=False)
         with mock.patch.object(uwp, "ensure_d3dcompiler") as ensure:
