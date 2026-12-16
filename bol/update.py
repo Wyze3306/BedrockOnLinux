@@ -232,11 +232,21 @@ def update_kind():
     if (package.parent.name in ("site-packages", "dist-packages")
             or p.parent == package):
         return package_format() or "system"
-    if str(p).startswith(("/usr/", "/app/", "/bin/")) or not os.access(p, os.W_OK):
-        # Packaged or read-only. The release's own .deb and .rpm can be
-        # updated from here, through the package manager that installed
-        # them (#294); anything else is left to whoever packaged it.
+    if str(p).startswith(("/usr/", "/app/", "/bin/")):
+        # Packaged. The release's own .deb and .rpm can be updated from
+        # here, through the package manager that installed them (#294);
+        # anything else is left to whoever packaged it.
         return package_format() or "system"
+    if package.parent == p:
+        # A .pyz: the package is inside the file argv[0] names. Whether the
+        # file itself may be written is beside the point -- the update is
+        # renamed over it -- and a folder that may not be written is said
+        # as such by _swap_update. It was "Installed from a package —
+        # update with your package manager", of a file no package manager
+        # ever installed.
+        return "file"
+    if not os.access(p, os.W_OK):
+        return package_format() or "system"   # read-only: not ours
     return "file"                          # a plain user-writable script
 
 
@@ -541,18 +551,115 @@ def _installed_starts(version):
     return None
 
 
+def _other_launchers(script=None, proc=Path("/proc")):
+    """The other processes running this launcher, by PID.
+
+    Told by the script a Python interpreter was started with, as /proc
+    shows it: the package's /usr/bin link, the file it points to, or the
+    path a restart (execv) names. Every user's processes are looked at --
+    another account's launcher runs the same files -- though a relative
+    path is only followed where the process's folder can be read.
+    """
+    script = os.path.realpath(script or _self_path())
+    names = {os.path.basename(script), PACKAGE}
+    found = []
+    try:
+        entries = [entry for entry in os.listdir(proc) if entry.isdigit()]
+    except OSError:
+        return []
+    for entry in entries:
+        if int(entry) == os.getpid():
+            continue
+        base = Path(proc) / entry
+        try:
+            argv = (base / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if not os.path.basename(os.fsdecode(argv[0])).startswith("python"):
+            continue
+        # python3 [-X dev] <script> ...: the script is among the first few.
+        for arg in argv[1:4]:
+            path = os.fsdecode(arg)
+            if os.path.basename(path) not in names:
+                continue
+            if not os.path.isabs(path):
+                try:
+                    path = os.path.join(os.readlink(base / "cwd"), path)
+                except OSError:
+                    continue
+            if os.path.realpath(path) == script:
+                found.append(int(entry))
+                break
+    return sorted(found)
+
+
+def _running_games():
+    """The games running from any profile, as their sessions recorded
+    them: this window's own included."""
+    from . import instances
+    try:
+        return instances.list_instances(prune=False)
+    except Exception:  # noqa: BLE001 - nothing could be read: none known
+        return []
+
+
+def _busy_here():
+    """Whether this process is installing, repairing or playing Minecraft:
+    it holds its profile's lock, or the shared game files'."""
+    from . import prefix
+    try:
+        return prefix.held_here() or prefix.held_here(
+            prefix.shared_lock_path())
+    except Exception:  # noqa: BLE001 - nothing could be read: not busy
+        return False
+
+
+def _package_in_use(rel, games=None, here=None, launchers=None):
+    """Why the package cannot be installed now, or None when it can.
+
+    The package manager replaces the launcher's files where they are, and a
+    launcher that is running reads some of them only when it first needs
+    them: the window watching a game, once the game closes, or another
+    launcher at its next page or command. It would then run the new
+    version's code inside the old one, and fail in ways no release was
+    ever tried in. So nothing is installed while one runs.
+    """
+    version = rel["version"]
+    if (games or _running_games)():
+        return (f"v{version} was not installed: Minecraft is running, and "
+                "the update would replace the launcher under it. Close "
+                "Minecraft, then update again.")
+    if (here or _busy_here)():
+        return (f"v{version} was not installed: Minecraft is being "
+                "installed or repaired, and the update would replace the "
+                "launcher doing it. Let it finish, then update again.")
+    others = (launchers or _other_launchers)()
+    if others:
+        from .prefix import _end_it_advice, _launcher_label
+        return (f"v{version} was not installed: another {PRETTY} is "
+                f"running ({_launcher_label(others)}), and the update would "
+                "replace the launcher under it. Close it, then update "
+                f"again. {_end_it_advice(others)}")
+    return None
+
+
 def _package_update(rel, kind, progress=None):
     """Download the release's `kind` package, check it, and install it.
 
     The password prompt is the system's (pkexec), as for any package; the
     file it installs is the one whose SHA-256 the release states. apt and
     dnf install what they are given, as root: never an unchecked file.
+    Never while a game or another launcher runs (_package_in_use): asked
+    before the download, and again once it is done.
     """
     suffix = PLANS[kind].suffix
     url, name, _ = _asset(rel, suffix)
     if not url:
         return ("error", f"No {suffix} in release v{rel['version']} to update "
                          f"from — download it from {rel['url']}")
+    busy = _package_in_use(rel)
+    if busy:
+        return ("error", busy)
     package = CACHE / "updates" / name
     package.parent.mkdir(parents=True, exist_ok=True)
     problem = _fetch_checked(rel, url, name, package, progress)
@@ -562,6 +669,10 @@ def _package_update(rel, kind, progress=None):
     if argv is None:
         return ("system", f"Downloaded v{rel['version']} to {package}. "
                           f"Install it with: {_manual_command(kind, package)}")
+    busy = _package_in_use(rel)
+    if busy:
+        package.unlink(missing_ok=True)
+        return ("error", busy)
     try:
         result = subprocess.run(argv, capture_output=True, text=True,
                                 errors="replace", timeout=1800)

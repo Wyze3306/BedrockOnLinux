@@ -8,6 +8,7 @@ installed package stays behind, at the old version (#306) -- and for
 # SPDX-License-Identifier: MIT
 
 import os
+from pathlib import Path
 from unittest import mock
 
 from bol import update
@@ -60,3 +61,50 @@ def test_the_checkout_script_is_still_left_to_git(tmp_path):
     (tmp_path / ".git").mkdir()
     script = _file(tmp_path / "bedrock-on-linux")
     assert _kind(script, tmp_path / "bol") == "git"
+
+
+def _read_only(*paths):
+    """os.access as on a file or folder this account may not write in,
+    whoever runs the tests: root may write anywhere."""
+    real = os.access
+
+    def access(path, mode):
+        if mode & os.W_OK and Path(path) in paths:
+            return False
+        return real(path, mode)
+    return mock.patch.object(update.os, "access", access)
+
+
+def test_a_read_only_pyz_outside_usr_is_still_a_pyz(tmp_path):
+    """It was "system": "Installed from a package — update with your
+    package manager", of a file no package manager installed."""
+    pyz = _file(tmp_path / "Apps/bedrock-on-linux.pyz")
+    with _read_only(pyz), \
+            mock.patch.object(update, "package_format", return_value=None):
+        assert _kind(pyz, pyz / "bol") == "file"
+
+
+def test_a_pyz_in_a_read_only_folder_says_so_before_downloading(tmp_path):
+    pyz = _file(tmp_path / "Apps/bedrock-on-linux.pyz")
+    rel = {"version": "3.0.1", "tag": "v3.0.1",
+           "url": "https://example.invalid/v3.0.1",
+           "assets": [{"name": "bedrock-on-linux-3.0.1.pyz",
+                       "browser_download_url": "https://example.invalid/x",
+                       "sha256": "0" * 64}]}
+    environ = {k: v for k, v in os.environ.items() if k != "APPIMAGE"}
+    with _read_only(pyz, pyz.parent), \
+            mock.patch.dict(os.environ, environ, clear=True), \
+            mock.patch.object(update, "is_flatpak", return_value=False), \
+            mock.patch.object(update, "package_format", return_value=None), \
+            mock.patch.object(update, "_self_path", return_value=pyz), \
+            mock.patch.object(update, "_package_dir",
+                              return_value=pyz / "bol"), \
+            mock.patch.object(update, "download") as download:
+        state, message = update.self_update(rel)
+    assert (state, message) == (
+        "error",
+        f"The update cannot replace {pyz}: this account may not write in "
+        f"{pyz.parent}. Move the launcher to a folder of yours, your home "
+        "folder say, then update again; or download v3.0.1 from "
+        "https://example.invalid/v3.0.1.")
+    download.assert_not_called()

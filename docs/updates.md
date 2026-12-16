@@ -254,6 +254,18 @@ For every kind that installs something:
    launcher is started once. The package manager keeps no previous version,
    so a failure is reported at once with the link to the previous package
    instead of being discovered at the next start.
+5. `.deb` and `.rpm`: nothing is installed while Minecraft runs, while the
+   launcher that asks is installing or repairing it, or while another
+   launcher runs from the same files. The package manager replaces those
+   files in place, and a running launcher that imported a module of the new
+   version later would mix two versions. The update says what is running
+   and asks to close it first.
+
+`bedrock-on-linux update` installs a launcher update only on a yes: it asks
+in the terminal, and without one to ask in (a script, a cron job, output
+sent to a file) it installs nothing and exits with 1 unless `--yes` was
+given. git checkouts, Flatpak, Nix and distribution packages only print who
+updates them.
 
 ### Channels
 
