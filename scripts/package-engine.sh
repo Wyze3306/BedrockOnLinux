@@ -373,6 +373,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
   0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch
   0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch
+  0029-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch
 )
 
 verify_sha256() {
@@ -425,10 +426,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "3df2018f311088abfbee3a47c1a301d93f42bd80f0422b2476dcc9b22e31c9ef" \
+    "a5c3f54b9cf937cfb34e1915c06590c8d0446f615e70c4ce5fc52fd368517acd" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5" \
+    "1a2c3f163dd5402474b127e6133ed9b11907e2c2a171a77ae1bcc5b45dd10130" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -542,6 +543,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch" \
     "bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111" \
     "WineGDK RtlWow64SuspendThread"
+  verify_sha256 \
+    "$native_root/0029-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch" \
+    "9db0b39a81db0befcd2520371a330374d3f4649ccdac64160921146eebd6d221" \
+    "WineGDK wininet LISTEN_TIMEOUT"
 }
 
 has_marker() {
@@ -883,6 +888,12 @@ for arch in "${ARCHES[@]}"; do
       exit 1
     }
   fi
+  # Minecraft Education's sign-in sets it after redeeming the code (0029).
+  has_text "$STAGED_ENGINE/files/lib/wine/$arch/wininet.dll" \
+    "INTERNET_OPTION_LISTEN_TIMEOUT %lu ignored" || {
+    echo "!! WineGDK wininet INTERNET_OPTION_LISTEN_TIMEOUT (0029) missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1082,6 +1093,7 @@ for relative_root, names in (
         "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
         "native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch",
         "native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch",
+        "native5/0029-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

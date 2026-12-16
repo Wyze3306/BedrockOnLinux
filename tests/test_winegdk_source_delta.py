@@ -112,6 +112,9 @@ GAME_CONFIG_PATCH = (
 WOW64_SUSPEND_PATCH = (
     DELTA / "0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
 )
+LISTEN_TIMEOUT_PATCH = (
+    DELTA / "0029-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -119,7 +122,7 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
                 DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
-                WOW64_SUSPEND_PATCH)
+                WOW64_SUSPEND_PATCH, LISTEN_TIMEOUT_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -167,6 +170,7 @@ CHANGED_FILES = {
     "dlls/winewayland.drv/wayland.c",
     "dlls/winex11.drv/window.c",
     "dlls/winex11.drv/x11drv.h",
+    "dlls/wininet/internet.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.h",
     "dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c",
@@ -1228,6 +1232,25 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                     re.search(r'^readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="([^"]+)"',
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn("RtlWow64SuspendThread || {", PACKAGER.read_text())
+
+    def test_education_sign_in_sets_the_listen_timeout(self):
+        # Minecraft Education's sign-in library sets
+        # INTERNET_OPTION_LISTEN_TIMEOUT after redeeming the sign-in code.
+        # Wine refused it with ERROR_INTERNET_INVALID_OPTION (12009), so the
+        # sign-in stopped on "Something went wrong [53u4r]".
+        text = LISTEN_TIMEOUT_PATCH.read_text()
+        self.assertIn("+    case INTERNET_OPTION_LISTEN_TIMEOUT:", text)
+        self.assertEqual(self._changed_files(LISTEN_TIMEOUT_PATCH),
+                         {"dlls/wininet/internet.c"})
+        digest = hashlib.sha256(LISTEN_TIMEOUT_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_LISTEN_TIMEOUT_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn('"INTERNET_OPTION_LISTEN_TIMEOUT %lu ignored" || {',
+                      PACKAGER.read_text())
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("cc"),
                          "needs git and a C compiler")

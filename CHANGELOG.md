@@ -64,6 +64,12 @@
 
 ### Fixed
 
+- **Minecraft Education signs in.** After the password, every sign-in
+  stopped on "Something went wrong [53u4r]", error code 12009. Microsoft
+  had accepted the account; the game's sign-in library then set a timeout
+  option Wine did not know, and Wine refused it. Windows accepts that
+  option and ignores it, and the engine now does the same (WineGDK patch
+  0029).
 - **The pages that stayed in English follow the chosen language.** Mods
   and a mod's page, Add-ons & Maps, Installations, Profiles, Shortcuts,
   the four Settings tabs, the Report a problem window, the update banners,

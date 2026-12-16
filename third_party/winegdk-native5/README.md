@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0028`. The Bullseye builder applies
+native5 delta and its follow-ups through `0029`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0028`, then verifies the complete resulting
+always applies `0002` through `0029`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -385,3 +385,11 @@ such export, so on the ARM64EC engine the first emulated process to end with a
 second thread aborted, and wineboot left no prefix (issue #455). It is a
 64-bit export only, and the packager refuses an x86-64 `ntdll.dll` without it.
 native32 and arm64ec-native2 are the first engines built with it.
+
+`0029` lets wininet accept `INTERNET_OPTION_LISTEN_TIMEOUT` on a handle.
+Minecraft Education's sign-in library sets it on the request it makes after
+redeeming the sign-in code; Wine refused it with
+`ERROR_INTERNET_INVALID_OPTION`, so every sign-in stopped on "Something went
+wrong [53u4r]", error code 12009, after the password. Windows accepts the
+option and does not use it, and the patch does the same. The packager refuses
+a `wininet.dll` without it.

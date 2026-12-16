@@ -1,0 +1,30 @@
+From 65287537920629750994205545ca69a2dcf7ce76 Mon Sep 17 00:00:00 2001
+From: bit0rbit <bit@0rbit.studio>
+Date: Wed, 16 Dec 2026 13:31:12 -0600
+Subject: [PATCH] wininet: accept INTERNET_OPTION_LISTEN_TIMEOUT on a handle
+
+Minecraft Education's sign-in library sets INTERNET_OPTION_LISTEN_TIMEOUT
+on the request it makes after redeeming the sign-in code. Wine rejected
+the option with ERROR_INTERNET_INVALID_OPTION (12009), so the sign-in
+stopped on "Something went wrong [53u4r]", error code 12009. Windows
+accepts the option and does not use it; do the same.
+---
+ dlls/wininet/internet.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/dlls/wininet/internet.c b/dlls/wininet/internet.c
+index aee0b09..4a8bc7a 100644
+--- a/dlls/wininet/internet.c
++++ b/dlls/wininet/internet.c
+@@ -3329,6 +3329,11 @@ DWORD INET_SetOption(object_header_t *hdr, DWORD option, void *buf, DWORD size)
+         if (!buf || size != sizeof(ULONG)) return ERROR_INVALID_PARAMETER;
+         hdr->data_receive_timeout = *(ULONG *)buf;
+         return ERROR_SUCCESS;
++    case INTERNET_OPTION_LISTEN_TIMEOUT:
++        /* Windows accepts it and does not use it. */
++        if (!buf || size != sizeof(ULONG)) return ERROR_INVALID_PARAMETER;
++        TRACE("INTERNET_OPTION_LISTEN_TIMEOUT %lu ignored\n", *(ULONG *)buf);
++        return ERROR_SUCCESS;
+     }
+ 
+     return ERROR_INTERNET_INVALID_OPTION;
