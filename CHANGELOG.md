@@ -64,6 +64,62 @@
 
 ### Fixed
 
+- **The pages that stayed in English follow the chosen language.** Mods
+  and a mod's page, Add-ons & Maps, Installations, Profiles, Shortcuts,
+  the four Settings tabs, the Report a problem window, the update banners,
+  the Microsoft sign-in boxes and what PLAY says on its way: 495 texts in
+  the 27 languages. A text that counts things takes its language's plural
+  ("il y a 1 mois", not "1 months ago"). Settings ▸ Network's list of
+  what the launcher connects to is still in English.
+- **The keyboard reaches everything, and shows where it is.** Tab draws the
+  controller's outline around what it lands on. Add-on and mod cards open
+  with Enter or Space (none opened without a mouse), and a list of cards is
+  one Tab stop, with the arrow keys inside it. A dialog opens on its
+  default button rather than on its ✕, and Tab on the header lands on the
+  tab of the page shown.
+- **Screen readers name every control.** Switches are named after their
+  row, buttons that show only a symbol (↻, ⋯, ↗, the accent colours, the
+  account tile) have a name and a tooltip, and each dropdown is tied to
+  the label that says what it is for.
+- **Text reads at 4.5:1 in both themes.** In the light theme 46 texts were
+  below WCAG's contrast for ordinary text: grey, gold, green and red text,
+  and light accents. In the dark one the grey hints were. Each colour is
+  darkened or lightened just enough.
+- **A launcher killed half-way leaves nothing behind.** A game engine or
+  GDK-Proton half unpacked, a catalogue download, an import into the
+  game's folders, and the unfinished download of a build nobody went back
+  to (the size of a whole package) are removed later; another launcher's
+  work in progress is never touched. Two launchers changing one game's
+  mods at once no longer lose one of the two.
+- **Launcher updates say what stops them.** The launcher says before
+  downloading that its folder cannot be written, and in a sentence why a
+  download failed. A .deb or .rpm is not installed while Minecraft or
+  another launcher runs, a read-only .pyz is updated as a .pyz, `update`
+  without a terminal installs nothing unless given `--yes`, and an update
+  made from a profile's window is rolled back from any profile if it does
+  not start.
+- **The end of a play session no longer waits on Xbox Live.** The presence
+  and the last achievements go out in the background (a slow service held
+  the window for 5 s each), Discord's presence stops as soon as the game
+  closes, and something on Discord's socket that never says READY is let
+  go. `doctor --network` waits 8 s at most for the Xbox social lines.
+- **More errors are said in a sentence**: a damaged or cut-short .rtpack,
+  7-Zip or RAR archive (a locked 7-Zip archive no longer waits for a
+  password nobody can type), a umu-launcher download changed on the way, a
+  full drive while GDK-Proton unpacks, an engine folder that cannot be
+  written (it was called a network problem), an empty file where no
+  checksum would catch it, a Steam command with a line break, and a
+  profile.json that is not an object.
+- **Mods, content, the game's archives, the sign-in dependencies and Store
+  packages share one rule** for a path that leaves its folder: "C:/x"
+  leaves it, "notes:v2.txt" does not. A catalogue package's files are
+  written a piece at a time (a huge one no longer fills the memory), and
+  ".gitignore" keeps its dot.
+- **A fast download stops at once on a full disk**, where it retried for
+  40 s as if the network had failed; reads what a slow mirror has sent
+  instead of waiting for a whole chunk, so a cancel no longer waits a
+  minute; and keeps what it downloaded for the next attempt when the
+  network drops.
 - **An imported folder is copied without what its links reach.** A link
   in it to the home folder copied all of it into the game, a link to its
   own folder went round until the path was too long, and a link to
