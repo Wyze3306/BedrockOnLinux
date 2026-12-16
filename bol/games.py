@@ -54,6 +54,82 @@ def prune_legacy_game_archives(cache=None):
     return freed
 
 
+# What a download leaves in a build's folder until it ends: the fast
+# download's part file and checkpoint, the package it unpacks, xodus-cli's
+# work cache. A download nobody went back to for this long is nobody's.
+_UNFINISHED = (xodus._DOWNLOAD_STAGE, xodus._DOWNLOAD_STAGE + ".part",
+               xodus._DOWNLOAD_STAGE + ".part.meta")
+UNFINISHED_DOWNLOAD_AGE = 7 * 24 * 3600
+
+
+def prune_unfinished_downloads(keep=None, max_age=None, now=None):
+    """Remove what unfinished downloads of builds left; the bytes freed.
+
+    A download that did not finish keeps its part file, the size of the
+    whole package, for the next attempt at that build to resume. One the
+    player never went back to stayed for good, in a folder the list of
+    builds does not show and Remove refuses as holding no build. Only one
+    build downloads at a time -- setup holds the shared files' lock -- so
+    what is in any folder but ``keep`` is an attempt that ended. With
+    ``max_age`` (seconds), one written to more recently than that stays,
+    for its build to resume. A build folder left empty goes too.
+    """
+    now = time.time() if now is None else now
+    try:
+        keep = Path(keep).resolve() if keep is not None else None
+        # Editions only: games/<version>/ is a build from before the Store,
+        # and the folders in it are the game's own.
+        editions = [path for path in GAMES.iterdir()
+                    if xodus.edition(path.name) and path.is_dir()
+                    and not path.is_symlink()]
+    except OSError:
+        return 0
+    freed = 0
+    names = []
+    for edition_dir in sorted(editions):
+        try:
+            folders = sorted(edition_dir.iterdir())
+        except OSError:
+            continue
+        for folder in folders:
+            try:
+                if (folder.name.startswith(".") or folder.is_symlink()
+                        or not folder.is_dir() or folder.resolve() == keep):
+                    continue
+                found = [folder / name for name in _UNFINISHED]
+                found += folder.glob(xodus._PACKAGE_CACHE_TMP)
+                found = [(path, path.lstat()) for path in found
+                         if path.is_file() and not path.is_symlink()]
+            except OSError:
+                continue
+            if max_age is not None and any(
+                    now - st.st_mtime < max_age for _path, st in found):
+                continue
+            gone = 0
+            for path, st in found:
+                try:
+                    path.unlink()
+                except OSError:
+                    continue
+                gone += st.st_size
+            if gone:
+                freed += gone
+                names.append(_build_name(xodus.edition(edition_dir.name),
+                                         folder.name))
+            try:
+                folder.rmdir()      # Only when nothing else is left.
+            except OSError:
+                pass
+    if names:
+        which = (names[0] if len(names) == 1
+                 else ", ".join(names[:-1]) + " and " + names[-1])
+        noun = ("an unfinished download" if len(names) == 1
+                else "unfinished downloads")
+        info(f"Removed what {noun} of {which} left behind "
+             f"({_human_size(freed)}).")
+    return freed
+
+
 def list_editions(include_beta=True):
     """The Minecraft editions available for installation."""
     return [entry for entry in xodus.list_editions()
@@ -353,6 +429,10 @@ def install_game(edition, version=None, progress=None, force=False):
     if root and not force:
         info(f"{_build_name(edition, entry['version'])} already installed")
         return root
+
+    # Before this download measures the room it needs: what another
+    # build's unfinished download left is the size of a whole package.
+    prune_unfinished_downloads(keep=dest)
 
     # A build installed before the move to the Store lives outside
     # GAMES/<edition>/<version>/ and cannot be reached by this path. It is

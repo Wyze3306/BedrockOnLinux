@@ -1,6 +1,7 @@
 """Unit tests for bol.fastdl and its integration with bol.xodus."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import hashlib
 import http.server
 import os
@@ -8,6 +9,7 @@ import re
 import socketserver
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +22,11 @@ class _RangeServer:
     """In-process threaded HTTP Range server for offline fastdl tests."""
 
     def __init__(self, payload: bytes, *, support_range: bool = True,
-                 fail_status: int = 0, first_segment=None):
+                 fail_status: int = 0, first_segment=None, overstate: int = 0,
+                 trickle=None):
+        """``overstate`` adds that many bytes to the Content-Length of each
+        range it sends, which never come; ``trickle`` is (bytes, seconds):
+        a range sent that many bytes at a time with a pause between."""
         self.payload = payload
         self.support_range = support_range
         self.fail_status = fail_status
@@ -54,11 +60,23 @@ class _RangeServer:
                         content_range = f"bytes {start}-{end}/{total}"
                         if first_segment is not None and outer.requests == 2:
                             content_range, chunk = first_segment
+                        probe = rng == "bytes=0-0"
+                        extra = 0 if probe else overstate
                         self.send_response(206)
                         self.send_header("Accept-Ranges", "bytes")
                         self.send_header("Content-Range", content_range)
-                        self.send_header("Content-Length", str(len(chunk)))
+                        self.send_header("Content-Length", str(len(chunk) + extra))
                         self.end_headers()
+                        if trickle and not probe:
+                            step, pause = trickle
+                            try:
+                                for at in range(0, len(chunk), step):
+                                    self.wfile.write(chunk[at:at + step])
+                                    self.wfile.flush()
+                                    time.sleep(pause)
+                            except OSError:
+                                pass
+                            return
                         self.wfile.write(chunk)
                         return
                 self.send_response(200)
@@ -257,6 +275,40 @@ class SegmentedDownloadTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), b"abcdef")
             self.assertEqual(good.requests, 2)
 
+    def test_a_range_is_done_once_its_bytes_are_in(self):
+        # A mirror or proxy whose Content-Length promises more than it sends,
+        # the connection left open: the worker had every byte of its range
+        # and still waited for a whole chunk, until the socket timed out --
+        # at every retry, so the download never got past that range.
+        payload = os.urandom(300 * 1024)
+        server = _RangeServer(payload, overstate=5000)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "SOCKET_TIMEOUT", 2.0), \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented(server.url, dest, workers=1)
+            self.assertEqual(dest.read_bytes(), payload)
+        self.assertEqual(server.requests, 2)
+
+    def test_a_cancel_is_not_held_up_by_a_slow_mirror(self):
+        # 1 KiB every 50 ms: a worker that waited for a whole 64 KiB chunk
+        # before looking at the cancel kept it waiting three seconds here,
+        # and a minute from a mirror sending 1 KiB a second.
+        payload = os.urandom(1024 * 1024)
+        server = _RangeServer(payload, trickle=(1024, 0.05))
+        self.addCleanup(server.close)
+        cancel = threading.Event()
+        timer = threading.Timer(0.3, cancel.set)
+        self.addCleanup(timer.cancel)
+        with tempfile.TemporaryDirectory() as tmp:
+            started = time.monotonic()
+            timer.start()
+            with self.assertRaises(Cancelled):
+                fastdl.download_segmented(server.url, Path(tmp) / "game",
+                                          workers=1, cancel_event=cancel)
+            self.assertLess(time.monotonic() - started, 1.5)
+
     def test_a_checkpoint_is_saved_only_once_its_bytes_are_on_disk(self):
         # A resume trusts every byte outside the checkpoint's holes, in a
         # preallocated file: a checkpoint saved before its bytes reached the
@@ -330,6 +382,51 @@ class SegmentedDownloadTests(unittest.TestCase):
                 mock.patch.object(fastdl.os, "open", refuse):
             with self.assertRaises(fastdl.FastDownloadError):
                 fastdl.download_segmented(server.url, Path(tmp) / "game")
+
+    def test_a_disk_without_room_is_said_before_anything_downloads(self):
+        # The failed preallocation used to fall back to a sparse file: the
+        # download then ran until the disk was full and failed every write.
+        server = _RangeServer(os.urandom(1024 * 1024))
+        self.addCleanup(server.close)
+        no_room = OSError(errno.ENOSPC, "No space left on device")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "posix_fallocate",
+                                  side_effect=no_room):
+            with self.assertRaises(fastdl.FastDownloadError) as caught:
+                fastdl.download_segmented(server.url, Path(tmp) / "game")
+        self.assertIn("No space left on device", str(caught.exception))
+        self.assertIn("1.0 MiB for", str(caught.exception))
+        self.assertEqual(server.requests, 1)    # The probe alone.
+
+    def test_a_file_system_that_cannot_preallocate_still_downloads(self):
+        payload = os.urandom(1024 * 1024)
+        server = _RangeServer(payload)
+        self.addCleanup(server.close)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl.os, "posix_fallocate",
+                                  side_effect=OSError(errno.EOPNOTSUPP,
+                                                      "Not supported")):
+            dest = Path(tmp) / "game"
+            fastdl.download_segmented(server.url, dest)
+            self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_write_the_disk_refuses_stops_the_download_at_once(self):
+        # It was retried like a network fault, by every worker: 40 s of
+        # requests before giving up, and counted as connection errors.
+        server = _RangeServer(os.urandom(1024 * 1024))
+        self.addCleanup(server.close)
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 2), \
+                mock.patch.object(fastdl.os, "pwrite", side_effect=OSError(
+                    errno.ENOSPC, "No space left on device")):
+            with self.assertRaises(fastdl.FastDownloadError) as caught:
+                fastdl.download_segmented(server.url, Path(tmp) / "game",
+                                          workers=1, note=lines.append)
+        self.assertIn("No space left on device", str(caught.exception))
+        self.assertIn("game.part", str(caught.exception))
+        self.assertEqual(server.requests, 2)    # The probe and one range.
+        self.assertEqual(lines, ["-- fast download: failed writes: 1"])
 
     def test_the_note_says_what_the_download_ran_into(self):
         bad = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b"abc"))
@@ -602,6 +699,164 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
 
             left = sorted(p.name for p in dest.iterdir() if "xodus-download" in p.name)
             self.assertEqual(left, [])
+
+    def _install_over_a_killed_attempt(self, url, free_after_part, dl=None):
+        """Install into a folder where a killed launcher left a fast
+        download's part file and checkpoint, with ``free_after_part``
+        bytes free beside them on the disk.
+
+        Returns (whether the fast download ran, what the folder holds of
+        the stage afterwards, the exception install raised or None)."""
+        package = 256 * 1024
+        ran = []
+
+        def fake_dl(urls, dest, **_kw):
+            ran.append(Path(str(dest) + ".part").is_file())
+            Path(str(dest) + ".part.meta").unlink()
+            Path(str(dest) + ".part").replace(dest)
+            return Path(dest)
+
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            target = Path(cmd[3])
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        raised = None
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            dest.mkdir()
+            part = dest / (xodus._DOWNLOAD_STAGE + ".part")
+            part.write_bytes(os.urandom(package))
+            os.fsync(os.open(part, os.O_RDONLY))
+            fastdl._save_meta(fastdl._meta_path(part), package,
+                              [(package // 2, package)])
+            free = xodus._room_needed(package) + free_after_part
+            with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                    mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                    mock.patch.object(xodus, "signed_in", return_value=True), \
+                    mock.patch.object(xodus, "_package_size", return_value=package), \
+                    mock.patch.object(xodus, "_free_space", return_value=free), \
+                    mock.patch.object(xodus, "require_licence", return_value=True), \
+                    mock.patch.object(fastdl, "download_segmented",
+                                      side_effect=dl or fake_dl), \
+                    mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+                try:
+                    xodus.install([url], dest)
+                except xodus.XodusError as exc:
+                    raised = exc
+            left = sorted(p.name for p in dest.iterdir()
+                          if "xodus-download" in p.name)
+        return ran, left, raised
+
+    _CDN = ("http://assets1.xboxlive.com/14/abc/"
+            "7792d9ce-355a-493c-afbd-768f4a77c3b0/1.26.70.3/pkg.msixvc")
+
+    def test_a_part_left_by_a_killed_launcher_is_resumed(self):
+        # Exactly the room for a fresh fast download, once the part's own
+        # room is counted: the part went unused, and stayed beside the
+        # game once the streaming download had installed it.
+        ran, left, raised = self._install_over_a_killed_attempt(
+            self._CDN, free_after_part=0)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [True])
+        self.assertEqual(left, [])
+
+    def test_a_part_left_by_a_killed_launcher_does_not_refuse_the_install(self):
+        # Room for the streaming download once the part is gone: counted
+        # as taken, the part refused it as "not enough room".
+        ran, left, raised = self._install_over_a_killed_attempt(
+            self._CDN, free_after_part=-4096)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [])
+        self.assertEqual(left, [])
+
+    def test_a_part_left_beside_a_streamed_install_is_removed(self):
+        # A package the fast download does not take: nothing resumes the
+        # part, and it stayed beside the game, the size of the package.
+        ran, left, raised = self._install_over_a_killed_attempt(
+            "http://assets1.xboxlive.com/14/a.msixvc", free_after_part=2 << 30)
+        self.assertIsNone(raised)
+        self.assertEqual(ran, [])
+        self.assertEqual(left, [])
+    def _install_cut_off(self, tmp, dl, stream_ok, free=None):
+        """One install whose fast download is ``dl`` and whose streaming
+        download installs the build when ``stream_ok``; returns the
+        exception install raised, or None."""
+        def fake_stream(cmd, progress=None, record=None, **_kw):
+            if not stream_ok:
+                return 1, ["error: the mirror went away"]
+            target = Path(cmd[3])
+            (target / "Minecraft.Windows.exe").write_bytes(b"MZ")
+            (target / "appxmanifest.xml").write_text("<Package/>")
+            (target / xodus.PACKAGE_CACHE).write_bytes(b"cache")
+            return 0, ["Complete"]
+
+        dest = Path(tmp) / "1.26.70.3"
+        room = (mock.patch.object(xodus, "_free_space", side_effect=free)
+                if free else
+                mock.patch.object(xodus, "_free_space", return_value=20 << 30))
+        with mock.patch.object(xodus, "DOWNLOAD_LOG", Path(tmp) / "dl.log"), \
+                mock.patch.object(xodus, "ensure_cli", return_value=Path("/bin/true")), \
+                mock.patch.object(xodus, "signed_in", return_value=True), \
+                mock.patch.object(xodus, "_package_size", return_value=2 << 30), \
+                room, \
+                mock.patch.object(xodus, "require_licence", return_value=True), \
+                mock.patch.object(xodus, "warn"), \
+                mock.patch.object(fastdl, "download_segmented", side_effect=dl), \
+                mock.patch.object(xodus, "_run_streaming", side_effect=fake_stream):
+            try:
+                xodus.install([self._CDN], dest)
+            except xodus.XodusError as exc:
+                return exc
+        return None
+
+    @staticmethod
+    def _cut_off(urls, dest, **_kw):
+        # What the fast download leaves when the network goes away: the
+        # part, and the checkpoint saying what it holds.
+        part = Path(str(dest) + ".part")
+        part.write_bytes(b"abc\0\0\0")
+        fastdl._save_meta(fastdl._meta_path(part), 6, [(3, 6)])
+        raise fastdl.FastDownloadError(
+            "Segmented download failed: [Errno 101] Network is unreachable")
+
+    def test_a_download_the_network_cut_off_is_resumed_next_time(self):
+        resumed = []
+
+        def resume(urls, dest, **_kw):
+            part = Path(str(dest) + ".part")
+            resumed.append(fastdl._load_meta(fastdl._meta_path(part), 6))
+            Path(dest).write_bytes(b"abcdef")
+            part.unlink(missing_ok=True)
+            fastdl._meta_path(part).unlink(missing_ok=True)
+            return Path(dest)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raised = self._install_cut_off(tmp, self._cut_off, stream_ok=False)
+            self.assertIsInstance(raised, xodus.XodusError)
+            self.assertIsNone(self._install_cut_off(tmp, resume, stream_ok=True))
+            left = sorted(p.name for p in (Path(tmp) / "1.26.70.3").iterdir()
+                          if "xodus-download" in p.name)
+        self.assertEqual(resumed, [[(3, 6)]])
+        self.assertEqual(left, [])
+
+    def test_a_cut_off_part_in_the_way_of_the_streaming_download_goes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.70.3"
+            part = dest / (xodus._DOWNLOAD_STAGE + ".part")
+            needed = xodus._room_needed(2 << 30)
+
+            def free(_path):
+                # The part takes the package's room on the disk.
+                return needed - 1 if part.exists() else needed + (2 << 30)
+
+            raised = self._install_cut_off(tmp, self._cut_off, stream_ok=False,
+                                           free=free)
+            self.assertIsInstance(raised, xodus.XodusError)
+            self.assertFalse(part.exists())
+            self.assertFalse(fastdl._meta_path(part).exists())
 
 
 if __name__ == "__main__":

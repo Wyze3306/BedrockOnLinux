@@ -22,6 +22,7 @@ import re
 import select
 import shutil
 import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -2036,15 +2037,46 @@ def _note_proxy(log):
              f"{found} (Settings ▸ Network turns this off).")
 
 
-def _drop_download_stage(dest):
-    """Remove temporary whole-package download files from ``dest``."""
+def _drop_download_stage(dest, keep_part=False):
+    """Remove temporary whole-package download files from ``dest``.
+
+    ``keep_part`` keeps the part file and its checkpoint, which the next
+    fast download resumes, and removes only a whole package: nothing ever
+    reads one again once the unpack it was downloaded for has ended.
+    """
     dest = Path(dest)
-    for name in (_DOWNLOAD_STAGE, _DOWNLOAD_STAGE + ".part",
-                 _DOWNLOAD_STAGE + ".part.meta"):
+    names = [_DOWNLOAD_STAGE]
+    if not keep_part:
+        names += [_DOWNLOAD_STAGE + ".part", _DOWNLOAD_STAGE + ".part.meta"]
+    for name in names:
         try:
             (dest / name).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _resumable_part(dest):
+    """Whether ``dest`` holds a part file with the checkpoint that lets the
+    fast download resume it."""
+    part = Path(dest) / (_DOWNLOAD_STAGE + ".part")
+    try:
+        return (stat.S_ISREG(part.lstat().st_mode)
+                and fastdl._meta_path(part).is_file())
+    except OSError:
+        return False
+
+
+def _part_room(dest):
+    """The bytes a part file left in ``dest`` takes on the disk.
+
+    The download gets them back either way: the fast download resumes the
+    part where it is, and anything else removes it first.
+    """
+    try:
+        info = (Path(dest) / (_DOWNLOAD_STAGE + ".part")).lstat()
+    except OSError:
+        return 0
+    return info.st_blocks * 512 if stat.S_ISREG(info.st_mode) else 0
 
 
 def _content_id_for_sources(sources):
@@ -2209,12 +2241,25 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     package_size = 0
     free = None
     fresh_install = game_root(dest, exe) is None or lost_package_cache(dest, exe)
+    # What a launcher killed during an earlier attempt left: the package it
+    # was unpacking, and the part file of a fast download. The part stays
+    # until it is known whether the fast download resumes it, and its room
+    # counts as free meanwhile -- it is the package's own. Counted as taken,
+    # a part of the whole package refused the install for want of room, or
+    # sent it to the streaming download, which left it beside the game.
+    _drop_download_stage(dest, keep_part=True)
     if fresh_install:
         package_size = _package_size(sources)
         needed = _room_needed(package_size)
         free = _free_space(dest)
+        if free is not None:
+            free += _part_room(dest)
         if _short_of_room(needed, free):
             raise fixable(XodusError(_no_room_message(dest, needed, free)))
+    fast = fresh_install and _can_fast_download(
+        sources, package_size, needed, free)
+    if not fast:
+        _drop_download_stage(dest)
 
     # Every mirror once, plus a few goes at whichever one loses the cache
     # race, which is the same package either way.
@@ -2227,8 +2272,7 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
         _DOWNLOAD.update(active=True, proc=None, cancelled=False,
                          cancel_event=cancel_event, stage="preparing")
     try:
-        if fresh_install and _can_fast_download(
-                sources, package_size, needed, free):
+        if fast:
             http_sources = _fast_download_candidates(sources)
             try:
                 return _install_via_fast_download(
@@ -2238,10 +2282,15 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                 _note(log, f"-- fast download fallback: {exc}")
                 warn(f"Fast multi-segment download unavailable ({exc}); "
                      "falling back to streaming download …")
-                # The part file is preallocated to the whole package and the
-                # streaming download does not read it: left here it would sit
-                # next to the installed game for good.
-                _drop_download_stage(dest)
+                # What the part holds is the next attempt's to resume: a
+                # network that went away mid-download fails the streaming
+                # download too, and removed here, the whole package came
+                # down again from the first byte. It goes once the build is
+                # installed (below), or now if it is no use to resume or
+                # stands in the streaming download's way on the disk.
+                if (not _resumable_part(dest)
+                        or _short_of_room(needed, _free_space(dest))):
+                    _drop_download_stage(dest)
             except _AllSourcesFailed as exc:
                 # The package came down at its full size and still could
                 # not be installed from: #468 found zeros where NTFS keeps
@@ -2259,9 +2308,13 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
                      + (f" ({exc.line})" if exc.line else "")
                      + f". It was deleted, and {label} is downloaded again "
                        "straight from Microsoft's servers …")
-        return _stream_until_installed(
+        installed = _stream_until_installed(
             binary, dest, plan, races_left, needed, progress, log,
             exe=exe, title=title)
+        # The streaming download does not read the part, and nothing will
+        # resume it now: left, it would sit beside the game for good.
+        _drop_download_stage(dest)
+        return installed
     except Cancelled:
         # What a stopped download leaves cannot be resumed (see _drop_cache),
         # and a build that was not here before it started is not here now:

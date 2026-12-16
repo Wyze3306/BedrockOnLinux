@@ -17,6 +17,7 @@ Inspired by IDM / GaGaDown's dynamic segment-splitting architecture:
 from __future__ import annotations
 
 import base64
+import errno
 import http.client
 import json
 import os
@@ -70,6 +71,10 @@ class _CutShort(OSError):
     """A mirror closed the connection before the end of the range."""
 
 
+class _WriteFailed(FastDownloadError):
+    """The part file refused a write: no mirror and no retry helps."""
+
+
 class _BadStatus(OSError):
     """A mirror answered a range request with something other than 206."""
 
@@ -80,6 +85,8 @@ class _BadStatus(OSError):
 
 def _trouble_kind(exc: BaseException) -> str:
     """What a worker's failed request was, as the download log counts it."""
+    if isinstance(exc, _WriteFailed):
+        return "failed writes"
     if isinstance(exc, _WrongRange):
         return "answers for the wrong range"
     if isinstance(exc, _CutShort):
@@ -263,12 +270,25 @@ def _pwrite_all(fd: int, data: bytearray, offset: int):
         written += n
 
 
+# What a file system says when it cannot reserve space at all, rather than
+# when it has none left.
+_NO_FALLOCATE = {errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL,
+                 getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)}
+
+
 def _preallocate(fd: int, size: int):
     if size <= 0:
         return
     try:
         os.posix_fallocate(fd, 0, size)
-    except (AttributeError, OSError):
+    except AttributeError:
+        os.ftruncate(fd, size)
+    except OSError as exc:
+        # Only a file system that cannot reserve space gets a sparse file.
+        # One that is out of space says so now: a sparse file in its place
+        # downloaded until the disk was full, and then failed every write.
+        if exc.errno not in _NO_FALLOCATE:
+            raise
         os.ftruncate(fd, size)
 
 
@@ -595,7 +615,12 @@ def download_segmented(
 
     try:
         if resumed_holes is None:
-            _preallocate(fd, total_size)
+            try:
+                _preallocate(fd, total_size)
+            except OSError as exc:
+                raise FastDownloadError(
+                    f"Could not reserve {_size_text(total_size)} for {part}: "
+                    f"{exc}") from exc
             _save_meta(meta, total_size, table.remaining())
         report_progress(force=True)
 
@@ -652,14 +677,25 @@ def download_segmented(
                             write_off = req_start
                             buf = bytearray()
                             while not stop_event.is_set() and not cancel.is_set():
-                                raw = resp.read(READ_CHUNK)
+                                # What has arrived, not a whole chunk: a read
+                                # that waits for READ_CHUNK bytes kept a cancel
+                                # waiting a minute on a mirror sending 1 KiB a
+                                # second, and waited for bytes that never come
+                                # past the end of a range whose Content-Length
+                                # promised more than it holds.
+                                raw = resp.read1(READ_CHUNK)
                                 with lock:
                                     take, seg_complete, aborted = table.reserve(idx, len(raw))
                                 buf.extend(raw[:take])
                                 if raw and not seg_complete and not aborted and len(buf) < FLUSH_AT:
                                     continue
                                 if buf:
-                                    _pwrite_all(fd, buf, write_off)
+                                    try:
+                                        _pwrite_all(fd, buf, write_off)
+                                    except OSError as exc:
+                                        raise _WriteFailed(
+                                            f"Could not write {part}: {exc}"
+                                        ) from exc
                                     write_off += len(buf)
                                     with lock:
                                         table.commit(idx, len(buf))
@@ -693,7 +729,10 @@ def download_segmented(
                             count(_trouble_kind(exc))
                             retries += 1
                             mirror_idx += 1
-                            if retries > MAX_WORKER_RETRIES:
+                            # A full disk was retried as a network fault:
+                            # 12 times per worker, 40 s before it gave up.
+                            if (retries > MAX_WORKER_RETRIES
+                                    or isinstance(exc, _WriteFailed)):
                                 with lock:
                                     if not fatal_error:
                                         fatal_error.append(exc)

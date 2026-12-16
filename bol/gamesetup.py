@@ -18,6 +18,7 @@ from .fixups import (
 )
 from .gameinput import install_gameinput
 from .games import (
+    UNFINISHED_DOWNLOAD_AGE,
     _auto_selection,
     _game_root,
     edition_exe,
@@ -27,6 +28,7 @@ from .games import (
     is_bedrock,
     list_versions,
     prune_legacy_game_archives,
+    prune_unfinished_downloads,
     remove_replaced_builds,
     selected_edition,
     use_game_dir,
@@ -261,6 +263,7 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
         raise BolError(arch_problem)
     mkdirs()
     prune_legacy_game_archives()
+    prune_unfinished_downloads(max_age=UNFINISHED_DOWNLOAD_AGE)
     s = load_settings()
     ensure_login_deps()
     if mc_edition:
