@@ -4,6 +4,7 @@ its buttons do. No game and no second launcher is started."""
 
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -13,9 +14,9 @@ from unittest import mock
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
-from bol import gui, gui_profiles, instances, profiles, xodus
+from bol import gui, gui_profiles, i18n, instances, profiles, xodus
 from bol.i18n import tr
-from tests.guiharness import headless_window, qt_app
+from tests.guiharness import headless_window, qt_app, shown_texts
 
 HOME = "/data/bedrock-on-linux"
 BOT = HOME + "/profiles/bot-1"
@@ -96,6 +97,62 @@ class ProfilesPageTests(unittest.TestCase):
                     if card.profile["name"] in (name, tr(name)))
 
     # -- what it shows ----------------------------------------------------
+    def test_renaming_and_deleting_ask_in_the_players_language(self):
+        """"Delete Profile", "Are you sure you want to delete profile
+        'Bot 1'?" and "Rename Profile" were asked in English."""
+        self.addCleanup(i18n.set_language, "en")
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window, \
+                mock.patch.object(window, "warn_box") as warn, \
+                mock.patch.object(window, "question_box",
+                                  return_value=False) as ask, \
+                mock.patch.object(gui.OreInputDialog, "getText",
+                                  return_value=("", False)) as get_text:
+            window._delete_profile_row("Bot 1", True)
+            window._delete_profile_row("Bot 1", False)
+            window._rename_profile_row("Bot 1", False)
+        self.assertEqual(warn.call_args.args, (
+            "Supprimer le profil",
+            "Le profil de cette fenêtre ne peut pas être supprimé."))
+        self.assertEqual(ask.call_args.args[0], "Supprimer le profil")
+        self.assertTrue(ask.call_args.args[1].startswith(
+            "Supprimer le profil «\u00a0Bot 1\u00a0»\u00a0?"))
+        self.assertEqual(get_text.call_args.args[1:], (
+            "Renommer le profil", "Nouveau nom pour «\u00a0Bot 1\u00a0»\u00a0:"))
+
+    def test_the_page_speaks_the_players_language(self):
+        """In French the cards said "This window", "Running · 2 hidden",
+        "Xbox: not signed in · No Minecraft version chosen yet", "Set up",
+        "Switch", the running games "Hidden", "Show", "up 2 min", and the
+        ⋯ menu "Open in a new window", "Rename…", "Delete…"."""
+        self.addCleanup(i18n.set_language, "en")
+        english = re.compile(
+            r"\b(This window|Running|Starting|Xbox: |No Minecraft version|"
+            r"Choose a version|Set up|Switch|Play|Hidden|Visible|Show|Hide|"
+            r"Close|Closing|up \d|Open in a new window|Open folder|Rename|"
+            r"Delete)")
+        self.running = [_instance(hidden=True),
+                        _instance(hidden=True, ident="bot-1-second")]
+        with mock.patch.dict(os.environ, {"BOL_LANG": "fr"}), \
+                headless_window() as window:
+            page = self._open(window)
+            texts = shown_texts(page)
+            bot = self._card(page, "Bot 1")
+            entries = bot.menu_actions()
+        self.assertEqual([t for t in texts if english.search(t)], [])
+        self.assertIn("Cette fenêtre", texts)
+        self.assertIn("En cours · 2 masquées", texts)
+        # shown_texts() says every run of spaces as one space.
+        self.assertIn("Xbox : non connecté · Aucune version de Minecraft "
+                      "choisie pour l'instant", texts)
+        self.assertIn("Configurer", texts)
+        self.assertTrue(any(t.startswith("Minecraft 1.26.60.5 · lancé depuis")
+                            for t in texts), texts)
+        self.assertEqual([entry[0] for entry in entries],
+                         ["Ouvrir dans une nouvelle fenêtre",
+                          "Ouvrir le dossier", "Renommer…", "Supprimer…"])
+        self.assertEqual(entries[3][3], "Fermez d'abord le jeu de ce profil.")
+
     def test_a_badge_is_as_wide_as_its_text_inside_its_padding(self):
         """"RUNNING NOW [0    ]": the count's badge kept room for six "…"
         and drew its "0" against its left border, over its padding."""

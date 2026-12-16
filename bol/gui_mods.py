@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 
 from . import mods
 from .games import installed_builds
-from .i18n import tr
+from .i18n import tr, trn
 from .mc_style import (
     OreDialogTitleBar,
     OreMessageBox,
@@ -285,14 +285,23 @@ def _ago(stamp):
         return ""
     days = (datetime.datetime.now(datetime.timezone.utc) - when).days
     if days < 1:
-        return "today"
+        return tr("today")
     if days < 2:
-        return "yesterday"
+        return tr("yesterday")
     if days < 31:
-        return f"{days} days ago"
+        return trn("{n} day ago", "{n} days ago", days)
     if days < 365:
-        return f"{days // 30} months ago"
-    return f"{days // 365} years ago"
+        return trn("{n} month ago", "{n} months ago", days // 30)
+    return trn("{n} year ago", "{n} years ago", days // 365)
+
+
+def _stars_and_age(mod):
+    """"★ 50   ·   updated 1 month ago", without the age it has none."""
+    parts = [f"★ {mod.get('stars', 0)}"]
+    ago = _ago(mod.get("updated"))
+    if ago:
+        parts.append(tr("updated {ago}", ago=ago))
+    return "   ·   ".join(parts)
 
 
 def _tags(mod):
@@ -379,7 +388,7 @@ class ModCard(QFrame):
         name = QLabel(mod.get("name") or mod["id"].rsplit("/", 1)[-1])
         name.setStyleSheet("font-weight:700; font-size:14px;")
         head.addWidget(name)
-        owner = QLabel(f"by {mod.get('owner') or '?'}")
+        owner = QLabel(tr("by {owner}", owner=mod.get("owner") or "?"))
         owner.setObjectName("Muted")
         head.addWidget(owner)
         head.addStretch(1)
@@ -398,8 +407,7 @@ class ModCard(QFrame):
         meta.setSpacing(5)
         for tag in _tags(mod)[:3]:
             meta.addWidget(_chip(tag))
-        stars = QLabel(f"★ {mod.get('stars', 0)}   ·   "
-                       f"updated {_ago(mod.get('updated'))}")
+        stars = QLabel(_stars_and_age(mod))
         stars.setObjectName("Muted")
         meta.addWidget(stars)
         meta.addStretch(1)
@@ -410,7 +418,10 @@ class ModCard(QFrame):
         side.setSpacing(6)
         self.action = QPushButton()
         self.action.setCursor(Qt.PointingHandCursor)
-        self.action.setFixedSize(98, 32)
+        # As wide as its words: 98 px cut "✓ Nainstalováno" in Czech.
+        self.action.setFixedHeight(32)
+        self.action.setMinimumWidth(98)
+        self.action.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.action.setStyleSheet("padding: 0px 10px;")
         self.action.clicked.connect(self._act)
         side.addWidget(self.action, 0, Qt.AlignRight)
@@ -431,18 +442,18 @@ class ModCard(QFrame):
         compatible = page.compatible(self.mod)
         busy = page.busy
         if installed:
-            self.action.setText("✓ Installed")
+            self.action.setText(tr("✓ Installed"))
             self.action.setObjectName("Ghost")
             self.action.setEnabled(not busy)
             self.action.setToolTip("")
         elif not page.state.get("supported"):
-            self.action.setText("Install")
+            self.action.setText(tr("Install"))
             self.action.setObjectName("Ghost")
             self.action.setEnabled(False)
-            self.action.setToolTip("LeviLamina does not support this "
-                                   "Minecraft build.")
+            self.action.setToolTip(tr("LeviLamina does not support this "
+                                      "Minecraft build."))
         else:
-            self.action.setText("Install")
+            self.action.setText(tr("Install"))
             self.action.setObjectName("Primary")
             self.action.setEnabled(not busy)
             self.action.setToolTip("")
@@ -451,12 +462,13 @@ class ModCard(QFrame):
         if installed:
             self.badge.setText(f"v{installed}")
         elif compatible:
-            self.badge.setText("for " + mods.mc_line(
+            self.badge.setText(tr("for {version}", version=mods.mc_line(
                 page.state.get("target_version")
-                or page.state.get("game_version")))
+                or page.state.get("game_version"))))
         else:
             lines = self.mod.get("gameVersions") or []
-            self.badge.setText(f"made for {lines[0]}" if lines else "")
+            self.badge.setText(tr("made for {version}", version=lines[0])
+                               if lines else "")
             self.badge.setStyleSheet(f"color:{page.win.theme.gold};"
                                      "font-size:11px;")
 
@@ -517,17 +529,19 @@ class InstalledRow(QFrame):
         detail = []
         if item.get("version"):
             detail.append(f"v{item['version']}")
-        detail.append("from levimc.org" if item["source"] == "catalogue"
-                      else "imported")
+        detail.append(tr("from levimc.org") if item["source"] == "catalogue"
+                      else tr("imported"))
         if item.get("core"):
-            detail.append("the mod loader")
+            detail.append(tr("the mod loader"))
         elif item["source"] == "catalogue" and not item.get("explicit"):
-            detail.append("needed by another mod")
+            detail.append(tr("needed by another mod"))
         sub = QLabel("  ·  ".join(detail))
         sub.setObjectName("Muted")
         text.addWidget(sub)
         if item.get("blocked"):
-            blocked = QLabel(f"Switched off: {item['blocked']}.")
+            # Why, in English: bol/mods.py writes it into the build's state.
+            blocked = QLabel(tr("Switched off: {reason}.",
+                                reason=item["blocked"]))
             blocked.setWordWrap(True)
             blocked.setStyleSheet(f"color:{page.win.theme.red_ink};"
                                   "font-size:11px;")
@@ -538,22 +552,23 @@ class InstalledRow(QFrame):
             from .gui import SwitchRow  # noqa: PLC0415 - avoids a cycle
             # Not MainWindow._switch: these rows are rebuilt on every
             # refresh, and that list keeps what it is given for repaints.
-            switch = SwitchRow("Enabled" if item["enabled"] else "Disabled",
+            switch = SwitchRow(tr("Enabled") if item["enabled"]
+                               else tr("Disabled"),
                                item["enabled"],
-                               "Load this mod when the game starts",
+                               tr("Load this mod when the game starts"),
                                theme=page.win.theme)
             switch.setMinimumWidth(118)
             switch.switch.toggled.connect(
                 lambda on, s=switch: self._toggle(on, s))
             switch.setEnabled(not page.busy)
             row.addWidget(switch)
-        folder = QPushButton("Folder")
+        folder = QPushButton(tr("Folder"))
         folder.setObjectName("GhostSmall")
         folder.setCursor(Qt.PointingHandCursor)
         folder.clicked.connect(lambda: page.open_path(item["path"]))
         row.addWidget(folder)
         if not item.get("core"):
-            remove = QPushButton("Remove")
+            remove = QPushButton(tr("Remove"))
             remove.setObjectName("DangerSmall")
             remove.setCursor(Qt.PointingHandCursor)
             remove.setEnabled(not page.busy)
@@ -561,7 +576,7 @@ class InstalledRow(QFrame):
             row.addWidget(remove)
 
     def _toggle(self, on, switch):
-        switch.label.setText("Enabled" if on else "Disabled")
+        switch.label.setText(tr("Enabled") if on else tr("Disabled"))
         self.page.set_mod_enabled(self.item, on)
 
 
@@ -615,11 +630,11 @@ class ModDetails(TabShowsFocus, QDialog):
         title.setStyleSheet("font-size:19px;")
         title.setWordWrap(True)
         titles.addWidget(title)
-        owner = QLabel(f"by {mod.get('owner') or '?'}   ·   ★ "
-                       f"{mod.get('stars', 0)}   ·   updated "
-                       f"{_ago(mod.get('updated'))}"
-                       + (f"   ·   {mod['license']}" if mod.get("license")
-                          else ""))
+        said = [tr("by {owner}", owner=mod.get("owner") or "?"),
+                _stars_and_age(mod)]
+        if mod.get("license"):
+            said.append(mod["license"])
+        owner = QLabel("   ·   ".join(said))
         owner.setObjectName("Muted")
         titles.addWidget(owner)
         desc = QLabel(mod.get("description") or "")
@@ -665,7 +680,7 @@ class ModDetails(TabShowsFocus, QDialog):
         bv.setContentsMargins(24, 16, 24, 16)
         bv.setSpacing(10)
 
-        self.info = QLabel("Loading mod details…")
+        self.info = QLabel(tr("Loading mod details…"))
         self.info.setObjectName("Muted")
         self.info.setWordWrap(True)
         bv.addWidget(self.info)
@@ -696,9 +711,10 @@ class ModDetails(TabShowsFocus, QDialog):
         foot.setContentsMargins(24, 10, 10, 10)
         foot.setSpacing(10)
         foot.addStretch(1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setObjectName("Ghost")
-        close.setFixedSize(96, 32)
+        close.setFixedHeight(32)
+        close.setMinimumWidth(96)
         close.setStyleSheet("padding: 0px 12px;")
         close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.close)
@@ -723,10 +739,10 @@ class ModDetails(TabShowsFocus, QDialog):
     def refresh(self):
         installed = self.page.installed_ids.get(self.mod["id"])
         if installed:
-            self.install_btn.setText("Remove")
+            self.install_btn.setText(tr("Remove"))
             self.install_btn.setObjectName("Danger")
         else:
-            self.install_btn.setText("Install")
+            self.install_btn.setText(tr("Install"))
             self.install_btn.setObjectName("Primary")
         self.install_btn.setEnabled(not self.page.busy and (
             bool(installed) or bool(self.page.state.get("supported"))))
@@ -743,7 +759,7 @@ class ModDetails(TabShowsFocus, QDialog):
         self.readme_skeleton.hide()
         self.readme.show()
         if document is None:
-            self.info.setText("levimc.org has no page for this mod.")
+            self.info.setText(tr("levimc.org has no page for this mod."))
             self.readme.setPlainText(self.mod.get("description") or "")
             return
         versions = document.get("versions") or []
@@ -751,16 +767,18 @@ class ModDetails(TabShowsFocus, QDialog):
         game = self.page.state.get("game_version")
         parts = []
         if latest:
-            parts.append(f"Latest version {latest}")
-        parts.append(f"{len(versions)} versions")
+            parts.append(tr("Latest version {version}", version=latest))
+        parts.append(trn("{n} version", "{n} versions", len(versions)))
         if self.page.compatible(self.mod):
-            parts.append(f"has a build for Minecraft {mods.mc_line(game)}")
+            parts.append(tr("has a build for Minecraft {version}",
+                            version=mods.mc_line(game)))
         elif game:
-            parts.append(f"no build listed for Minecraft {mods.mc_line(game)}")
+            parts.append(tr("no build listed for Minecraft {version}",
+                            version=mods.mc_line(game)))
         deps = [d.get("name") or k.rsplit("/", 1)[-1]
                 for k, d in (document.get("dependencies") or {}).items()]
         if deps:
-            parts.append("needs " + ", ".join(deps[:6]))
+            parts.append(tr("needs {mods}", mods=", ".join(deps[:6])))
         self.info.setText("   ·   ".join(parts))
         text = _readable_markdown(mods.readme(document))
         if text:
@@ -773,7 +791,7 @@ class ModDetails(TabShowsFocus, QDialog):
             self.readme.setHtml(html)
         else:
             self.readme.setPlainText(document.get("description") or
-                                     "This mod has no README.")
+                                     tr("This mod has no README."))
 
 
 class ModsPage(QFrame):
@@ -889,7 +907,7 @@ class ModsPage(QFrame):
 
         text = QVBoxLayout()
         text.setSpacing(2)
-        self.status_title = QLabel("Loading…")
+        self.status_title = QLabel(tr("Loading…"))
         self.status_title.setStyleSheet("font-weight:700; font-size:14px;")
         self.status_title.setWordWrap(True)
         self.status_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -1092,7 +1110,8 @@ class ModsPage(QFrame):
         def failed(exc):
             self._builds_loading = False
             self._apply_builds([])
-            self._set_op(f"The builds could not be listed: {exc}")
+            self._set_op(tr("The builds could not be listed: {error}",
+                            error=exc))
             if self._builds_pending:
                 self._builds_pending = False
                 self.refresh_builds()
@@ -1115,9 +1134,9 @@ class ModsPage(QFrame):
         for index, build in enumerate(builds):
             label = build["version"]
             if build.get("edition") == "preview":
-                label += "  ·  Preview"
+                label += "  ·  " + tr("Preview")
             if self._is_selected(build):
-                label += "  ·  selected"
+                label += "  ·  " + tr("selected")
             self.build_combo.addItem(label, str(build["path"]))
             if current and Path(current) == Path(build["path"]):
                 selected = index
@@ -1215,7 +1234,7 @@ class ModsPage(QFrame):
             self._render()
 
     def load_catalogue(self, refresh=False):
-        self.count_label.setText("Loading the catalogue from levimc.org…")
+        self.count_label.setText(tr("Loading the catalogue from levimc.org…"))
         self._loading_cat = True
         self._skeleton_timer.start()
         # Offline, the page said "<urlopen error [Errno -3] …>": _run says
@@ -1257,7 +1276,7 @@ class ModsPage(QFrame):
         wanted = self.category.currentData()
         self.category.blockSignals(True)
         self.category.clear()
-        self.category.addItem("All categories", "")
+        self.category.addItem(tr("All categories"), "")
         for tag, _count in sorted(tags.items(), key=lambda t: (-t[1], t[0])):
             if _count > 1:
                 self.category.addItem(tag.capitalize(), tag)
@@ -1345,7 +1364,7 @@ class ModsPage(QFrame):
         self.force_switch.setEnabled(not self.busy)
         self.status_detail.setStyleSheet("font-size:12px;")
         if (self._builds_loading or self._describe_loading) and not state:
-            self.status_title.setText("Checking build & LeviLamina…")
+            self.status_title.setText(tr("Checking build & LeviLamina…"))
             self.status_detail.setText("")
             self.ll_action.setVisible(False)
             self.play_build_btn.setVisible(False)
@@ -1353,75 +1372,88 @@ class ModsPage(QFrame):
             self.force_switch.setVisible(False)
             self.ll_remove.setVisible(False)
         elif not self.builds:
-            self.status_title.setText("No Minecraft build is installed")
-            self.status_detail.setText("Install one with PLAY first; mods "
-                                       "go into a build's folder.")
+            self.status_title.setText(tr("No Minecraft build is installed"))
+            self.status_detail.setText(tr(
+                "Install one with {play} first; mods go into a build's "
+                "folder.", play=tr("PLAY")))
             self.ll_action.setVisible(False)
         elif not state:
-            self.status_title.setText("Checking build & LeviLamina…")
+            self.status_title.setText(tr("Checking build & LeviLamina…"))
             self.status_detail.setText("")
             self.ll_action.setVisible(False)
         elif state.get("error") and not state.get("supported"):
-            self.status_title.setText("LeviLamina's list of builds could "
-                                      "not be read")
+            self.status_title.setText(tr("LeviLamina's list of builds "
+                                         "could not be read"))
             self.status_detail.setText(str(state["error"]))
             self.ll_action.setVisible(False)
         elif not state.get("supported"):
             others = [b["version"] for b in self.builds
                       if any(mods.same_build(b["version"], s)
                              for s in self._supported())]
-            self.status_title.setText(
-                f"LeviLamina does not support Minecraft {version} yet")
-            text = ("LeviLamina is made for one Minecraft build at a time. "
-                    "It runs on " + ", ".join(
-                        _pretty_build(b) for b in self._supported()[:3])
-                    + ".")
+            self.status_title.setText(tr(
+                "LeviLamina does not support Minecraft {version} yet",
+                version=version))
+            text = [tr("LeviLamina is made for one Minecraft build at a "
+                       "time. It runs on {builds}.", builds=", ".join(
+                           _pretty_build(b) for b in self._supported()[:3]))]
             if others:
-                text += f" You have {others[0]} installed: pick it above."
+                text.append(tr("You have {version} installed: pick it "
+                               "above.", version=others[0]))
             else:
-                text += (" Install one of those from Installations to "
-                         "use mods.")
+                text.append(tr("Install one of those from {page} to use "
+                               "mods.", page=tr("Installations")))
             if state.get("nearest"):
-                text += (" Or switch on \"Try anyway\" to use the one made "
-                         f"for {_pretty_build(state['nearest'])} — it may "
-                         "not start.")
-            self.status_detail.setText(text)
+                text.append(tr(
+                    "Or switch on \"{switch}\" to use the one made for "
+                    "{version} — it may not start.", switch=tr("Try anyway"),
+                    version=_pretty_build(state["nearest"])))
+            self.status_detail.setText(" ".join(text))
             self.ll_action.setVisible(False)
         elif not installed:
-            self.status_title.setText(
-                f"LeviLamina {latest} is ready for Minecraft {version}"
-                + (" (trying anyway)" if forced else ""))
-            self.status_detail.setText(
+            if forced:
+                ready = tr("LeviLamina {version} is ready for Minecraft "
+                           "{game} (trying anyway)", version=latest,
+                           game=version)
+            else:
+                ready = tr("LeviLamina {version} is ready for Minecraft "
+                           "{game}", version=latest, game=version)
+            self.status_title.setText(ready)
+            self.status_detail.setText(tr(
                 "The mod loader goes in this build's folder and starts with "
                 "the game. Installing any mod installs it too. Downloaded "
                 "LeviLamina yourself? Import its release .zip from the "
-                "Installed tab.")
-            self.ll_action.setText("Install LeviLamina")
+                "{tab} tab.", tab=tr("Installed")))
+            self.ll_action.setText(tr("Install LeviLamina"))
             self.ll_action.setObjectName("Primary")
         else:
             count = len([i for i in self.installed_items if not i["core"]])
             on = len([i for i in self.installed_items
                       if not i["core"] and i["enabled"]])
+            switched_on = trn("{n} on", "{n} on", on)
             self.status_title.setText(
-                f"LeviLamina {installed}  ·  {count} mod"
-                f"{'s' if count != 1 else ''} ({on} on)")
+                f"LeviLamina {installed}  ·  "
+                + trn("{n} mod", "{n} mods", count) + f" ({switched_on})")
             if not state.get("enabled"):
-                detail = "Mods are off: this build starts vanilla."
+                detail = tr("Mods are off: this build starts vanilla.")
             elif selected_build:
-                detail = "Loads with the game when you press PLAY."
+                detail = tr("Loads with the game when you press {play}.",
+                            play=tr("PLAY"))
             else:
-                detail = ("Loads when you play this build; PLAY starts "
-                          "another one right now.")
+                detail = tr("Loads when you play this build; {play} starts "
+                            "another one right now.", play=tr("PLAY"))
             if forced:
-                detail = (f"Trying the LeviLamina made for "
-                          f"{_pretty_build(state['target_version'])} on "
-                          f"{version}: if the game closes or freezes at "
-                          "start, switch \"Try anyway\" off. " + detail)
+                detail = tr(
+                    "Trying the LeviLamina made for {target} on {version}: "
+                    "if the game closes or freezes at start, switch "
+                    "\"{switch}\" off.",
+                    target=_pretty_build(state["target_version"]),
+                    version=version, switch=tr("Try anyway")) + " " + detail
                 self.status_detail.setStyleSheet(
                     f"font-size:12px; color:{self.win.theme.gold};")
             self.status_detail.setText(detail)
             if latest and installed != latest:
-                self.ll_action.setText(f"Update to {latest}")
+                self.ll_action.setText(tr("Update to {version}",
+                                          version=latest))
                 self.ll_action.setObjectName("Primary")
             else:
                 self.ll_action.setVisible(False)
@@ -1488,10 +1520,12 @@ class ModsPage(QFrame):
             total = len(self.catalogue)
             line = mods.mc_line(self.state.get("target_version")
                                 or self.state.get("game_version"))
-            self.count_label.setText(
-                f"{len(shown)} of {total} client mods"
-                + (f" · for Minecraft {line}" if only_compatible and line else "")
-                + "  ·  source: levimc.org")
+            said = [trn("{shown} of {n} client mod", "{shown} of {n} client "
+                        "mods", total, shown=len(shown))]
+            if only_compatible and line:
+                said.append(tr("for Minecraft {version}", version=line))
+            said.append(tr("source: {site}", site="levimc.org"))
+            self.count_label.setText("  ·  ".join(said))
             columns = self._grid_columns()
             self._columns = columns
             for column in range(2):
@@ -1501,10 +1535,11 @@ class ModsPage(QFrame):
                 self._cards.append(card)
                 self.grid.addWidget(card, index // columns, index % columns)
             if not shown:
-                empty = QLabel("No mod matches." if query or category else
-                               "No mod is listed for this build's Minecraft "
-                               "version yet. Turn off \"For this build\" to see "
-                               "them all.")
+                empty = QLabel(tr("No mod matches.") if query or category
+                               else tr("No mod is listed for this build's "
+                                       "Minecraft version yet. Turn off "
+                                       "\"{switch}\" to see them all.",
+                                       switch=tr("For this build")))
                 empty.setObjectName("Sub")
                 empty.setWordWrap(True)
                 empty.setAlignment(Qt.AlignCenter)
@@ -1526,14 +1561,14 @@ class ModsPage(QFrame):
         for item in items:
             layout.addWidget(InstalledRow(self, item))
         if not items:
-            empty = QLabel("No mod in this build yet. Install one from "
-                           "Browse, or import your own.")
+            empty = QLabel(tr("No mod in this build yet. Install one from "
+                              "{tab}, or import your own.", tab=tr("Browse")))
             empty.setObjectName("Sub")
             empty.setAlignment(Qt.AlignCenter)
             layout.addWidget(empty)
         count = len([i for i in items if not i["core"]])
-        self.tabs.setTabText(1, f"Installed ({count})" if count
-                             else "Installed")
+        self.tabs.setTabText(1, tr("Installed ({n})", n=count) if count
+                             else tr("Installed"))
 
     def _sync_columns(self):
         columns = self._grid_columns()
@@ -1575,7 +1610,8 @@ class ModsPage(QFrame):
             # No longer loading: the line above said so until a restart.
             self.count_label.setText("")
             self._clear_grid()
-            err_lbl = QLabel(f"Could not load mods: {message}")
+            err_lbl = QLabel(tr("Could not load mods: {error}",
+                                error=message))
             err_lbl.setObjectName("Sub")
             err_lbl.setWordWrap(True)
             err_lbl.setAlignment(Qt.AlignCenter)
@@ -1583,7 +1619,7 @@ class ModsPage(QFrame):
         self._set_busy(False)
         self._set_op(message)
         if not quiet:
-            OreMessageBox.warning(self.win, "Mods", message)
+            OreMessageBox.warning(self.win, tr("Mods"), message)
 
     def _progress(self, got, total):
         if total > 0:
@@ -1645,54 +1681,60 @@ class ModsPage(QFrame):
             if problems:
                 QTimer.singleShot(0, lambda: self._warn_problems(problems))
             if not changed:
-                return f"{name} is already up to date."
+                return tr("{name} is already up to date.", name=name)
             if problems:
-                return (f"Installed {name}, but "
-                        + ", ".join(problems) + " cannot load.")
-            return f"Installed {name}. It loads the next time you play " \
-                   "this build."
+                return trn("Installed {name}, but {mods} cannot load.",
+                           "Installed {name}, but {mods} cannot load.",
+                           len(problems), name=name,
+                           mods=", ".join(problems))
+            return tr("Installed {name}. It loads the next time you play "
+                      "this build.", name=name)
 
-        self._operation(f"Installing {name}…", work, success)
+        self._operation(tr("Installing {name}…", name=name), work, success)
 
     def _warn_problems(self, problems):
         lines = "\n".join(f"• {folder}: {reason}."
                           for folder, reason in problems.items())
+        # The reasons stay in English: bol/mods.py writes them.
         OreMessageBox.warning(
-            self.win, "A mod cannot load",
-            "These mods do not match the LeviLamina installed in this build "
-            "and would stop Minecraft while it loads:\n\n" + lines +
-            "\n\nThey will be switched off when you press PLAY. An update "
-            "of the mod, or a word to its author, is what fixes it.")
+            self.win, tr("A mod cannot load"),
+            tr("These mods do not match the LeviLamina installed in this "
+               "build and would stop Minecraft while it loads:")
+            + "\n\n" + lines + "\n\n" +
+            tr("They will be switched off when you press {play}. An update "
+               "of the mod, or a word to its author, is what fixes it.",
+               play=tr("PLAY")))
 
     def uninstall(self, package_id, name=None):
         name = name or package_id.rsplit("/", 1)[-1]
         if OreMessageBox.question(
-                self.win, "Remove mod",
-                f"Remove {name} from this build?") != QMessageBox.Yes:
+                self.win, tr("Remove mod"),
+                tr("Remove {name} from this build?", name=name)
+                ) != QMessageBox.Yes:
             return
-        self._operation(f"Removing {name}…",
+        self._operation(tr("Removing {name}…", name=name),
                         lambda d, log, progress: mods.uninstall(d, package_id),
-                        f"Removed {name}.")
+                        tr("Removed {name}.", name=name))
 
     def remove(self, item):
         if item.get("package"):
             return self.uninstall(item["id"] or item["package"], item["name"])
         if OreMessageBox.question(
-                self.win, "Remove mod",
-                f"Delete the imported mod {item['name']} from this build?"
-                ) != QMessageBox.Yes:
+                self.win, tr("Remove mod"),
+                tr("Delete the imported mod {name} from this build?",
+                   name=item["name"])) != QMessageBox.Yes:
             return
-        self._operation(f"Removing {item['name']}…",
+        self._operation(tr("Removing {name}…", name=item["name"]),
                         lambda d, log, progress: mods.remove_folder(
                             d, item["folder"]),
-                        f"Removed {item['name']}.")
+                        tr("Removed {name}.", name=item["name"]))
 
     def set_mod_enabled(self, item, on):
         game_dir = self.current_dir()
         try:
             mods.set_enabled(game_dir, item["folder"], on)
         except Exception as exc:  # noqa: BLE001
-            OreMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, tr("Mods"), str(exc))
         self._on_build()
 
     def _toggle_all(self, on):
@@ -1702,7 +1744,7 @@ class ModsPage(QFrame):
         try:
             mods.set_mods_enabled(game_dir, on)
         except Exception as exc:  # noqa: BLE001
-            OreMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, tr("Mods"), str(exc))
         self._on_build()
 
     def _toggle_force(self, on):
@@ -1710,13 +1752,14 @@ class ModsPage(QFrame):
         if game_dir is None:
             return
         if on and OreMessageBox.question(
-                self.win, "Try LeviLamina anyway",
-                "LeviLamina is made for one exact Minecraft build: it finds "
-                "the game's code by where it sits in that build. On this "
-                "one it will most likely close or freeze the game at start, "
-                "and mods that do load can misbehave.\n\nNothing is "
-                "changed in your worlds, and switching this off brings the "
-                "build back to vanilla. Try anyway?") != QMessageBox.Yes:
+                self.win, tr("Try LeviLamina anyway"),
+                tr("LeviLamina is made for one exact Minecraft build: it "
+                   "finds the game's code by where it sits in that build. On "
+                   "this one it will most likely close or freeze the game at "
+                   "start, and mods that do load can misbehave.\n\nNothing "
+                   "is changed in your worlds, and switching this off brings "
+                   "the build back to vanilla. Try anyway?")
+                ) != QMessageBox.Yes:
             self.force_switch.switch.blockSignals(True)
             self.force_switch.switch.setChecked(False)
             self.force_switch.switch.blockSignals(False)
@@ -1724,7 +1767,7 @@ class ModsPage(QFrame):
         try:
             mods.set_force_unsupported(game_dir, on)
         except Exception as exc:  # noqa: BLE001
-            OreMessageBox.warning(self.win, "Mods", str(exc))
+            OreMessageBox.warning(self.win, tr("Mods"), str(exc))
         self._on_build()
 
     def _ll_action(self):
@@ -1732,21 +1775,22 @@ class ModsPage(QFrame):
 
     def _ll_remove(self):
         if OreMessageBox.question(
-                self.win, "Uninstall LeviLamina",
-                "Uninstall LeviLamina from this build? Every mod installed "
-                "from levimc.org goes with it; imported mods stay in the "
-                "mods folder.") != QMessageBox.Yes:
+                self.win, tr("Uninstall LeviLamina"),
+                tr("Uninstall LeviLamina from this build? Every mod "
+                   "installed from levimc.org goes with it; imported mods "
+                   "stay in the mods folder.")) != QMessageBox.Yes:
             return
-        self._operation("Uninstalling LeviLamina…",
+        self._operation(tr("Uninstalling LeviLamina…"),
                         lambda d, log, progress: mods.uninstall(
                             d, mods.LEVILAMINA),
-                        "LeviLamina was uninstalled.")
+                        tr("LeviLamina was uninstalled."))
 
     def _update_all(self):
         def success(changed):
-            return (f"Updated {len(changed)} package(s)." if changed
-                    else "Everything is up to date.")
-        self._operation("Looking for updates…",
+            return (trn("Updated {n} package.", "Updated {n} packages.",
+                        len(changed)) if changed
+                    else tr("Everything is up to date."))
+        self._operation(tr("Looking for updates…"),
                         lambda d, log, progress: mods.update_all(
                             d, progress=progress, log=log),
                         success)
@@ -1755,9 +1799,10 @@ class ModsPage(QFrame):
         if path is None:
             from .gui import pick_paths  # noqa: PLC0415 - avoids a cycle
             pick_paths(self.win,
-                       "Import a mod folder" if folder else "Import a mod",
-                       "LeviLamina mods or a LeviLamina release (*.zip *.dll);;"
-                       "All files (*)",
+                       tr("Import a mod folder") if folder
+                       else tr("Import a mod"),
+                       tr("LeviLamina mods or a LeviLamina release")
+                       + " (*.zip *.dll);;" + tr("All files") + " (*)",
                        lambda paths: self._import(folder, paths[0]),
                        multiple=False, folder=folder)
             return
@@ -1767,8 +1812,8 @@ class ModsPage(QFrame):
             # button does, with PreLoader and the runtime data it needs.
             if not folder and mods.levilamina_release(path):
                 mods.import_levilamina(d, path, progress=progress, log=log)
-                return ("levilamina", "LeviLamina was installed from "
-                                      f"{Path(path).name}.")
+                return ("levilamina", tr("LeviLamina was installed from "
+                                         "{file}.", file=Path(path).name))
             try:
                 return mods.import_mod(d, path)
             except mods.ModError as exc:
@@ -1781,20 +1826,21 @@ class ModsPage(QFrame):
                 if result[0] == "exists":
                     QTimer.singleShot(0, lambda: self._import_overwrite(path))
                 return result[1]
-            return f"Imported {result}."
+            return tr("Imported {name}.", name=result)
 
-        self._operation(f"Importing {Path(path).name}…", work, success)
+        self._operation(tr("Importing {file}…", file=Path(path).name), work,
+                        success)
 
     def _import_overwrite(self, path):
         if OreMessageBox.question(
-                self.win, "Replace mod",
-                "A mod with this name is already in this build. Replace "
-                "it?") != QMessageBox.Yes:
+                self.win, tr("Replace mod"),
+                tr("A mod with this name is already in this build. Replace "
+                   "it?")) != QMessageBox.Yes:
             return
-        self._operation(f"Importing {Path(path).name}…",
+        self._operation(tr("Importing {file}…", file=Path(path).name),
                         lambda d, log, progress: mods.import_mod(
                             d, path, overwrite=True),
-                        lambda name: f"Replaced {name}.")
+                        lambda name: tr("Replaced {name}.", name=name))
 
     def _open_mods(self):
         game_dir = self.current_dir()
@@ -1809,9 +1855,10 @@ class ModsPage(QFrame):
         text = mods.loader_log(game_dir) if game_dir else ""
         OreMessageBox.information(
             self.win,
-            "Mod loader log",
-            text.strip() or "The loader has not written anything "
-            "yet: it writes when the game starts with mods on.",
+            tr("Mod loader log"),
+            text.strip() or tr("The loader has not written anything yet: "
+                               "it writes when the game starts with mods "
+                               "on."),
         )
 
     def _play_this_build(self):
@@ -1823,8 +1870,9 @@ class ModsPage(QFrame):
         if not self.win.select_build(build["version"],
                                      build.get("edition") == "preview"):
             OreMessageBox.information(
-                self.win, "Mods",
-                f"Pick {build['version']} in the version list next to PLAY.")
+                self.win, tr("Mods"),
+                tr("Pick {version} in the version list next to {play}.",
+                   version=build["version"], play=tr("PLAY")))
             return
         self.refresh_builds()
 

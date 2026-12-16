@@ -229,3 +229,85 @@ def tr(text: str, **kwargs) -> str:
             except Exception:
                 return translated
     return translated
+
+
+# The plural forms a language gives a whole number, in the order its catalog
+# writes them for a text handed to trn(): CLDR's categories (zero, one, two,
+# few, many, other), keeping only those a whole number can fall in. A
+# language not listed has one form, whatever the number.
+PLURAL_FORMS: dict[str, tuple[str, ...]] = {
+    "ar": ("zero", "one", "two", "few", "many", "other"),
+    "cs": ("one", "few", "other"),
+    "pl": ("one", "few", "many"),
+    "ro": ("one", "few", "other"),
+    "ru": ("one", "few", "many"),
+    "uk": ("one", "few", "many"),
+    **{code: ("one", "other") for code in (
+        "da", "de", "el", "en", "es", "fi", "fr", "hu", "it", "nb", "nl",
+        "pt_BR", "pt_PT", "sv", "tr")},
+}
+
+# Between two forms of one text in a catalog.
+PLURAL_SEPARATOR = "|"
+
+
+def plural_category(n: int, code: Optional[str] = None) -> str:
+    """The CLDR plural category of the whole number ``n`` in ``code``."""
+    code = code or _CURRENT_LANG
+    n = abs(int(n))
+    tens, units = n % 100, n % 10
+    if code == "ar":
+        if n in (0, 1, 2):
+            return ("zero", "one", "two")[n]
+        if 3 <= tens <= 10:
+            return "few"
+        return "many" if 11 <= tens <= 99 else "other"
+    if code in ("ru", "uk", "pl"):
+        if n == 1 or (code != "pl" and units == 1 and tens != 11):
+            return "one"
+        if 2 <= units <= 4 and not 12 <= tens <= 14:
+            return "few"
+        return "many"
+    if code == "cs":
+        return "one" if n == 1 else "few" if 2 <= n <= 4 else "other"
+    if code == "ro":
+        if n == 1:
+            return "one"
+        return "few" if n == 0 or 1 <= tens <= 19 else "other"
+    forms = PLURAL_FORMS.get(code, ("other",))
+    if "one" in forms and (n == 1 or (code in ("fr", "pt_BR") and n == 0)):
+        return "one"
+    return "other"
+
+
+def trn(one: str, other: str, count: int, **kwargs) -> str:
+    """Translate a text that counts ``count`` things, in the form the active
+    language gives that number, formatting ``{n}`` (``count`` unless given,
+    e.g. with its thousands grouped) and ``**kwargs``.
+
+    ``one`` and ``other`` are the English text for one thing and for any
+    other number. A catalog keys the text by ``other`` and writes each of its
+    language's ``PLURAL_FORMS`` in turn, ``PLURAL_SEPARATOR`` between them:
+    ``"il y a {n} jour|il y a {n} jours"``.
+    """
+    kwargs.setdefault("n", count)
+    code = _CURRENT_LANG
+    english = one if abs(int(count)) == 1 else other
+    translated = _load_catalog(code).get(other)
+    if translated is None:
+        text = english
+    else:
+        forms = translated.split(PLURAL_SEPARATOR)
+        wanted = PLURAL_FORMS.get(code, ("other",))
+        category = plural_category(count, code)
+        if len(forms) == len(wanted) and category in wanted:
+            text = forms[wanted.index(category)]
+        else:
+            text = forms[-1]
+    try:
+        return text.format(**kwargs)
+    except Exception:
+        try:
+            return english.format(**kwargs)
+        except Exception:
+            return text

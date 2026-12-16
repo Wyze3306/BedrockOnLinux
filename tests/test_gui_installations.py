@@ -3,6 +3,7 @@ what they offer to do with it."""
 # SPDX-License-Identifier: MIT
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ from PySide6.QtCore import QCoreApplication, Qt  # noqa: E402
 from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from bol import gui  # noqa: E402
-from tests.guiharness import headless_window, qt_app  # noqa: E402
+from tests.guiharness import headless_window, qt_app, shown_texts  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -141,6 +142,104 @@ class ForgetAddedBuildTests(unittest.TestCase):
         # The list beside PLAY is read again, from the index already read.
         self.assertEqual(refresh.call_args.kwargs.get("ignore_cache", False),
                          False)
+
+
+class InstallationsLanguageTests(unittest.TestCase):
+    """The line over the list said "No Minecraft build is installed yet —
+    PLAY downloads…" or "2 builds installed, 6.0 GB in total." in
+    English whatever the launcher's language."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = qt_app()
+
+    def setUp(self):
+        from bol import i18n  # noqa: PLC0415
+        self.addCleanup(i18n.set_language, "en")
+        patch = mock.patch.dict(os.environ, {"BOL_LANG": "fr"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_summary_line_speaks_the_players_language(self):
+        with headless_window() as window, mock.patch.object(
+                gui.shutil, "disk_usage",
+                return_value=mock.Mock(free=10 << 30)):
+            window._show_builds([])
+            empty = window.builds_summary.text()
+            window._show_builds([_build("1.26.60.5"), _build("1.26.50.1")])
+            two = window.builds_summary.text()
+            window._show_builds([_build("1.26.60.5")])
+            one = window.builds_summary.text()
+        self.assertEqual(
+            empty, "Aucune version de Minecraft n'est encore installée\u00a0:"
+            " JOUER télécharge la version choisie sur l'écran principal.")
+        self.assertTrue(two.startswith(
+            "2 versions installées, 6.0 GB au total."), two)
+        self.assertTrue(two.endswith(" 10.0 GB libres sur ce disque."), two)
+        self.assertTrue(one.startswith("1 version installée, 3.0 GB"), one)
+
+    def test_an_install_already_running_is_said_in_the_players_language(self):
+        from bol import gui_installations  # noqa: PLC0415
+        with headless_window() as window, mock.patch.object(
+                gui_installations.OreMessageBox, "information") as box:
+            page = window.installations_page
+            page._installing = True
+            page.open_new_install_dialog()
+            page._installing = False
+        self.assertEqual(box.call_args.args[1:], (
+            "Installation en cours",
+            "Attendez la fin du téléchargement ou du lancement en cours "
+            "avant d'installer une autre version."))
+
+    def test_the_world_backups_speak_the_players_language(self):
+        """The backups said "2 backups, 3.0 GB in total.", "Minecraft,
+        before 1.26.60.5", "saved by 1.26.50.1 · 1 world", "Open",
+        "Restore", and asked "Restore Minecraft, before 1.26.60.5?" and
+        "Copy your worlds to Preview?" in English."""
+        backups = [
+            {"edition": "release", "reason": "version-change",
+             "version": "1.26.60.5", "previous": "1.26.50.1", "worlds": 1,
+             "size": 1 << 30, "created": 0, "path": "/nowhere/a"},
+            {"edition": "preview", "reason": "before-restore", "worlds": 3,
+             "size": 2 << 30, "created": 0, "path": "/nowhere/b"},
+        ]
+        boxes = []
+
+        def box(_kind, title, text):
+            shown = mock.Mock()
+            shown.clickedButton.return_value = None
+            boxes.append((title, text, shown))
+            return shown
+        with headless_window() as window, \
+                mock.patch.object(gui, "_mc_running", return_value=False), \
+                mock.patch.object(window, "_box", side_effect=box), \
+                mock.patch.object(window, "question_box",
+                                  return_value=False) as asked:
+            window._show_backups(backups)
+            summary = window.backups_summary.text()
+            texts = shown_texts(window.installations_page)
+            window._restore_backup(backups[0])
+            window._copy_to_preview()
+        self.assertEqual(summary, "2 sauvegardes, 3.0 GB au total.")
+        self.assertIn("Minecraft, avant 1.26.60.5", texts)
+        self.assertIn("Minecraft Preview, avant une restauration", texts)
+        self.assertTrue(any(text.endswith(
+            " · enregistrée par 1.26.50.1 · 1 monde · 1.0 GB")
+            for text in texts), texts)
+        self.assertTrue(any(text.endswith(" · 3 mondes · 2.0 GB")
+                            for text in texts), texts)
+        self.assertIn("Ouvrir", texts)
+        self.assertIn("Restaurer", texts)
+        (title, text, shown), = boxes
+        self.assertEqual(title, "Restaurer Minecraft, avant 1.26.60.5\u00a0?")
+        self.assertTrue(text.startswith(
+            "Vos mondes, paramètres et serveurs de Minecraft reviennent à "
+            "leur état du "), text)
+        self.assertEqual([call.args[0] for call in
+                          shown.addButton.call_args_list],
+                         ["Restaurer", "Annuler"])
+        self.assertEqual(asked.call_args.args[0],
+                         "Copier vos mondes vers Preview\u00a0?")
 
 
 class NewInstallationWidthTests(unittest.TestCase):

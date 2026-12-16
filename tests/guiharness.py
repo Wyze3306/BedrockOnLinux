@@ -16,13 +16,22 @@ session the developer happens to have on the machine running the suite.
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 from contextlib import ExitStack, contextmanager
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QComboBox,
+    QLabel,
+    QLineEdit,
+    QTabBar,
+    QWidget,
+)
 
 from bol import catalog, gui, log, storeart, xodus
 
@@ -98,6 +107,29 @@ def headless_window(store_signed_in=False, **settings):
             # into minutes.
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             log._LOG_SINK = saved_sink
+
+
+def shown_texts(root):
+    """Every text a player can read on ``root`` and the widgets in it, shown
+    now or once its state changes: labels (without their HTML), buttons,
+    placeholders, list items, tab names and tooltips."""
+    texts = []
+    for widget in [root] + root.findChildren(QWidget):
+        found = [widget.toolTip()]
+        if isinstance(widget, (QLabel, QAbstractButton)):
+            found.append(widget.text())
+        if isinstance(widget, QLineEdit):
+            found.append(widget.placeholderText())
+        if isinstance(widget, QComboBox):
+            found.extend(widget.itemText(i) for i in range(widget.count()))
+        if isinstance(widget, QTabBar):
+            found.extend(widget.tabText(i) for i in range(widget.count()))
+        for text in found:
+            text = re.sub(r"<[^>]+>", " ", text or "").replace("&nbsp;", " ")
+            text = " ".join(text.split())
+            if text and text not in texts:
+                texts.append(text)
+    return texts
 
 
 def run_loop_until_quit(app, timeout_ms=3000):

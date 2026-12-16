@@ -32,7 +32,11 @@ from .i18n import tr
 from .mc_style import OreMessageBox, wrap_ore_dialog
 from .navigation import TabShowsFocus
 
-IMAGE_FILE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
+
+def image_file_filter() -> str:
+    """The file picker's filter, in the player's language."""
+    return (tr("Pictures") + " (*.png *.jpg *.jpeg *.webp *.bmp);;"
+            + tr("All files") + " (*)")
 
 
 def save_cover_image(image: QImage, dest: Path) -> None:
@@ -661,15 +665,15 @@ class CoverCropDialog(TabShowsFocus, QDialog):
 
     def _choose_another(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select cover image", "", IMAGE_FILE_FILTER
+            self, tr("Select cover image"), "", image_file_filter()
         )
         if not path:
             return
         img = QImage(path)
         if img.isNull():
             OreMessageBox.warning(
-                self, "Could not open image",
-                "The selected file is not a supported image format."
+                self, tr("Could not open image"),
+                tr("The selected file is not a supported image format.")
             )
             return
         self.canvas.set_image(img)

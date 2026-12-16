@@ -17,7 +17,7 @@ import datetime
 import queue
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QLocale, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -37,9 +37,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import catalog
+from . import catalog, i18n
 from .gui_profiles import ElidedLabel
-from .i18n import tr
+from .i18n import tr, trn
 from .mc_style import (
     OreAsyncImage,
     OreDialogTitleBar,
@@ -185,14 +185,58 @@ def _ago(stamp):
         when = when.replace(tzinfo=datetime.timezone.utc)
     days = (datetime.datetime.now(datetime.timezone.utc) - when).days
     if days < 1:
-        return "today"
+        return tr("today")
     if days < 2:
-        return "yesterday"
+        return tr("yesterday")
     if days < 31:
-        return f"{days} days ago"
+        return trn("{n} day ago", "{n} days ago", days)
     if days < 365:
-        return f"{days // 30} months ago"
-    return f"{days // 365} years ago"
+        return trn("{n} month ago", "{n} months ago", days // 30)
+    return trn("{n} year ago", "{n} years ago", days // 365)
+
+
+def _number(n):
+    """``n`` with its thousands grouped the way the player's language does
+    ("1 234" in French); Western digits in Arabic, like the rest of it."""
+    code = i18n.get_language()
+    return QLocale("en" if code == "ar" else code).toString(int(n))
+
+
+def _kind_count(kind, n):
+    """"1,234 add-ons", in the player's language and its plural."""
+    shown = _number(n)
+    if kind == "maps":
+        return trn("{n} map", "{n} maps", n, n=shown)
+    if kind == "textures":
+        return trn("{n} texture pack", "{n} texture packs", n, n=shown)
+    if kind == "skins":
+        return trn("{n} skin pack", "{n} skin packs", n, n=shown)
+    if kind == "scripts":
+        return trn("{n} script", "{n} scripts", n, n=shown)
+    return trn("{n} add-on", "{n} add-ons", n, n=shown)
+
+
+def said_item(item):
+    """"behavior pack: Cool", what bol/content.py says it installed, with
+    the kind before the colon in the player's language."""
+    kind, colon, name = str(item).partition(": ")
+    kinds = {
+        "world": tr("World"),
+        "world template": tr("World template"),
+        "behavior pack": tr("Behaviour pack"),
+        "resource pack": tr("Resource pack"),
+        "skin pack": tr("Skin pack"),
+        "Minecraft build": tr("Minecraft build"),
+    }
+    if not colon or kind not in kinds:
+        return str(item)
+    return tr("{kind}: {name}", kind=kinds[kind], name=name)
+
+
+def _byline(item):
+    """"by Someone   ·   ⬇ 1.2k   ·   ★ 4.5" under a project's title."""
+    return (tr("by {owner}", owner=item.get("author") or "?") + "   ·   "
+            + _stats(item))
 
 
 def _stats(item):
@@ -217,12 +261,18 @@ def _chip(text, color=None):
     return label
 
 
-def _button(text, kind, slot, width=None, height=30, tip=None):
+def _button(text, kind, slot, width=None, height=30, tip=None,
+            fit=False):
+    """A button; with ``fit`` its ``width`` is only its least width, so a
+    translated word longer than the English one is not cut."""
     b = QPushButton(text)
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     b.setFixedHeight(height)
-    if width:
+    if width and fit:
+        b.setMinimumWidth(width)
+        b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    elif width:
         b.setFixedWidth(width)
     if tip:
         b.setToolTip(tip)
@@ -274,7 +324,7 @@ class ContentCard(QFrame):
         title.setFixedHeight(36)
         title.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         body.addWidget(title)
-        author = QLabel(f"by {item.get('author') or '?'}")
+        author = QLabel(tr("by {owner}", owner=item.get("author") or "?"))
         author.setObjectName("Muted")
         body.addWidget(author)
         foot = QHBoxLayout()
@@ -284,7 +334,7 @@ class ContentCard(QFrame):
         stats.setStyleSheet("font-size:11px;")
         foot.addWidget(stats)
         foot.addStretch(1)
-        self.badge = _chip("✓ Installed", page.win.theme.accent_ink)
+        self.badge = _chip(tr("✓ Installed"), page.win.theme.accent_ink)
         foot.addWidget(self.badge)
         body.addLayout(foot)
         v.addLayout(body)
@@ -361,9 +411,10 @@ class LibraryRow(QFrame):
         name = ElidedLabel(entry["name"], Qt.ElideRight)
         name.setStyleSheet("font-weight:700;")
         body.addWidget(name)
-        detail = entry["kind"]
+        # One of catalog.LIBRARY_KINDS.
+        detail = tr(entry["kind"])
         if entry.get("slug"):
-            detail += "   ·   from MCPEDL / CurseForge"
+            detail += "   ·   " + tr("from MCPEDL / CurseForge")
         if entry.get("description"):
             detail += "   ·   " + entry["description"].splitlines()[0][:90]
         # Cut at the row's edge with no "…" when it was the wider of the two.
@@ -372,11 +423,11 @@ class LibraryRow(QFrame):
         body.addWidget(sub)
         row.addLayout(body, 1)
         if entry.get("slug"):
-            row.addWidget(_button("Page", "GhostSmall",
+            row.addWidget(_button(tr("Page"), "GhostSmall",
                                   lambda: page.open_slug(entry["slug"])))
-        row.addWidget(_button("Folder", "GhostSmall",
+        row.addWidget(_button(tr("Folder"), "GhostSmall",
                               lambda: page.open_path(entry["path"])))
-        row.addWidget(_button("Remove", "DangerSmall",
+        row.addWidget(_button(tr("Remove"), "DangerSmall",
                               lambda: page.remove(entry)))
 
 
@@ -435,8 +486,7 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.title_label.setWordWrap(True)
         titles.addWidget(self.title_label)
 
-        self.byline = QLabel(f"by {item.get('author') or '?'}   ·   "
-                             + _stats(item))
+        self.byline = QLabel(_byline(item))
         self.byline.setObjectName("Muted")
         titles.addWidget(self.byline)
 
@@ -477,7 +527,7 @@ class ContentDetails(TabShowsFocus, QDialog):
         bv.setContentsMargins(24, 18, 24, 20)
         bv.setSpacing(10)
 
-        files_title = QLabel("FILES")
+        files_title = QLabel(tr("FILES"))
         files_title.setObjectName("SectionTitle")
         bv.addWidget(files_title)
 
@@ -489,7 +539,7 @@ class ContentDetails(TabShowsFocus, QDialog):
             self.files_layout.addWidget(OreSkeletonRow(height=48, theme=theme))
         bv.addWidget(self.files_host)
 
-        desc_title = QLabel("DESCRIPTION")
+        desc_title = QLabel(tr("DESCRIPTION"))
         desc_title.setObjectName("SectionTitle")
         bv.addSpacing(8)
         bv.addWidget(desc_title)
@@ -529,7 +579,8 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.op_label = QLabel("")
         self.op_label.setObjectName("Muted")
         foot.addWidget(self.op_label, 1)
-        close = _button("Close", "Ghost", self.close, width=96, height=32)
+        close = _button(tr("Close"), "Ghost", self.close, width=96,
+                        height=32, fit=True)
         foot.addWidget(close)
         grip = QSizeGrip(self)
         grip.setFixedSize(14, 14)
@@ -578,14 +629,15 @@ class ContentDetails(TabShowsFocus, QDialog):
         self._detail_loading = False
         self.set_image()
         self._clear(self.files_layout)
-        err_lbl = QLabel(f"Could not load project details: {message}")
+        err_lbl = QLabel(tr("Could not load project details: {message}",
+                            message=message))
         err_lbl.setObjectName("Sub")
         err_lbl.setWordWrap(True)
         self.files_layout.addWidget(err_lbl)
         self.desc_skeleton.hide()
         self.text.setPlainText(
             self.item.get("summary")
-            or "Offline or unable to reach MCPEDL right now."
+            or tr("Offline or unable to reach MCPEDL right now.")
         )
         self.text.show()
         self._fit_description_height()
@@ -605,11 +657,10 @@ class ContentDetails(TabShowsFocus, QDialog):
         self.set_image()
 
         theme = self.page.win.theme
-        self.byline.setText(f"by {detail.get('author') or '?'}   ·   "
-                            + _stats(detail))
+        self.byline.setText(_byline(detail))
         self._clear(self.chips)
-        self.chips.addWidget(_chip(catalog.KINDS.get(
-            detail.get("kind"), ("Content",))[0]))
+        self.chips.addWidget(_chip(tr(catalog.KINDS.get(
+            detail.get("kind"), ("Content",))[0])))
         for tag in (detail.get("tags") or [])[:2]:
             self.chips.addWidget(_chip(tag))
         version = self.page.game_version()
@@ -620,8 +671,9 @@ class ContentDetails(TabShowsFocus, QDialog):
             color = theme.accent if fits else theme.gold
             chip = _chip(text, color)
             if fits is False:
-                chip.setToolTip(f"Not listed for {version}: it may still "
-                                "work, or need a newer or older game.")
+                chip.setToolTip(tr("Not listed for {version}: it may still "
+                                   "work, or need a newer or older game.",
+                                   version=version))
             self.chips.addWidget(chip)
         self.chips.addStretch(1)
         self.cf_button.setVisible(bool(detail.get("curseforge")))
@@ -633,13 +685,13 @@ class ContentDetails(TabShowsFocus, QDialog):
         for link in (detail.get("links") or [])[:4]:
             self.files_layout.addWidget(self._link_row(link))
         if not files and not detail.get("links"):
-            empty = QLabel("This project lists no file to download.")
+            empty = QLabel(tr("This project lists no file to download."))
             empty.setObjectName("Sub")
             self.files_layout.addWidget(empty)
 
         text = detail.get("description") or detail.get("summary") or ""
         if detail.get("installation"):
-            text += "\n\nInstallation\n" + detail["installation"]
+            text += "\n\n" + tr("Installation") + "\n" + detail["installation"]
         self.desc_skeleton.hide()
         self.text.setPlainText(text)
         self.text.show()
@@ -678,14 +730,14 @@ class ContentDetails(TabShowsFocus, QDialog):
         info.setObjectName("Muted")
         h.addWidget(info)
         if file.get("installable"):
-            action = _button("Install", "Primary" if latest else "Ghost",
+            action = _button(tr("Install"), "Primary" if latest else "Ghost",
                              lambda: self.page.install(self.item, file, self),
-                             width=96, height=32)
+                             width=96, height=32, fit=True)
             action.setProperty("file_row", True)
         else:
-            action = _button("Download", "Ghost",
+            action = _button(tr("Download"), "Ghost",
                              lambda: self.page.open_url(file["url"]),
-                             width=96, height=32)
+                             width=96, height=32, fit=True)
         action.setStyleSheet("padding: 0px 12px;")
         h.addWidget(action)
         return row
@@ -701,12 +753,13 @@ class ContentDetails(TabShowsFocus, QDialog):
         name = QLabel(link["name"])
         name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         h.addWidget(name, 1)
-        host = QLabel(f"external link · {link.get('host') or '?'}")
+        host = QLabel(tr("external link · {host}",
+                         host=link.get("host") or "?"))
         host.setObjectName("Muted")
         h.addWidget(host)
-        open_btn = _button("Open ↗", "Ghost",
+        open_btn = _button(tr("Open") + " ↗", "Ghost",
                            lambda: self.page.open_url(link["url"]),
-                           width=96, height=32)
+                           width=96, height=32, fit=True)
         open_btn.setStyleSheet("padding: 0px 12px;")
         h.addWidget(open_btn)
         return row
@@ -718,7 +771,7 @@ class ContentDetails(TabShowsFocus, QDialog):
                 button.setEnabled(not busy)
         installed = self.item.get("slug") in self.page.installed
         self.op_label.setText(self.page.op_text if busy else (
-            "✓ Installed — it is in the game's Add-Ons and worlds lists."
+            tr("✓ Installed — it is in the game's Add-Ons and worlds lists.")
             if installed else ""))
 
 
@@ -728,18 +781,24 @@ IMPORT_HINT = (".mcpack, .mcaddon, .mcworld, .mctemplate, .mcskin, a .zip of "
                "those, or an unpacked pack or world folder. You can also drop "
                "files on this page.")
 
-_WHERE = {
-    "world": "Worlds: Play ▸ Worlds.",
-    "world template": "World templates: Play ▸ Create New ▸ Create New "
-                      "World ▸ templates.",
-    "behavior pack": "Behavior packs: a world's Edit ▸ Behavior Packs ▸ "
-                     "Available, then Activate. Many add-ons also need "
-                     "the world's Experiments switched on.",
-    "resource pack": "Resource packs: Settings ▸ Global Resources, or a "
-                     "world's Edit ▸ Resource Packs.",
-    "skin pack": "Skins: Dressing Room ▸ Classic Skins ▸ Owned.",
-    "Minecraft build": "Minecraft builds: the version list beside PLAY.",
-}
+def _where(kind):
+    """Where the game shows a kind it was given, with the names of its own
+    menus, or None for a kind not listed."""
+    where = {
+        "world": tr("Worlds: Play ▸ Worlds."),
+        "world template": tr("World templates: Play ▸ Create New ▸ Create "
+                             "New World ▸ templates."),
+        "behavior pack": tr("Behavior packs: a world's Edit ▸ Behavior "
+                            "Packs ▸ Available, then Activate. Many add-ons "
+                            "also need the world's Experiments switched "
+                            "on."),
+        "resource pack": tr("Resource packs: Settings ▸ Global Resources, "
+                            "or a world's Edit ▸ Resource Packs."),
+        "skin pack": tr("Skins: Dressing Room ▸ Classic Skins ▸ Owned."),
+        "Minecraft build": tr("Minecraft builds: the version list beside "
+                              "{play}.", play=tr("PLAY")),
+    }
+    return where.get(kind)
 
 
 def dropped_paths(mime):
@@ -767,22 +826,23 @@ def import_problem(path, exc):
 def import_summary(done, errors, running=False):
     """What an import did, and where the player finds each kind in game."""
     if done:
-        lines = ["Imported:"] + [f"• {item}" for item in done]
+        lines = [tr("Imported:")] + [f"• {said_item(item)}" for item in done]
         kinds = []
         for item in done:
             kind = item.split(":", 1)[0]
-            if kind in _WHERE and kind not in kinds:
+            if _where(kind) and kind not in kinds:
                 kinds.append(kind)
         if kinds:
-            lines += ["", "Where to find them in Minecraft:"]
-            lines += [f"• {_WHERE[kind]}" for kind in kinds]
+            lines += ["", tr("Where to find them in Minecraft:")]
+            lines += [f"• {_where(kind)}" for kind in kinds]
     else:
-        lines = ["Nothing imported."]
+        lines = [tr("Nothing imported.")]
     if errors:
-        lines += ["", "Problems:"] + [f"• {e}" for e in errors]
+        # Each reason is in English: bol/content.py says it.
+        lines += ["", tr("Problems:")] + [f"• {e}" for e in errors]
     if done and running:
-        lines += ["", "Minecraft is running: restart it to see the new "
-                      "content."]
+        lines += ["", tr("Minecraft is running: restart it to see the new "
+                         "content.")]
     return "\n".join(lines)
 
 
@@ -1020,10 +1080,11 @@ class ContentPage(QFrame):
         reload_library.setAccessibleName(tr("Refresh"))
         bar.addWidget(reload_library)
         v.addLayout(bar)
-        hint = QLabel("Your own add-ons: drop .mcpack, .mcaddon, .mcworld, "
-                      ".mctemplate, .mcskin or .zip files (or an unpacked "
-                      "pack or world folder) on this page, or use Import "
-                      "file… above.")
+        hint = QLabel(tr("Your own add-ons: drop .mcpack, .mcaddon, "
+                         ".mcworld, .mctemplate, .mcskin or .zip files (or "
+                         "an unpacked pack or world folder) on this page, "
+                         "or use {button} above.",
+                         button=tr("Import file…")))
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         v.addWidget(hint)
@@ -1096,7 +1157,7 @@ class ContentPage(QFrame):
         if "/" in self._query and catalog.resolve(self._query):
             return
         self.sort.setEnabled(not self._query)
-        self.count_label.setText("Loading…")
+        self.count_label.setText(tr("Loading…"))
         self._loading_search = True
         # Brief grace period: fast cache hits skip the skeleton flash completely
         self._skeleton_timer.start()
@@ -1172,11 +1233,11 @@ class ContentPage(QFrame):
         self.page_no = result.get("page") or 1
         self.pages = result.get("pages") or 1
         self.total = result.get("total") or len(self.items)
-        label = catalog.KINDS[self.kind][0].lower()
-        self.count_label.setText(
-            f"{self.total:,} {label}" + (f" for “{self._query}”"
-                                         if self._query else "")
-            + "  ·  MCPEDL / CurseForge")
+        counted = _kind_count(self.kind, self.total)
+        if self._query:
+            counted = tr("{count} for “{query}”", count=counted,
+                         query=self._query)
+        self.count_label.setText(counted + "  ·  MCPEDL / CurseForge")
         self.more_btn.setVisible(self.page_no < self.pages)
         self.more_btn.setEnabled(True)
         if append:
@@ -1206,9 +1267,9 @@ class ContentPage(QFrame):
                 self._columns - 1)) // self._columns)
             if not self.items:
                 self._lock_grid_height(0, self._columns, 0)
-                empty = QLabel("Nothing found. Try other words, or another kind."
-                               if self._query else
-                               "MCPEDL cannot be reached right now.")
+                empty = QLabel(tr("Nothing found. Try other words, or "
+                                  "another kind.") if self._query else
+                               tr("MCPEDL cannot be reached right now."))
                 empty.setObjectName("Sub")
                 empty.setAlignment(Qt.AlignCenter)
                 self.grid.addWidget(empty, 0, 0)
@@ -1368,7 +1429,7 @@ class ContentPage(QFrame):
                 return
             if self._details is not None:
                 self._details.close()
-            OreMessageBox.warning(self.win, "Add-ons & Maps", message)
+            OreMessageBox.warning(self.win, tr("Add-ons & Maps"), message)
 
         self._run("content-detail", lambda: catalog.details(slug), then,
                   on_fail=failed)
@@ -1380,7 +1441,7 @@ class ContentPage(QFrame):
         from .prefix import _mc_running  # noqa: PLC0415
 
         title = item.get("title") or item.get("slug")
-        self._set_op(f"Installing {title}…")
+        self._set_op(tr("Installing {name}…", name=title))
 
         def work(progress=None):
             return catalog.install(item, file, progress=progress)
@@ -1388,9 +1449,11 @@ class ContentPage(QFrame):
         def done(results):
             self._set_busy(False)
             self.installed = catalog.installed_slugs()
-            message = f"Installed {title}: " + ", ".join(results)
+            message = tr("Installed {name}: {what}", name=title,
+                         what=", ".join(said_item(r) for r in results))
             if _mc_running():
-                message += ". Minecraft is running: restart it to see it."
+                message += " " + tr("Minecraft is running: restart it to "
+                                    "see it.")
             self._set_op(message)
             for card in self._cards:
                 card.refresh()
@@ -1402,8 +1465,8 @@ class ContentPage(QFrame):
         def failed(message):
             self._set_busy(False)
             self._set_op(message)
-            OreMessageBox.warning(self.win, f"Could not install {title}",
-                                message)
+            OreMessageBox.warning(self.win, tr("Could not install {name}",
+                                               name=title), message)
 
         if self._run("content-install", work, done, on_fail=failed):
             self._set_busy(True)
@@ -1411,17 +1474,18 @@ class ContentPage(QFrame):
     def import_files(self, files=None):
         if not files:
             from .gui import pick_paths  # noqa: PLC0415 - avoids a cycle
-            pick_paths(self.win, "Import Minecraft content",
-                       "Minecraft content (*.mcpack *.mcaddon *.mcworld "
-                       "*.mctemplate *.mcskin *.zip);;Minecraft for Windows "
-                       "UWP package (*.appx *.msix *.appxbundle "
-                       "*.msixbundle);;All files (*.*)",
+            pick_paths(self.win, tr("Import Minecraft content"),
+                       tr("Minecraft content") + " (*.mcpack *.mcaddon "
+                       "*.mcworld *.mctemplate *.mcskin *.zip);;"
+                       + tr("Minecraft for Windows UWP package")
+                       + " (*.appx *.msix *.appxbundle *.msixbundle);;"
+                       + tr("All files") + " (*.*)",
                        self.import_files)
             return
         if self.busy:
-            OreMessageBox.information(self.win, "Import",
-                                    "Wait for the current install to finish, "
-                                    "then import again.")
+            OreMessageBox.information(self.win, tr("Import"),
+                                    tr("Wait for the current install to "
+                                       "finish, then import again."))
             return
         from .content import import_content  # noqa: PLC0415
         from .prefix import _mc_running  # noqa: PLC0415
@@ -1440,13 +1504,14 @@ class ContentPage(QFrame):
             self._set_busy(False)
             if any(item.startswith("Minecraft build:") for item in done):
                 self.win.refresh_versions()
-            self._set_op(f"Imported {len(done)} item(s)." if done
-                         else "Nothing imported.")
-            OreMessageBox.information(self.win, "Import",
+            self._set_op(trn("Imported {n} item.", "Imported {n} items.",
+                             len(done)) if done
+                         else tr("Nothing imported."))
+            OreMessageBox.information(self.win, tr("Import"),
                                     import_summary(done, errors, running))
             self.load_library()
 
-        self._set_op("Importing…")
+        self._set_op(tr("Importing…"))
         if self._run("content-install", work, finished):
             self._set_busy(True)
 
@@ -1478,27 +1543,31 @@ class ContentPage(QFrame):
         for entry in shown:
             layout.addWidget(LibraryRow(self, entry))
         if not shown:
-            empty = QLabel("Nothing here yet. Find add-ons and maps in "
-                           "Discover, or import a file."
-                           if not self.library_entries else "No match.")
+            empty = QLabel(tr("Nothing here yet. Find add-ons and maps in "
+                              "{tab}, or import a file.", tab=tr("Discover"))
+                           if not self.library_entries else tr("No match."))
             empty.setObjectName("Sub")
             empty.setAlignment(Qt.AlignCenter)
             layout.addWidget(empty)
         count = len(self.library_entries)
-        self.tabs.setTabText(1, f"Library ({count})" if count else "Library")
+        self.tabs.setTabText(1, tr("Library ({n})", n=count) if count
+                             else tr("Library"))
 
     def remove(self, entry):
+        kind = tr(entry["kind"])
+        if i18n.get_language() != "de":     # German keeps nouns capitalised
+            kind = kind.lower()
         answer = OreMessageBox.question(
-            self.win, "Remove from the game",
-            f"Take “{entry['name']}” ({entry['kind'].lower()}) out of the "
-            "game?\n\nIt is moved to the launcher's trash and kept there for "
-            "30 days.", QMessageBox.Yes | QMessageBox.Cancel,
-            QMessageBox.Cancel)
+            self.win, tr("Remove from the game"),
+            tr("Take “{name}” ({kind}) out of the game?\n\nIt is moved to "
+               "the launcher's trash and kept there for 30 days.",
+               name=entry["name"], kind=kind),
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
         if answer != QMessageBox.Yes:
             return
 
         def done(_target):
-            self._set_op(f"Removed {entry['name']}.")
+            self._set_op(tr("Removed {name}.", name=entry["name"]))
             self.load_library()
 
         self._run("content-library", lambda: catalog.remove(entry["path"]),
@@ -1519,12 +1588,12 @@ class ContentPage(QFrame):
         self._skeleton_timer.stop()
         self._set_busy(False)
         self._set_op(message)
-        if self.count_label.text() == "Loading…":
+        if self.count_label.text() == tr("Loading…"):
             self.count_label.setText("")
             if not self.items:
                 self._render()
         if not quiet:
-            OreMessageBox.warning(self.win, "Add-ons & Maps", message)
+            OreMessageBox.warning(self.win, tr("Add-ons & Maps"), message)
 
     def _progress(self, got, total):
         if total > 0:
@@ -1721,7 +1790,7 @@ class FeaturedShelf(QFrame):
         self._skeleton_key = None
         self._clear_row()
         self._lock_grid_height(0, 1, 0)
-        self.note = QLabel("MCPEDL cannot be reached right now.")
+        self.note = QLabel(tr("MCPEDL cannot be reached right now."))
         self.note.setObjectName("Sub")
         self.row.addWidget(self.note, 0, 0)
 
@@ -1765,8 +1834,9 @@ class FeaturedShelf(QFrame):
             items = self.shelves.get(self.kind) or []
             if not items:
                 self._lock_grid_height(0, 1, 0)
-                note = QLabel("MCPEDL cannot be reached right now."
-                              if self.shelves else "Loading from MCPEDL…")
+                note = QLabel(tr("MCPEDL cannot be reached right now.")
+                              if self.shelves else
+                              tr("Loading from MCPEDL…"))
                 note.setObjectName("Sub")
                 self.row.addWidget(note, 0, 0)
                 self.note = note
