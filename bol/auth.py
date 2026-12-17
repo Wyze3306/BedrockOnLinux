@@ -958,6 +958,14 @@ _XBL_PREAUTH_MESSAGES = {
         "Xbox Live support is incomplete in this installation. Run Repair, "
         "then try again."
     ),
+    # Repair reinstalls the game and the engine, not the launcher's own
+    # Python packages: saying "Run Repair" sent people round in a loop.
+    "dependency": (
+        "Xbox Live needs the Python package cryptography, which this Python "
+        "does not have, and the launcher could not download it. Install "
+        "python3-cryptography (python-cryptography on Arch) with your "
+        "package manager, or use the AppImage or Flatpak, which carry it."
+    ),
     "session": (
         "The Microsoft account changed while Xbox Live was being prepared. "
         "Start the game again with the current account."
@@ -977,6 +985,7 @@ _XBL_PREAUTH_DIAGNOSTIC_PRIORITY = {
     "service": 20,
     "network": 30,
     "local": 40,
+    "dependency": 40,
     "session": 40,
     "account": 50,
     "signin": 50,
@@ -1693,9 +1702,17 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
     except ImportError:
-        return _fallback("xbl_preauth: a required Python dependency is "
-                         "missing; cannot refresh online tokens.",
-                         "local-dependency", "local")
+        # Fetched here rather than only before PLAY: the sign-in and the
+        # launcher's start check come through here too, and a .pyz whose
+        # Python changed under it has none any more (#507).
+        from .deps import ensure_login_deps
+        if ensure_login_deps():
+            return _fallback("xbl_preauth: the Python package cryptography "
+                             "is missing and could not be installed; cannot "
+                             "refresh online tokens.",
+                             "local-dependency", "dependency")
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
     key_path = cache / "device-key.pem"
     # Xbox Live expects a stable device identity across launches.
     if key_path.exists() and (cache / "device-id.txt").exists():
