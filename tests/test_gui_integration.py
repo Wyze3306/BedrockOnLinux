@@ -489,7 +489,7 @@ class TestEachEditionKeepsItsBuild:
     def test_going_to_another_game_and_back_keeps_the_build(self,
                                                             main_window):
         self._choose_older_release(main_window)
-        for other in ("dungeons", "legends", "preview"):
+        for other in ("dungeons", "legends"):
             main_window._on_edition_rail_clicked(other)
             assert self._tag(main_window)[0] == other
             main_window._on_edition_rail_clicked("release")
@@ -498,18 +498,44 @@ class TestEachEditionKeepsItsBuild:
         assert main_window.settings["mc_version"] == "1.26.44.3"
 
     def test_each_edition_comes_back_to_its_own_choice(self, main_window):
+        # Release and Preview share BEDROCK EDITION's tile (#495); each
+        # channel still keeps the build chosen in it.
         self._choose_older_release(main_window)
-        main_window._on_edition_rail_clicked("preview")
+        main_window.select_edition("preview")
         # An edition with nothing chosen yet still opens on its newest.
         assert self._tag(main_window) == ("preview", "1.26.80.21")
         main_window.set_version(next(
             label for label, v in zip(main_window.ui_state["labels"],
                                       main_window.ui_state["versions"])
             if v["tag"] == "1.26.80.20"))
+        main_window.select_edition("release")
+        assert self._tag(main_window) == ("release", "1.26.44.3")
+        main_window.select_edition("preview")
+        assert self._tag(main_window) == ("preview", "1.26.80.20")
+
+    def test_minecraft_s_tile_comes_back_to_the_channel_chosen_last(
+            self, main_window):
+        """#495: BEDROCK EDITION's tile is Release, Preview and UWP. Back
+        from Dungeons it opens on the build chosen last, Preview's here, and
+        the tile is lit whichever channel that is."""
+        self._choose_older_release(main_window)
+        main_window.set_version(next(
+            label for label, v in zip(main_window.ui_state["labels"],
+                                      main_window.ui_state["versions"])
+            if v["tag"] == "1.26.80.20"))
+        rail = main_window.rail_edition_buttons
+        assert rail["release"].isChecked()
+        main_window._on_edition_rail_clicked("dungeons")
+        assert rail["dungeons"].isChecked()
+        main_window._on_edition_rail_clicked("release")
+        assert self._tag(main_window) == ("preview", "1.26.80.20")
+        assert rail["release"].isChecked()
+        assert main_window.settings["bedrock_channel"] == "preview"
+        # And Release again once a release is picked.
+        main_window.set_version("26.44")
+        main_window._on_edition_rail_clicked("dungeons")
         main_window._on_edition_rail_clicked("release")
         assert self._tag(main_window) == ("release", "1.26.44.3")
-        main_window._on_edition_rail_clicked("preview")
-        assert self._tag(main_window) == ("preview", "1.26.80.20")
 
     def test_the_choices_survive_a_restart(self, main_window, temp_settings_dir):
         settings_file = temp_settings_dir / "settings.json"
@@ -572,6 +598,108 @@ class TestEachEditionKeepsItsBuild:
                    if v["edition"]["id"] == "release"]
         main_window._on_versions_loaded(release, merge=True)
         assert self._tag(main_window) == ("release", "1.26.44.3")
+
+
+class TestOneTileForMinecraftForWindows:
+    """#495: Release, Preview and UWP behind one BEDROCK EDITION tile, as
+    the official launcher and Blockintosh show Minecraft, and every build in
+    the list beside PLAY naming its channel."""
+
+    @staticmethod
+    def _versions():
+        from bol import xodus
+
+        def entry(edition_id, tag, beta=False, build=None):
+            return {"tag": tag, "beta": beta,
+                    "edition": xodus.edition(edition_id),
+                    "installed": False, "build": build}
+
+        return ([entry("release", tag)
+                 for tag in ("1.26.70.3", "1.26.65.1", "1.26.60.5")]
+                + [entry("preview", tag, beta=True)
+                   for tag in ("1.26.80.21", "1.26.80.20")]
+                + [entry("dungeons", "current", build="1.17.0.0")]
+                + [entry("uwp", tag)
+                   for tag in ("1.21.51.1", "1.20.81.1", "1.16.100.4")])
+
+    def test_preview_and_uwp_have_no_tile_of_their_own(self, main_window):
+        rail = main_window.rail_edition_buttons
+        assert "release" in rail
+        assert "preview" not in rail
+        assert "uwp" not in rail
+        for other in ("dungeons", "dungeons2", "legends", "education"):
+            assert other in rail
+        # The channels are still editions of their own underneath.
+        assert "preview" in main_window.edition_buttons
+        assert "uwp" in main_window.edition_buttons
+
+    def _open(self, win, installed):
+        from bol.gui import _InstalledMark
+        with mock.patch.object(type(win), "_installed_labels",
+                               lambda _self: set(installed)), \
+                mock.patch("bol.gui.load_settings",
+                           lambda: {"mc_version": "1.26.65.1",
+                                    "ui_edition": "release"}):
+            win._on_versions_loaded(self._versions())
+            win.open_picker()
+        listing = win.version_popup.list
+        return [(listing.item(i).text(),
+                 listing.item(i).data(_InstalledMark.ROLE_TITLE))
+                for i in range(listing.count())]
+
+    def test_the_list_beside_play_holds_every_channel(self, main_window):
+        try:
+            rows = self._open(main_window,
+                              {"26.65", "26.80.20  ·  BETA",
+                               "1.16.100  ·  UWP"})
+        finally:
+            main_window.version_popup.close()
+        assert rows == [
+            ("26.70", tr("Latest release")),
+            ("26.65", f"{tr('Stable')} 26.65"),
+            ("26.80.21  ·  BETA", tr("Latest preview")),
+            ("26.80.20  ·  BETA", f"{tr('Preview')} 26.80.20"),
+            ("1.16.100  ·  UWP", f"{tr('UWP')} 1.16.100"),
+        ]
+
+    def test_uwp_s_newest_is_not_offered_until_it_is_chosen(
+            self, main_window):
+        """The UWP channel ended with 1.21.51: New installation lists every
+        build of it. A UWP build chosen and not installed yet stays listed,
+        the one PLAY installs."""
+        try:
+            rows = self._open(main_window, set())
+            assert [text for text, _title in rows] == \
+                ["26.70", "26.65", "26.80.21  ·  BETA"]
+            main_window.version_popup.close()
+            main_window.set_version("1.21.51  ·  UWP")
+            assert main_window.selected_version()["edition"]["id"] == "uwp"
+            assert main_window.rail_edition_buttons["release"].isChecked()
+            main_window.open_picker()
+            listing = main_window.version_popup.list
+            texts = [listing.item(i).text() for i in range(listing.count())]
+            assert "1.21.51  ·  UWP" in texts
+            assert listing.currentItem().text() == "1.21.51  ·  UWP"
+        finally:
+            main_window.version_popup.close()
+
+    def test_another_game_lists_its_own_builds_alone(self, main_window):
+        main_window._on_versions_loaded(self._versions())
+        main_window._on_edition_rail_clicked("dungeons")
+        main_window.open_picker()
+        try:
+            listing = main_window.version_popup.list
+            texts = [listing.item(i).text() for i in range(listing.count())]
+        finally:
+            main_window.version_popup.close()
+        assert texts == ["Dungeons  ·  1.17.0.0"]
+
+    def test_the_offer_takes_every_channel_s_newest(self):
+        from bol.gui import _play_bar_choices
+        labels = ["26.70", "26.65", "26.80.21  ·  BETA", "1.21.51  ·  UWP"]
+        assert _play_bar_choices(labels, {"26.65"},
+                                 {"26.70", "26.80.21  ·  BETA"}) == \
+            ["26.70", "26.65", "26.80.21  ·  BETA"]
 
 
 class TestOtherTitlesInThePicker:
