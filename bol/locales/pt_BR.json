@@ -198,6 +198,7 @@
   "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "A Microsoft deixou o UWP para trás, mas aqui está você rodando o Bedrock clássico (≤ 1.21.51) no Linux dentro de um prefixo wine-uwp isolado — ou importando pacotes .appx/.msixvc locais.",
   "Microsoft refused the saved sign-in": "A Microsoft recusou o login salvo",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "A Microsoft não aceita mais o login do Xbox Live salvo neste computador: ele expirou ou foi encerrado em outro lugar. Entre novamente para jogar online; nada do que sua conta possui é perdido. Offline, o Minecraft inicia sem Realms, servidores nem amigos.",
   "Microsoft sign-in did not complete": "O login da Microsoft não foi concluído",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "O login da Microsoft não foi concluído. Verifique sua conexão com a internet ou as configurações de proxy e tente de novo.",
   "Microsoft sign-in failed": "Falha no login da Microsoft",

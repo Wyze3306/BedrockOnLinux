@@ -175,6 +175,7 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "ダウンロード済みの Minecraft バージョン管理、新規ビルドの導入、ワールドバックアップの復元を行います。",
   "Maps": "マップ",
   "Microsoft refused the saved sign-in": "保存されたサインインが Microsoft に拒否されました",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "このコンピューターに保存された Xbox Live のサインインは、Microsoft に受け付けられなくなりました。有効期限が切れたか、別の場所でサインアウトされています。オンラインでプレイするには、もう一度サインインしてください。アカウントが所有するものは何も失われません。オフラインでは、Minecraft は Realms、サーバー、フレンドなしで起動します。",
   "Microsoft sign-in did not complete": "Microsoft サインインが完了しませんでした",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "Microsoft サインインが完了しませんでした。ネットワーク接続やプロキシ設定を確認してもう一度お試しください。",
   "Microsoft sign-in failed": "Microsoft サインインに失敗しました",

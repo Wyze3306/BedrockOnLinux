@@ -3497,6 +3497,17 @@ def update_signed_out_explainer():
         "ones included.")
 
 
+# PLAY with a saved sign-in Microsoft refused (#506): Minecraft would start
+# offline without a word, and the next window the player saw was the game's
+# own sign-in error.
+def refused_sign_in_explainer():
+    return tr(
+        "Microsoft no longer accepts the Xbox Live sign-in saved on this "
+        "computer: it has expired or was signed out elsewhere. Sign in once "
+        "more to play online; nothing your account owns is lost. Offline, "
+        "Minecraft starts without Realms, servers or friends.")
+
+
 # Set once the update's sign-out has been told: that warning shows even to a
 # player who turned the offline one off, but only the one time.
 UPDATE_SIGNOUT_TOLD = "update_signout_told"
@@ -7065,6 +7076,18 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # with no button at all -- leaves PLAY doing what it has always done.
         return "signin" if box.clickedButton() is sign else "play"
 
+    def _offer_sign_in_again(self):
+        """PLAY with a saved sign-in Microsoft refused: sign in again, or
+        play offline. Returns "signin" or "play"."""
+        box = self._box(QMessageBox.Warning,
+                        tr("Microsoft refused the saved sign-in"),
+                        refused_sign_in_explainer())
+        box.addButton(tr("Play offline"), QMessageBox.RejectRole)
+        again = box.addButton(tr("Sign in again"), QMessageBox.AcceptRole)
+        box.setDefaultButton(again)
+        box.exec()
+        return "signin" if box.clickedButton() is again else "play"
+
     def _offer_unreachable_xbox_action(self) -> str:
         """Warn before launching when startup/retry Xbox Live verification failed."""
         reason = getattr(self, "_acct_health_error", "").strip()
@@ -7098,6 +7121,18 @@ class MainWindow(TabShowsFocus, QMainWindow):
         PLAY resumes on its own once that finishes.
         """
         if msa_signed_in():
+            if getattr(self, "_acct_mode", "in") == "relink":
+                # Its card says "Sign in again" either way; the question at
+                # PLAY is the offline warning, which a player can turn off.
+                if (not self.settings.get("warn_offline_play", True)
+                        or self._offer_sign_in_again() == "play"):
+                    return True
+                self.ui_state["play_after_signin"] = True
+                if _alive(getattr(self, "accounts_menu", None)):
+                    self.accounts_menu.close()
+                # In this mode the click retires the refused sign-in first.
+                self.acct_click()
+                return False
             if getattr(self, "_acct_health", "unknown") == "unreachable":
                 choice = self._offer_unreachable_xbox_action()
                 if choice == "play":
@@ -7347,10 +7382,18 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 fresh, error = msa_refresh_result(
                     token.get("refresh_token"), client_id=app_id)
                 if not fresh:
+                    # Said in the log as well as on the account card: the
+                    # card is gone by the time a report is written, and a
+                    # report without it could not tell why (#506).
                     if (error == "invalid_grant"
                             and account_epoch_is_current(epoch)):
+                        warn("Xbox Live check: Microsoft no longer accepts "
+                             "the sign-in saved on this computer; click "
+                             "'Sign in again' to make a new one.")
                         self._auth_bridge.refused.emit()
                     elif account_epoch_is_current(epoch):
+                        warn("Xbox Live check: the saved sign-in could not "
+                             f"be refreshed ({error or 'no answer'}).")
                         self._auth_bridge.unreachable.emit(str(error or ""))
                     return
                 saved = {"refresh_token": fresh["refresh_token"],
@@ -7373,6 +7416,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                     raw = str(exc).strip()
                     if "tls handshake eof" in raw.lower():
                         raw = "TLS handshake EOF (login.live.com)"
+                    warn(f"Xbox Live check failed: {raw[:240] or type(exc).__name__}")
                     self._auth_bridge.unreachable.emit(raw[:240])
             finally:
                 self._warm_preauth_running = False

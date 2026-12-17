@@ -198,6 +198,7 @@
   "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft는 UWP를 떠났지만, 당신은 여기서 Linux의 격리된 wine-uwp 접두사 안에서 클래식 Bedrock(≤ 1.21.51)을 실행하거나 로컬 .appx/.msixvc 패키지를 가져오고 있습니다.",
   "Microsoft refused the saved sign-in": "Microsoft가 저장된 로그인을 거부함",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft가 이 컴퓨터에 저장된 Xbox Live 로그인을 더 이상 받아들이지 않습니다. 만료되었거나 다른 곳에서 로그아웃되었습니다. 온라인으로 플레이하려면 다시 한 번 로그인하세요. 계정이 소유한 것은 아무것도 잃지 않습니다. 오프라인에서는 Minecraft가 Realms, 서버, 친구 없이 시작됩니다.",
   "Microsoft sign-in did not complete": "Microsoft 로그인이 완료되지 않음",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "Microsoft 로그인이 완료되지 않았습니다. 인터넷 연결이나 프록시 설정을 확인한 뒤 다시 시도하세요.",
   "Microsoft sign-in failed": "Microsoft 로그인 실패",

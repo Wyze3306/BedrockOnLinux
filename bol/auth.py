@@ -514,8 +514,23 @@ def _xodus_xbl_logout():
         pass
 
 
+# What ``xodus-cli xbl-ticket`` prints when login.live.com answered the token
+# exchange with a SOAP fault (patch 0015): Microsoft was reached, and refused
+# the account session saved on this computer -- one an earlier sign-in made
+# and that expired or was revoked since. That is no network trouble, yet it
+# reached the player as "Cannot reach Xbox Live", with a Retry that can only
+# fail again and advice to check a connection that works: one way a sign-in
+# an older version made stops working with no word of why (#506). A new
+# sign-in is what mends it.
+_XBL_TICKET_REFUSED = re.compile(r"login\.live\.com returned fault", re.I)
+
+
 def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
-    """Fetch Windows Xbox Live RPS tickets via ``xodus-cli xbl-ticket``."""
+    """Fetch Windows Xbox Live RPS tickets via ``xodus-cli xbl-ticket``.
+
+    Returns ``(tickets, None)``, or ``(None, "invalid_grant")`` when there is
+    no session or Microsoft refused it. Raises when Microsoft was not reached.
+    """
     if not XODUS_BIN.is_file():
         return None, "missing_xodus_cli"
     proc = subprocess.run(
@@ -534,6 +549,10 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
             return None, "invalid_grant"
         from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
+        if _XBL_TICKET_REFUSED.search(detail):
+            warn("Microsoft refused the Xbox Live session saved on this "
+                 f"computer: {cause[:240]}")
+            return None, "invalid_grant"
         raise RuntimeError(cause or f"xodus-cli xbl-ticket exited {proc.returncode}")
     try:
         data = json.loads(proc.stdout)

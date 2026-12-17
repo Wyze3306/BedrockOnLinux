@@ -1,0 +1,134 @@
+"""A saved sign-in that Microsoft refuses is a sign-in to redo (#506).
+
+xodus-cli xbl-ticket answers a SOAP fault from login.live.com when the
+account session saved on the computer expired or was ended. The launcher
+read that as "Cannot reach Xbox Live", told the player to check a network
+that worked, and logged nothing, so the report could not say why. PLAY with
+a refused sign-in started the game offline without a word.
+"""
+# SPDX-License-Identifier: MIT
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from bol import auth
+
+
+class RefusedSavedSessionTests(unittest.TestCase):
+    """xodus-cli xbl-ticket: Microsoft answered, and refused (#506)."""
+
+    def _tickets(self, returncode, stderr):
+        done = subprocess.CompletedProcess([], returncode, "", stderr)
+        with tempfile.TemporaryDirectory() as td:
+            binary = Path(td) / "xodus-cli"
+            binary.write_text("")
+            with mock.patch.object(auth, "XODUS_BIN", binary), \
+                    mock.patch.object(auth, "_xodus_xbl_env",
+                                      return_value={}), \
+                    mock.patch.object(auth.subprocess, "run",
+                                      return_value=done), \
+                    mock.patch.object(auth, "warn") as warned:
+                return auth._xodus_xbl_tickets(), warned
+
+    def test_a_fault_is_a_refused_sign_in_not_a_dead_network(self):
+        (tickets, error), warned = self._tickets(
+            1, "login.live.com returned fault: Fault { code: \"S:Sender\", "
+               "reason: \"Authentication Failure\" }\n")
+        self.assertEqual((tickets, error), (None, "invalid_grant"))
+        self.assertIn("refused", warned.call_args[0][0])
+
+    def test_no_answer_is_still_no_answer(self):
+        with self.assertRaises(RuntimeError):
+            self._tickets(1, "exchange_user_token failed: error sending "
+                             "request for url (https://login.live.com/"
+                             "RST2.srf)\n")
+
+
+class StartCheckGuiTests(unittest.TestCase):
+    """The launcher's start check and PLAY, in the window."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.guiharness import qt_app
+        qt_app()
+
+    def _warm(self, window, **refresh):
+        from bol import gui
+        with mock.patch("bol.auth.msa_session_snapshot",
+                        return_value=({"refresh_token": "xodus-xbl"},
+                                      "epoch")), \
+                mock.patch("bol.auth.msa_refresh_result", **refresh), \
+                mock.patch("bol.auth.account_epoch_is_current",
+                           return_value=True), \
+                mock.patch.object(gui, "warn") as warned, \
+                mock.patch.object(gui.threading, "Thread") as thread:
+            thread.side_effect = lambda target, daemon=None: SimpleNamespace(
+                start=target)
+            window._refresh_account_row("in")
+            window._warm_xbox_preauth()
+        return [call.args[0] for call in warned.call_args_list]
+
+    def test_a_failed_check_is_in_the_activity_log(self):
+        from tests.guiharness import headless_window
+        cause = ("device token exchange failed: dns error: failed to lookup "
+                 "address information")
+        with headless_window() as window:
+            said = self._warm(window, side_effect=RuntimeError(cause))
+            self.assertEqual(window._acct_health, "unreachable")
+        self.assertTrue(any(cause in line for line in said), said)
+
+    def test_a_refused_check_is_in_the_activity_log(self):
+        from tests.guiharness import headless_window
+        with headless_window() as window:
+            said = self._warm(window, return_value=(None, "invalid_grant"))
+            self.assertEqual(window._acct_mode, "relink")
+        self.assertTrue(any("no longer accepts" in line for line in said),
+                        said)
+
+    def _play(self, choice, **settings):
+        from bol import gui
+        from tests.guiharness import headless_window
+        with headless_window(**settings) as window:
+            window._refresh_account_row("refused")
+            with mock.patch.object(gui, "msa_signed_in", return_value=True), \
+                    mock.patch.object(window, "_offer_sign_in_again",
+                                      return_value=choice) as offer, \
+                    mock.patch.object(window, "acct_click") as click:
+                settled = window._online_sign_in_settled()
+                resumes = window.ui_state.get("play_after_signin", False)
+            return settled, resumes, offer.called, click.called
+
+    def test_play_with_a_refused_sign_in_offers_a_new_one(self):
+        settled, resumes, offered, clicked = self._play("signin")
+        self.assertFalse(settled, "PLAY waits for the new sign-in")
+        self.assertTrue(offered)
+        self.assertTrue(clicked)
+        self.assertTrue(resumes, "and goes on once it is done")
+
+    def test_offline_is_still_a_choice(self):
+        settled, resumes, offered, clicked = self._play("play")
+        self.assertTrue(settled)
+        self.assertTrue(offered)
+        self.assertFalse(clicked)
+        self.assertFalse(resumes)
+
+    def test_a_player_who_turned_the_warning_off_is_not_asked(self):
+        settled, _resumes, offered, clicked = self._play(
+            "signin", warn_offline_play=False)
+        self.assertTrue(settled)
+        self.assertFalse(offered)
+        self.assertFalse(clicked)
+
+    def test_the_offer_says_what_happened(self):
+        from bol import gui
+        text = gui.refused_sign_in_explainer()
+        self.assertIn("no longer accepts", text)
+        self.assertIn("nothing your account owns is lost", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

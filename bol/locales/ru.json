@@ -175,6 +175,7 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Управляйте установленными версиями Minecraft, загружайте новые сборки и восстанавливайте копии миров.",
   "Maps": "Карты",
   "Microsoft refused the saved sign-in": "Microsoft отклонила сохранённый вход",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft больше не принимает сохранённый на этом компьютере вход в Xbox Live: срок его действия истёк или из него вышли в другом месте. Войдите снова, чтобы играть онлайн; ничего из того, чем владеет ваш аккаунт, не потеряно. Офлайн Minecraft запускается без Realms, серверов и друзей.",
   "Microsoft sign-in did not complete": "Вход в учётную запись Microsoft не завершён",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "Вход в учётную запись Microsoft не завершён. Проверьте подключение к сети или настройки прокси и попробуйте снова.",
   "Microsoft sign-in failed": "Ошибка входа в Microsoft",
