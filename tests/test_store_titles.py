@@ -298,6 +298,63 @@ def _write_dungeons2(root, **kwargs):
     return _write_dungeons(root, **kwargs)
 
 
+_SHIPPING = Path("Dungeons", "Binaries", "WinGDK", "Dungeons-WinGDK-Shipping.exe")
+
+
+def _write_unreal_dungeons2(root, game_encrypted=True, platforms=("WinGDK",)):
+    """Minecraft Dungeons II as the Store ships it (#501): its
+    MicrosoftGame.config names Unreal's bootstrap at the package root, and the
+    game is under Dungeons/Binaries/WinGDK, encrypted like the bootstrap."""
+    _write_dungeons2(root)
+    (root / "Engine" / "Binaries" / "ThirdParty").mkdir(parents=True)
+    for platform in platforms:
+        game = (root / "Dungeons" / "Binaries" / platform
+                / f"Dungeons-{platform}-Shipping.exe")
+        game.parent.mkdir(parents=True)
+        game.write_bytes(b"\xfb\x98 ciphertext" if game_encrypted else b"MZ")
+    return root
+
+
+class UnrealBootstrapTests(unittest.TestCase):
+    """Unreal's bootstrap cannot start a game the Store keeps encrypted."""
+
+    def test_dungeons_ii_starts_the_game_behind_the_bootstrap(self):
+        # The bootstrap's CreateProcess read the game's ciphertext: "Couldn't
+        # start ... CreateProcess() returned c1", then exit 45 (#501).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _write_unreal_dungeons2(Path(tmp))
+            found = games.unreal_game(root, root / "Dungeons.exe")
+        self.assertEqual(found, (root / _SHIPPING, ["Dungeons"]))
+
+    def test_a_plaintext_game_is_left_to_its_bootstrap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _write_unreal_dungeons2(Path(tmp), game_encrypted=False)
+            self.assertIsNone(games.unreal_game(root, root / "Dungeons.exe"))
+
+    def test_an_executable_below_the_root_is_the_game_itself(self):
+        # Minecraft Dungeons' own config names the game under Binaries/Win64
+        # (#420), never its bootstrap.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _write_dungeons(
+                Path(tmp), exe="Dungeons/Binaries/Win64/Dungeons.exe")
+            exe = root / "Dungeons" / "Binaries" / "Win64" / "Dungeons.exe"
+            self.assertIsNone(games.unreal_game(root, exe))
+
+    def test_a_package_with_no_unreal_game_starts_as_declared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _write_dungeons(Path(tmp), exe="Legends.exe")
+            (root / "data").mkdir()
+            self.assertIsNone(games.unreal_game(root, root / "Legends.exe"))
+            self.assertIsNone(games.unreal_game(root, None))
+
+    def test_the_gdk_build_comes_before_a_win64_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _write_unreal_dungeons2(Path(tmp),
+                                           platforms=("Win64", "WinGDK"))
+            found = games.unreal_game(root, root / "Dungeons.exe")
+        self.assertEqual(found[0], root / _SHIPPING)
+
+
 class DungeonsTwoTests(unittest.TestCase):
     """Minecraft Dungeons II (#415), a title of its own beside Dungeons."""
 
@@ -590,6 +647,18 @@ class RunningGameTests(unittest.TestCase):
                 names = prefix._game_process_names()
         self.assertEqual(names, {b"Minecraft.Windows.exe", b"Dungeons.exe"})
 
+    def test_dungeons_ii_is_found_by_the_game_s_own_name(self):
+        # The launcher starts the game behind Unreal's bootstrap (#501), and
+        # its command line names that game, not Dungeons.exe.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = _write_unreal_dungeons2(base / "dungeons2" / "current")
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch("bol.util.load_settings",
+                               return_value={"game_dir": str(root)}):
+                names = prefix._game_process_names()
+        self.assertIn(b"Dungeons-WinGDK-Shipping.exe", names)
+
     def test_bedrock_alone_is_still_found(self):
         with mock.patch("bol.util.load_settings", return_value={}):
             self.assertEqual(prefix._game_process_names(),
@@ -599,9 +668,9 @@ class RunningGameTests(unittest.TestCase):
 class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """A Dungeons launch: the engine and the prefix, none of Bedrock."""
 
-    def _launch(self, root, **kwargs):
+    def _launch(self, root, edition=DUNGEONS, write=_write_dungeons, **kwargs):
         content = root / "content"
-        _write_dungeons(content)
+        write(content)
         started = []
 
         def popen(cmd, **_options):
@@ -611,7 +680,7 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             return process
 
         with mock.patch.object(launch, "selected_edition",
-                               return_value=DUNGEONS), \
+                               return_value=edition), \
                 mock.patch.object(launch.mods, "prepare_launch") as levi, \
                 mock.patch.object(launch, "start_auto_inject") as inject, \
                 mock.patch.object(launch.xodus, "wrap_encrypted_launch",
@@ -658,6 +727,23 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertFalse(
             self.wrap.call_args.kwargs["raise_stack_reserve"])
         self.launch_mocks["bump_stack_reserve"].assert_not_called()
+
+    def test_dungeons_ii_starts_its_game_not_unreal_s_bootstrap(self):
+        # #501: the bootstrap could not start the encrypted game and quit
+        # with 45. The game is started as the bootstrap would have started
+        # it: with the project's name first, and under its own name.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            started, umu, _levi, _inject = self._launch(
+                root, edition=DUNGEONS2, write=_write_unreal_dungeons2)
+        self.assertEqual(Path(umu.call_args[0][0]),
+                         root / "content" / _SHIPPING)
+        self.assertEqual(started[0][:2], ["xodus-cli", "run"])
+        self.assertEqual(self.wrap.call_args.kwargs["game_args"],
+                         ["Dungeons"])
+        self.assertFalse(self.wrap.call_args.kwargs["raise_stack_reserve"])
+        self.assertEqual(self.presence_calls[0][1]["exe_name"],
+                         "Dungeons-WinGDK-Shipping.exe")
 
     def test_bedrock_editor_is_refused_for_dungeons(self):
         with tempfile.TemporaryDirectory() as tmp:

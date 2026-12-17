@@ -3127,12 +3127,24 @@ def _exe_components(exe, game_dir):
     That is what tells one ``Dungeons.exe`` from the other in the package's
     map (#420). An executable outside the game directory is known by its name
     alone, as it always was.
+
+    Both paths are compared resolved: the launcher names the executable
+    under DATA/content, a link to the build, and xodus-cli names the map's
+    entries after the build's canonical path. Compared as written they
+    shared nothing but the file name, so of Minecraft Dungeons' two
+    Dungeons.exe the first in the map won, in the order of a Rust HashMap.
     """
     exe = Path(exe)
-    try:
-        parts = exe.relative_to(game_dir).parts
-    except ValueError:
-        parts = (exe.name,)
+    parts = (exe.name,)
+    for base, path in (
+            (Path(game_dir), exe),
+            (Path(os.path.realpath(game_dir)),
+             Path(os.path.realpath(exe.parent)) / exe.name)):
+        try:
+            parts = path.relative_to(base).parts
+        except ValueError:
+            continue
+        break
     return [part.lower() for part in parts] or [exe.name.lower()]
 
 
