@@ -412,6 +412,9 @@ XBL_LOGIN_LOG_NAME = "xbox-login.log"
 
 def _record_xbl_login(tail, outcome):
     """Keep what the last Xbox Live sign-in printed, for a bug report."""
+    if outcome == "linked":
+        from .xodus import finished_sign_in_lines
+        tail = finished_sign_in_lines(tail)
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
         with open(LOGS / XBL_LOGIN_LOG_NAME, "w", encoding="utf-8") as log:
