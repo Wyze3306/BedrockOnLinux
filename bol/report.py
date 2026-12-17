@@ -757,6 +757,7 @@ def _collect_settings(settings):
         rows.append(("gamescope options", settings.get("gamescope")))
     rows.append(("custom engine", "yes" if settings.get("proton_dir")
                  or settings.get("proton_url") else "no"))
+    rows.append(("network proxy", _safely(_proxy_line, settings)))
     text = _lines(rows)
     kept, hidden = scrub.filter_env(
         _custom_env_pairs(settings.get("custom_env") or "", quiet=True))
@@ -766,6 +767,50 @@ def _collect_settings(settings):
                    "the list of known tuning variables)")
     return text + "\ncustom environment:\n" + (
         "\n".join(env) if env else "    (none)")
+
+
+_PROXY_FOUND = {
+    "environment": "from the environment",
+    "gnome": "found in GNOME's proxy settings",
+    "kde": "found in KDE's proxy settings",
+    "probe": "found answering on this computer",
+}
+
+
+def _proxy_line(settings, state=None):
+    """The network proxy the launcher sends its connections through.
+
+    Since 3.0.2 it finds one on its own -- in GNOME's or KDE's settings, or
+    answering on a well-known local port -- and the sign-in, the downloads
+    and the game's own environment use it; nothing in a report said so, and
+    a sign-in or a Realm that failed through it read as a dead server (#506,
+    #498). A user name or password in the proxy's address is never said.
+    """
+    from . import proxy
+    if state is None:
+        state = proxy.current_status()
+    if state is None:
+        # A report written by a process that never looked (the CLI). A
+        # proxy the shell exports is used whether finding one is on or not.
+        state = (proxy.detect() if proxy.enabled(settings)
+                 else proxy._from_environment(os.environ))
+    if state is None or not state.active:
+        return ("none" if proxy.enabled(settings)
+                else "none (finding one is turned off)")
+    try:
+        parts = urlsplit(state.address or "")
+        host, port, scheme = parts.hostname, parts.port, parts.scheme
+    except ValueError:
+        host = port = scheme = None
+    if host in ("127.0.0.1", "localhost", "::1"):
+        where = f"this computer, port {port}"
+    elif host:
+        where = f"{host}:{port}" if port else host
+    else:
+        where = "an address that does not parse"
+    kind = f"{scheme} " if host and scheme else ""
+    return (f"{kind}proxy on {where} "
+            f"({_PROXY_FOUND.get(state.source, state.source)})")
 
 
 def _graphics_safety_line():

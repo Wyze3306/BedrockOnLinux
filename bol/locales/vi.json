@@ -198,6 +198,7 @@
   "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft đã bỏ UWP, vậy mà bạn vẫn ở đây chạy Bedrock cổ điển (≤ 1.21.51) trên Linux trong một prefix wine-uwp riêng biệt — hoặc nhập các gói .appx/.msixvc cục bộ.",
   "Microsoft refused the saved sign-in": "Microsoft đã từ chối thông tin đăng nhập đã lưu",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft không còn chấp nhận thông tin đăng nhập Xbox Live đã lưu trên máy tính này: thông tin đó đã hết hạn hoặc đã bị đăng xuất ở nơi khác. Hãy đăng nhập lại để chơi trực tuyến; tài khoản của bạn không mất gì cả. Khi ngoại tuyến, Minecraft khởi động mà không có Realms, máy chủ hay bạn bè.",
   "Microsoft sign-in did not complete": "Đăng nhập Microsoft chưa hoàn tất",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "Đăng nhập Microsoft chưa hoàn tất. Hãy kiểm tra kết nối internet hoặc cài đặt proxy rồi thử lại.",
   "Microsoft sign-in failed": "Đăng nhập Microsoft thất bại",

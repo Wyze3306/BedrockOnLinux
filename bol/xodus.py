@@ -888,6 +888,29 @@ def _end_process_group(proc, timeout):
             continue
 
 
+# xodus-cli's note (patch 0008) on a host call of Microsoft's page that its
+# window does not answer: the page believes it runs in Windows' own sign-in
+# host, CloudExperienceHost. It says why a window that never finishes is
+# stuck. On a sign-in that went on to finish it is noise, and in a report it
+# read as the reason sign-in broke: "waiting for a host that does not appear
+# to exist" (#506).
+_HOST_CALL_UNANSWERED = re.compile(
+    r"^Sign-in page is waiting on (\S+), which this host does not answer\s*$")
+
+
+def finished_sign_in_lines(lines):
+    """``lines`` of a sign-in that finished, its unanswered host calls said
+    as the harmless notes they were."""
+    said = []
+    for line in lines:
+        found = _HOST_CALL_UNANSWERED.match(_ANSI.sub("", line).strip())
+        said.append(
+            f"Sign-in page called {found.group(1)}, which this sign-in window "
+            "does not provide (harmless: the sign-in finished)"
+            if found else line)
+    return said
+
+
 def _record_login_output(lines, outcome):
     """Keep what the sign-in printed, for the bug report that follows it.
 
@@ -1223,7 +1246,7 @@ def _login(attempt, on_line, on_page, on_status):
         _record_login_output(tail, "sent back to the start by account.live.com")
         raise fixable(XodusError(ACCOUNT_SITE_MESSAGE))
     if code == 0 and signed_in():
-        _record_login_output(tail, "linked")
+        _record_login_output(finished_sign_in_lines(tail), "linked")
         ok("Microsoft account linked for the Minecraft download.")
         _link_xbox_live_from_store()
         return True

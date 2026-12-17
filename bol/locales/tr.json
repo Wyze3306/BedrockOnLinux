@@ -198,6 +198,7 @@
   "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.51) on Linux inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.": "Microsoft UWP'yi geride bıraktı, yine de sen buradasın: klasik Bedrock'u (≤ 1.21.51) Linux'ta yalıtılmış bir wine-uwp önekinde çalıştırıyor ya da yerel .appx/.msixvc paketlerini içe aktarıyorsun.",
   "Microsoft refused the saved sign-in": "Microsoft kayıtlı oturumu reddetti",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft bu bilgisayarda kayıtlı Xbox Live oturumunu artık kabul etmiyor: süresi doldu ya da başka bir yerden kapatıldı. Çevrimiçi oynamak için bir kez daha oturum aç; hesabının sahip olduğu hiçbir şey kaybolmaz. Çevrimdışıyken Minecraft Realms, sunucular ve arkadaşlar olmadan başlar.",
   "Microsoft sign-in did not complete": "Microsoft oturum açma işlemi tamamlanmadı",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "Microsoft oturum açma işlemi tamamlanmadı. İnternet bağlantını veya proxy ayarlarını kontrol edip tekrar dene.",
   "Microsoft sign-in failed": "Microsoft oturumu açılamadı",

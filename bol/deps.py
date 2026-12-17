@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
@@ -186,9 +187,39 @@ def xcb_plugin_missing_library():
     return None
 
 
+# What the Xbox Live pre-auth imports (bol.auth.xbl_preauth). A package that
+# is on the path is not enough: cryptography 43 loads cffi's compiled
+# _cffi_backend when it is imported, and a cryptography left without one, or
+# pip-installed for another Python, fails only then.
+_LOGIN_IMPORTS = ("cryptography.hazmat.primitives.asymmetric.ec",
+                  "cryptography.hazmat.primitives.serialization")
+_LOGIN_MODULE_ROOTS = ("cryptography", "cffi", "_cffi_backend", "pycparser")
+
+
+def _forget_login_modules():
+    """Drop what a failed import left in sys.modules, so the next one looks
+    at the path again instead of the half-imported package."""
+    for name in list(sys.modules):
+        if name.split(".", 1)[0] in _LOGIN_MODULE_ROOTS:
+            sys.modules.pop(name, None)
+
+
+def login_deps_error():
+    """Why the Xbox Live pre-auth cannot import what it signs with, or None
+    when it can."""
+    activate_private_toolkit()
+    try:
+        for name in _LOGIN_IMPORTS:
+            importlib.import_module(name)
+    except Exception as exc:  # noqa: BLE001 - a broken .so is no ImportError
+        _forget_login_modules()
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def missing_login_deps():
     """Import-names of the login deps that are not currently importable."""
-    return [m for m in LOGIN_DEPS if not have(m)]
+    return [] if login_deps_error() is None else list(LOGIN_DEPS)
 
 
 def _refresh_path():
@@ -222,27 +253,62 @@ def _pip_install(pkgs):
     return False
 
 
+_LOGIN_LOCK = threading.Lock()
+
+
+def _login_install_hint():
+    """The package that provides cryptography here, as a command."""
+    for manager, command in (("apt-get", "sudo apt install python3-cryptography"),
+                             ("dnf", "sudo dnf install python3-cryptography"),
+                             ("pacman", "sudo pacman -S python-cryptography"),
+                             ("zypper", "sudo zypper install python3-cryptography")):
+        if shutil.which(manager):
+            return command
+    return "python3-cryptography (python-cryptography on Arch)"
+
+
 def ensure_login_deps(install=True):
     """Ensure the login deps are importable. When `install` is set and some are
-    missing, try to pip-install them. Returns the list of import-names still
-    missing afterwards (empty == all good). Never raises."""
-    missing = missing_login_deps()
-    if not missing or not install:
-        return missing
-    if os.environ.get("BOL_NO_PIP") == "1":
-        return missing
-    info(f"Installing Python dependencies for login: {', '.join(missing)} …")
-    if _pip_install(LOGIN_DEPS[m] for m in missing):
-        _refresh_path()
+    missing, fetch them: the pinned wheels first, into the launcher's own data
+    directory like the GUI toolkit, then pip. Returns the list of
+    import-names still missing afterwards (empty == all good). Never raises.
+
+    The portable .pyz used to rely on pip alone, which SteamOS and most
+    desktops do not install, and whatever pip once put in the user's
+    site-packages belongs to one Python: after the system moved to the next
+    one (3.13 to 3.14 on SteamOS), Xbox Live stopped signing in with
+    "a required Python dependency is missing" (#507).
+    """
+    with _LOGIN_LOCK:
         missing = missing_login_deps()
-    if missing:
-        warn("Could not auto-install Python deps "
-             f"({', '.join(missing)}). Install them with your package manager "
-             f"(e.g. 'sudo apt install python3-cryptography') or "
-             f"'pip install --user {' '.join(LOGIN_DEPS[m] for m in missing)}'.")
-    else:
-        ok("Python login dependencies ready.")
-    return missing
+        if not missing or not install:
+            return missing
+        if os.environ.get("BOL_NO_PIP") == "1":
+            return missing
+        reasons = []
+        if "cryptography" in PRIVATE_WHEELS:
+            info("Downloading the Python package Xbox Live signs in with "
+                 "(cryptography, one-time) …")
+            reason = _fetch_wheel_set("cryptography")
+            if reason:
+                reasons.append(reason)
+            missing = missing_login_deps()
+        if missing:
+            if _pip_install(LOGIN_DEPS[m] for m in missing):
+                _refresh_path()
+                missing = missing_login_deps()
+            else:
+                reasons.append("pip is not available to install it")
+        if missing:
+            python = ".".join(str(part) for part in sys.version_info[:2])
+            warn("Xbox Live needs the Python package cryptography, which "
+                 f"this Python ({python}) does not have, and the launcher "
+                 f"could not get it ({'; '.join(reasons) or 'unknown'}). "
+                 f"Install it with '{_login_install_hint()}', or use the "
+                 "AppImage or Flatpak, which carry it.")
+        else:
+            ok("Python login dependencies ready.")
+        return missing
 
 
 # The packaged builds bundle these; a portable .pyz or bare checkout fetches
@@ -312,7 +378,65 @@ PRIVATE_WHEELS = {
          "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"),
     )),
 }
-_PRIVATE_MODULES = ("PySide6", "shiboken6", "Xlib", "six")
+
+# cryptography for the Xbox Live pre-auth, the same way, for a .pyz on a
+# system whose package manager and pip provide none (#507). The bytes are
+# the AppImage's (third_party/requirements-appimage.txt): cryptography 43.0.3
+# is one abi3 wheel for every CPython on glibc 2.28. Its cffi backend is
+# compiled for one CPython each; 2.1.1 is the first line with a wheel for
+# 3.15, and the oldest these wheels ask for is glibc 2.17.
+CRYPTOGRAPHY_WHEEL = (
+    _PYPI + "ac/25/e715fa0bc24ac2114ed69da33adf451a38abb6f3f24ec207908112e9"
+    "ba53/cryptography-43.0.3-cp39-abi3-manylinux_2_28_x86_64.whl",
+    "c2e6fc39c4ab499049df3bdf567f768a723a5e8464816e8f009f121a5a9f4405")
+PYCPARSER_WHEEL = (
+    _PYPI + "0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe"
+    "98e3/pycparser-3.0-py3-none-any.whl",
+    "b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992")
+_CFFI = "-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+#   CPython line -> (cffi 2.1.1 wheel url, sha256)
+CFFI_WHEELS = {
+    (3, 10): (_PYPI + "75/77/60bebf6f818bec84210ac5b6979ce4eeadce6fbbaabc9c7a"
+              "b23e506d1ce5/cffi-2.1.1-cp310-cp310" + _CFFI,
+              "194cffa889098ced9976c3fc6340305e43f6303657d298da55366907c05c22d6"),
+    (3, 11): (_PYPI + "f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93"
+              "911ceb2bfc7a/cffi-2.1.1-cp311-cp311" + _CFFI,
+              "34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632"),
+    (3, 12): (_PYPI + "b1/db/dceb9dd5b231e1da801793f8acc9f3c52a7e1afe40bb1aae"
+              "37e02b0faad5/cffi-2.1.1-cp312-cp312" + _CFFI,
+              "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf"),
+    (3, 13): (_PYPI + "95/95/86342356ff5953b3fb06f7ef7c5bee212d45e770abc7218d"
+              "451b9148313c/cffi-2.1.1-cp313-cp313" + _CFFI,
+              "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2"),
+    (3, 14): (_PYPI + "e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87"
+              "a0997fe3f402/cffi-2.1.1-cp314-cp314" + _CFFI,
+              "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96"),
+    (3, 15): (_PYPI + "44/16/29e6d01b388bef055ecd6ca8244b3f4d336bd09e92d5d892"
+              "187b9601084e/cffi-2.1.1-cp315-cp315" + _CFFI,
+              "aeae0e330c9f6acd681f647d46cefd30c29f93e3392882e792e82080c9691399"),
+}
+
+
+def login_wheel_set(version_info=None, machine=None, free_threaded=None):
+    """The private cryptography set for this Python, as a PRIVATE_WHEELS
+    entry, or None where no pinned wheels fit (another architecture, a
+    free-threaded build, a CPython line without a cffi wheel here): pip is
+    then the only way."""
+    version_info = sys.version_info if version_info is None else version_info
+    machine = platform.machine() if machine is None else machine
+    if free_threaded is None:
+        import sysconfig
+        free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    line = tuple(version_info[:2])
+    if machine != "x86_64" or free_threaded or line not in CFFI_WHEELS:
+        return None
+    return (f"cryptography-43.0.3-cp{line[0]}{line[1]}", (2, 28),
+            (CRYPTOGRAPHY_WHEEL, CFFI_WHEELS[line], PYCPARSER_WHEEL))
+
+
+if login_wheel_set() is not None:
+    PRIVATE_WHEELS["cryptography"] = login_wheel_set()
+_PRIVATE_MODULES = ("PySide6", "shiboken6", "Xlib", "six") + _LOGIN_MODULE_ROOTS
 _COMPLETE = ".bol-complete"
 
 

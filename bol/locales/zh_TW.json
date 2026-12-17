@@ -175,6 +175,7 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "管理已下載的 Minecraft 版本、安裝新版本與還原世界備份。",
   "Maps": "地圖",
   "Microsoft refused the saved sign-in": "Microsoft 拒絕了已儲存的登入憑證",
+  "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft 不再接受這部電腦上儲存的 Xbox Live 登入：它已過期，或已在其他地方登出。再登入一次即可線上遊玩；你的帳戶擁有的內容不會遺失。離線時，Minecraft 啟動後沒有 Realms、伺服器和好友。",
   "Microsoft sign-in did not complete": "微軟帳號登入未能完成",
   "Microsoft sign-in did not complete. Check your internet connection or proxy settings and try again.": "微軟帳號登入未能完成，請檢查網路連線或代理設定後重試。",
   "Microsoft sign-in failed": "微軟帳號登入失敗",

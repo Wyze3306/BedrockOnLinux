@@ -412,6 +412,9 @@ XBL_LOGIN_LOG_NAME = "xbox-login.log"
 
 def _record_xbl_login(tail, outcome):
     """Keep what the last Xbox Live sign-in printed, for a bug report."""
+    if outcome == "linked":
+        from .xodus import finished_sign_in_lines
+        tail = finished_sign_in_lines(tail)
     try:
         LOGS.mkdir(parents=True, exist_ok=True)
         with open(LOGS / XBL_LOGIN_LOG_NAME, "w", encoding="utf-8") as log:
@@ -514,8 +517,23 @@ def _xodus_xbl_logout():
         pass
 
 
+# What ``xodus-cli xbl-ticket`` prints when login.live.com answered the token
+# exchange with a SOAP fault (patch 0015): Microsoft was reached, and refused
+# the account session saved on this computer -- one an earlier sign-in made
+# and that expired or was revoked since. That is no network trouble, yet it
+# reached the player as "Cannot reach Xbox Live", with a Retry that can only
+# fail again and advice to check a connection that works: one way a sign-in
+# an older version made stops working with no word of why (#506). A new
+# sign-in is what mends it.
+_XBL_TICKET_REFUSED = re.compile(r"login\.live\.com returned fault", re.I)
+
+
 def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
-    """Fetch Windows Xbox Live RPS tickets via ``xodus-cli xbl-ticket``."""
+    """Fetch Windows Xbox Live RPS tickets via ``xodus-cli xbl-ticket``.
+
+    Returns ``(tickets, None)``, or ``(None, "invalid_grant")`` when there is
+    no session or Microsoft refused it. Raises when Microsoft was not reached.
+    """
     if not XODUS_BIN.is_file():
         return None, "missing_xodus_cli"
     proc = subprocess.run(
@@ -534,6 +552,10 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
             return None, "invalid_grant"
         from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
+        if _XBL_TICKET_REFUSED.search(detail):
+            warn("Microsoft refused the Xbox Live session saved on this "
+                 f"computer: {cause[:240]}")
+            return None, "invalid_grant"
         raise RuntimeError(cause or f"xodus-cli xbl-ticket exited {proc.returncode}")
     try:
         data = json.loads(proc.stdout)
@@ -958,6 +980,14 @@ _XBL_PREAUTH_MESSAGES = {
         "Xbox Live support is incomplete in this installation. Run Repair, "
         "then try again."
     ),
+    # Repair reinstalls the game and the engine, not the launcher's own
+    # Python packages: saying "Run Repair" sent people round in a loop.
+    "dependency": (
+        "Xbox Live needs the Python package cryptography, which this Python "
+        "does not have, and the launcher could not download it. Install "
+        "python3-cryptography (python-cryptography on Arch) with your "
+        "package manager, or use the AppImage or Flatpak, which carry it."
+    ),
     "session": (
         "The Microsoft account changed while Xbox Live was being prepared. "
         "Start the game again with the current account."
@@ -977,6 +1007,7 @@ _XBL_PREAUTH_DIAGNOSTIC_PRIORITY = {
     "service": 20,
     "network": 30,
     "local": 40,
+    "dependency": 40,
     "session": 40,
     "account": 50,
     "signin": 50,
@@ -1694,9 +1725,17 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
     except ImportError:
-        return _fallback("xbl_preauth: a required Python dependency is "
-                         "missing; cannot refresh online tokens.",
-                         "local-dependency", "local")
+        # Fetched here rather than only before PLAY: the sign-in and the
+        # launcher's start check come through here too, and a .pyz whose
+        # Python changed under it has none any more (#507).
+        from .deps import ensure_login_deps
+        if ensure_login_deps():
+            return _fallback("xbl_preauth: the Python package cryptography "
+                             "is missing and could not be installed; cannot "
+                             "refresh online tokens.",
+                             "local-dependency", "dependency")
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
     key_path = cache / "device-key.pem"
     # Xbox Live expects a stable device identity across launches.
     if key_path.exists() and (cache / "device-id.txt").exists():
