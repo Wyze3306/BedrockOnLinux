@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Ehhez a jelölőhöz nem észleltünk végzetes illesztőprogram-eseményt. Csak azután folytasd, hogy megnézted, miért állt le az előző munkamenet vagy a gép.",
   "Acknowledge now?": "Nyugtázod most?",
   "GPU safety": "GPU-biztonság",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Az előző rendszerindítás incidense nyugtázva. A JÁTÉK továbbra is lefuttat minden jelenlegi grafikai biztonsági ellenőrzést."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Az előző rendszerindítás incidense nyugtázva. A JÁTÉK továbbra is lefuttat minden jelenlegi grafikai biztonsági ellenőrzést.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A(z) {host} jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A kiszolgáló jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később."
 }

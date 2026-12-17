@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "このマーカーではドライバーの致命的なイベントは検出されませんでした。前回のセッションやマシンが停止した理由を確認してから続行してください。",
   "Acknowledge now?": "今すぐ確認しますか？",
   "GPU safety": "GPU の安全性",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "前回の起動時の障害を確認しました。プレイでは引き続き、現在のグラフィック安全チェックがすべて実行されます。"
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "前回の起動時の障害を確認しました。プレイでは引き続き、現在のグラフィック安全チェックがすべて実行されます。",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} は現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "サーバーは現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。"
 }

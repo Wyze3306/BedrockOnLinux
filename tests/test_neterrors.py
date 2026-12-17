@@ -120,6 +120,56 @@ class FetchersNoteTheHostTests(unittest.TestCase):
                     "offline.")
 
 
+class BusyTests(unittest.TestCase):
+    """A server that is there and cannot serve for now (#499)."""
+
+    def _http(self, code, url="https://github.com/x/y/releases/download/a"):
+        return urllib.error.HTTPError(url, code, "Busy", {}, None)
+
+    def test_a_busy_server_is_named_and_waited_for(self):
+        for code in (429, 500, 502, 503, 504):
+            with self.subTest(code=code):
+                self.assertEqual(
+                    neterrors.busy(self._http(code)),
+                    f"github.com is busy right now (HTTP {code}). Nothing is "
+                    "wrong on this computer: try again later.")
+
+    def test_without_a_host_the_server_is_busy(self):
+        self.assertEqual(
+            neterrors.busy(self._http(503, url=None)),
+            "The server is busy right now (HTTP 503). Nothing is wrong on "
+            "this computer: try again later.")
+
+    def test_any_other_answer_is_not_busy(self):
+        for error in (self._http(404), self._http(403), _resolve_failed(),
+                      ValueError("x")):
+            with self.subTest(error=error):
+                self.assertIsNone(neterrors.busy(error))
+
+    def test_said_plainly_says_it(self):
+        def fetch():
+            raise self._http(503)
+
+        with mock.patch.object(log, "_LOG_SINK", lambda _line: None), \
+                mock.patch.object(log, "_print"):
+            with self.assertRaises(BolError) as raised:
+                neterrors.said_plainly(fetch)()
+        self.assertIn("github.com is busy right now (HTTP 503)",
+                      str(raised.exception))
+
+    def test_a_download_that_ended_on_one_says_it(self):
+        # util.download's last error, as PLAY shows it.
+        self.assertEqual(
+            util.download_failure_reason(
+                "HTTP Error 503: Service Unavailable", "github.com"),
+            "github.com is busy right now (HTTP error 503), so try again "
+            "later")
+        self.assertEqual(
+            util.download_failure_reason("HTTP Error 404: Not Found",
+                                         "github.com"),
+            "github.com answered with HTTP error 404")
+
+
 class SaidPlainlyTests(unittest.TestCase):
 
     def test_a_failed_connection_is_raised_in_words_and_logged_raw(self):

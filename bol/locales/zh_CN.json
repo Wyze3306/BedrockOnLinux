@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "此标记未检测到致命的驱动事件。请先查明上一次会话或机器停止的原因，然后再继续。",
   "Acknowledge now?": "现在确认吗？",
   "GPU safety": "GPU 安全",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "已确认上次启动时的异常事件。“开始游戏”仍会执行当前所有图形安全检查。"
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "已确认上次启动时的异常事件。“开始游戏”仍会执行当前所有图形安全检查。",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} 当前繁忙（HTTP {code}）。这台电脑没有任何问题：请稍后再试。",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "服务器当前繁忙（HTTP {code}）。这台电脑没有任何问题：请稍后再试。"
 }

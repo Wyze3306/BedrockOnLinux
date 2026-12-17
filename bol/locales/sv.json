@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Ingen allvarlig drivrutinshändelse upptäcktes för den här markeringen. Fortsätt först efter att du har kontrollerat varför den föregående sessionen eller datorn stannade.",
   "Acknowledge now?": "Bekräfta nu?",
   "GPU safety": "GPU-säkerhet",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incidenten från föregående start har bekräftats. SPELA kör fortfarande alla aktuella grafiska säkerhetskontroller."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incidenten från föregående start har bekräftats. SPELA kör fortfarande alla aktuella grafiska säkerhetskontroller.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} är överbelastad just nu (HTTP {code}). Det är inget fel på den här datorn: försök igen senare.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Servern är överbelastad just nu (HTTP {code}). Det är inget fel på den här datorn: försök igen senare."
 }

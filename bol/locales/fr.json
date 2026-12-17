@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Aucun événement fatal du pilote n'a été détecté pour ce marqueur. Ne continuez qu'après avoir vérifié pourquoi la session ou la machine précédente s'est arrêtée.",
   "Acknowledge now?": "Confirmer maintenant ?",
   "GPU safety": "Sécurité GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "L'incident du démarrage précédent a été confirmé. JOUER effectuera quand même toutes les vérifications de sécurité graphique actuelles."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "L'incident du démarrage précédent a été confirmé. JOUER effectuera quand même toutes les vérifications de sécurité graphique actuelles.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} est surchargé pour le moment (HTTP {code}). Cet ordinateur n'y est pour rien : réessayez plus tard.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Le serveur est surchargé pour le moment (HTTP {code}). Cet ordinateur n'y est pour rien : réessayez plus tard."
 }

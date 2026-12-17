@@ -284,8 +284,12 @@ class FailureReasonTests(unittest.TestCase):
                 ("<urlopen error Tunnel connection failed: 502 Bad Gateway>",
                  "the proxy this session uses refused to connect to "
                  "github.com"),
+                # A server that cannot serve for now: waited out (#499).
                 ("HTTP Error 503: Service Unavailable",
-                 "github.com answered with HTTP error 503")):
+                 "github.com is busy right now (HTTP error 503), so try "
+                 "again later"),
+                ("HTTP Error 404: Not Found",
+                 "github.com answered with HTTP error 404")):
             self.assertEqual(util.download_failure_reason(text, "github.com"),
                              said, text)
 

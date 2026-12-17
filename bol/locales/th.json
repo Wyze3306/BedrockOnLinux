@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "ไม่พบเหตุการณ์ร้ายแรงของไดรเวอร์สำหรับเครื่องหมายนี้ ดำเนินการต่อหลังจากตรวจสอบแล้วเท่านั้นว่าเหตุใดเซสชันหรือเครื่องครั้งก่อนจึงหยุดทำงาน",
   "Acknowledge now?": "รับทราบตอนนี้ไหม",
   "GPU safety": "ความปลอดภัยของ GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "รับทราบเหตุการณ์จากการบูตครั้งก่อนแล้ว ปุ่มเล่นจะยังคงตรวจสอบความปลอดภัยด้านกราฟิกปัจจุบันทั้งหมด"
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "รับทราบเหตุการณ์จากการบูตครั้งก่อนแล้ว ปุ่มเล่นจะยังคงตรวจสอบความปลอดภัยด้านกราฟิกปัจจุบันทั้งหมด",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "เซิร์ฟเวอร์มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง"
 }

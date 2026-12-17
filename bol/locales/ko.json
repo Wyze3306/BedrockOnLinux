@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "이 표시에 대해 치명적인 드라이버 이벤트가 감지되지 않았습니다. 이전 세션이나 컴퓨터가 멈춘 이유를 확인한 뒤에만 계속하세요.",
   "Acknowledge now?": "지금 확인할까요?",
   "GPU safety": "GPU 안전",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "이전 부팅의 문제를 확인했습니다. 플레이는 여전히 현재의 모든 그래픽 안전 검사를 실행합니다."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "이전 부팅의 문제를 확인했습니다. 플레이는 여전히 현재의 모든 그래픽 안전 검사를 실행합니다.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host}이(가) 지금 혼잡합니다(HTTP {code}). 이 컴퓨터에는 문제가 없습니다. 나중에 다시 시도하세요.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "서버가 지금 혼잡합니다(HTTP {code}). 이 컴퓨터에는 문제가 없습니다. 나중에 다시 시도하세요."
 }

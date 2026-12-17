@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Δεν εντοπίστηκε μοιραίο συμβάν του προγράμματος οδήγησης για αυτή την επισήμανση. Συνεχίστε μόνο αφού ελέγξετε γιατί σταμάτησε η προηγούμενη συνεδρία ή ο υπολογιστής.",
   "Acknowledge now?": "Επιβεβαίωση τώρα;",
   "GPU safety": "Ασφάλεια GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Το συμβάν της προηγούμενης εκκίνησης επιβεβαιώθηκε. Το ΠΑΙΞΕ θα εκτελεί ακόμη όλους τους τρέχοντες ελέγχους ασφάλειας γραφικών."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Το συμβάν της προηγούμενης εκκίνησης επιβεβαιώθηκε. Το ΠΑΙΞΕ θα εκτελεί ακόμη όλους τους τρέχοντες ελέγχους ασφάλειας γραφικών.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Το {host} είναι υπερφορτωμένο αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Ο διακομιστής είναι υπερφορτωμένος αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα."
 }

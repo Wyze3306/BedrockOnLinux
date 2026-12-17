@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Für diese Markierung wurde kein schwerer Treiberfehler erkannt. Fahre erst fort, nachdem du geprüft hast, warum die vorherige Sitzung oder der Rechner angehalten hat.",
   "Acknowledge now?": "Jetzt bestätigen?",
   "GPU safety": "GPU-Sicherheit",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Der Vorfall vom vorherigen Systemstart wurde bestätigt. SPIELEN führt trotzdem alle aktuellen Grafik-Sicherheitsprüfungen aus."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Der Vorfall vom vorherigen Systemstart wurde bestätigt. SPIELEN führt trotzdem alle aktuellen Grafik-Sicherheitsprüfungen aus.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} ist gerade überlastet (HTTP {code}). Mit diesem Computer ist alles in Ordnung: Versuche es später erneut.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Der Server ist gerade überlastet (HTTP {code}). Mit diesem Computer ist alles in Ordnung: Versuche es später erneut."
 }

@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Tälle merkinnälle ei havaittu vakavaa ajurivirhettä. Jatka vasta, kun olet selvittänyt, miksi edellinen istunto tai kone pysähtyi.",
   "Acknowledge now?": "Kuitataanko nyt?",
   "GPU safety": "GPU-turvallisuus",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Edellisen käynnistyskerran tapahtuma on kuitattu. PELAA tekee silti kaikki nykyiset grafiikan turvatarkistukset."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Edellisen käynnistyskerran tapahtuma on kuitattu. PELAA tekee silti kaikki nykyiset grafiikan turvatarkistukset.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Palvelin on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen."
 }

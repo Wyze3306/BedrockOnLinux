@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "U této značky nebyla zjištěna žádná fatální událost ovladače. Pokračujte až poté, co zjistíte, proč se předchozí relace nebo počítač zastavily.",
   "Acknowledge now?": "Potvrdit nyní?",
   "GPU safety": "Bezpečnost GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incident z předchozího spuštění byl potvrzen. HRÁT i nadále provede všechny současné kontroly bezpečnosti grafiky."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incident z předchozího spuštění byl potvrzen. HRÁT i nadále provede všechny současné kontroly bezpečnosti grafiky.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později."
 }

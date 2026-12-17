@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Không phát hiện sự kiện lỗi nghiêm trọng nào của trình điều khiển cho dấu này. Chỉ tiếp tục sau khi đã kiểm tra vì sao phiên hoặc máy trước đó dừng lại.",
   "Acknowledge now?": "Xác nhận ngay?",
   "GPU safety": "An toàn GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Sự cố của lần khởi động trước đã được xác nhận. CHƠI vẫn sẽ chạy mọi bước kiểm tra an toàn đồ họa hiện tại."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Sự cố của lần khởi động trước đã được xác nhận. CHƠI vẫn sẽ chạy mọi bước kiểm tra an toàn đồ họa hiện tại.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Máy chủ hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau."
 }

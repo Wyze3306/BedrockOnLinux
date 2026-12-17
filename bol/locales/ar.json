@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "لم يُكتشف أي حدث فادح لبرنامج التشغيل لهذه العلامة. لا تتابع إلا بعد التحقق من سبب توقف الجلسة السابقة أو الجهاز.",
   "Acknowledge now?": "هل تؤكد الآن؟",
   "GPU safety": "أمان وحدة معالجة الرسومات",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "تم تأكيد حادثة الإقلاع السابق. سيواصل زر العب إجراء جميع فحوص أمان الرسومات الحالية."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "تم تأكيد حادثة الإقلاع السابق. سيواصل زر العب إجراء جميع فحوص أمان الرسومات الحالية.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "الخادم مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا."
 }

@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Voor deze markering is geen fatale stuurprogrammafout gevonden. Ga pas verder nadat je hebt gecontroleerd waarom de vorige sessie of machine is gestopt.",
   "Acknowledge now?": "Nu bevestigen?",
   "GPU safety": "GPU-veiligheid",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Het incident van de vorige opstart is bevestigd. SPELEN voert nog steeds alle huidige grafische veiligheidscontroles uit."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Het incident van de vorige opstart is bevestigd. SPELEN voert nog steeds alle huidige grafische veiligheidscontroles uit.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "De server is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw."
 }

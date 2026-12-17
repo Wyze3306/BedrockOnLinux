@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Tidak ada kejadian fatal driver yang terdeteksi untuk penanda ini. Lanjutkan hanya setelah memeriksa mengapa sesi atau mesin sebelumnya berhenti.",
   "Acknowledge now?": "Konfirmasi sekarang?",
   "GPU safety": "Keamanan GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Insiden dari boot sebelumnya telah dikonfirmasi. MAIN tetap akan menjalankan semua pemeriksaan keamanan grafis saat ini."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Insiden dari boot sebelumnya telah dikonfirmasi. MAIN tetap akan menjalankan semua pemeriksaan keamanan grafis saat ini.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti."
 }

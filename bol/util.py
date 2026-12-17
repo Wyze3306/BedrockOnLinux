@@ -672,6 +672,10 @@ NETWORK_FAILURE_REASONS = (
 _DOWNLOAD_FAILURE_REASONS = (
     (re.compile(r"Tunnel connection failed"),
      "the proxy this session uses refused to connect to {host}"),
+    # A server that is there and cannot serve for now (#499): first, so
+    # that it is what a busy answer is said as.
+    (re.compile(r"HTTP Error (429|50[0234])"),
+     "{host} is busy right now (HTTP error {code}), so try again later"),
     (re.compile(r"HTTP Error (\d{3})"),
      "{host} answered with HTTP error {code}"),
 ) + NETWORK_FAILURE_REASONS

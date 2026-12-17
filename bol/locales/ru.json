@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Для этой отметки не обнаружено критических событий драйвера. Продолжайте только после того, как выясните, почему остановился прошлый сеанс или компьютер.",
   "Acknowledge now?": "Подтвердить сейчас?",
   "GPU safety": "Безопасность GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Сбой при прошлой загрузке системы подтверждён. ИГРАТЬ по-прежнему выполнит все текущие проверки безопасности графики."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Сбой при прошлой загрузке системы подтверждён. ИГРАТЬ по-прежнему выполнит все текущие проверки безопасности графики.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Сервер сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже."
 }

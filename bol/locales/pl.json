@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Dla tego znacznika nie wykryto krytycznego zdarzenia sterownika. Kontynuuj dopiero po sprawdzeniu, dlaczego poprzednia sesja lub komputer się zatrzymały.",
   "Acknowledge now?": "Potwierdzić teraz?",
   "GPU safety": "Bezpieczeństwo GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incydent z poprzedniego uruchomienia został potwierdzony. GRAJ nadal wykona wszystkie bieżące kontrole bezpieczeństwa grafiki."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incydent z poprzedniego uruchomienia został potwierdzony. GRAJ nadal wykona wszystkie bieżące kontrole bezpieczeństwa grafiki.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serwer jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później."
 }

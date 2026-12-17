@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Bu işaret için ölümcül bir sürücü olayı algılanmadı. Yalnızca önceki oturumun ya da makinenin neden durduğunu inceledikten sonra devam et.",
   "Acknowledge now?": "Şimdi onaylansın mı?",
   "GPU safety": "GPU güvenliği",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Önceki açılıştaki olay onaylandı. OYNA yine de tüm güncel grafik güvenliği denetimlerini çalıştıracak."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Önceki açılıştaki olay onaylandı. OYNA yine de tüm güncel grafik güvenliği denetimlerini çalıştıracak.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Sunucu şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene."
 }

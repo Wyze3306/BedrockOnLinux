@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Não foi detetado nenhum evento fatal do driver para este marcador. Continue apenas depois de verificar porque é que a sessão ou a máquina anterior parou.",
   "Acknowledge now?": "Confirmar agora?",
   "GPU safety": "Segurança da GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "O incidente do arranque anterior foi confirmado. JOGAR continuará a fazer todas as verificações de segurança gráfica atuais."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "O incidente do arranque anterior foi confirmado. JOGAR continuará a fazer todas as verificações de segurança gráfica atuais.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} está sobrecarregado neste momento (HTTP {code}). Não há nada de errado com este computador: tente novamente mais tarde.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "O servidor está sobrecarregado neste momento (HTTP {code}). Não há nada de errado com este computador: tente novamente mais tarde."
 }

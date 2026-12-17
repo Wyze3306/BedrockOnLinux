@@ -1030,5 +1030,7 @@
   "No fatal driver event was detected for this marker. Continue only after checking why the previous session or machine stopped.": "Pentru acest marcaj nu a fost detectat niciun eveniment fatal al driverului. Continuă doar după ce verifici de ce s-a oprit sesiunea sau mașina anterioară.",
   "Acknowledge now?": "Confirmi acum?",
   "GPU safety": "Siguranța GPU",
-  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incidentul de la pornirea anterioară a fost confirmat. JOACĂ va rula în continuare toate verificările actuale de siguranță grafică."
+  "The previous-boot incident was acknowledged. PLAY will still run all current graphics safety checks.": "Incidentul de la pornirea anterioară a fost confirmat. JOACĂ va rula în continuare toate verificările actuale de siguranță grafică.",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serverul este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu."
 }
