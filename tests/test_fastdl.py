@@ -23,13 +23,16 @@ class _RangeServer:
 
     def __init__(self, payload: bytes, *, support_range: bool = True,
                  fail_status: int = 0, first_segment=None, overstate: int = 0,
-                 trickle=None):
+                 trickle=None, range_status: int = 0):
         """``overstate`` adds that many bytes to the Content-Length of each
         range it sends, which never come; ``trickle`` is (bytes, seconds):
-        a range sent that many bytes at a time with a pause between."""
+        a range sent that many bytes at a time with a pause between;
+        ``range_status`` answers every range but the 1-byte probe's with
+        that status instead of 206: the whole file for 200."""
         self.payload = payload
         self.support_range = support_range
         self.fail_status = fail_status
+        self.range_status = range_status
         self.requests = 0
         self.clients = set()
         outer = self
@@ -50,6 +53,16 @@ class _RangeServer:
                     return
                 total = len(outer.payload)
                 rng = self.headers.get("Range")
+                if outer.range_status and rng and rng != "bytes=0-0":
+                    status = outer.range_status
+                    body = outer.payload if status == 200 else b""
+                    self.send_response(status)
+                    if status == 416:
+                        self.send_header("Content-Range", f"bytes */{total}")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if outer.support_range and rng:
                     match = re.match(r"bytes=(\d+)-(\d*)", rng)
                     if match:
@@ -237,6 +250,48 @@ class SegmentedDownloadTests(unittest.TestCase):
             dest = Path(tmp) / "mirror.msixvc"
             fastdl.download_segmented([bad.url, good.url], dest, workers=4)
             self.assertEqual(dest.read_bytes(), payload)
+
+    def test_a_mirror_without_ranges_is_left_at_once(self):
+        """A mirror that answers a range request with the whole file (200)
+        or with "Range Not Satisfiable" (416) does not serve ranges: each
+        worker retried it about 40 s before the download gave up and the
+        streaming download could start."""
+        payload = os.urandom(1536 * 1024)
+        for status in (200, 416):
+            with self.subTest(status=status):
+                server = _RangeServer(payload, range_status=status)
+                self.addCleanup(server.close)
+                notes = []
+                with tempfile.TemporaryDirectory() as tmp:
+                    started = time.monotonic()
+                    with self.assertRaisesRegex(
+                            fastdl.FastDownloadError,
+                            "does not serve byte ranges"):
+                        fastdl.download_segmented(
+                            server.url, Path(tmp) / "game", workers=4,
+                            note=notes.append)
+                    self.assertLess(time.monotonic() - started, 5)
+                # The probe, then at most one range per worker.
+                self.assertLessEqual(server.requests, 1 + 4)
+                self.assertTrue(any(f"HTTP {status} answers" in line
+                                    for line in notes), notes)
+
+    def test_the_other_mirror_takes_over_from_one_without_ranges(self):
+        payload = os.urandom(1536 * 1024)
+        for status in (200, 416):
+            with self.subTest(status=status):
+                bad = _RangeServer(payload, range_status=status)
+                good = _RangeServer(payload)
+                self.addCleanup(bad.close)
+                self.addCleanup(good.close)
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "game"
+                    started = time.monotonic()
+                    fastdl.download_segmented([bad.url, good.url], dest,
+                                              workers=4)
+                    self.assertLess(time.monotonic() - started, 5)
+                    self.assertEqual(dest.read_bytes(), payload)
+                self.assertLessEqual(bad.requests, 1 + 4)
 
     def test_an_empty_segment_counts_against_the_retry_limit(self):
         server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b""))

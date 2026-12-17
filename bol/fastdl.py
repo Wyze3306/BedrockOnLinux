@@ -81,6 +81,18 @@ class _BadStatus(OSError):
     def __init__(self, status: int, url: str):
         super().__init__(f"Mirror returned HTTP {status} for {url}")
         self.status = status
+        self.url = url
+
+
+class _NoRanges(_BadStatus):
+    """A mirror answered a range request with the whole file (200) or with
+    "Range Not Satisfiable" (416): it does not serve this file by ranges,
+    and asking it again only gets the same answer."""
+
+    def __init__(self, status: int, url: str):
+        super().__init__(status, url)
+        self.args = (f"Mirror does not serve byte ranges (HTTP {status} "
+                     f"for {url})",)
 
 
 def _trouble_kind(exc: BaseException) -> str:
@@ -572,6 +584,10 @@ def download_segmented(
     lock = threading.Lock()
     stop_event = threading.Event()
     fatal_error: list[Exception] = []
+    # Mirrors that answered a range with 200 or 416: no worker asks them
+    # again. They were retried as passing faults, about 40 s per worker
+    # before the download gave up on them.
+    no_ranges: set[str] = set()
     last_progress_at = [0.0]
     trouble: dict[str, int] = {}
 
@@ -651,7 +667,14 @@ def download_segmented(
 
                         try:
                             if conn is None:
-                                url = resolved_urls[mirror_idx % len(resolved_urls)]
+                                with lock:
+                                    live = [u for u in resolved_urls
+                                            if u not in no_ranges]
+                                if not live:
+                                    # The download is already stopping.
+                                    raise FastDownloadError(
+                                        "No mirror serves byte ranges.")
+                                url = live[mirror_idx % len(live)]
                                 conn, target, extra = _open_connection(url, timeout=SOCKET_TIMEOUT)
 
                             headers = {
@@ -665,6 +688,8 @@ def download_segmented(
                             _tune_socket(conn)
                             resp = conn.getresponse()
 
+                            if resp.status in (200, 416):
+                                raise _NoRanges(resp.status, url)
                             if resp.status != 206:
                                 raise _BadStatus(resp.status, url)
 
@@ -727,6 +752,21 @@ def download_segmented(
                             if cancel.is_set() or stop_event.is_set():
                                 return
                             count(_trouble_kind(exc))
+                            if isinstance(exc, _NoRanges):
+                                # Not a fault that passes: that mirror is
+                                # left at once, and with none left the
+                                # download stops for the streaming one.
+                                with lock:
+                                    no_ranges.add(exc.url)
+                                    left = [u for u in resolved_urls
+                                            if u not in no_ranges]
+                                    if not left:
+                                        if not fatal_error:
+                                            fatal_error.append(exc)
+                                        stop_event.set()
+                                if not left:
+                                    return
+                                continue
                             retries += 1
                             mirror_idx += 1
                             # A full disk was retried as a network fault:
