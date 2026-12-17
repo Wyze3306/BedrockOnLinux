@@ -413,6 +413,10 @@ def on_show(start):
 window.serve(on_show)
 print("ready", flush=True)
 asked.wait(20)
+# Up until the test has read what the second start got: leaving as soon
+# as it asked could end this process, and its lock, before the answer
+# reached the second start, which then took the lock itself.
+sys.stdin.read()
 """
 
 _SECOND_START = """
@@ -447,9 +451,10 @@ class FlatpakSandboxesTests(unittest.TestCase):
         first = subprocess.Popen(
             _IN_SANDBOX + [sys.executable, "-I", "-c", _FIRST_WINDOW,
                            source, str(data)],
-            stdout=subprocess.PIPE, text=True)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(first.wait, 30)
         self.addCleanup(first.kill)
+        self.addCleanup(first.stdin.close)
         self.assertEqual(first.stdout.readline().strip(), "ready")
         second = subprocess.run(
             _IN_SANDBOX + [sys.executable, "-I", "-c", _SECOND_START,
