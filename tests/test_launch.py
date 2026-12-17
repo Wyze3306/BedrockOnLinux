@@ -28,7 +28,7 @@ class ReadyLaunchHarness:
                                signed_out=False, notices=None,
                                editor=False, manifest=None,
                                umu_cmd_ends_on_exe=False, boot=None,
-                               prepare_engine=None):
+                               prepare_engine=None, record_stop=None):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -167,6 +167,9 @@ class ReadyLaunchHarness:
                 launch, "mark_gpu_wrapper_returned",
                 side_effect=mark or (lambda _token: True)),
             mock.patch.object(launch, "disarm_gpu_launch", side_effect=disarm),
+            mock.patch.object(
+                launch, "record_gpu_stop_request",
+                side_effect=record_stop or (lambda _token: True)),
             mock.patch.object(launch.subprocess, "Popen", side_effect=popen),
             mock.patch.object(launch.discord, "start_session",
                               side_effect=self._announce_presence),
@@ -2056,10 +2059,16 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             calls.append("disarm")
             return True
 
+        def record_stop(token):
+            self.assertEqual(token, "owned-token")
+            calls.append("stop")
+            return True
+
         with tempfile.TemporaryDirectory() as td:
             self._exercise_ready_launch(
                 Path(td), popen, arm=arm, disarm=disarm, mark=mark,
-                prefix_idle=prefix_idle, preauth=False)
+                prefix_idle=prefix_idle, preauth=False,
+                record_stop=record_stop)
         return calls
 
     @staticmethod
@@ -2077,7 +2086,9 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self._signal(signal.SIGHUP),   # a session scope sends both
             0,
         ])
-        self.assertEqual(calls, ["arm", "popen", "mark", "disarm"])
+        # Noted once, as the request is first seen: a second signal is the
+        # same shutdown.
+        self.assertEqual(calls, ["arm", "popen", "stop", "mark", "disarm"])
         # Held for launch() to deliver once the session is over.
         self.assertEqual(launch.supervision._state["signum"], signal.SIGTERM)
         self.presence.stop.assert_called_once_with(timeout=0)
@@ -2088,7 +2099,9 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         calls = self._play(
             [self._signal(signal.SIGTERM, age=grace + 1)]
             + [subprocess.TimeoutExpired("umu", 1)] * 5)
-        self.assertEqual(calls, ["arm", "popen"])
+        # The marker stays, saying a stop request ended the session: the
+        # next boot reads that as a shutdown, not a freeze (#500).
+        self.assertEqual(calls, ["arm", "popen", "stop"])
         # The game is still running: scanning for an idle prefix would only
         # spend ten seconds of the shutdown saying so.
         self.launch_mocks["_prefix_stably_idle_after_wrapper"] \
@@ -2431,6 +2444,21 @@ class AutomaticLegacyTests(unittest.TestCase):
         self.assertFalse(launch._renders_through_wined3d(
             {"custom_env": "PROTON_USE_WINED3D=0"},
             {"PROTON_USE_WINED3D": "1"}))
+
+    def test_the_496_computer_starts_on_legacy(self):
+        # A GeForce GTX 760 on NVIDIA's 470.256.02: Vulkan 1.2, no adapter
+        # for DXVK, and a page fault in dxgi.dll at every PLAY.
+        from bol import gpus
+        gtx_760 = gpus.Gpu("0000:01:00.0", "10de", "1187", "nvidia", True,
+                           "NVIDIA GeForce GTX 760")
+        with mock.patch.object(launch, "dxvk_refusal", lambda settings: (
+                gpus.dxvk_refusal(settings, [gtx_760],
+                                  nvidia=lambda: "470.256.02"))):
+            why = launch._automatic_legacy({"ray_tracing": False})
+        env, warned = self._compat(why)
+        self.assertEqual(env["PROTON_USE_WINED3D"], "1")
+        self.assertIn("NVIDIA's driver 470.256.02 gives the NVIDIA GeForce "
+                      "GTX 760 no Vulkan 1.3", warned.call_args.args[0])
 
     def test_dxvk_says_why_it_refuses_a_gpu(self):
         # Its "Skipping: Device does not support 256 of push data" is the

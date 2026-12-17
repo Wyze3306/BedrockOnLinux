@@ -495,12 +495,15 @@ UNLOCATED_CRASH = (
 # DXVK can use none of the computer's Vulkan devices. It says why at info
 # level, which every launch asks for: Vulkan 1.3 missing, or less push data
 # than DXVK 3.0's 256 bytes, Intel's driver before Mesa 25.0 (#444, #449,
-# #462). The game then closes before drawing anything.
+# #462), NVIDIA's before 510.47.03, the 470 series of Kepler cards (#496).
+# The game then closes before drawing anything.
 DXVK_NO_ADAPTER = (
     "DXVK found no Vulkan GPU it can use, so Minecraft closed at start: it "
     "needs Vulkan 1.3 and 256 bytes of push data, which Intel's Vulkan "
     "driver has from Mesa 25.0 on (and never for Intel's Gen7 and Gen8 "
-    "graphics). Update the GPU's Vulkan driver, or choose the Legacy "
+    "graphics), and NVIDIA's from driver 510.47.03 on (and never for Kepler "
+    "cards such as the GeForce GTX 600 and 700, whose last driver is the 470 "
+    "series). Update the GPU's Vulkan driver, or choose the Legacy "
     "compatibility renderer (renderer=opengl) in Settings. It is a last "
     "resort: it swaps the whole Direct3D stack, D3D12 included, to WineD3D, "
     "so both DXVK and vkd3d-proton are dropped: expect visual artifacts and "

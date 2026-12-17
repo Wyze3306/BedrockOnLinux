@@ -525,6 +525,31 @@ INTEL_GEN7_GEN8 = frozenset((
     "22b0 22b1 22b2 22b3").split())
 
 
+# NVIDIA's own driver has Vulkan 1.3 from 510.47.03 on ("Added support for
+# Vulkan 1.3" in its release notes). Kepler cards -- the GeForce 600 and 700
+# series but the 750s, and the GT 710 to 740 -- never got that series: the
+# 470 legacy series is their last, and its Vulkan stops at 1.2. DXVK 3.0
+# then finds no adapter, and the game crashes in dxgi.dll exactly as on the
+# old Intel chips above (#496: a GTX 760 on 470.256.02, in the Flatpak).
+NVIDIA_VULKAN_13 = (510, 47)
+
+
+def nvidia_release(version):
+    """(major, minor) of an NVIDIA driver version such as "470.256.02"."""
+    match = re.match(r"\s*(\d+)\.(\d+)", str(version or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def nvidia_driver_version():
+    """The version of NVIDIA's kernel module, which its Vulkan driver matches.
+
+    Read from sysfs, never by loading the driver. Inside the Flatpak this is
+    still the host's: the GL extension the sandbox gets has to match it.
+    """
+    from .report import nvidia_driver_version as version
+    return version()
+
+
 def mesa_release(version):
     """(major, minor) of a Mesa version such as "23.2.1-1ubuntu3", or None."""
     match = re.match(r"\s*(\d+)\.(\d+)", str(version or ""))
@@ -547,22 +572,50 @@ def game_mesa_version():
     return mesa_version()
 
 
-def dxvk_refusal(settings=None, gpus=None, mesa=None):
+def dxvk_refusal(settings=None, gpus=None, mesa=None, nvidia=None):
     """Why DXVK can use none of the cards the game would see, or None.
 
-    Judged only where sysfs and Mesa's version settle it: every card the
-    game sees is Intel's, and each is a Gen7 or Gen8 chip or runs on a Mesa
-    older than 25.0. A card of any other vendor, or a Mesa whose version
-    cannot be read, answers None, and the default renderer is tried as
-    before. A card chosen in Settings is the only one the game sees.
-    ``mesa`` returns Mesa's version, for tests.
+    Judged only where sysfs and the driver's version settle it: every card
+    the game sees is either Intel's, a Gen7 or Gen8 chip or one on a Mesa
+    older than 25.0, or NVIDIA's on its own driver older than 510.47.03. A
+    card of any other kind, or a version that cannot be read, answers None,
+    and the default renderer is tried as before. A card chosen in Settings
+    is the only one the game sees. ``mesa`` and ``nvidia`` return the
+    drivers' versions, for tests.
     """
     cards = list_gpus() if gpus is None else list(gpus)
     chosen = chosen_gpu(settings, cards)
     if chosen is not None:
         cards = [chosen]
-    if not cards or any(card.vendor != "8086" for card in cards):
+    if not cards:
         return None
+    intel = [card for card in cards if card.vendor == "8086"]
+    old_nvidia = [card for card in cards if card.nvidia]
+    if len(intel) + len(old_nvidia) != len(cards):
+        return None
+    reasons = []
+    if old_nvidia:
+        version = (nvidia or nvidia_driver_version)()
+        release = nvidia_release(version)
+        if release is None or release >= NVIDIA_VULKAN_13:
+            return None
+        names = " and ".join(dict.fromkeys(card.name for card in old_nvidia))
+        shown = re.match(r"\s*(\d+(?:\.\d+)*)", str(version)).group(1)
+        reasons.append(
+            f"NVIDIA's driver {shown} gives the {names} no Vulkan 1.3, which "
+            "DXVK needs: NVIDIA's driver has it from 510.47.03 on, and the "
+            "470 series is the last one for Kepler cards such as the GeForce "
+            "GTX 600 and 700")
+    if intel:
+        reason = _intel_dxvk_refusal(intel, mesa)
+        if reason is None:
+            return None
+        reasons.append(reason)
+    return "; ".join(reasons)
+
+
+def _intel_dxvk_refusal(cards, mesa=None):
+    """Why DXVK can use none of these Intel cards, or None."""
     newer = [card for card in cards if card.device not in INTEL_GEN7_GEN8]
     names = " and ".join(dict.fromkeys(card.name for card in cards))
     if not newer:

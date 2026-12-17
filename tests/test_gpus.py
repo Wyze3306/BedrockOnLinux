@@ -22,6 +22,8 @@ _PCI_IDS = """\
 \t1638  Cezanne [Radeon Vega Series / Radeon Vega Mobile Series]
 \t73ff  Navi 23 [Radeon RX 6600/6600 XT/6600M]
 10de  NVIDIA Corporation
+\t1187  GK104 [GeForce GTX 760]
+\t1292  GK208M [GeForce GT 740M]
 \t25a2  GA107M [GeForce RTX 3050 Mobile]
 \t2882  AD107 [GeForce RTX 4060]
 8086  Intel Corporation
@@ -232,17 +234,70 @@ _ALDER_LAKE_N = (("card1", "0000:00:02.0", "8086", "46d0", "i915", True),)
 _HASWELL = (("card0", "0000:00:02.0", "8086", "0416", "i915", True),)
 _IGPU_AND_ARC = (("card0", "0000:03:00.0", "8086", "56a5", "i915", False),
                  ("card1", "0000:00:02.0", "8086", "3e9b", "i915", True))
+# #496: a GeForce GTX 760 (Kepler) on NVIDIA's 470.256.02, alone, in the
+# Flatpak; Minecraft closed at start on the same page fault in dxgi.dll.
+_GTX_760 = (("card0", "0000:01:00.0", "10de", "1187", "nvidia", True),)
+# A Haswell laptop with a Kepler GeForce beside it, on the 470 series.
+_HASWELL_KEPLER = (("card0", "0000:00:02.0", "8086", "0416", "i915", True),
+                   ("card1", "0000:01:00.0", "10de", "1292", "nvidia", False))
 
 
 class DxvkRefusalTests(unittest.TestCase):
     """When DXVK can use none of the cards, and the game would close at start
-    (#444, #449, #462)."""
+    (#444, #449, #462, #496)."""
 
-    def _refusal(self, cards, mesa=None, settings=None):
+    # A driver of today, unless a test says otherwise: never the machine's.
+    RECENT_NVIDIA = staticmethod(lambda: "580.105.08")
+
+    def _refusal(self, cards, mesa=None, settings=None, nvidia=None):
         with tempfile.TemporaryDirectory() as td:
             drm, ids = _sysfs(td, cards)
             found = gpus.list_gpus(drm, ids)
-        return gpus.dxvk_refusal(settings or {}, found, mesa=mesa)
+        return gpus.dxvk_refusal(settings or {}, found, mesa=mesa,
+                                 nvidia=nvidia or self.RECENT_NVIDIA)
+
+    def test_the_496_kepler_card_on_the_470_driver_is_refused(self):
+        reason = self._refusal(_GTX_760, nvidia=lambda: "470.256.02")
+        self.assertEqual(
+            reason,
+            "NVIDIA's driver 470.256.02 gives the NVIDIA GeForce GTX 760 no "
+            "Vulkan 1.3, which DXVK needs: NVIDIA's driver has it from "
+            "510.47.03 on, and the 470 series is the last one for Kepler "
+            "cards such as the GeForce GTX 600 and 700")
+
+    def test_nvidia_has_vulkan_13_from_510_47(self):
+        for version, refused in (("470.256.02", True), ("390.157", True),
+                                 ("510.39.01", True), ("510.47.03", False),
+                                 ("535.247.01", False), ("580.105.08", False)):
+            with self.subTest(version=version):
+                reason = self._refusal(_DESKTOP, nvidia=lambda v=version: v)
+                self.assertEqual(reason is not None, refused, reason)
+
+    def test_an_nvidia_version_that_cannot_be_read_changes_nothing(self):
+        for version in (None, "", "unknown"):
+            self.assertIsNone(self._refusal(_GTX_760,
+                                            nvidia=lambda v=version: v))
+
+    def test_nouveau_is_not_judged_by_nvidias_version(self):
+        nvidia = mock.Mock(return_value="470.256.02")
+        kepler_on_nouveau = (("card0", "0000:01:00.0", "10de", "1187",
+                              "nouveau", True),)
+        self.assertIsNone(self._refusal(kepler_on_nouveau, nvidia=nvidia))
+        nvidia.assert_not_called()
+
+    def test_an_old_intel_beside_an_old_nvidia_names_both(self):
+        reason = self._refusal(_HASWELL_KEPLER, mesa=lambda: "26.2.4",
+                               nvidia=lambda: "470.256.02")
+        self.assertIn("GeForce GT 740M no Vulkan 1.3", reason)
+        self.assertIn("Gen7 and Gen8", reason)
+        # Either card DXVK can use is enough for the default renderer.
+        self.assertIsNone(self._refusal(_HASWELL_KEPLER, mesa=lambda: "26.2.4"))
+        self.assertIsNone(self._refusal(_OPTIMUS, mesa=lambda: "26.2.4",
+                                        nvidia=lambda: "470.256.02"))
+        # And the card chosen in Settings is the one judged.
+        self.assertNotIn("GT 740M", self._refusal(
+            _HASWELL_KEPLER, mesa=lambda: "26.2.4",
+            settings={"gpu": "0000:00:02.0"}, nvidia=lambda: "470.256.02"))
 
     def test_intel_on_a_mesa_before_25_is_refused(self):
         for cards, package, shown in (
