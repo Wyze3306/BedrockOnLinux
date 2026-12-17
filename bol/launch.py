@@ -91,6 +91,7 @@ from .gpu_safety import (
     disarm_gpu_launch,
     in_gamescope_session,
     mark_gpu_wrapper_returned,
+    record_gpu_stop_request,
     require_safe_graphics_session,
     retire_idle_current_boot_marker,
 )
@@ -1377,6 +1378,23 @@ def _collect_crash_record(session_started):
              f"({type(exc).__name__}).")
 
 
+def _record_stop_request(token):
+    """Note in the GPU marker that the system asked the launcher to stop.
+
+    Should the game outlive the stop grace, or the shutdown end the
+    launcher before its teardown, the marker stays: this is what tells the
+    next boot that a shutdown ended the session, not a freeze, so PLAY
+    clears it by itself (gpu_safety.settle_previous_boot_markers).
+    """
+    if not token:
+        return
+    try:
+        record_gpu_stop_request(token)
+    except Exception as marker_error:
+        warn("Recording the stop request in the GPU safety marker failed "
+             "(%s)." % type(marker_error).__name__)
+
+
 def _prefix_stably_idle_after_wrapper(timeout=10.0, interval=0.1,
                                       confirmations=3, prefix=None):
     """Confirm UMU did not detach a live Wine child when its wrapper returned."""
@@ -1714,6 +1732,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
                 if waited is not None:
                     if not stop_announced:
                         stop_announced = True
+                        _record_stop_request(gpu_marker_token)
                         warn("The launcher was asked to stop while Minecraft "
                              "runs. Waiting up to "
                              f"{supervision.STOP_GRACE_S} s for the game to "
@@ -1722,8 +1741,10 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
                     if waited >= supervision.STOP_GRACE_S:
                         warn("Minecraft did not close within "
                              f"{supervision.STOP_GRACE_S} s of the stop "
-                             "request. Its GPU safety record stays, as for "
-                             "any session that did not return.")
+                             "request. Its GPU safety record stays, noted "
+                             "as ended by that request, so the next PLAY "
+                             "clears it once no graphics-driver fault "
+                             "shows.")
                         break
                     continue
                 if not announced and time.time() - started > 8:
@@ -2324,6 +2345,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     # marker can be cleared below.
                     if not stop_announced:
                         stop_announced = True
+                        _record_stop_request(gpu_marker_token)
                         warn("The launcher was asked to stop while Minecraft "
                              "runs. Waiting up to "
                              f"{supervision.STOP_GRACE_S} s for the game to "
@@ -2332,8 +2354,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     if waited >= supervision.STOP_GRACE_S:
                         warn("Minecraft did not close within "
                              f"{supervision.STOP_GRACE_S} s of the stop "
-                             "request. Its GPU safety record stays, as for "
-                             "any session that did not return.")
+                             "request. Its GPU safety record stays, noted "
+                             "as ended by that request, so the next PLAY "
+                             "clears it once no graphics-driver fault "
+                             "shows.")
                         break
                     continue
                 if tag_game_window is not None and tag_game_window():

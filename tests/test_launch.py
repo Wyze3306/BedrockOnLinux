@@ -28,7 +28,7 @@ class ReadyLaunchHarness:
                                signed_out=False, notices=None,
                                editor=False, manifest=None,
                                umu_cmd_ends_on_exe=False, boot=None,
-                               prepare_engine=None):
+                               prepare_engine=None, record_stop=None):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -167,6 +167,9 @@ class ReadyLaunchHarness:
                 launch, "mark_gpu_wrapper_returned",
                 side_effect=mark or (lambda _token: True)),
             mock.patch.object(launch, "disarm_gpu_launch", side_effect=disarm),
+            mock.patch.object(
+                launch, "record_gpu_stop_request",
+                side_effect=record_stop or (lambda _token: True)),
             mock.patch.object(launch.subprocess, "Popen", side_effect=popen),
             mock.patch.object(launch.discord, "start_session",
                               side_effect=self._announce_presence),
@@ -2056,10 +2059,16 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             calls.append("disarm")
             return True
 
+        def record_stop(token):
+            self.assertEqual(token, "owned-token")
+            calls.append("stop")
+            return True
+
         with tempfile.TemporaryDirectory() as td:
             self._exercise_ready_launch(
                 Path(td), popen, arm=arm, disarm=disarm, mark=mark,
-                prefix_idle=prefix_idle, preauth=False)
+                prefix_idle=prefix_idle, preauth=False,
+                record_stop=record_stop)
         return calls
 
     @staticmethod
@@ -2077,7 +2086,9 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self._signal(signal.SIGHUP),   # a session scope sends both
             0,
         ])
-        self.assertEqual(calls, ["arm", "popen", "mark", "disarm"])
+        # Noted once, as the request is first seen: a second signal is the
+        # same shutdown.
+        self.assertEqual(calls, ["arm", "popen", "stop", "mark", "disarm"])
         # Held for launch() to deliver once the session is over.
         self.assertEqual(launch.supervision._state["signum"], signal.SIGTERM)
         self.presence.stop.assert_called_once_with(timeout=0)
@@ -2088,7 +2099,9 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         calls = self._play(
             [self._signal(signal.SIGTERM, age=grace + 1)]
             + [subprocess.TimeoutExpired("umu", 1)] * 5)
-        self.assertEqual(calls, ["arm", "popen"])
+        # The marker stays, saying a stop request ended the session: the
+        # next boot reads that as a shutdown, not a freeze (#500).
+        self.assertEqual(calls, ["arm", "popen", "stop"])
         # The game is still running: scanning for an idle prefix would only
         # spend ten seconds of the shutdown saying so.
         self.launch_mocks["_prefix_stably_idle_after_wrapper"] \

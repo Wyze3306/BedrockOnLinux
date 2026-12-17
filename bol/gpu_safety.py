@@ -547,24 +547,28 @@ def _home_session_over(home) -> bool:
     return True
 
 
-def interrupted_launch_problem(path: Optional[Path] = None) -> Optional[str]:
+def interrupted_launch_problem(path: Optional[Path] = None,
+                               journal_runner=None) -> Optional[str]:
     """Describe a launch which never returned to the launcher.
 
     Presence is authoritative even if the JSON was torn by a power loss.  This
     is deliberately conservative: a stale marker is removed only by the
-    explicit doctor acknowledgement after a reboot and inspection. The record
-    of another profile's session that is running now is not a problem.
+    explicit doctor acknowledgement after a reboot and inspection, by PLAY
+    once nothing of its session is left in this boot, or by PLAY when the
+    journal shows that its boot ended in a shutdown and no GPU fault. The
+    record of another profile's session that is running now is not a
+    problem.
     """
 
     marker = Path(path) if path is not None else GPU_LAUNCH_MARKER
     for candidate in _all_markers(marker):
-        problem = _marker_problem(candidate)
+        problem = _marker_problem(candidate, journal_runner)
         if problem:
             return problem
     return None
 
 
-def _marker_problem(marker: Path) -> Optional[str]:
+def _marker_problem(marker: Path, journal_runner=None) -> Optional[str]:
     command = acknowledge_gpu_crash_command()
     try:
         marker.lstat()
@@ -627,6 +631,26 @@ def _marker_problem(marker: Path) -> Optional[str]:
             "screen froze or the graphics misbehaved"
         )
     # This is already a new boot: "reboot before retrying" was no advice.
+    ending = _previous_boot_ending(state, journal_runner)
+    if ending.settled:
+        # PLAY clears it (settle_previous_boot_markers): nothing to refuse.
+        return None
+    if ending.kind == "fault":
+        return (
+            "the previous Minecraft GPU session did not return cleanly before "
+            "the last reboot, and the graphics driver reported a fault during "
+            f"that boot (kernel: \"{ending.fault[:160]}\"); after repairing/"
+            f"updating the driver, run '{command}' once to acknowledge it"
+        )
+    if ending.kind == "abrupt":
+        return (
+            "the previous Minecraft GPU session was still open when the "
+            "computer stopped without shutting down (the system journal of "
+            "that boot ends with no shutdown), as when it freezes, is forced "
+            "off or loses power; if the screen froze, repair the graphics "
+            f"driver first; otherwise run '{command}' once to acknowledge the "
+            "interrupted launch"
+        )
     return (
         "the previous Minecraft GPU session did not return cleanly before the "
         "last reboot/power loss, as when the computer is shut down with "
@@ -634,6 +658,236 @@ def _marker_problem(marker: Path) -> Optional[str]:
         "forced off, repair the graphics driver first; otherwise run "
         f"'{command}' once to acknowledge the interrupted launch"
     )
+
+
+# How systemd says a boot ended in a shutdown: the system manager reaching
+# its shutdown targets, logind starting one, and the player's own service
+# manager leaving with the session. Who logged a line is read from the
+# fields the journal itself fills in (_PID, _COMM, _UID), which no program
+# can set.
+_SYSTEM_SHUTDOWN_UNITS = frozenset({
+    "shutdown.target", "final.target", "poweroff.target", "reboot.target",
+    "halt.target", "kexec.target", "soft-reboot.target",
+    "systemd-poweroff.service", "systemd-reboot.service",
+    "systemd-halt.service", "systemd-kexec.service",
+    "systemd-soft-reboot.service",
+})
+_USER_EXIT_UNITS = frozenset({
+    "shutdown.target", "exit.target", "systemd-exit.service",
+})
+_LOGIND_SHUTDOWN = re.compile(
+    r"^system is (?:powering down|rebooting|halting|soft-rebooting)\b")
+_JOURNAL_TAIL_FIELDS = ("MESSAGE,UNIT,USER_UNIT,JOB_TYPE,JOB_RESULT,"
+                        "_PID,_UID,_COMM")
+# Enough for the whole of a shutdown: it ends the boot, and the system
+# manager logs a few hundred lines through it at most.
+_JOURNAL_TAIL_ENTRIES = 600
+
+
+@dataclass(frozen=True)
+class _BootEnding:
+    """How the boot a previous-boot marker was written in came to an end.
+
+    ``kind`` is "fault" (the kernel logged a GPU fault in it, ``fault``
+    holds the line), "stopped" (the system asked the launcher to stop
+    while the game ran: the marker says so), "shutdown" (its journal ends
+    in a shutdown after the game started), "abrupt" (its journal ends with
+    none) or "unknown" (no journal of that boot to read).
+    """
+    kind: str
+    fault: Optional[str] = None
+    kernel_read: bool = False
+
+    @property
+    def settled(self) -> bool:
+        return self.kind in ("stopped", "shutdown")
+
+
+def _journal_field(entry: dict, name: str) -> str:
+    value = entry.get(name)
+    if isinstance(value, str):
+        return value
+    # journalctl writes a value that is not valid UTF-8 as a list of bytes.
+    if isinstance(value, list) and all(
+            isinstance(byte, int) and 0 <= byte < 256 for byte in value):
+        return bytes(value).decode("utf-8", "replace")
+    return ""
+
+
+def _journal_entries(binary: str, runner, boot: str,
+                     args: list) -> Optional[list]:
+    """The entries of boot ``boot`` that journalctl gives for ``args``.
+
+    None when journalctl failed. Every entry is checked to belong to that
+    boot: given a boot it has no journal of, journalctl can answer with the
+    entries of the current one and exit with 0.
+    """
+    try:
+        result = runner(
+            [binary, "-b", boot, *args, "--no-pager", "-o", "json"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    entries = []
+    for line in (getattr(result, "stdout", "") or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and _journal_field(
+                entry, "_BOOT_ID") == boot:
+            entries.append(entry)
+    return entries
+
+
+def _ends_session(entry: dict) -> bool:
+    """Whether a journal entry is the system or this user shutting down."""
+    message = _journal_field(entry, "MESSAGE").strip().lower()
+    pid = _journal_field(entry, "_PID")
+    comm = _journal_field(entry, "_COMM")
+    done = (_journal_field(entry, "JOB_TYPE") == "start"
+            and _journal_field(entry, "JOB_RESULT") == "done")
+    if pid == "1":
+        if done and _journal_field(entry, "UNIT") in _SYSTEM_SHUTDOWN_UNITS:
+            return True
+        return message == "shutting down."
+    if comm == "systemd-logind":
+        return bool(_LOGIND_SHUTDOWN.match(message))
+    if comm == "systemd" and _journal_field(entry, "_UID") == str(
+            os.getuid()):
+        return done and _journal_field(
+            entry, "USER_UNIT") in _USER_EXIT_UNITS
+    return False
+
+
+def _realtime_us(entry: dict) -> Optional[int]:
+    try:
+        return int(_journal_field(entry, "__REALTIME_TIMESTAMP"))
+    except ValueError:
+        return None
+
+
+def _previous_boot_ending(state: dict, journal_runner=None) -> _BootEnding:
+    """Read how the boot of a previous-boot marker ended (see _BootEnding).
+
+    The marker of a session still open when the computer went down stays
+    behind whatever the reason, and it used to refuse PLAY until the player
+    acknowledged it by hand, which a shutdown with Minecraft open did at
+    every boot (#500). What the gate exists for is a session that froze the
+    computer (#314): a shutdown asks the launcher to stop and ends the
+    journal in a shutdown, a freeze does neither, and a driver fault leaves
+    its kernel line.
+    """
+    stop = state.get("stop_requested")
+    stopped = (isinstance(stop, int) and not isinstance(stop, bool)
+               and stop >= 0)
+    raw_boot = state.get("boot_id")
+    boot = (raw_boot.replace("-", "").strip().lower()
+            if isinstance(raw_boot, str) else "")
+    binary = shutil.which("journalctl")
+    if not binary and journal_runner is not None:
+        binary = "journalctl"
+    tail = None
+    if binary and _TOKEN.fullmatch(boot):
+        runner = journal_runner or subprocess.run
+        tail = _journal_entries(
+            binary, runner, boot,
+            ["-n", str(_JOURNAL_TAIL_ENTRIES),
+             f"--output-fields={_JOURNAL_TAIL_FIELDS}"])
+    kernel_read = False
+    if tail:
+        kernel = _journal_entries(
+            binary, runner, boot,
+            ["-k", "-n", "5000", "--output-fields=MESSAGE"])
+        if kernel:
+            kernel_read = True
+            line = _gpu_fault_line("\n".join(
+                _journal_field(entry, "MESSAGE") for entry in kernel))
+            if line is not None:
+                return _BootEnding("fault", line, True)
+    if stopped:
+        return _BootEnding("stopped", kernel_read=kernel_read)
+    if not tail:
+        return _BootEnding("unknown")
+    created = state.get("created")
+    since = (created * 1_000_000 if isinstance(created, int)
+             and not isinstance(created, bool) else None)
+    for entry in tail:
+        when = _realtime_us(entry)
+        if (since is not None and when is not None and when >= since
+                and _ends_session(entry)):
+            return _BootEnding("shutdown", kernel_read=kernel_read)
+    return _BootEnding("abrupt", kernel_read=kernel_read)
+
+
+def _settleable_previous_boot_marker(state: Optional[dict]) -> bool:
+    """A well-formed record of a session from an earlier boot."""
+    if not state or state.get("version") != _STATE_VERSION:
+        return False
+    if state.get("phase") not in ("running", "wrapper_returned"):
+        return False
+    boot = _boot_id()
+    marker_boot = state.get("boot_id")
+    if (not boot or not isinstance(marker_boot, str) or not marker_boot
+            or marker_boot == boot):
+        return False
+    token = state.get("token")
+    created = state.get("created")
+    return (isinstance(token, str) and bool(_TOKEN.fullmatch(token))
+            and isinstance(created, int) and not isinstance(created, bool)
+            and created >= 0)
+
+
+def settle_previous_boot_markers(path: Optional[Path] = None,
+                                 journal_runner=None) -> bool:
+    """Clear the record of a session a shutdown ended, as PLAY starts.
+
+    Only where the evidence says the computer shut down rather than froze:
+    the system asked the launcher to stop while the game ran, or the
+    journal of that boot ends in a shutdown; and its kernel log, when it
+    can be read, holds no GPU fault. A boot whose journal ends with no
+    shutdown, a GPU fault, and a boot nothing can be read about keep the
+    refusal and its acknowledgement. Kernel and display checks still run
+    after this.
+    """
+    marker = Path(path) if path is not None else GPU_LAUNCH_MARKER
+    settled = False
+    for candidate in _all_markers(marker):
+        state = _read_state(candidate)
+        if not _settleable_previous_boot_marker(state):
+            continue
+        ending = _previous_boot_ending(state, journal_runner)
+        if not ending.settled or not disarm_gpu_launch(
+                state["token"], candidate):
+            continue
+        settled = True
+        when = time.strftime("%Y-%m-%d %H:%M",
+                             time.localtime(state["created"]))
+        if ending.kind == "stopped":
+            why = ("the computer asked the launcher to stop while the game "
+                   "ran, which a frozen one cannot do")
+            if ending.kernel_read:
+                why += ", and that boot's kernel log holds no graphics-" \
+                       "driver fault"
+        elif ending.kernel_read:
+            why = ("the system journal of that boot ends in a normal "
+                   "shutdown and holds no graphics-driver fault")
+        else:
+            why = "the journal of that boot ends in a normal shutdown"
+        warn("Cleared the record of the Minecraft session started on "
+             f"{when} that was still open when the computer shut down: "
+             f"{why}. Kernel and display checks still apply.")
+    return settled
 
 
 def _replace_marker_under_override(marker: Path) -> None:
@@ -774,6 +1028,34 @@ def mark_gpu_wrapper_returned(
     return True
 
 
+def record_gpu_stop_request(token: str, path: Optional[Path] = None) -> bool:
+    """Persist that the system asked the launcher to stop while the game ran.
+
+    A computer that is shutting down sends SIGTERM to the launcher; a frozen
+    one, or one forced off, sends nothing. When the game then fails to return
+    within the stop grace, or the shutdown ends the launcher before its
+    teardown, this is what tells the next boot that the session ended in a
+    shutdown rather than a freeze (settle_previous_boot_markers).
+    """
+
+    marker = Path(path) if path is not None else GPU_LAUNCH_MARKER
+    marker = _marker_for_token(marker, token)
+    state = _read_state(marker)
+    if (not state or state.get("version") != _STATE_VERSION
+            or state.get("phase") not in ("running", "wrapper_returned")
+            or not secrets.compare_digest(str(state.get("token", "")), token)):
+        return False
+    if "stop_requested" in state:
+        return True
+    payload = dict(state)
+    payload["stop_requested"] = int(time.time())
+    try:
+        _write_state_atomic(marker, payload)
+    except OSError:
+        return False
+    return True
+
+
 def retire_idle_current_boot_marker(path: Optional[Path] = None) -> bool:
     """Clear an orphan marker only after the caller proved the prefix idle.
 
@@ -819,8 +1101,10 @@ def _retire_idle_marker(marker: Path) -> bool:
         expected_fields.add("wrapper_returned")
     elif phase != "running":
         return False
-    # Markers written before the launcher's start time was recorded lack it.
-    if set(state) - {"launcher_start", "home"} != expected_fields:
+    # Markers written before the launcher's start time was recorded lack it,
+    # and only a session asked to stop has a stop request.
+    if (set(state) - {"launcher_start", "home", "stop_requested"}
+            != expected_fields):
         return False
     home = state.get("home")
     foreign = False
@@ -1364,7 +1648,8 @@ def graphics_safety_problem(
 
     env = os.environ if environ is None else environ
     if include_interrupted:
-        interrupted = interrupted_launch_problem()
+        interrupted = interrupted_launch_problem(
+            journal_runner=journal_runner)
         if interrupted:
             return InterruptedLaunchProblem(interrupted)
     evidence = []
@@ -1430,6 +1715,8 @@ def require_safe_graphics_session(
     """Refuse a launch which could turn a known driver fault into a hard lock."""
 
     env = os.environ if environ is None else environ
+    # A session the computer's shutdown ended is no incident to refuse.
+    settle_previous_boot_markers()
     notes = []
     problem = graphics_safety_problem(env, notes=notes)
     if not problem:

@@ -1125,6 +1125,268 @@ class GraphicsSafetyTests(unittest.TestCase):
                 gpu_safety.require_safe_graphics_session({})
 
 
+class PreviousBootMarkerTests(unittest.TestCase):
+    """A session still open when the computer went down (#500).
+
+    Its marker used to refuse PLAY at the next boot until the player ran
+    the acknowledgement, which a shutdown with Minecraft open asked for at
+    every boot. PLAY now reads how that boot ended: a shutdown clears it, a
+    freeze (#314) and a driver fault keep it.
+    """
+
+    BOOT = "c6309f91-0cae-4cea-8893-859cc6db8503"   # as /proc gives it
+    HEX = BOOT.replace("-", "")                     # as journalctl wants it
+    CREATED = 1_797_450_000
+
+    def setUp(self):
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        self.root = Path(tempdir.name)
+        self.marker = self.root / "gpu-launch.json"
+        self.warnings = []
+        for patcher in (
+                mock.patch.object(gpu_safety, "GPU_LAUNCH_MARKER", self.marker),
+                mock.patch.object(gpu_safety, "GPU_SAFETY_ACK",
+                                  self.root / "gpu-ack.json"),
+                mock.patch.object(gpu_safety, "_boot_id",
+                                  return_value="f002ef45-cc53-42ec-9fd1-"
+                                               "60f5eff22991"),
+                mock.patch.object(gpu_safety, "_randr_provider_count",
+                                  return_value=None),
+                mock.patch.object(gpu_safety, "_previous_boot_clean_stamp",
+                                  return_value=self.root / "clean"),
+                mock.patch.object(gpu_safety, "warn",
+                                  side_effect=self.warnings.append)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self._marker()
+
+    def _marker(self, path=None, **fields):
+        state = {
+            "version": gpu_safety._STATE_VERSION,
+            "engine_rev": "wow64-archs-native32",
+            "phase": "running",
+            "token": "a" * 32,
+            "boot_id": self.BOOT,
+            "launcher_pid": 4242,
+            "launcher_start": 1234,
+            "created": self.CREATED,
+            "home": "/somewhere",
+        }
+        state.update(fields)
+        (path or self.marker).write_text(json.dumps(state))
+
+    def _entry(self, message, after, boot=None, **fields):
+        entry = {"MESSAGE": message, "_BOOT_ID": boot or self.HEX,
+                 "__REALTIME_TIMESTAMP":
+                     str((self.CREATED + after) * 1_000_000)}
+        entry.update({key: str(value) for key, value in fields.items()})
+        return json.dumps(entry)
+
+    def _system_poweroff(self, after=7200):
+        return [
+            self._entry("System is powering down.", after,
+                        _PID=812, _UID=0, _COMM="systemd-logind"),
+            self._entry("Reached target poweroff.target - System Power "
+                        "Off.", after + 3, _PID=1, _UID=0, _COMM="systemd",
+                        UNIT="poweroff.target", JOB_TYPE="start",
+                        JOB_RESULT="done"),
+            self._entry("Shutting down.", after + 3, _PID=1, _UID=0,
+                        _COMM="systemd"),
+        ]
+
+    def _user_exit(self, after=7200):
+        # All a player outside adm/wheel/systemd-journal can read: their
+        # own service manager leaving with the session.
+        return [self._entry(
+            "Reached target exit.target - Exit the Session.", after,
+            _PID=3195, _UID=os.getuid(), _COMM="systemd",
+            USER_UNIT="exit.target", JOB_TYPE="start", JOB_RESULT="done")]
+
+    def _played(self, after=60):
+        return [self._entry("Started app-hyprland-bedrockonlinux.scope.",
+                            after, _PID=1, _UID=0, _COMM="systemd")]
+
+    def _journal(self, tail=(), kernel=(), known=True):
+        calls = []
+
+        def run(args, **_kwargs):
+            calls.append(list(args))
+            if args[args.index("-o") + 1] != "json":
+                return result()   # this boot's and the last one's kernel
+            if not known:
+                return result(stderr="No journal boot entry found for the "
+                                     "specified boot.", returncode=1)
+            return result("\n".join(kernel if "-k" in args else tail) + "\n")
+        return calls, run
+
+    def _problem(self, run):
+        return gpu_safety.graphics_safety_problem(
+            {"XDG_SESSION_TYPE": "wayland"}, journal_runner=run)
+
+    def test_a_shutdown_with_the_game_open_is_cleared_by_play(self):
+        calls, run = self._journal(
+            tail=self._played() + self._system_poweroff(),
+            kernel=[self._entry("[drm] Initialized amdgpu 3.64.0", 1)])
+        self.assertIsNone(self._problem(run))
+        self.assertTrue(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(len(self.warnings), 1)
+        self.assertIn("still open when the computer shut down",
+                      self.warnings[0])
+        self.assertIn("no graphics-driver fault", self.warnings[0])
+        # The boot is asked for by its own identifier, never "-1": the
+        # marker can be older than the last boot.
+        asked = {call[call.index("-b") + 1] for call in calls
+                 if "json" in call}
+        self.assertEqual(asked, {self.HEX})
+
+    def test_the_players_own_session_ending_is_enough(self):
+        _calls, run = self._journal(tail=self._played() + self._user_exit())
+        self.assertIsNone(self._problem(run))
+        self.assertTrue(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertIn("ends in a normal shutdown", self.warnings[0])
+
+    def test_a_journal_that_ends_without_a_shutdown_keeps_the_refusal(self):
+        # Forced off, a power loss, or the freeze the gate exists for (#314).
+        _calls, run = self._journal(
+            tail=self._played() + [self._entry(
+                "pipewire: client too slow", 9000, _PID=2222, _UID=1000,
+                _COMM="pipewire")],
+            kernel=[self._entry("[drm] Initialized amdgpu 3.64.0", 1)])
+        problem = self._problem(run)
+        self.assertIn("stopped without shutting down", problem)
+        self.assertIn("--acknowledge-gpu-crash", problem)
+        self.assertFalse(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertTrue(self.marker.exists())
+
+    def test_a_driver_fault_in_that_boot_keeps_the_refusal(self):
+        fault = "amdgpu 0000:01:00.0: GPU reset begin!"
+        _calls, run = self._journal(
+            tail=self._played() + self._system_poweroff(),
+            kernel=[self._entry(fault, 5000)])
+        problem = self._problem(run)
+        self.assertIn("reported a fault during that boot", problem)
+        self.assertIn(fault.lower(), problem)
+        self.assertFalse(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertTrue(self.marker.exists())
+
+    def test_a_shutdown_before_the_game_started_is_no_evidence(self):
+        # The session manager of an earlier login, then nothing.
+        _calls, run = self._journal(
+            tail=self._user_exit(after=-600) + self._played())
+        self.assertIn("stopped without shutting down", self._problem(run))
+        self.assertTrue(self.marker.exists())
+
+    def test_a_shutdown_line_any_program_could_log_is_no_evidence(self):
+        _calls, run = self._journal(tail=self._played() + [
+            self._entry("Shutting down.", 7200, _PID=4242, _UID=1000,
+                        _COMM="Minecraft.Windo"),
+            self._entry("Reached target poweroff.target", 7201, _PID=4242,
+                        _UID=1000, _COMM="python3", UNIT="poweroff.target",
+                        JOB_TYPE="start", JOB_RESULT="done"),
+            self._entry("System is powering down.", 7202, _PID=4242,
+                        _UID=1000, _COMM="bash")])
+        self.assertIn("stopped without shutting down", self._problem(run))
+
+    def test_another_boots_entries_are_not_that_boots(self):
+        # Given a boot it has no journal of, journalctl can answer with
+        # the current boot's entries, and exit with 0.
+        now = "f002ef45cc5342ec9fd160f5eff22991"
+        _calls, run = self._journal(
+            tail=[self._entry(line, 7200, boot=now) for line in
+                  ("System is powering down.",)])
+        problem = self._problem(run)
+        self.assertIn("did not return cleanly before the last reboot",
+                      problem)
+        self.assertTrue(self.marker.exists())
+
+    def test_no_journal_of_that_boot_keeps_the_refusal(self):
+        for run in (self._journal(known=False)[1], None):
+            with self.subTest(journal=run is not None), \
+                    mock.patch.object(gpu_safety.shutil, "which",
+                                      return_value=None):
+                problem = self._problem(run)
+                self.assertIn("did not return cleanly before the last "
+                              "reboot", problem)
+                self.assertFalse(gpu_safety.settle_previous_boot_markers(
+                    journal_runner=run))
+                self.assertTrue(self.marker.exists())
+
+    def test_a_stop_request_the_launcher_recorded_is_enough(self):
+        # The Flatpak cannot read the host's journal: what the launcher
+        # noted when the shutdown asked it to stop says it all.
+        self._marker(stop_requested=self.CREATED + 7200)
+        with mock.patch.object(gpu_safety.shutil, "which", return_value=None):
+            self.assertIsNone(self._problem(None))
+            self.assertTrue(gpu_safety.settle_previous_boot_markers())
+        self.assertFalse(self.marker.exists())
+        self.assertIn("asked the launcher to stop", self.warnings[0])
+
+    def test_a_stop_request_does_not_hide_a_driver_fault(self):
+        self._marker(stop_requested=self.CREATED + 7200)
+        _calls, run = self._journal(
+            tail=self._played(),
+            kernel=[self._entry("NVRM: Xid (PCI:0000:01:00): 79, GPU has "
+                                "fallen off the bus.", 7100)])
+        self.assertIn("reported a fault during that boot",
+                      self._problem(run))
+        self.assertFalse(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+
+    def test_a_marker_of_this_boot_is_not_read_this_way(self):
+        self._marker(boot_id=gpu_safety._boot_id())
+        calls, run = self._journal(tail=self._system_poweroff())
+        self.assertFalse(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertEqual(calls, [])
+        self.assertTrue(self.marker.exists())
+
+    def test_every_session_record_is_read(self):
+        # Two profiles were playing when the computer shut down.
+        second = self.marker.with_name(
+            "gpu-launch." + "b" * 32 + ".json")
+        self._marker(second, token="b" * 32)
+        _calls, run = self._journal(
+            tail=self._played() + self._system_poweroff())
+        self.assertTrue(gpu_safety.settle_previous_boot_markers(
+            journal_runner=run))
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(second.exists())
+
+    def test_play_clears_it_before_refusing(self):
+        """The whole way: arm, a shutdown asks to stop, a new boot, PLAY."""
+        self.marker.unlink()
+        with mock.patch.object(gpu_safety, "_boot_id",
+                               return_value=self.BOOT):
+            token = gpu_safety.arm_gpu_launch(environ={})
+            self.assertTrue(gpu_safety.record_gpu_stop_request(token))
+            # Asked twice (SIGTERM, then SIGHUP): the first time is kept.
+            first = json.loads(self.marker.read_text())["stop_requested"]
+            self.assertTrue(gpu_safety.record_gpu_stop_request(token))
+            self.assertEqual(
+                json.loads(self.marker.read_text())["stop_requested"], first)
+            self.assertFalse(gpu_safety.record_gpu_stop_request("c" * 32))
+        with mock.patch.object(gpu_safety.shutil, "which", return_value=None), \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"},
+                                clear=True):
+            gpu_safety.require_safe_graphics_session()
+            gpu_safety.arm_gpu_launch(environ={})
+
+    def test_a_marker_noting_a_stop_is_still_retired_on_its_own_boot(self):
+        # The same-boot retirement checks the marker's fields one by one.
+        with mock.patch.object(gpu_safety, "_boot_id",
+                               return_value=self.BOOT):
+            self._marker(stop_requested=self.CREATED + 5,
+                         launcher_pid=2 ** 22 + 7, home=str(gpu_safety.DATA))
+            self.assertTrue(gpu_safety.retire_idle_current_boot_marker())
+        self.assertFalse(self.marker.exists())
+
+
 class LauncherIdentityTests(unittest.TestCase):
     """A PID is not a launcher once namespaces recycle it (#299).
 
