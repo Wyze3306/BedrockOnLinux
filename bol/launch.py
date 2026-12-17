@@ -69,6 +69,7 @@ from .games import (
     is_bedrock,
     mc_version_str,
     selected_edition,
+    unreal_game,
     uses_gameinput,
     uses_xbox_live,
 )
@@ -1799,6 +1800,16 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if editor and not bedrock:
         die(f"Bedrock Editor is part of Minecraft for Windows, not of "
             f"{title}.")
+    # Minecraft Dungeons II's package names Unreal's bootstrap, which cannot
+    # start a game the Store keeps encrypted (#501): the game is started the
+    # way the bootstrap would have started it.
+    boot_args = []
+    unreal = unreal_game(gd, game_exe)
+    if unreal:
+        bootstrap = game_exe.name
+        game_exe, boot_args = unreal
+        info(f"Starting {game_exe.name} itself: Unreal's {bootstrap} cannot "
+             "start it while the Microsoft Store keeps it encrypted.")
     if not proton_path():
         die("GDK-Proton missing — run Install / Update.")
     # Other profiles may be playing (bol.prefix.SessionLocks). The engine
@@ -2102,7 +2113,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         elif wl:
             warn("Wayland session without X DISPLAY — install XWayland (or "
                  "choose Wayland in Settings ▸ Advanced ▸ Game window).")
-    game_args = [EDITOR_URI] if editor else []
+    game_args = boot_args + ([EDITOR_URI] if editor else [])
     if editor:
         info("Opening Bedrock Editor instead of the game.")
     if encrypted_exe:

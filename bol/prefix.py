@@ -2738,10 +2738,12 @@ def _game_process_names():
 
     Minecraft.Windows.exe always, and the selected build's own executable
     when it is another title of the family (Minecraft Dungeons, Dungeons II, Legends).
+    Minecraft Dungeons II's is the game behind Unreal's bootstrap, which is
+    what the launcher starts in its place (#501).
     """
     names = {b"Minecraft.Windows.exe"}
     try:
-        from .games import game_executable, selected_edition
+        from .games import game_executable, selected_edition, unreal_game
         from .util import load_settings
 
         settings = load_settings()
@@ -2750,6 +2752,9 @@ def _game_process_names():
             exe = game_executable(game_dir, selected_edition(settings))
             if exe is not None:
                 names.add(exe.name.encode())
+                unreal = unreal_game(game_dir, exe)
+                if unreal:
+                    names.add(unreal[0].name.encode())
     except Exception:
         pass
     return names

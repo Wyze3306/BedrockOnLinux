@@ -180,6 +180,69 @@ def game_executable(game_dir, edition_entry=None):
     return xodus.game_executable(game_dir, edition_exe(edition_entry))
 
 
+# Where Unreal's packaging puts the bootstrap's target, by platform: the GDK
+# build of a Store title first.
+_UNREAL_PLATFORMS = ("wingdk", "win64")
+
+
+def unreal_game(game_dir, exe):
+    """The game an Unreal bootstrap would start, when it cannot start it.
+
+    Unreal packages a game behind a small bootstrap at the package root,
+    <Target>.exe, which checks the Visual C++ runtime and then starts
+    <Project>/Binaries/<Platform>/<Target>-<Platform>-Shipping.exe with the
+    project's name for its first argument, and waits for it. Minecraft
+    Dungeons II's MicrosoftGame.config names that bootstrap. A Store package
+    keeps both executables encrypted on disk, and the engine maps only the
+    main image from the plaintext Xodus decrypts: the bootstrap's own
+    CreateProcess reads the game's ciphertext, Wine answers
+    ERROR_BAD_EXE_FORMAT, the bootstrap says "CreateProcess() returned c1"
+    and quits with 9005, which reaches Linux as 45 (#501).
+
+    Returns (executable, arguments) to start in the bootstrap's place, or
+    None: ``exe`` is not at the root of ``game_dir``, no shipping executable
+    of its name is there, or that one is plaintext, which the bootstrap
+    starts on its own.
+    """
+    if exe is None:
+        return None
+    game_dir, exe = Path(game_dir), Path(exe)
+    if exe.parent != game_dir or exe.suffix.lower() != ".exe":
+        return None
+    stem = exe.stem.lower()
+    found = []
+    try:
+        projects = sorted(p for p in game_dir.iterdir()
+                          if p.is_dir() and not p.is_symlink())
+    except OSError:
+        return None
+    for project in projects:
+        try:
+            platforms = sorted(platform for binaries in project.iterdir()
+                               if binaries.name.lower() == "binaries"
+                               and binaries.is_dir()
+                               for platform in binaries.iterdir()
+                               if platform.is_dir())
+        except OSError:
+            continue
+        for platform in platforms:
+            want = f"{stem}-{platform.name.lower()}-shipping.exe"
+            try:
+                names = sorted(platform.iterdir())
+            except OSError:
+                continue
+            found += [(platform.name.lower(), project, path) for path in names
+                      if path.name.lower() == want and path.is_file()]
+    if not found:
+        return None
+    rank = {name: index for index, name in enumerate(_UNREAL_PLATFORMS)}
+    _platform, project, target = min(
+        found, key=lambda hit: rank.get(hit[0], len(rank)))
+    if not xodus.exe_is_encrypted(target):
+        return None
+    return target, [project.name]
+
+
 def version_dir(edition_id, version):
     return GAMES / edition_id / version
 
