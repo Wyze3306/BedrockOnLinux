@@ -1946,6 +1946,31 @@ class WrapEncryptedLaunchTests(unittest.TestCase):
 
             self.assertEqual(recorder.read_text(), real)
 
+    def test_the_path_is_read_through_the_content_link(self):
+        # The launcher hands Proton the executable under DATA/content, a
+        # link to the build, while xodus-cli names the map entries after
+        # the build's real path. Compared as written, the two shared only
+        # the file name, and of two Dungeons.exe the one listed first won:
+        # the order of a Rust HashMap, a different one at every launch.
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp) / "game"
+            game.mkdir()
+            content = Path(tmp) / "content"
+            content.symlink_to(game)
+            exe = content / "Dungeons" / "Binaries" / "Win64" / "Dungeons.exe"
+            recorder, argv = self._recorder(tmp, "sys.argv[-1]")
+            cmd = self._wrap(tmp, argv[:-1] + [str(exe)])
+            root_fd, game_fd = self._memfd(), self._memfd()
+            prefix = "\\??\\Z:" + str(game).replace("/", "\\")
+            bootstrap = prefix + "\\Dungeons.exe"
+            real = prefix + "\\Dungeons\\Binaries\\Win64\\Dungeons.exe"
+
+            self._run(cmd[3], bootstrap,
+                      f"{root_fd}:{bootstrap}|{game_fd}:{real}",
+                      (root_fd, game_fd), check=True)
+
+            self.assertEqual(recorder.read_text(), real)
+
     def test_an_executable_outside_the_game_directory_goes_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             recorder, argv = self._recorder(tmp, "sys.argv[-1]")
