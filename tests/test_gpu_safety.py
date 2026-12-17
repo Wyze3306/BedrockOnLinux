@@ -573,6 +573,74 @@ class GraphicsSafetyTests(unittest.TestCase):
                + "amdgpu 0000:03:00.0: amdgpu: ring gfx_0.0.0 timeout\n")
         self.assertTrue(gpu_safety._gpu_fault_in_text(log))
 
+    # The line 3.0.2 refused PLAY with on an RX 580 (#508), word for word:
+    # a Polaris ring is named "gfx", and kernel 7.3 logs it through
+    # dev_err() with no "amdgpu:" after the PCI address.
+    _508_LINE = "amdgpu 0000:01:00.0: ring gfx timeout, but soft recovered"
+    # What kernel 7.3 logs with it (amdgpu_job_timedout dumps the IP state
+    # first), and the page fault (gmc_v8_0) that can hold the ring up.
+    _508_DUMP = (
+        "amdgpu 0000:01:00.0: Dumping IP State\n"
+        "amdgpu 0000:01:00.0: Dumping IP State Completed\n"
+        "amdgpu 0000:01:00.0: [drm] AMDGPU device coredump file has been "
+        "created\n")
+    _POLARIS_PAGE_FAULT = (
+        "amdgpu 0000:01:00.0: GPU fault detected: 147 0x0a68c802\n"
+        "amdgpu 0000:01:00.0:  Process Minecraft.Windo pid 4242 thread "
+        "Minecraft.Windo pid 4250\n"
+        "amdgpu 0000:01:00.0:   VM_CONTEXT1_PROTECTION_FAULT_ADDR   "
+        "0x00000000\n"
+        "amdgpu 0000:01:00.0:   VM_CONTEXT1_PROTECTION_FAULT_STATUS "
+        "0x0A68C802\n"
+        "amdgpu 0000:01:00.0: VM fault (0x02, vmid 3, pasid 32772) at page "
+        "0, read from 'TC2' (0x54433200) (104)\n")
+
+    def test_the_508_soft_recovery_lets_play_go_ahead(self):
+        # During this boot, and in the boot before it, as in the report:
+        # refused once as a previous-boot fault, once as a current one.
+        for boot in ("0", "-1"):
+            for log in (self._508_LINE + "\n",
+                        self._508_DUMP + self._508_LINE + "\n"):
+                with self.subTest(boot=boot, log=log):
+                    calls, patches = self._real_journal({boot: log})
+                    with patches[0], patches[1], patches[2], \
+                            mock.patch.object(gpu_safety, "warn") as said, \
+                            mock.patch.dict(os.environ, {
+                                "XDG_SESSION_TYPE": "wayland"}, clear=True):
+                        gpu_safety.require_safe_graphics_session()
+                    notes = [c.args[0] for c in said.call_args_list]
+                    self.assertEqual(
+                        notes, [gpu_safety.RECOVERED_AMD_HANG_NOTE]
+                        if boot == "0" else [])
+                    (Path(self.tempdir.name) / "run"
+                     / "previous-boot-clean").unlink(missing_ok=True)
+
+    def test_a_page_fault_the_ring_soft_recovered_from_is_no_fault(self):
+        # On a Polaris card the same soft recovery can follow a page fault,
+        # which named the fault instead and refused PLAY all the same.
+        log = self._POLARIS_PAGE_FAULT + self._508_DUMP + self._508_LINE
+        self.assertIsNone(gpu_safety._gpu_fault_line(log))
+        notes = []
+        self.assertIsNone(gpu_safety.graphics_safety_problem(
+            {"XDG_SESSION_TYPE": "wayland"},
+            journal_runner=lambda args, **_kw: result(
+                log if args[args.index("-b") + 1] == "0" else ""),
+            notes=notes))
+        self.assertEqual(notes, [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+
+    def test_a_page_fault_does_not_hide_a_hang_still_waiting(self):
+        hang = ("amdgpu 0000:01:00.0: ring sdma0 timeout, signaled seq=1, "
+                "emitted seq=3\n")
+        line = gpu_safety._gpu_fault_line(
+            hang + self._POLARIS_PAGE_FAULT + self._508_LINE)
+        self.assertEqual(line, hang.strip())
+        # Nor is a page fault the ring never came back from settled.
+        self.assertIsNotNone(gpu_safety._gpu_fault_line(
+            self._POLARIS_PAGE_FAULT + self._508_LINE + "\n"
+            + "amdgpu 0000:01:00.0: GPU fault detected: 147 0x0a68c802\n"
+            + "amdgpu 0000:01:00.0: ring gfx timeout, signaled seq=9, "
+              "emitted seq=12\n"))
+
     def test_unrelated_kernel_oops_is_not_misattributed_to_gpu(self):
         text = "amdgpu: initialized normally\n" + ("quiet line\n" * 100)
         text += ("BUG: kernel NULL pointer dereference\n"

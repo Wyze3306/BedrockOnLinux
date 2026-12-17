@@ -1037,6 +1037,13 @@ _AMDGPU_RECOVERED = re.compile(
 # and refused PLAY until a reboot.
 _AMDGPU_SOFT_RECOVERED = re.compile(
     r"\bamdgpu\b.*ring\s+\S+\s+timeout,?\s+but\s+soft\s+recovered")
+# GCN 1 to 3 cards (Polaris among them) report a shader reading memory it
+# has no mapping for as "GPU fault detected: 147 0x0a68c802" (gmc_v6/7/8).
+# That is no hang: the read is answered with a dummy page and the GPU goes
+# on. When the wave then loops until its ring times out, the timeout that
+# follows says how the driver got the ring back, and a soft recovery or a
+# reset that succeeded settles the fault with it (#508).
+_AMDGPU_VM_FAULT = re.compile(r"\bamdgpu\b.*\bgpu fault detected\b")
 
 
 def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
@@ -1045,18 +1052,25 @@ def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
     The line is the last trouble the driver reported.
     """
     pending = None
+    pending_vm_fault = False
     recovered = None
     for line in lines:
         if _AMDGPU_SOFT_RECOVERED.search(line):
             # Recovered as it was reported; an earlier hang still waiting
-            # for its reset is not.
-            if pending is None:
-                recovered = line
+            # for its reset is not. A page fault before it is no hang, and
+            # this is the ring it held up coming back.
+            if pending is None or pending_vm_fault:
+                recovered, pending = line, None
         elif _AMDGPU_RECOVERED.search(line):
             if pending is not None:
                 recovered, pending = pending, None
         elif _AMDGPU_TROUBLE.search(line):
-            pending = line
+            # An earlier hang still waiting for its reset stays the one to
+            # name: a page fault after it does not replace it.
+            vm_fault = bool(_AMDGPU_VM_FAULT.search(line))
+            if not (vm_fault and pending is not None
+                    and not pending_vm_fault):
+                pending, pending_vm_fault = line, vm_fault
     if pending is not None:
         return "fault", pending
     if recovered is not None:
