@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app}-ilmoitusten välityspalvelin, joka jättää raporttisi julkiseksi ilmoitukseksi osoitteeseen github.com/{repo}. Se ei säilytä kopiota eikä kirjaa osoitettasi.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Raportti täsmälleen sellaisena kuin ikkuna sen näyttää ennen lähettämistä: otsikkosi ja kommenttisi, järjestelmätiedot ja lokiotteet ilman nimiä, polkuja, osoitteita, tilitietoja ja tunnuksia. IP-osoitteesi, kuten minkä tahansa verkkopyynnön yhteydessä.",
   "the servers of the community list": "yhteisölistan palvelimet",
-  "Sent: {what}": "Lähetetään: {what}"
+  "Sent: {what}": "Lähetetään: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Palvelin on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen."
 }

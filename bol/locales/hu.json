@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "A(z) {app} jelentéstovábbítója, amely a jelentésedet nyilvános hibajegyként rögzíti itt: github.com/{repo}. Nem őriz meg másolatot, és nem naplózza a címedet.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "A jelentés pontosan úgy, ahogy az ablak a küldés előtt mutatja: a címed és megjegyzésed, rendszeradatok és naplórészletek, nevek, elérési utak, címek, fiókadatok és tokenek nélkül. Az IP-címed, mint bármely webes kérésnél.",
   "the servers of the community list": "a közösségi lista szerverei",
-  "Sent: {what}": "Elküldve: {what}"
+  "Sent: {what}": "Elküldve: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A(z) {host} jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A kiszolgáló jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később."
 }

@@ -250,6 +250,24 @@ _REFUSED_AT = re.compile(r'ConnectError\("[^"]*", \[?([0-9A-Fa-f.:]+?)\]?:\d+,')
 # pause before each.
 _NETWORK_ROUNDS = 2
 _NETWORK_PAUSE = 15
+# A download server that answered, and would not serve the package for now:
+# Microsoft's CDN overloaded or briefly down, as reqwest reports it (#499):
+#   reqwest::Error { kind: Status(503, None),
+#     url: "http://assets2.xboxlive.com/14/…/Microsoft.MinecraftUWP_….msixvc" }
+# Both mirrors said it, a few seconds apart, and that was the install's end
+# with the Debug dump as its message. It passes: every mirror is asked
+# again after a pause, each longer than the last.
+_SERVER_BUSY = re.compile(
+    r"Status\((?:429|50[0234])\b|HTTP (?:Error |status )?(?:429|50[0234])\b|"
+    r"\b(?:429 Too Many Requests|50[0234] (?:Internal Server Error|Bad "
+    r"Gateway|Service Unavailable|Gateway Time-?out))\b", re.I)
+_SERVER_STATUS = re.compile(
+    r"Status\((\d{3})|HTTP (?:Error |status )?(\d{3})|\b(\d{3}) (?:Too Many|"
+    r"Internal Server|Bad Gateway|Service Unavailable|Gateway Time)", re.I)
+_BUSY_PAUSES = (15, 45, 90)
+_STATUS_NAMES = {429: "Too Many Requests", 500: "Internal Server Error",
+                 502: "Bad Gateway", 503: "Service Unavailable",
+                 504: "Gateway Timeout"}
 _DNS_HOST = re.compile(r'(?:url: "https?://|Domain\(")([^/":)\s]+)')
 _DNS_REASON = re.compile(r'failed to lookup address information: ([^"}]+)')
 
@@ -1821,6 +1839,37 @@ _CUT_ADVICE = (
     "again; a cable rather than Wi-Fi helps.")
 
 
+def _busy_status(text):
+    """The HTTP status a busy download server answered with, or None."""
+    match = _SERVER_STATUS.search(text or "")
+    if not match:
+        return None
+    return int(next(group for group in match.groups() if group))
+
+
+def _busy_clause(hosts, statuses):
+    """The download servers that were too busy to serve, briefly."""
+    names = (" and ".join([", ".join(hosts[:-1]), hosts[-1]])
+             if len(hosts) > 1 else "".join(hosts)
+             or "Microsoft's download server")
+    codes = ", ".join(
+        f"HTTP {code}" + (f" {_STATUS_NAMES[code]}" if code in _STATUS_NAMES
+                          else "")
+        for code in sorted(set(statuses)))
+    verb = "answer" if len(hosts) > 1 else "answers"
+    return ("Microsoft's download servers are busy right now ("
+            f"{names} {verb} {codes or 'that it cannot serve the package'})")
+
+
+def _busy_advice(waited):
+    """What to do once every mirror stayed busy for ``waited`` seconds."""
+    again = (f"Every mirror was asked again over {_duration(int(waited))}, "
+             "and they stayed busy. " if waited else "")
+    return (again + "Nothing is wrong with the account, the connection or "
+            "this computer: Microsoft's servers are overloaded or briefly "
+            "down. Try again later.")
+
+
 def _download_proxy(source):
     """The network proxy the download from ``source`` goes through.
 
@@ -2347,10 +2396,14 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     unreachable = []
     cut_off = []
     refusing = []
-    dns_failed = no_route = cut = refused = False
+    busy_hosts = []
+    busy_statuses = []
+    dns_failed = no_route = cut = refused = busy = False
     via, detected = None, False
     mirrors = [source for source in plan if not source.startswith("file://")]
     network_rounds = _NETWORK_ROUNDS
+    busy_pauses = list(_BUSY_PAUSES)
+    busy_waited = 0
     while plan:
         source = plan.pop(0)
         attempt += 1
@@ -2412,6 +2465,17 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                 refusing.append(name)
             via, detected = _download_proxy(source)
             line = _refused_clause(text, refusing, via)
+        # The server is there and said "not now" (#499): not the network.
+        busy = (not dns_failed and not no_route and not cut and not refused
+                and not _CACHE_SHORT.search(text)
+                and bool(_SERVER_BUSY.search(text)))
+        if busy:
+            if name and name not in busy_hosts:
+                busy_hosts.append(name)
+            status = _busy_status(text)
+            if status is not None:
+                busy_statuses.append(status)
+            line = _busy_clause(busy_hosts, busy_statuses)
         raced = False
         if _CACHE_SHORT.search(text):
             free = _free_space(dest)
@@ -2457,6 +2521,18 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             _pause_download(_NETWORK_PAUSE)
             if _download_cancelled():
                 raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        elif mirrors and busy and busy_pauses:
+            # Longer each time: a CDN that is overloaded is not helped by
+            # being asked again at once, and is usually back in minutes.
+            pause = busy_pauses.pop(0)
+            busy_waited += pause
+            plan.extend(mirrors)
+            warn(f"{said} Trying every Microsoft mirror again in {pause} "
+                 "seconds …")
+            _note(log, f"-- servers busy; another round in {pause}s")
+            _pause_download(pause)
+            if _download_cancelled():
+                raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
     if dns_failed:
         failure += ". " + _unresolved_advice(unresolved)
     elif no_route:
@@ -2465,6 +2541,10 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         failure += ". " + _CUT_ADVICE
     elif refused:
         failure += ". " + _refused_advice(text, via, detected)
+    elif busy:
+        # Nothing the player can change but the time: no report to file.
+        failure += ". " + _busy_advice(busy_waited)
+        raise fixable(_AllSourcesFailed(failure, line))
     raise _AllSourcesFailed(failure, line)
 
 

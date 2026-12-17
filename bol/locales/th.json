@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "ตัวส่งต่อรายงานของ {app} ซึ่งสร้างรายงานของคุณเป็นปัญหาสาธารณะบน github.com/{repo} โดยไม่เก็บสำเนาและไม่บันทึกที่อยู่ของคุณ",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "รายงานตามที่หน้าต่างแสดงก่อนส่งทุกประการ: ชื่อเรื่องและความคิดเห็นของคุณ ข้อมูลระบบ และบางส่วนของบันทึก โดยนำชื่อ พาธ ที่อยู่ รายละเอียดบัญชี และโทเค็นออกแล้ว รวมถึงที่อยู่ IP ของคุณเหมือนคำขอเว็บทั่วไป",
   "the servers of the community list": "เซิร์ฟเวอร์ในรายชื่อของชุมชน",
-  "Sent: {what}": "ที่ส่ง: {what}"
+  "Sent: {what}": "ที่ส่ง: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "เซิร์ฟเวอร์มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง"
 }

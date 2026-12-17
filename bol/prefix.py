@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import engine_arch, selinux, userns
+from . import engine_arch, filelock, selinux, userns
 from .archive import safe_extract_tar
 from .config import (
     CACHE,
@@ -215,6 +215,19 @@ def _counted(path):
             _HELD[path] -= 1
 
 
+def _open_lock(path):
+    """A descriptor on the lock file ``path``, made private to this user,
+    where it can be locked (:func:`bol.filelock.lock_path`)."""
+    where = filelock.lock_path(path)
+    fd = os.open(where, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.chmod(where, 0o600)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def shared_lock_path():
     """The lock every profile takes on the shared game and engine files."""
     return GAMES.resolve(strict=False).parent / ".shared-assets.lock"
@@ -231,11 +244,10 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
     """
     DATA.mkdir(parents=True, exist_ok=True)
     path = DATA / ".launch.lock"
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = _open_lock(path)
     try:
-        os.chmod(path, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
         except BlockingIOError as exc:
             try:
                 problem = profile_session_problem(operation, path=path)
@@ -244,7 +256,7 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
             try:
                 if problem is not None:
                     raise BlockingIOError
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
             except BlockingIOError:
                 raise BolError(problem or busy_message(operation)) from exc
         with _counted(path):
@@ -267,12 +279,11 @@ def shared_assets_lock(operation, exclusive):
             f"Cannot locate the shared game-data root for {operation}: {exc}"
         ) from exc
     path = shared_root / ".shared-assets.lock"
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = _open_lock(path)
     try:
-        os.chmod(path, 0o600)
         mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         try:
-            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            filelock.flock(fd, mode | fcntl.LOCK_NB, path)
         except BlockingIOError as exc:
             try:
                 ended = end_orphaned_sessions(path)
@@ -281,7 +292,7 @@ def shared_assets_lock(operation, exclusive):
             try:
                 if not ended:
                     raise BlockingIOError
-                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                filelock.flock(fd, mode | fcntl.LOCK_NB, path)
             except BlockingIOError:
                 raise BolError(shared_holder_message(operation, path)) \
                     from exc
@@ -305,18 +316,19 @@ def shared_assets_holder():
     launch that skips setup on its answer still goes through
     :func:`launch_lock`, which settles any race with the real locks.
     """
+    path = shared_lock_path()
     try:
-        fd = os.open(shared_lock_path(), os.O_RDWR)
+        fd = os.open(filelock.lock_path(path), os.O_RDWR)
     except OSError:
         return None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
             return None
         except BlockingIOError:
             pass
         try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            filelock.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB, path)
             return "games"
         except BlockingIOError:
             return "update"
@@ -342,11 +354,11 @@ def profile_busy():
 
 def _lock_busy(path):
     try:
-        fd = os.open(path, os.O_RDWR)
+        fd = os.open(filelock.lock_path(path), os.O_RDWR)
     except OSError:
         return False
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
     except BlockingIOError:
         return True
     finally:
@@ -372,7 +384,7 @@ def lock_holders(path, proc=Path("/proc")):
     user's processes can be read, which are the only ones that open it.
     """
     try:
-        wanted = os.stat(path)
+        wanted = os.stat(filelock.lock_path(path))
     except OSError:
         return []
     key = (wanted.st_dev, wanted.st_ino)
@@ -485,7 +497,7 @@ def _managed_prefix(pfx):
         data = pfx.parent
     else:
         return False
-    return (data / ".launch.lock").is_file()
+    return filelock.lock_path(data / ".launch.lock").is_file()
 
 
 def _wrapper_like(pid, proc=Path("/proc")):
@@ -852,7 +864,7 @@ class SessionLocks(tuple):
         and keeps being refused while any game runs.
         """
         if self.sole and self:
-            fcntl.flock(self[0], fcntl.LOCK_SH)
+            filelock.flock(self[0], fcntl.LOCK_SH)
 
 
 @contextmanager
@@ -868,21 +880,20 @@ def _joinable_shared_assets_lock(operation, wait=SHARED_FILES_WAIT_S):
             f"Cannot locate the shared game-data root for {operation}: {exc}"
         ) from exc
     path = shared_root / ".shared-assets.lock"
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = _open_lock(path)
     try:
-        os.chmod(path, 0o600)
         deadline = clock() + max(0.0, wait)
         announced = False
         looked = False
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
                 sole = True
                 break
             except BlockingIOError:
                 pass
             try:
-                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                filelock.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB, path)
                 sole = False
                 break
             except BlockingIOError as exc:

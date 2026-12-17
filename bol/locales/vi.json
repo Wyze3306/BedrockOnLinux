@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Máy chuyển tiếp báo cáo của {app}, nơi tạo báo cáo của bạn thành vấn đề công khai trên github.com/{repo}. Nó không giữ bản sao và không ghi lại địa chỉ của bạn.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Báo cáo đúng như cửa sổ hiển thị trước khi gửi: tiêu đề và bình luận của bạn, thông tin hệ thống và trích đoạn nhật ký, đã bỏ tên, đường dẫn, địa chỉ, thông tin tài khoản và token. Địa chỉ IP của bạn, như mọi yêu cầu web.",
   "the servers of the community list": "các máy chủ trong danh sách cộng đồng",
-  "Sent: {what}": "Được gửi: {what}"
+  "Sent: {what}": "Được gửi: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Máy chủ hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau."
 }

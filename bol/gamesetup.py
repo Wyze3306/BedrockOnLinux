@@ -36,7 +36,7 @@ from .games import (
     uses_xbox_live,
     version_dir,
 )
-from .log import BolError, desktop_notify, info, ok, warn
+from .log import BolError, desktop_notify, doing, info, ok, warn
 from .prefix import (
     active_prefix,
     boot_failure_message,
@@ -152,8 +152,11 @@ def setup_or_join(edition, version, progress=None, busy=None,
     if profile_problem is None and play:
         from .playguard import play_problem
         profile_problem = play_problem
-    problem = (profile_problem or profile_session_problem)(
-        f"start {name} {version or ''}".replace("  ", " ").strip())
+    # The first file this touches is the profile's lock (#502): what it
+    # was for is said with any system error it ends on.
+    with doing("checking whether this profile's game is already running"):
+        problem = (profile_problem or profile_session_problem)(
+            f"start {name} {version or ''}".replace("  ", " ").strip())
     if problem:
         raise BolError(problem)
     if busy is None:
@@ -267,14 +270,17 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
     s = load_settings()
     ensure_login_deps()
     if mc_edition:
-        use_game_dir(install_game(mc_edition, mc_version, progress,
-                                  force=force))
+        with doing(f"installing {mc_edition.get('name') or 'Minecraft'}"):
+            use_game_dir(install_game(mc_edition, mc_version, progress,
+                                      force=force))
     elif game_dir and _build_root(game_dir):
         use_game_dir(game_dir)
     cur = load_settings().get("game_dir")
     if not cur or not _build_root(cur):
         edition, version = _auto_selection(s)
-        use_game_dir(install_game(edition, version, progress, force=force))
+        with doing(f"installing {(edition or {}).get('name') or 'Minecraft'}"):
+            use_game_dir(install_game(edition, version, progress,
+                                      force=force))
     gd = Path(load_settings()["game_dir"])
     if uwp.is_uwp(edition_for_dir(gd)):
         # A UWP build runs on wine-uwp, in a prefix of its own: the GDK
@@ -294,13 +300,14 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
     # Minecraft…". The engine is downloaded without it and reports on
     # download_hooks() under its own name: handed it, the engine's archive
     # read as Minecraft too, as if the game's download started over (#481).
-    if load_settings().get("proton_source") == "winegdk":
-        ensure_winegdk(force)
-        if bedrock:
-            install_gdk_xbox_dlls(gd)
-    else:
-        ensure_proton(proton_tag, force)
-    ensure_umu(force)
+    with doing("preparing the Wine engine"):
+        if load_settings().get("proton_source") == "winegdk":
+            ensure_winegdk(force)
+            if bedrock:
+                install_gdk_xbox_dlls(gd)
+        else:
+            ensure_proton(proton_tag, force)
+        ensure_umu(force)
     if bedrock:
         fix_curl_ssl(gd)
     elif xbox_live:

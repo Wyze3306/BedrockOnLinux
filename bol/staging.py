@@ -18,6 +18,8 @@ import shutil
 import time
 from pathlib import Path
 
+from . import filelock
+
 # The lock file of a working folder.
 LOCK = ".in-use"
 # A working file or folder younger than this may not be locked yet.
@@ -32,10 +34,12 @@ def hold(path):
     descriptor to close when done (removing the folder also does)."""
     path = Path(path)
     target = path / LOCK if path.is_dir() else path
-    fd = os.open(target, os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0),
-                 0o600)
+    # Where a file system cannot lock it (bol.filelock), a stand-in is held
+    # instead, and sweep() looks at the same one.
+    fd = os.open(filelock.lock_path(target),
+                 os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, target)
     except OSError:
         os.close(fd)
         raise
@@ -43,6 +47,18 @@ def hold(path):
 
 
 def release(fd):
+    """Let go of what hold() returned, once the working file or folder is
+    gone: a stand-in for its lock (bol.filelock) goes with it, or every one
+    of them would stay behind in $XDG_RUNTIME_DIR."""
+    try:
+        where = os.readlink(f"/proc/self/fd/{int(fd)}")
+    except (OSError, TypeError, ValueError):
+        where = None
+    if where and filelock.is_stand_in(where):
+        try:
+            os.unlink(where)
+        except OSError:
+            pass
     try:
         os.close(fd)
     except (OSError, TypeError):
@@ -69,9 +85,9 @@ def sweep(folder, pattern, now=None):
         if path.is_symlink() or now - info.st_mtime < GRACE:
             continue
         is_dir = path.is_dir()
+        where = filelock.lock_path(path / LOCK if is_dir else path)
         try:
-            fd = os.open(path / LOCK if is_dir else path,
-                         os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            fd = os.open(where, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except FileNotFoundError:
             if now - info.st_mtime < UNLOCKED_GRACE:
                 continue
@@ -90,6 +106,8 @@ def sweep(folder, pattern, now=None):
                 path.unlink(missing_ok=True)
             if not os.path.lexists(path):
                 removed.append(path)
+                if filelock.is_stand_in(where):
+                    where.unlink(missing_ok=True)
         except OSError:
             pass
         finally:

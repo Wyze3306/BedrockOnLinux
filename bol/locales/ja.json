@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app} の報告中継サーバー。報告を github.com/{repo} に公開 Issue として登録します。コピーは保持せず、あなたのアドレスも記録しません。",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "送信前にウィンドウに表示されているとおりの報告: タイトルとコメント、システム情報、ログの抜粋（名前、パス、アドレス、アカウント情報、トークンは除去済み）。通常の Web リクエストと同じく、あなたの IP アドレス。",
   "the servers of the community list": "コミュニティ一覧のサーバー",
-  "Sent: {what}": "送信内容: {what}"
+  "Sent: {what}": "送信内容: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} は現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "サーバーは現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。"
 }

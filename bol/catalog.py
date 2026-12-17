@@ -29,7 +29,6 @@ are offered to open in the browser, through MCPEDL's own exit page.
 from __future__ import annotations
 
 import errno
-import fcntl
 import hashlib
 import html
 import json
@@ -464,9 +463,10 @@ def download(file, progress=None, cancelled=None):
     # own: they piled up. Each is held while it is written now.
     staging.sweep(target_dir, ".part-*")
     fd, staged = tempfile.mkstemp(dir=target_dir, prefix=".part-")
+    held = None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held = staging.hold(staged)
         except OSError:
             pass
         try:
@@ -510,6 +510,8 @@ def download(file, progress=None, cancelled=None):
             os.unlink(staged)
         except OSError:
             pass
+        if held is not None:
+            staging.release(held)
 
 
 def _content_suffix(path: Path):

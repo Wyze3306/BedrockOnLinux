@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Ретранслятор отчётов {app}, который публикует ваш отчёт как открытое обращение на github.com/{repo}. Он не хранит копию и не записывает ваш адрес.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Отчёт ровно в том виде, в каком его показывает окно перед отправкой: ваш заголовок и комментарий, сведения о системе и выдержки из журналов, без имён, путей, адресов, данных учётной записи и токенов. Ваш IP-адрес, как при любом веб-запросе.",
   "the servers of the community list": "серверы из списка сообщества",
-  "Sent: {what}": "Отправляется: {what}"
+  "Sent: {what}": "Отправляется: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Сервер сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже."
 }

@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import filelock
 from .config import (
     APP,
     CACHE,
@@ -223,11 +224,12 @@ def save_settings(s):
     except OSError:
         pass
     lock_path = DATA / ".settings.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    lock_fd = os.open(filelock.lock_path(lock_path),
+                      os.O_CREAT | os.O_RDWR, 0o600)
     staged = None
     try:
-        os.chmod(lock_path, 0o600)
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        os.fchmod(lock_fd, 0o600)
+        filelock.flock(lock_fd, fcntl.LOCK_EX, lock_path)
         payload = s
         loaded = getattr(s, "_loaded", None)
         if loaded is not None:
@@ -254,7 +256,7 @@ def save_settings(s):
         if staged is not None:
             staged.unlink(missing_ok=True)
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            filelock.flock(lock_fd, fcntl.LOCK_UN, lock_path)
         finally:
             os.close(lock_fd)
 
@@ -631,11 +633,11 @@ def install_lock(path):
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(filelock.lock_path(path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
                 break
             except OSError as exc:
                 if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
@@ -672,6 +674,10 @@ NETWORK_FAILURE_REASONS = (
 _DOWNLOAD_FAILURE_REASONS = (
     (re.compile(r"Tunnel connection failed"),
      "the proxy this session uses refused to connect to {host}"),
+    # A server that is there and cannot serve for now (#499): first, so
+    # that it is what a busy answer is said as.
+    (re.compile(r"HTTP Error (429|50[0234])"),
+     "{host} is busy right now (HTTP error {code}), so try again later"),
     (re.compile(r"HTTP Error (\d{3})"),
      "{host} answered with HTTP error {code}"),
 ) + NETWORK_FAILURE_REASONS

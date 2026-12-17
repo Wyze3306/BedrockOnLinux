@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Releul de rapoarte {app}, care înregistrează raportul tău ca tichet public pe github.com/{repo}. Nu păstrează nicio copie și nu îți înregistrează adresa.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Raportul exact așa cum îl arată fereastra înainte de trimitere: titlul și comentariul tău, informații despre sistem și extrase din jurnale, fără nume, căi, adrese, detalii de cont și tokenuri. Adresa ta IP, ca la orice cerere web.",
   "the servers of the community list": "serverele din lista comunității",
-  "Sent: {what}": "Se trimite: {what}"
+  "Sent: {what}": "Se trimite: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serverul este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu."
 }

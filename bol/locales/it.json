@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Il relay delle segnalazioni di {app}, che pubblica la tua segnalazione su github.com/{repo}, visibile a tutti. Non ne conserva copia e non registra il tuo indirizzo.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "La segnalazione esattamente come la mostra la finestra prima dell'invio: il tuo titolo e commento, informazioni di sistema ed estratti dei log, senza nomi, percorsi, indirizzi, dati dell'account e token. Il tuo indirizzo IP, come per qualsiasi richiesta web.",
   "the servers of the community list": "i server della lista della community",
-  "Sent: {what}": "Inviato: {what}"
+  "Sent: {what}": "Inviato: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} è sovraccarico in questo momento (HTTP {code}). Questo computer non ha nessun problema: riprova più tardi.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Il server è sovraccarico in questo momento (HTTP {code}). Questo computer non ha nessun problema: riprova più tardi."
 }

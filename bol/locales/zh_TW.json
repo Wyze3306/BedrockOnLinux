@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app} 的回報中繼伺服器，它會將你的回報在 github.com/{repo} 上建立為公開議題。它不保留副本，也不記錄你的位址。",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "與傳送前視窗所顯示完全一致的回報：你的標題和備註、系統資訊和記錄摘錄，已移除姓名、路徑、位址、帳戶資訊和權杖。以及你的 IP 位址，與任何網頁請求一樣。",
   "the servers of the community list": "社群清單中的伺服器",
-  "Sent: {what}": "傳送內容：{what}"
+  "Sent: {what}": "傳送內容：{what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} 目前忙碌中（HTTP {code}）。這台電腦沒有任何問題：請稍後再試。",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "伺服器目前忙碌中（HTTP {code}）。這台電腦沒有任何問題：請稍後再試。"
 }

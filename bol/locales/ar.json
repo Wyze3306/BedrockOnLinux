@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "وسيط بلاغات {app}، الذي يقدّم تقريرك كبلاغ علني على github.com/{repo}. لا يحتفظ بنسخة ولا يسجّل عنوانك.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "التقرير كما تعرضه النافذة تمامًا قبل الإرسال: عنوانك وتعليقك، ومعلومات النظام ومقتطفات من السجلات، بعد إزالة الأسماء والمسارات والعناوين وتفاصيل الحساب والرموز. وعنوان IP الخاص بك، كأي طلب ويب.",
   "the servers of the community list": "خوادم قائمة المجتمع",
-  "Sent: {what}": "ما يُرسَل: {what}"
+  "Sent: {what}": "ما يُرسَل: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "الخادم مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا."
 }

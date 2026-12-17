@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Rapportrelæet for {app}, som opretter din rapport som en offentlig sag på github.com/{repo}. Det gemmer ingen kopi og logger ikke din adresse.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Rapporten præcis som vinduet viser den, før du sender: din titel og kommentar, systemoplysninger og loguddrag, uden navne, stier, adresser, kontooplysninger og tokens. Din IP-adresse, som ved enhver webforespørgsel.",
   "the servers of the community list": "serverne på fællesskabslisten",
-  "Sent: {what}": "Sendes: {what}"
+  "Sent: {what}": "Sendes: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} er overbelastet lige nu (HTTP {code}). Der er ikke noget galt med denne computer: prøv igen senere.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serveren er overbelastet lige nu (HTTP {code}). Der er ikke noget galt med denne computer: prøv igen senere."
 }

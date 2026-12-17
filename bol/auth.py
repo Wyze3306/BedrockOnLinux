@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import crashdump
+from . import crashdump, filelock
 from .config import (
     DATA,
     LOGS,
@@ -1429,13 +1429,14 @@ def _account_cache_lock(cache):
 
     cache.mkdir(parents=True, exist_ok=True)
     lock_path = cache / ".account-cache.lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(filelock.lock_path(lock_path), os.O_CREAT | os.O_RDWR,
+                 0o600)
     try:
-        os.chmod(lock_path, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.fchmod(fd, 0o600)
+        filelock.flock(fd, fcntl.LOCK_EX, lock_path)
         yield
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        filelock.flock(fd, fcntl.LOCK_UN, lock_path)
         os.close(fd)
 
 

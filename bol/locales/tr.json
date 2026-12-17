@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app} rapor aktarıcısı; raporunu github.com/{repo} üzerinde herkese açık bir kayıt olarak açar. Kopya tutmaz ve adresini kaydetmez.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Raporun, pencerenin göndermeden önce gösterdiği hâliyle: başlığın ve yorumun, sistem bilgileri ve günlük alıntıları; adlar, yollar, adresler, hesap ayrıntıları ve belirteçler çıkarılmış olarak. Her web isteğinde olduğu gibi IP adresin.",
   "the servers of the community list": "topluluk listesindeki sunucular",
-  "Sent: {what}": "Gönderilen: {what}"
+  "Sent: {what}": "Gönderilen: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Sunucu şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene."
 }

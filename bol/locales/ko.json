@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app} 보고서 중계 서버. 보고서를 github.com/{repo}에 공개 이슈로 등록합니다. 사본을 보관하지 않고 주소도 기록하지 않습니다.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "보내기 전에 창에 보이는 그대로의 보고서: 제목과 의견, 시스템 정보와 로그 발췌(이름, 경로, 주소, 계정 정보, 토큰은 제거됨). 일반 웹 요청과 마찬가지로 내 IP 주소.",
   "the servers of the community list": "커뮤니티 목록의 서버",
-  "Sent: {what}": "보내는 내용: {what}"
+  "Sent: {what}": "보내는 내용: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host}이(가) 지금 혼잡합니다(HTTP {code}). 이 컴퓨터에는 문제가 없습니다. 나중에 다시 시도하세요.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "서버가 지금 혼잡합니다(HTTP {code}). 이 컴퓨터에는 문제가 없습니다. 나중에 다시 시도하세요."
 }

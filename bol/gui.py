@@ -152,7 +152,15 @@ from .launch import (
     session_notice_title,
     single_window_session,
 )
-from .log import _LEVELS, BolError, Cancelled, desktop_notify, is_fixable, warn
+from .log import (
+    _LEVELS,
+    BolError,
+    Cancelled,
+    desktop_notify,
+    failure_message,
+    is_fixable,
+    warn,
+)
 from .mc_style import (
     McAvatarBadge,
     McChevron,
@@ -1778,6 +1786,11 @@ class Worker(QThread):
     # RuntimeWarning. See MainWindow.set_progress for what that cost (#216).
     progress = Signal("qint64", "qint64")
 
+    # What the work is, for a system error that ends it to say "Could not
+    # finish <doing>: …" (#502); a caller may set it on the worker. Left
+    # None, the error is still said as a sentence, without it.
+    doing = None
+
     def __init__(self, fn: Callable, *args, **kwargs):
         super().__init__()
         self._fn = fn
@@ -1810,7 +1823,8 @@ class Worker(QThread):
                 kwargs["progress"] = self._emit_progress
             self.done.emit(self._fn(*self._args, **kwargs))
         except Exception as exc:  # noqa: BLE001 - surfaced to the UI
-            self.failed.emit(str(exc) or type(exc).__name__)
+            # A system error is said as what was being done (#502).
+            self.failed.emit(failure_message(exc, self.doing))
 
     def _emit_progress(self, got, total):
         self.progress.emit(got, total)
@@ -3768,7 +3782,11 @@ class LaunchWorker(QThread):
             self.already_running.emit(str(exc))
         except Exception as exc:
             self.come_back.emit()
-            message = str(exc) or type(exc).__name__
+            # "[Errno 38] Function not implemented" was all a failed PLAY
+            # said in #502: a system error names what was being done.
+            message = failure_message(
+                exc, "preparing Minecraft" if self._setting_up
+                else "starting Minecraft")
             from .xodus import DOWNLOAD_CANCELLED_MESSAGE, NotOwned, NotSignedIn
             if self._stop and self._setting_up:
                 # KILL came first: whatever the setup tripped over on its way

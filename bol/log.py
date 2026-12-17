@@ -155,3 +155,106 @@ def die(m, fixable=False):
     exc.reported = True
     exc.player_fixable = fixable
     raise exc
+
+
+class doing:
+    """Name what is being done, for a system error that ends it (#502).
+
+    An OSError with no words of its own -- not a BolError -- that leaves
+    ``with doing("locking this profile's files"):`` carries that name from
+    then on: the innermost block's, which knows best. failure_message()
+    says it.
+    """
+
+    def __init__(self, what):
+        self.what = what
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        if (isinstance(exc, OSError) and not isinstance(exc, BolError)
+                and not getattr(exc, "bol_doing", None)):
+            try:
+                exc.bol_doing = self.what
+            except AttributeError:
+                pass
+        return False
+
+
+# What a system error means for the player, by errno, when it means more
+# than its own words.
+_ERRNO_HINTS = {
+    "ENOSYS": "The file system these files are on, or this system, does not "
+              "support it.",
+    "EOPNOTSUPP": "The file system these files are on does not support it.",
+    "ENOTSUP": "The file system these files are on does not support it.",
+    "ENOSPC": "The drive is full: free some space, then try again.",
+    "EDQUOT": "This account's disk quota is used up.",
+    "EROFS": "The drive is read-only.",
+    "EACCES": "This account may not do that there.",
+    "EPERM": "This account may not do that there.",
+    "EIO": "The drive reported an error reading or writing.",
+}
+
+
+def os_error_sentence(exc, what=None):
+    """``exc``, a system error, said as a sentence naming ``what`` was being
+    done: never the bare "[Errno 38] Function not implemented"."""
+    import errno as errnos  # noqa: PLC0415 - only for a failure
+    import urllib.error  # noqa: PLC0415 - only for a failure
+
+    def said(detail):
+        if what:
+            return f"Could not finish {what}: {detail}"
+        return detail[:1].upper() + detail[1:]
+
+    if isinstance(exc, urllib.error.HTTPError):
+        from .neterrors import busy  # noqa: PLC0415 - avoids a cycle
+        answer = busy(exc)
+        if answer:
+            return said(answer)
+        detail = f"the server answered HTTP {exc.code}"
+        if exc.reason:
+            detail += f" ({exc.reason})"
+        return said(detail + ".")
+    if isinstance(exc, urllib.error.URLError):
+        from .neterrors import unreachable  # noqa: PLC0415 - avoids a cycle
+        answer = unreachable(exc)
+        if answer:
+            return said(answer)
+        reason = exc.reason
+        if isinstance(reason, OSError):
+            return os_error_sentence(reason, what)
+        return said(f"the connection failed ({reason}).")
+    code = errnos.errorcode.get(exc.errno) if exc.errno else None
+    words = exc.strerror or (str(exc.args[0]) if exc.args else "") \
+        or type(exc).__name__
+    if exc.errno is None and exc.filename is None:
+        # Raised with words of its own ("TLS handshake timed out after
+        # 10s"), not by the system: they are the reason as they stand.
+        return f"Could not finish {what}: {words.rstrip('.')}." if what \
+            else words
+    detail = f"the system answered “{words}”"
+    if code:
+        detail += f" ({code})"
+    names = [str(name) for name in (exc.filename, exc.filename2)
+             if name is not None]
+    if names:
+        detail += " for " + " and ".join(names)
+    hint = _ERRNO_HINTS.get(code or "")
+    return said(f"{detail}.") + (f" {hint}" if hint else "")
+
+
+def failure_message(exc, doing=None):
+    """What the player is shown when ``exc`` ended what they asked for.
+
+    Its own words, when it has some. A system error has none worth showing
+    alone: "[Errno 38] Function not implemented" was PLAY's whole error in
+    #502. It is said as a sentence instead (os_error_sentence), naming what
+    was being done: the innermost doing() it left, else ``doing``.
+    """
+    if isinstance(exc, BolError) or not isinstance(exc, OSError):
+        return str(exc).strip() or type(exc).__name__
+    what = getattr(exc, "bol_doing", None) or doing
+    return os_error_sentence(exc, what)

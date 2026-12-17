@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Předávací server hlášení {app}, který vaši zprávu podá jako veřejné hlášení na github.com/{repo}. Neuchovává žádnou kopii a nezaznamenává vaši adresu.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Zpráva přesně tak, jak ji okno ukazuje před odesláním: váš název a komentář, informace o systému a výňatky z protokolů, bez jmen, cest, adres, údajů o účtu a tokenů. Vaše IP adresa, jako u každého webového požadavku.",
   "the servers of the community list": "servery z komunitního seznamu",
-  "Sent: {what}": "Odesílá se: {what}"
+  "Sent: {what}": "Odesílá se: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později."
 }

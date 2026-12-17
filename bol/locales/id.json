@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Relai laporan {app}, yang mengajukan laporan Anda sebagai issue publik di github.com/{repo}. Relai ini tidak menyimpan salinan dan tidak mencatat alamat Anda.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Laporan persis seperti yang ditampilkan jendela sebelum Anda mengirim: judul dan komentar Anda, informasi sistem, dan cuplikan log, tanpa nama, jalur, alamat, detail akun, dan token. Alamat IP Anda, seperti permintaan web lainnya.",
   "the servers of the community list": "server dalam daftar komunitas",
-  "Sent: {what}": "Dikirim: {what}"
+  "Sent: {what}": "Dikirim: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti."
 }

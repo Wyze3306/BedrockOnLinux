@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Das Bericht-Relay von {app}, das deinen Bericht als öffentliches Issue auf github.com/{repo} anlegt. Es behält keine Kopie und speichert deine Adresse nicht.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Der Bericht genau so, wie das Fenster ihn vor dem Senden zeigt: dein Titel und Kommentar, Systeminformationen und Log-Auszüge, ohne Namen, Pfade, Adressen, Kontodaten und Tokens. Deine IP-Adresse, wie bei jeder Webanfrage.",
   "the servers of the community list": "die Server der Community-Liste",
-  "Sent: {what}": "Gesendet: {what}"
+  "Sent: {what}": "Gesendet: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} ist gerade überlastet (HTTP {code}). Mit diesem Computer ist alles in Ordnung: Versuche es später erneut.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Der Server ist gerade überlastet (HTTP {code}). Mit diesem Computer ist alles in Ordnung: Versuche es später erneut."
 }

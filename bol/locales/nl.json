@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "De rapportrelay van {app}, die je rapport als openbaar issue aanmaakt op github.com/{repo}. Hij bewaart geen kopie en legt je adres niet vast.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Het rapport precies zoals het venster het toont voordat je het verstuurt: je titel en opmerking, systeeminformatie en logfragmenten, zonder namen, paden, adressen, accountgegevens en tokens. Je IP-adres, zoals bij elk webverzoek.",
   "the servers of the community list": "de servers van de communitylijst",
-  "Sent: {what}": "Verstuurd: {what}"
+  "Sent: {what}": "Verstuurd: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "De server is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw."
 }

@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Przekaźnik zgłoszeń {app}, który zakłada z Twojego raportu publiczne zgłoszenie na github.com/{repo}. Nie przechowuje kopii i nie zapisuje Twojego adresu.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Raport dokładnie taki, jaki okno pokazuje przed wysłaniem: Twój tytuł i komentarz, informacje o systemie i fragmenty logów, bez nazw, ścieżek, adresów, danych konta i tokenów. Twój adres IP, jak przy każdym żądaniu sieciowym.",
   "the servers of the community list": "serwery z listy społeczności",
-  "Sent: {what}": "Wysyłane: {what}"
+  "Sent: {what}": "Wysyłane: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serwer jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później."
 }

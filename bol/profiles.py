@@ -15,6 +15,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
+from . import filelock
 from .config import APP, DATA, FLATPAK_APP_ID, PRETTY, XDG_DATA_HOME
 from .log import BolError
 
@@ -232,12 +233,13 @@ def require_profile_idle(profile_dir, action="modify profile"):
                 "use this profile. Close Minecraft or use 'Force stop Minecraft' first."
             )
 
-    lock_path = p_dir / ".launch.lock"
+    lock_path = filelock.lock_path(p_dir / ".launch.lock")
     if lock_path.exists():
         try:
             lock_fd = os.open(lock_path, os.O_RDWR, 0o600)
             try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                filelock.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB,
+                               p_dir / ".launch.lock")
             except BlockingIOError as exc:
                 raise BolError(
                     f"Cannot {action}: a game session or preparation task is "
@@ -267,7 +269,7 @@ def _creation_lock(root, slug):
     there, so takes the lock again on the one in place.
     """
     root.mkdir(parents=True, exist_ok=True)
-    lock_path = root / f".{slug}.create.lock"
+    lock_path = filelock.lock_path(root / f".{slug}.create.lock")
     while True:
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
@@ -275,7 +277,7 @@ def _creation_lock(root, slug):
                 os.fchmod(lock_fd, 0o600)
             except OSError:
                 pass
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            filelock.flock(lock_fd, fcntl.LOCK_EX, lock_path)
             held = os.fstat(lock_fd)
             try:
                 current = os.stat(lock_path)

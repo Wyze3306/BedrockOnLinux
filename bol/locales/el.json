@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "Ο αναμεταδότης αναφορών του {app}, που καταχωρεί την αναφορά σας ως δημόσιο ζήτημα στο github.com/{repo}. Δεν κρατά αντίγραφο και δεν καταγράφει τη διεύθυνσή σας.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "Η αναφορά ακριβώς όπως τη δείχνει το παράθυρο πριν από την αποστολή: ο τίτλος και το σχόλιό σας, πληροφορίες συστήματος και αποσπάσματα αρχείων καταγραφής, χωρίς ονόματα, διαδρομές, διευθύνσεις, στοιχεία λογαριασμού και διακριτικά. Η διεύθυνση IP σας, όπως σε κάθε αίτημα ιστού.",
   "the servers of the community list": "οι διακομιστές της λίστας της κοινότητας",
-  "Sent: {what}": "Αποστέλλεται: {what}"
+  "Sent: {what}": "Αποστέλλεται: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Το {host} είναι υπερφορτωμένο αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Ο διακομιστής είναι υπερφορτωμένος αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα."
 }

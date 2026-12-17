@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "O retransmissor de relatórios do {app}, que registra seu relatório como issue pública em github.com/{repo}. Ele não guarda cópia e não registra seu endereço.",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "O relatório exatamente como a janela o mostra antes do envio: seu título e comentário, informações do sistema e trechos de logs, sem nomes, caminhos, endereços, dados da conta e tokens. Seu endereço IP, como em qualquer requisição web.",
   "the servers of the community list": "os servidores da lista da comunidade",
-  "Sent: {what}": "Enviado: {what}"
+  "Sent: {what}": "Enviado: {what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} está sobrecarregado no momento (HTTP {code}). Não há nada de errado com este computador: tente de novo mais tarde.",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "O servidor está sobrecarregado no momento (HTTP {code}). Não há nada de errado com este computador: tente de novo mais tarde."
 }

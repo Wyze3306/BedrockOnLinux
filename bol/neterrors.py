@@ -102,6 +102,29 @@ def unreachable(exc, host=None):
     return tr("The connection to {host} was cut.", host=host)
 
 
+# What a server answers when it is there but cannot serve for now: too many
+# requests, or overloaded or briefly down behind its front (#499).
+BUSY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def busy(exc, host=None):
+    """That ``host`` is busy, as a sentence for the player, when ``exc`` is
+    its answer saying so (BUSY_STATUSES); None for anything else."""
+    for error in _chain(exc):
+        host = host or getattr(error, _HOST, None)
+        if isinstance(error, urllib.error.HTTPError) and \
+                error.code in BUSY_STATUSES:
+            host = host or getattr(note_host(error, error.url), _HOST, None)
+            if host:
+                return tr("{host} is busy right now (HTTP {code}). Nothing "
+                          "is wrong on this computer: try again later.",
+                          host=host, code=error.code)
+            return tr("The server is busy right now (HTTP {code}). Nothing "
+                      "is wrong on this computer: try again later.",
+                      code=error.code)
+    return None
+
+
 def said_plainly(fn):
     """``fn``, raising a connection that failed as a BolError that says so
     in plain words, with the raw error written to the log. For work run
@@ -111,7 +134,7 @@ def said_plainly(fn):
         try:
             return fn(*args, **kwargs)
         except Exception as exc:
-            said = unreachable(exc)
+            said = unreachable(exc) or busy(exc)
             if said is None:
                 raise
             host = next((getattr(e, _HOST) for e in _chain(exc)

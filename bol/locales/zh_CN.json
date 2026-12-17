@@ -1065,5 +1065,7 @@
   "The {app} report relay, which files your report as a public issue on github.com/{repo}. It keeps no copy and does not log your address.": "{app} 的报告中转服务器，它会把你的报告在 github.com/{repo} 上创建为公开议题。它不保留副本，也不记录你的地址。",
   "The report exactly as the window shows it before you send: your title and comment, system information and log excerpts, with names, paths, addresses, account details and tokens removed. Your IP address, like any web request.": "与发送前窗口所显示完全一致的报告：你的标题和备注、系统信息和日志摘录，已去除姓名、路径、地址、帐户信息和令牌。以及你的 IP 地址，与任何网页请求一样。",
   "the servers of the community list": "社区列表中的服务器",
-  "Sent: {what}": "发送内容：{what}"
+  "Sent: {what}": "发送内容：{what}",
+  "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} 当前繁忙（HTTP {code}）。这台电脑没有任何问题：请稍后再试。",
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "服务器当前繁忙（HTTP {code}）。这台电脑没有任何问题：请稍后再试。"
 }
