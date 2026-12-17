@@ -818,5 +818,152 @@ class PlaceChildWindowsTests(unittest.TestCase):
                 x11.place_child_windows(self.GAME, 3, 3, display=":7"))
 
 
+
+class PrimaryMonitorTests(unittest.TestCase):
+    """The primary monitor, numbered as window managers number monitors
+    (#503)."""
+
+    LEFT = (0, 0, 1920, 1080, False)
+    PRIMARY = (1920, 0, 2560, 1440, True)
+
+    def _primary(self, monitors, xinerama=None, cli=None, **kwargs):
+        with mock.patch.object(x11, "_monitors_via_xlib",
+                               return_value=monitors), \
+                mock.patch.object(x11, "_xinerama_via_xlib",
+                                  return_value=xinerama), \
+                mock.patch.object(x11, "_monitors_via_xrandr_cli",
+                                  return_value=cli):
+            return x11.primary_monitor(**kwargs)
+
+    def test_the_primary_monitor_keeps_its_place_in_randr_order(self):
+        self.assertEqual(self._primary((self.LEFT, self.PRIMARY)),
+                         (1, (1920, 0, 2560, 1440)))
+
+    def test_xinerama_order_wins_when_it_lists_the_monitor(self):
+        self.assertEqual(
+            self._primary((self.LEFT, self.PRIMARY),
+                          xinerama=((1920, 0, 2560, 1440), (0, 0, 1920,
+                                                             1080))),
+            (0, (1920, 0, 2560, 1440)))
+        # A Xinerama list without that rectangle says nothing about it.
+        self.assertEqual(
+            self._primary((self.LEFT, self.PRIMARY),
+                          xinerama=((0, 0, 4480, 1440),)),
+            (1, (1920, 0, 2560, 1440)))
+
+    def test_no_primary_flagged_is_the_first_monitor(self):
+        self.assertEqual(
+            self._primary(((0, 0, 1920, 1080, False),
+                           (1920, 0, 1920, 1080, False))),
+            (0, (0, 0, 1920, 1080)))
+
+    def test_xrandr_text_stands_in_for_python_xlib(self):
+        self.assertEqual(
+            self._primary(None, cli=x11._parse_list_monitors(
+                DUAL_MONITOR_PRIMARY_SECOND)),
+            (1, (0, 0, 1920, 1080)))
+        self.assertIsNone(self._primary(None))
+
+    def test_the_xrandr_fallback_asks_the_display_it_is_given(self):
+        runner = mock.Mock(return_value=result(DUAL_MONITOR_PRIMARY_SECOND))
+        with mock.patch.object(x11.shutil, "which",
+                               return_value="/usr/bin/xrandr"):
+            monitors = x11._monitors_via_xrandr_cli(":5", runner)
+        self.assertEqual(runner.call_args.args[0],
+                         ["/usr/bin/xrandr", "--display", ":5",
+                          "--listmonitors"])
+        self.assertEqual(len(monitors), 2)
+
+
+class FakeFullscreenWindows(FakeWindows):
+    def __init__(self, tree, classes, fullscreen=(), geometries=None,
+                 **kwargs):
+        super().__init__(tree, classes, **kwargs)
+        self.fullscreen = set(fullscreen)
+        self.geometries = dict(geometries or {})
+        self.requests = []
+
+    def is_fullscreen(self, window):
+        return window in self.fullscreen
+
+    def geometry(self, window):
+        return self.geometries.get(window)
+
+    def fullscreen_on(self, window, monitor):
+        self.requests.append(("fullscreen_on", window, monitor))
+        return True
+
+    def set_fullscreen(self, window, on):
+        self.requests.append(("set_fullscreen", window, on))
+        return True
+
+    def move_resize(self, window, x, y, width, height):
+        self.requests.append(("move_resize", window, x, y, width, height))
+
+
+class FullscreenOnMonitorTests(unittest.TestCase):
+    """Wine's virtual desktop goes fullscreen on the monitor at the screen's
+    top-left corner, which is not always the primary one (#503)."""
+
+    PRIMARY = (1920, 0, 2560, 1440)
+
+    def _desktop(self, at, fullscreen=True, hidden=()):
+        # The desktop's window inside its window manager frame.
+        return FakeFullscreenWindows(
+            {1: (2, 3), 2: (5,)},
+            {5: ("explorer.exe", "Explorer.exe"), 3: (GAME_CLASS,)},
+            fullscreen=(5,) if fullscreen else (), geometries={5: at},
+            hidden=hidden)
+
+    def test_a_desktop_on_the_other_monitor_is_asked_onto_the_primary(self):
+        windows = self._desktop((0, 0, 1920, 1080))
+        self.assertEqual(x11.fullscreen_away_from(
+            "explorer.exe", self.PRIMARY, windows=windows), 1)
+        self.assertEqual(x11.fullscreen_on_monitor(
+            "explorer.exe", 1, self.PRIMARY, windows=windows), 1)
+        self.assertEqual(windows.requests, [("fullscreen_on", 5, 1)])
+        self.assertEqual(windows.flushes, 1)
+
+    def test_moving_it_takes_fullscreen_off_and_back_on(self):
+        windows = self._desktop((0, 0, 1920, 1080))
+        self.assertEqual(x11.fullscreen_on_monitor(
+            "explorer.exe", 1, self.PRIMARY, windows=windows, move=True), 1)
+        self.assertEqual(windows.requests, [
+            ("set_fullscreen", 5, False),
+            ("move_resize", 5, 1920, 0, 2560, 1440),
+            ("set_fullscreen", 5, True),
+        ])
+
+    def test_a_desktop_on_the_primary_monitor_is_left_alone(self):
+        windows = self._desktop((1920, 0, 2560, 1440))
+        self.assertEqual(x11.fullscreen_away_from(
+            "explorer.exe", self.PRIMARY, windows=windows), 0)
+        self.assertEqual(x11.fullscreen_on_monitor(
+            "explorer.exe", 1, self.PRIMARY, windows=windows), 0)
+        self.assertEqual(windows.requests, [])
+        self.assertEqual(windows.flushes, 0)
+
+    def test_a_desktop_that_is_not_fullscreen_is_none_of_this(self):
+        # Wine draws a title bar on a desktop of another size.
+        for windows in (self._desktop((0, 0, 1920, 1080), fullscreen=False),
+                        self._desktop((0, 0, 1920, 1080), hidden=(5,)),
+                        FakeFullscreenWindows({}, {})):
+            self.assertIsNone(x11.fullscreen_away_from(
+                "explorer.exe", self.PRIMARY, windows=windows))
+            self.assertEqual(x11.fullscreen_on_monitor(
+                "explorer.exe", 1, self.PRIMARY, windows=windows), 0)
+            self.assertEqual(windows.requests, [])
+
+    def test_no_display_is_nothing_to_place(self):
+        with mock.patch.dict(x11.os.environ, {"DISPLAY": ""}):
+            self.assertIsNone(x11.fullscreen_away_from(
+                "explorer.exe", self.PRIMARY))
+            self.assertEqual(x11.fullscreen_on_monitor(
+                "explorer.exe", 1, self.PRIMARY), 0)
+        with mock.patch.object(x11, "_load_xlib", return_value=None):
+            self.assertIsNone(x11.fullscreen_away_from(
+                "explorer.exe", self.PRIMARY, display=":7"))
+
+
 if __name__ == "__main__":
     unittest.main()
