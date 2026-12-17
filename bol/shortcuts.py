@@ -46,6 +46,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import filelock
 from .config import (
     APP,
     DATA,
@@ -195,8 +196,9 @@ class _Locked:
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        self.fd = os.open(filelock.lock_path(self.path),
+                          os.O_CREAT | os.O_RDWR, 0o600)
+        filelock.flock(self.fd, fcntl.LOCK_EX, self.path)
         return self
 
     def __exit__(self, *_exc):

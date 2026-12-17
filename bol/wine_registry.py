@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
+from . import filelock
+
 
 @dataclass(frozen=True)
 class RegistryChange:
@@ -304,13 +306,14 @@ def _stage(path: Path, payload: bytes, mode: int) -> Path:
 @contextmanager
 def _locked(prefix: Path):
     lock_path = prefix / ".bol-offline-registry.lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(filelock.lock_path(lock_path), os.O_CREAT | os.O_RDWR,
+                 0o600)
     try:
-        os.chmod(lock_path, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.fchmod(fd, 0o600)
+        filelock.flock(fd, fcntl.LOCK_EX, lock_path)
         yield
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        filelock.flock(fd, fcntl.LOCK_UN, lock_path)
         os.close(fd)
 
 

@@ -27,6 +27,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import filelock
 from .log import info, warn
 
 LOCK_NAME = ".launcher-window.lock"
@@ -143,9 +144,10 @@ def _take(data):
     """The profile's window lock and socket, or None when another launcher
     holds them."""
     data.mkdir(parents=True, exist_ok=True)
-    fd = os.open(data / LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(filelock.lock_path(data / LOCK_NAME),
+                 os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, data / LOCK_NAME)
     except BlockingIOError:
         os.close(fd)
         return None

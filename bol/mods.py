@@ -49,8 +49,8 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from . import filelock, ziparchive
 from . import staging as leftovers
-from . import ziparchive
 from .archive import copy_picked_folder, leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
@@ -817,17 +817,19 @@ def _changing(game_dir):
     with lock.thread_lock:
         if lock.depth == 0:
             try:
-                lock.fd = os.open(path, os.O_RDWR | os.O_CREAT
+                lock.fd = os.open(filelock.lock_path(path),
+                                  os.O_RDWR | os.O_CREAT
                                   | getattr(os, "O_CLOEXEC", 0), 0o644)
             except OSError:
                 lock.fd = None      # a folder that refuses it: as before
             if lock.fd is not None:
                 try:
-                    fcntl.flock(lock.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    filelock.flock(lock.fd, fcntl.LOCK_EX | fcntl.LOCK_NB,
+                                   path)
                 except BlockingIOError:
                     info("Another launcher window is changing this game's "
                          "mods; waiting for it to finish …")
-                    fcntl.flock(lock.fd, fcntl.LOCK_EX)
+                    filelock.flock(lock.fd, fcntl.LOCK_EX, path)
         lock.depth += 1
         try:
             yield

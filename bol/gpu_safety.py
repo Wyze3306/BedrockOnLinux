@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Optional
 
+from . import filelock
 from .config import DATA, GAMES, WINEGDK_BUILD_REV
 from .log import BolError, die, warn
 from .util import env_flag, launcher_command, steam_app_id
@@ -532,14 +533,15 @@ def _home_session_over(home) -> bool:
     and hands it to the game's wrapper, which keeps it for as long as it
     runs. A lock that can be taken is a session that is over.
     """
+    path = Path(home) / ".launch.lock"
     try:
-        fd = os.open(Path(home) / ".launch.lock", os.O_RDWR)
+        fd = os.open(filelock.lock_path(path), os.O_RDWR)
     except FileNotFoundError:
         return True
     except OSError:
         return False
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
     except OSError:
         return False
     finally:

@@ -5,15 +5,18 @@ import fcntl
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import filelock
+
 
 @contextmanager
 def managed_engine_lock(proton_dir):
     """Serialize mutations using a lock outside the replaceable engine tree."""
     root = Path(proton_dir)
     root.mkdir(parents=True, exist_ok=True)
-    with (root / ".bol-engine.lock").open("a+b") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    path = root / ".bol-engine.lock"
+    with filelock.lock_path(path).open("a+b") as lock:
+        filelock.flock(lock.fileno(), fcntl.LOCK_EX, path)
         try:
             yield
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            filelock.flock(lock.fileno(), fcntl.LOCK_UN, path)

@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from . import filelock
 from .config import APP, DATA, DEFAULT_DATA, HOME, LEGACY_DATA, UMU_DIR
 from .log import info, warn
 
@@ -219,8 +220,8 @@ def migrate_legacy_flatpak_data(
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     lock_path = destination.parent / f".{APP}-xdg-migration.lock"
-    with lock_path.open("a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    with filelock.lock_path(lock_path).open("a+") as lock:
+        filelock.flock(lock.fileno(), fcntl.LOCK_EX, lock_path)
         if destination.exists():
             if (destination / ".xdg-storage").is_file():
                 return False

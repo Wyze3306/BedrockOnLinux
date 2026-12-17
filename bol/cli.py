@@ -28,7 +28,17 @@ from .launch import (
     direct_launch_readiness,
     launch,
 )
-from .log import IS_TTY, BolError, desktop_notify, die, err, info, ok, warn
+from .log import (
+    IS_TTY,
+    BolError,
+    desktop_notify,
+    die,
+    err,
+    failure_message,
+    info,
+    ok,
+    warn,
+)
 from .neterrors import unreachable
 from .network import diagnose_network
 from .playguard import AlreadyRunning
@@ -1308,4 +1318,16 @@ def main():
         if playing:
             info(f"Report it, logs included, with:  {APP} report")
             _report_launch_failure(str(exc))
+        sys.exit(1)
+    except OSError as exc:
+        # A system error with no words of its own: said as what was being
+        # done, never as a bare "[Errno 38] Function not implemented" or a
+        # traceback (#502).
+        message = failure_message(
+            exc, "starting Minecraft" if playing
+            else f"the '{a.cmd}' command" if a.cmd else None)
+        err(message)
+        if playing:
+            info(f"Report it, logs included, with:  {APP} report")
+            _report_launch_failure(message)
         sys.exit(1)
