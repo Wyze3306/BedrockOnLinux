@@ -11292,6 +11292,28 @@ def _stall_watch_start(app):
     return watchdog
 
 
+def _finish_play_sessions():
+    """Wait for what the last play session still sends in the background:
+    the Xbox presence it takes down and its last achievements, each for no
+    longer than its own deadline (bol.presence, bol.gameevents).
+
+    Their atexit hooks wait for them too, but the GUI may leave with
+    os._exit, which runs none: the presence then stayed up on Xbox Live
+    and the last achievements were never sent. Only a module a session
+    loaded is asked; one imported now could not be under a .pyz that was
+    just replaced.
+    """
+    for name in ("presence", "gameevents"):
+        module = sys.modules.get(f"{__package__}.{name}")
+        finish = getattr(module, "_finish_at_exit", None)
+        if finish is None:
+            continue
+        try:
+            finish()
+        except Exception:
+            pass
+
+
 def gui():
     """Launch the PySide6 GUI."""
     from .deps import ensure_gui_deps
@@ -11344,6 +11366,8 @@ def gui():
     start_pending(window)
     rc = app.exec()
     claimed.close()
+    # Before the exit below, which may be os._exit and skip atexit.
+    _finish_play_sessions()
     # Gracefully stop & wait briefly for any parked background QThreads (e.g.
     # ImageLoader or artwork decode) before Python finalizes module globals.
     # If a blocking network QThread (urllib/Windows Update) is still mid-socket
