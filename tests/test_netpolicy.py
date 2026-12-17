@@ -4,11 +4,12 @@
 import fnmatch
 import re
 import unittest
+from html import escape
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
-from bol import netpolicy
+from bol import i18n, netpolicy
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -77,6 +78,43 @@ class DisclosureTests(unittest.TestCase):
         for url in feed.URLS:
             self.assertEqual(urlsplit(url).scheme, "https")
             self.assertIn(urlsplit(url).hostname, update_hosts)
+
+
+class TranslatedListTests(unittest.TestCase):
+    """Settings ▸ Network showed this list in English in every language."""
+
+    def setUp(self):
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+
+    def test_the_settings_list_speaks_the_players_language(self):
+        html = netpolicy.disclosure_html()
+        for _key, title in netpolicy.GROUPS:
+            self.assertIn(escape(i18n.tr(title)), html)
+            self.assertNotIn(escape(title), html)
+        for endpoint in netpolicy.ENDPOINTS:
+            for english in (endpoint.why, endpoint.sends):
+                english = english.format(app=netpolicy.PRETTY,
+                                         repo=netpolicy.ISSUE_REPO)
+                self.assertNotIn(escape(english), html)
+        self.assertIn("<i>Envoyé\u00a0: Une simple requête", html)
+        self.assertIn("<code>les serveurs de la liste communautaire</code>",
+                      html)
+        self.assertIn(escape(i18n.tr(netpolicy.NO_TELEMETRY)), html)
+
+    def test_the_host_names_and_the_names_in_a_sentence_stay(self):
+        html = netpolicy.disclosure_html()
+        self.assertIn("<code>raw.githubusercontent.com</code>", html)
+        self.assertIn(f"de {netpolicy.ISSUE_REPO}, rempli", html)
+        self.assertNotIn("{repo}", html)
+        self.assertNotIn("{app}", html)
+
+    def test_the_terminal_list_stays_in_english(self):
+        text = netpolicy.disclosure_text()
+        self.assertIn("      sent: A plain download request", text)
+        self.assertIn(f"The new-issue form of {netpolicy.ISSUE_REPO}, filled",
+                      text)
+        self.assertNotIn("{repo}", text)
 
 
 class ModeTests(unittest.TestCase):

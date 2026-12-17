@@ -24,6 +24,7 @@ from html import escape
 from urllib.parse import urlsplit
 
 from .config import APP, PRETTY
+from .i18n import tr
 from .report import ISSUE_REPO, RELAY_URL
 
 SETTING = "network_updates"
@@ -61,6 +62,9 @@ GROUPS = (
 
 _PLAIN_GET = ("A plain download request: your IP address and the launcher's "
               "name as User-Agent. No account, no identifier.")
+
+# Not a host name: what the list says in place of one.
+COMMUNITY_SERVERS = "the servers of the community list"
 
 ENDPOINTS = (
     Endpoint(
@@ -161,7 +165,7 @@ ENDPOINTS = (
         "BedrockOnLinux server browser is on. Refreshed at most twice a "
         "day."),
     Endpoint(
-        "content", ("the servers of the community list",),
+        "content", (COMMUNITY_SERVERS,),
         "One RakNet status request per server (UDP), the one the game "
         "itself sends to show a server's player count. No account, no "
         "identifier.",
@@ -185,13 +189,19 @@ _REPORT_SENDS = (
     "addresses, account details and tokens removed. Your IP address, like "
     "any web request.")
 
+# {app} and {repo} are filled in where the text is said (_fill), so a
+# catalog translates the sentence and not one repository's name in it.
+_RELAY_WHY = ("The {app} report relay, which files your report as a public "
+              "issue on github.com/{repo}. It keeps no copy and does not log "
+              "your address.")
+
 ENDPOINTS += (
     Endpoint(
         "report", ("github.com",),
         "Nothing by the launcher itself: your browser opens the form, and "
         "you submit it with your own GitHub account.",
-        f"The new-issue form of {ISSUE_REPO}, filled in with your report, "
-        "when no report relay is used."),
+        "The new-issue form of {repo}, filled in with your report, when no "
+        "report relay is used."),
 )
 if RELAY_URL:
     # Named the day a relay is deployed and RELAY_URL is set (bol.report).
@@ -199,9 +209,7 @@ if RELAY_URL:
         Endpoint(
             "report", (urlsplit(RELAY_URL).hostname,),
             _REPORT_SENDS,
-            f"The {PRETTY} report relay, which files your report as a "
-            f"public issue on github.com/{ISSUE_REPO}. It keeps no copy "
-            "and does not log your address."),
+            _RELAY_WHY),
     )
 
 NO_TELEMETRY = ("No telemetry, no usage statistics and no install or machine "
@@ -273,6 +281,25 @@ def by_group():
             for key, title in GROUPS]
 
 
+def _fill(text, translate=None):
+    """An entry's text, in ``translate``'s language, with the names it
+    leaves open filled in."""
+    if translate is not None:
+        return translate(text, app=PRETTY, repo=ISSUE_REPO)
+    return text.format(app=PRETTY, repo=ISSUE_REPO)
+
+
+def texts():
+    """Every English text disclosure_html() hands to tr(), for the
+    catalogs: the relay's entry is among them whether or not a relay is
+    set, so its translation is there the day one is."""
+    found = {title for _key, title in GROUPS}
+    for endpoint in ENDPOINTS:
+        found.update((endpoint.why, endpoint.sends))
+    found.update((_RELAY_WHY, _REPORT_SENDS, COMMUNITY_SERVERS, NO_TELEMETRY))
+    return found
+
+
 def disclosure_text():
     """The whole list as plain text, for a terminal."""
     lines = [f"{PRETTY} connects to these hosts, and to no other:", ""]
@@ -280,25 +307,29 @@ def disclosure_text():
         lines.append(title)
         for endpoint in endpoints:
             lines.append("  " + ", ".join(endpoint.hosts))
-            lines.append("      why:  " + endpoint.why)
-            lines.append("      sent: " + endpoint.sends)
+            lines.append("      why:  " + _fill(endpoint.why))
+            lines.append("      sent: " + _fill(endpoint.sends))
         lines.append("")
     lines.append(NO_TELEMETRY)
     return "\n".join(lines)
 
 
 def disclosure_html():
-    """The same list as the rich text a QLabel shows."""
+    """The same list as the rich text a QLabel shows, in the player's
+    language: the host names stay as they are."""
     parts = []
     for title, endpoints in by_group():
-        parts.append(f"<p><b>{escape(title)}</b></p><ul>")
+        parts.append(f"<p><b>{escape(tr(title))}</b></p><ul>")
         for endpoint in endpoints:
+            hosts = ", ".join(tr(host) if host == COMMUNITY_SERVERS else host
+                              for host in endpoint.hosts)
+            sent = tr("Sent: {what}", what=_fill(endpoint.sends, tr))
             parts.append(
-                "<li><code>" + escape(", ".join(endpoint.hosts)) + "</code>"
-                "<br>" + escape(endpoint.why)
-                + "<br><i>Sent: " + escape(endpoint.sends) + "</i></li>")
+                "<li><code>" + escape(hosts) + "</code>"
+                "<br>" + escape(_fill(endpoint.why, tr))
+                + "<br><i>" + escape(sent) + "</i></li>")
         parts.append("</ul>")
-    parts.append(f"<p><b>{escape(NO_TELEMETRY)}</b></p>")
+    parts.append(f"<p><b>{escape(tr(NO_TELEMETRY))}</b></p>")
     return "".join(parts)
 
 

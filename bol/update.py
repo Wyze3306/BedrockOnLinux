@@ -480,6 +480,9 @@ def _swap_update(rel, kind, progress=None):
                          "to a folder of yours, your home folder say, then "
                          f"update again; or download v{rel['version']} from "
                          f"{rel['url']}.")
+    busy = _pyz_in_use(rel, dest) if kind == "file" else None
+    if busy:
+        return ("error", busy)
     staged = _staging(dest, rel)
     delta = _appimage_delta(dest, name) if kind == "appimage" else None
     problem = _fetch_checked(rel, url, name, staged, progress, delta)
@@ -495,6 +498,11 @@ def _swap_update(rel, kind, progress=None):
         staged.unlink(missing_ok=True)
         return ("error", f"v{rel['version']} was downloaded and checked, but "
                          f"{problem} on this system — kept v{VERSION}.")
+    # Asked again: a launcher may have started from it during the download.
+    busy = _pyz_in_use(rel, dest) if kind == "file" else None
+    if busy:
+        staged.unlink(missing_ok=True)
+        return ("error", busy)
     try:
         _keep_previous(dest)
     except OSError:
@@ -635,12 +643,33 @@ def _package_in_use(rel, games=None, here=None, launchers=None):
                 "launcher doing it. Let it finish, then update again.")
     others = (launchers or _other_launchers)()
     if others:
-        from .prefix import _end_it_advice, _launcher_label
-        return (f"v{version} was not installed: another {PRETTY} is "
-                f"running ({_launcher_label(others)}), and the update would "
-                "replace the launcher under it. Close it, then update "
-                f"again. {_end_it_advice(others)}")
+        return _launchers_in_the_way(rel, others)
     return None
+
+
+def _launchers_in_the_way(rel, others):
+    """Why the update waits for the other launchers ``others`` (PIDs)."""
+    from .prefix import _end_it_advice, _launcher_label
+    return (f"v{rel['version']} was not installed: another {PRETTY} is "
+            f"running ({_launcher_label(others)}), and the update would "
+            "replace the launcher under it. Close it, then update "
+            f"again. {_end_it_advice(others)}")
+
+
+def _pyz_in_use(rel, dest, launchers=None):
+    """Why the .pyz ``dest`` cannot be replaced now, or None when it can.
+
+    A launcher started from a .pyz reads each module out of the file the
+    first time it needs it, by the file's path and at the offsets it read
+    when it started. The new file renamed over it gave such a launcher the
+    new file's bytes at the old offsets, and its next import failed
+    ("SyntaxError: invalid non-printable character U+0003"): the window
+    watching a game when the game closed, or the next page opened. No
+    rename keeps those offsets right, so the file is not replaced while
+    another launcher runs from it.
+    """
+    others = (launchers or _other_launchers)(dest)
+    return _launchers_in_the_way(rel, others) if others else None
 
 
 def _package_update(rel, kind, progress=None):

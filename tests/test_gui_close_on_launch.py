@@ -15,9 +15,13 @@ touch window widgets directly, only emit.
 
 import ast
 import inspect
+import json
+import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PySide6.QtCore import QCoreApplication
 
@@ -227,6 +231,116 @@ class ClosingWithWorkRunningTests(unittest.TestCase):
             self.assertIsNotNone(worker, "the Installations page started no scan")
             self.assertTrue(worker.wait(10000))
             gui.installed_builds.assert_called()
+
+
+class _Exited(Exception):
+    """os._exit, in a test that must go on."""
+
+
+class LeavingTests(unittest.TestCase):
+    """The GUI leaves with os._exit while a worker it cannot wait for still
+    runs, and os._exit runs no atexit hook. Closing the window as a play
+    session ended left that session's Xbox presence up, and never sent its
+    last achievements: both are taken down in the background
+    (bol.presence, bol.gameevents) and waited for only at exit."""
+
+    def setUp(self):
+        from bol import gameevents, presence
+        self.presence, self.gameevents = presence, gameevents
+        self.addCleanup(gui._ORPHAN_WORKERS.clear)
+        self.release = threading.Event()
+        self.addCleanup(presence._finish_at_exit)
+        self.addCleanup(gameevents._finish_at_exit)
+        self.addCleanup(self.release.set)
+
+    def _credentials(self):
+        return self.presence.Credentials("a-token", "1234",
+                                         "2535416128702156",
+                                         expiry=int(time.time()) + 3600)
+
+    def test_the_end_of_a_play_session_is_waited_for_before_leaving(self):
+        presence, gameevents = self.presence, self.gameevents
+        written, posted, seen = [], [], {}
+        stuck = self._credentials()
+
+        def write_state(credentials, state, timeout=None):
+            if credentials is stuck:
+                if state == "inactive":
+                    self.release.wait(30)   # an Xbox Live that never answers
+                return 200
+            if state == "inactive":
+                time.sleep(0.3)
+            written.append(state)
+            return 200
+
+        def post(_url, _body, _headers):
+            time.sleep(0.3)
+            posted.append("AwardAchievement")
+            return 200, json.dumps({"acc": 1})
+
+        record = {"time": "2026-11-12T13:55:01.123Z",
+                  "xuid": "2535458430309376",
+                  "scid": "4fc10100-5f7a-4470-899b-280835760c07",
+                  "session": "0D851161-F818-40C8-9007-F7CEFCBFB193",
+                  "event": "AwardAchievement",
+                  "dimensions": {"AchievementID": 40, "Cheevos": 1,
+                                 "Mode": 0},
+                  "measurements": {"AchievementCount": 4}}
+        tickets = {"uhs": "111", "token": "t", "expiry_epoch": None}
+        events = Path(tempfile.mkdtemp()) / "game-events.jsonl"
+        events.write_text("")
+
+        def play_session_ends():
+            # While the window runs: the game closes, and the launch takes
+            # the session down in the background, as bol.launch does.
+            xbl = presence.Session(self._credentials()).start()
+            hung = presence.Session(stuck).start()
+            forwarder = gameevents.Forwarder(events, 0x35760C07,
+                                             mint=lambda _rp: tickets,
+                                             post=post).start()
+            self.assertTrue(xbl.announced.wait(10))
+            self.assertTrue(hung.announced.wait(10))
+            with open(events, "a") as handle:
+                handle.write(json.dumps(record) + "\n")
+            xbl.stop(background=True)
+            hung.stop(timeout=1.0, background=True)
+            gameevents.stop_session(forwarder, background=True)
+            seen["ended"] = time.monotonic()
+            return 0
+
+        def exit_now(_code):
+            seen["left"] = time.monotonic()
+            seen["written"], seen["posted"] = list(written), list(posted)
+            raise _Exited
+
+        worker = mock.Mock()                # a QThread stuck on a socket
+        worker.isRunning.return_value = True
+        gui._ORPHAN_WORKERS.append(worker)
+        app = mock.Mock()
+        app.exec.side_effect = play_session_ends
+        with mock.patch.object(presence, "write_state", write_state), \
+                mock.patch.object(presence, "HEARTBEAT_SECONDS", 60), \
+                mock.patch("bol.deps.ensure_gui_deps"), \
+                mock.patch("bol.gui_shortcuts.start_pending"), \
+                mock.patch.object(gui, "_resolve_gui_display"), \
+                mock.patch.object(gui, "_set_process_name"), \
+                mock.patch.object(gui, "_stall_watch_start"), \
+                mock.patch.object(gui.launcherwindow, "claim"), \
+                mock.patch.object(gui.supervision, "install",
+                                  return_value=False), \
+                mock.patch.object(gui, "QApplication") as qapplication, \
+                mock.patch.object(gui, "MainWindow"), \
+                mock.patch.object(gui, "WindowCallBridge"), \
+                mock.patch.object(gui.os, "_exit", side_effect=exit_now):
+            qapplication.instance.return_value = app
+            with self.assertRaises(_Exited):
+                gui.gui()
+
+        self.assertEqual(seen["written"], ["active", "inactive"])
+        self.assertEqual(seen["posted"], ["AwardAchievement"])
+        # The session Xbox Live never answers is given its own second, no
+        # more: a closed window is not held open by it.
+        self.assertLess(seen["left"] - seen["ended"], 3.0)
 
 
 if __name__ == "__main__":
