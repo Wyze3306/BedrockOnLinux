@@ -11456,19 +11456,10 @@ def _finish_play_sessions():
 
     Their atexit hooks wait for them too, but the GUI may leave with
     os._exit, which runs none: the presence then stayed up on Xbox Live
-    and the last achievements were never sent. Only a module a session
-    loaded is asked; one imported now could not be under a .pyz that was
-    just replaced.
+    and the last achievements were never sent. The way a stop signal ends
+    the process waits for them the same way.
     """
-    for name in ("presence", "gameevents"):
-        module = sys.modules.get(f"{__package__}.{name}")
-        finish = getattr(module, "_finish_at_exit", None)
-        if finish is None:
-            continue
-        try:
-            finish()
-        except Exception:
-            pass
+    supervision.finish_play_sessions()
 
 
 def gui():

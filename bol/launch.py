@@ -2383,19 +2383,20 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # First: the teardown below can take a while, and nobody should be
         # left showing as in-game through it. When the launcher was asked to
         # stop, it has a shutdown's time budget and the network may already
-        # be down: neither waits, and the record that matters is the GPU
-        # marker below. Both are daemon threads.
+        # be down: nothing waits here, and the record that matters is the
+        # GPU marker below. All of them are daemon threads.
         if stopping:
             presence.stop(timeout=0)
-            xbl.stop(timeout=0)
-            gameevents.stop_session(game_events, timeout=0)
         else:
             presence.stop()
-            # "inactive" and the last game events go out while the rest
-            # tears down: a slow Xbox Live held the launcher's window back
-            # for 5 s each.
-            xbl.stop(background=True)
-            gameevents.stop_session(game_events, background=True)
+        # "inactive" and the last game events go out while the rest tears
+        # down: a slow Xbox Live held the launcher's window back for 5 s
+        # each. A launcher that leaves first waits for them, each until its
+        # own deadline: at its exit, or once a stop signal it held is
+        # delivered (bol.supervision). Stopped with timeout=0, they were
+        # cut off with the process at a shutdown.
+        xbl.stop(background=True)
+        gameevents.stop_session(game_events, background=True)
         prefix_idle = None
         if game_returned and gpu_marker_token:
             try:

@@ -25,7 +25,8 @@ from bol import launch, supervision
 
 
 def _reset():
-    supervision._state.update(active=False, signum=None, since=None)
+    supervision._state.update(active=False, signum=None, since=None,
+                              leaving=False)
     supervision._session_over.set()
 
 
@@ -119,6 +120,96 @@ class DeferralTests(unittest.TestCase):
         supervision._on_signal(signal.SIGTERM, None)
         supervision.hold_until_session_ends(timeout=0.05)
         self.assertEqual(self.redelivered, [signal.SIGTERM])
+
+
+class WayOutTests(unittest.TestCase):
+    """The process ends with the signal only once the last play session's
+    posts are out: its Xbox presence and its last achievements go out in
+    the background, and only atexit -- which a signal never runs -- waited
+    for them."""
+
+    def setUp(self):
+        from bol import gameevents, presence
+        self.modules = (presence, gameevents)
+        _reset()
+        self.addCleanup(_reset)
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+        self.raised = []
+        for target, name, effect in (
+                (supervision.signal, "signal", None),
+                (supervision.signal, "raise_signal", self._raised),
+                (supervision.os, "_exit", None)):
+            patcher = mock.patch.object(target, name, side_effect=effect)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _raised(self, signum):
+        self.raised.append((signum, sorted(self.done)))
+
+    def _finishing(self, module, name, seconds, deadline=5.0):
+        def post():
+            if seconds is None:
+                self.release.wait(30)       # an Xbox Live that never answers
+                return
+            time.sleep(seconds)
+            self.done.add(name)
+        thread = threading.Thread(target=post, daemon=True)
+        thread.start()
+        with module._FINISHING_LOCK:
+            module._FINISHING.append((thread, time.monotonic() + deadline))
+        self.addCleanup(module._finish_at_exit, time.monotonic())
+        return thread
+
+    def test_the_last_posts_are_out_before_the_signal_ends_it(self):
+        self.done = set()
+        presence, gameevents = self.modules
+        self._finishing(presence, "inactive", 0.3)
+        self._finishing(gameevents, "achievements", 0.3)
+        supervision._redeliver(signal.SIGTERM)
+        self.assertEqual(self.raised, [
+            (signal.SIGTERM, ["achievements", "inactive"])])
+
+    def test_each_is_given_its_own_deadline_and_no_more(self):
+        self.done = set()
+        presence, gameevents = self.modules
+        self._finishing(presence, "inactive", None, deadline=0.3)
+        self._finishing(gameevents, "achievements", 0.1)
+        started = time.monotonic()
+        supervision._redeliver(signal.SIGTERM)
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(self.raised, [(signal.SIGTERM, ["achievements"])])
+
+    def test_all_of_it_never_outlasts_the_limit(self):
+        self.done = set()
+        presence, _ = self.modules
+        self._finishing(presence, "inactive", None, deadline=600)
+        started = time.monotonic()
+        with mock.patch.object(supervision, "FINISH_LIMIT_S", 0.3):
+            supervision._redeliver(signal.SIGTERM)
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(self.raised, [(signal.SIGTERM, [])])
+
+    def test_a_shutdown_ends_well_within_systemds_stop_timeout(self):
+        # The user manager gives a scope 90 s before SIGKILL.
+        self.assertLessEqual(
+            supervision.HOLD_LIMIT_S + supervision.FINISH_LIMIT_S, 60)
+
+    def test_a_second_signal_on_the_way_out_changes_nothing(self):
+        self.done = set()
+        presence, _ = self.modules
+
+        def post():
+            time.sleep(0.2)
+            supervision._on_signal(signal.SIGHUP, None)   # mid-wait
+            time.sleep(0.2)
+            self.done.add("inactive")
+        thread = threading.Thread(target=post, daemon=True)
+        thread.start()
+        with presence._FINISHING_LOCK:
+            presence._FINISHING.append((thread, time.monotonic() + 5))
+        supervision._redeliver(signal.SIGTERM)
+        self.assertEqual(self.raised, [(signal.SIGTERM, ["inactive"])])
 
 
 class InstallTests(unittest.TestCase):
@@ -249,6 +340,71 @@ _CHILD = textwrap.dedent("""
 """)
 
 
+_POSTING_CHILD = textwrap.dedent("""
+    import json
+    import sys
+    import time
+    from pathlib import Path
+    sys.path.insert(0, {root!r})
+    from bol import gameevents, presence, supervision
+
+    work = Path(sys.argv[1])
+    mode = sys.argv[2]
+    supervision.install()
+    supervision.FINISH_LIMIT_S = float(sys.argv[3])
+
+    def write_state(credentials, state, timeout=None):
+        if state == "inactive":
+            if mode == "hung":
+                time.sleep(600)
+            time.sleep(0.5)
+            (work / "inactive").write_text("")
+        return 200
+
+    def post(_url, _body, _headers):
+        time.sleep(0.5)
+        (work / "achievements").write_text("")
+        return 200, json.dumps({{"acc": 1}})
+
+    presence.write_state = write_state
+    presence.HEARTBEAT_SECONDS = 60
+    credentials = presence.Credentials("a-token", "1234", "2535416128702156",
+                                       expiry=int(time.time()) + 3600)
+    events = work / "game-events.jsonl"
+    events.write_text("")
+    xbl = presence.Session(credentials).start()
+    forwarder = gameevents.Forwarder(
+        events, 0x35760C07, post=post,
+        mint=lambda _rp: {{"uhs": "111", "token": "t", "expiry_epoch": None}}
+    ).start()
+    assert xbl.announced.wait(10)
+    with open(events, "a") as handle:
+        handle.write(json.dumps({{
+            "time": "2026-11-12T13:55:01.123Z", "xuid": "2535458430309376",
+            "scid": "4fc10100-5f7a-4470-899b-280835760c07",
+            "session": "0D851161-F818-40C8-9007-F7CEFCBFB193",
+            "event": "AwardAchievement",
+            "dimensions": {{"AchievementID": 40, "Cheevos": 1, "Mode": 0}},
+            "measurements": {{"AchievementCount": 4}}}}) + "\\n")
+    if mode == "session":
+        # Powered off with the game open: the teardown starts once the
+        # signal is seen, and the launcher ends once it is done.
+        supervision.begin_session()
+        (work / "ready").write_text("")
+        while supervision.stop_requested_for() is None:
+            time.sleep(0.02)
+    # The play session ends, as bol.launch ends it.
+    xbl.stop(timeout=60 if mode == "hung" else 5.0, background=True)
+    gameevents.stop_session(forwarder, background=True)
+    if mode == "session":
+        supervision.end_session()
+    else:
+        (work / "ready").write_text("")
+        time.sleep(30)
+    (work / "survived").write_text("")
+""")
+
+
 class RealSignalTests(unittest.TestCase):
     """The real thing, in a child process: no patched delivery."""
 
@@ -279,6 +435,53 @@ class RealSignalTests(unittest.TestCase):
         self.assertEqual(child.wait(timeout=10), -signal.SIGTERM)
         self.assertLess(time.monotonic() - started, 5)
         self.assertFalse((work / "teardown").exists())
+
+    def _start_posting(self, mode, limit=10):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        work = Path(tmp.name)
+        root = str(Path(__file__).resolve().parent.parent)
+        child = subprocess.Popen(
+            [sys.executable, "-c", _POSTING_CHILD.format(root=root),
+             str(work), mode, str(limit)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        self._wait_for(work / "ready", child)
+        return child, work
+
+    def _posted(self, work):
+        return sorted(p.name for p in work.iterdir()
+                      if p.name in ("inactive", "achievements"))
+
+    def test_a_signal_after_the_game_waits_for_its_last_posts(self):
+        """A shutdown just after the game closed: the presence stayed up on
+        Xbox Live and the last achievements were never sent."""
+        child, work = self._start_posting("idle")
+        started = time.monotonic()
+        child.send_signal(signal.SIGTERM)
+        time.sleep(0.1)
+        child.send_signal(signal.SIGHUP)    # a session scope sends both
+        rc = child.wait(timeout=20)
+        self.assertEqual(rc, -signal.SIGTERM, child.stderr.read())
+        self.assertLess(time.monotonic() - started, 6)
+        self.assertEqual(self._posted(work), ["achievements", "inactive"])
+        self.assertFalse((work / "survived").exists())
+
+    def test_a_signal_during_the_game_waits_for_its_last_posts(self):
+        child, work = self._start_posting("session")
+        child.send_signal(signal.SIGTERM)
+        rc = child.wait(timeout=20)
+        self.assertEqual(rc, -signal.SIGTERM, child.stderr.read())
+        self.assertEqual(self._posted(work), ["achievements", "inactive"])
+        self.assertFalse((work / "survived").exists())
+
+    def test_an_xbox_live_that_never_answers_does_not_hold_a_shutdown(self):
+        child, work = self._start_posting("hung", limit=1)
+        started = time.monotonic()
+        child.send_signal(signal.SIGTERM)
+        self.assertEqual(child.wait(timeout=20), -signal.SIGTERM)
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(self._posted(work), ["achievements"])
 
     def test_sigterm_then_sighup_wait_for_the_teardown(self):
         child, work = self._start("session")

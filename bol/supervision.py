@@ -13,7 +13,13 @@ While a session is supervised, those signals are only recorded here. The
 launch's wait loop sees the request, keeps waiting a bounded grace for the
 game to return, and the normal teardown runs. Then the process ends with the
 signal it was sent, as it would have before. With no session, a signal ends
-the process at once, exactly as the default disposition did.
+the process at once, as the default disposition did.
+
+Ending the process that way runs no atexit hook, and atexit is where the
+last play session's Xbox presence and achievements were waited for: they go
+out in the background (bol.presence, bol.gameevents), and a shutdown cut
+them off. So the process waits for them first, each until its own deadline,
+a few seconds at most.
 
 Everything here is imported at module level, and so is everything the
 launch's teardown needs: the AppImage's FUSE server is stopped together with
@@ -23,6 +29,7 @@ the launcher, after which nothing can be imported from the mount.
 
 import os
 import signal
+import sys
 import threading
 import time
 
@@ -41,8 +48,15 @@ STOP_GRACE_S = 20
 # finish its teardown: the grace, the idle check, and the rest of it.
 HOLD_LIMIT_S = STOP_GRACE_S + 25
 
+# What the last play session still sends once a stop signal ends the
+# process: each is given what is left of its own few seconds, and all of
+# them together never more than this. A shutdown then ends the launcher
+# within HOLD_LIMIT_S + FINISH_LIMIT_S = 55 s, inside the 90 s before
+# SIGKILL.
+FINISH_LIMIT_S = 10
+
 _previous = {}
-_state = {"active": False, "signum": None, "since": None}
+_state = {"active": False, "signum": None, "since": None, "leaving": False}
 _session_over = threading.Event()
 _session_over.set()
 
@@ -70,6 +84,11 @@ def install():
 def _on_signal(signum, _frame):
     # Runs on the main thread between two bytecodes, possibly in the middle
     # of a print: record and return, never block here.
+    if _state["leaving"]:
+        # Already ending with the first signal, once the last session's
+        # posts are out: the SIGHUP a session scope sends right after
+        # SIGTERM neither cuts that short nor changes the signal.
+        return
     if not _state["active"]:
         _redeliver(signum)
         return
@@ -126,9 +145,36 @@ def hold_until_session_ends(timeout=HOLD_LIMIT_S):
     _redeliver(signum)
 
 
+def finish_play_sessions(limit=None):
+    """Wait for what the last play session still sends in the background:
+    the Xbox presence it takes down and its last achievements, each until
+    its own deadline, and all of it for no longer than ``limit`` seconds.
+
+    Only a module a session loaded is asked: one imported now could not be,
+    from an AppImage whose mount is going away or a .pyz just replaced.
+    """
+    until = None if limit is None else time.monotonic() + limit
+    for name in ("presence", "gameevents"):
+        module = sys.modules.get(f"{__package__}.{name}")
+        finish = getattr(module, "_finish_at_exit", None)
+        if finish is None:
+            continue
+        try:
+            finish(until=until)
+        except Exception:
+            pass
+
+
 def _redeliver(signum):
-    """End the process with ``signum``, as the default disposition would."""
+    """End the process with ``signum``, as the default disposition would,
+    once the last play session's posts are out (finish_play_sessions).
+
+    The same signal again ends it at once: its default disposition is back
+    before the wait.
+    """
+    _state["leaving"] = True
     signal.signal(signum, _previous.get(signum, signal.SIG_DFL))
+    finish_play_sessions(FINISH_LIMIT_S)
     signal.raise_signal(signum)
     # Only reached if the signal did not end the process.
     os._exit(128 + signum)
