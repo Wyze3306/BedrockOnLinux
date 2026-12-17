@@ -5,7 +5,7 @@ install; PLANS says what an update is for it:
 
   kind      asset      how
   appimage  .AppImage  swap the file (delta through appimageupdatetool)
-  file      .pyz       swap the file
+  file      .pyz       swap the file once no launcher runs from it
   deb       .deb       hand the checked package to apt/dpkg through pkexec
   rpm       .rpm       hand the checked package to dnf/zypper/rpm
   flatpak, nix, git, system    not ours to replace: say who updates it
@@ -26,6 +26,7 @@ Whatever the kind, the same three things hold:
 
 import glob
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -388,6 +389,10 @@ def _staging(dest, rel):
     leftovers = [dest.with_name(f"{dest.name}.new"),
                  dest.with_name(f"{dest.name}.new.part")]
     leftovers += dest.parent.glob(f".{glob.escape(dest.name)}.*.new.part")
+    # An update install_waiting took and never put in place: it stopped
+    # between the two renames.
+    leftovers += dest.parent.glob(
+        f"{glob.escape(rollback.next_path(dest).name)}.*.claimed")
     for leftover in leftovers:
         if leftover != staged.with_name(staged.name + ".part"):
             leftover.unlink(missing_ok=True)
@@ -458,8 +463,123 @@ def _keep_previous(dest):
     return backup
 
 
+def _waiting_note(dest):
+    """The record of which update waits beside the .pyz `dest`."""
+    waiting = rollback.next_path(dest)
+    return waiting.with_name(waiting.name + ".json")
+
+
+def _identity(path):
+    """What tells the file at `path` from one put there later."""
+    info = os.stat(path)
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _waiting_record(dest):
+    """What the update waiting beside `dest` is, while it is still the
+    update of the file there now: {'version', 'from', 'file'}, else None."""
+    if not os.path.lexists(rollback.next_path(dest)):
+        return None
+    try:
+        record = json.loads(_waiting_note(dest).read_text(encoding="utf-8"))
+        if (isinstance(record, dict) and record.get("from") == VERSION
+                and isinstance(record.get("version"), str)
+                and record.get("file") == _identity(dest)):
+            return record
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _leave_waiting(dest, staged, rel):
+    """Leave the checked update `staged` beside the .pyz `dest`.
+
+    A launcher started from a .pyz reads each module out of the file the
+    first time it needs it, by the file's path and at the offsets it read
+    when it started. Renamed over the file at once, the update broke the
+    window that had just installed it: told "Restart now?" No, it kept
+    running, and its next page or the end of its next game read the new
+    file's bytes at the old offsets ("bad local file header", "SyntaxError:
+    invalid non-printable character U+0003"). So the file stays as it is
+    while this window runs, and install_waiting puts the update in its
+    place once no launcher runs from it.
+    """
+    note = _waiting_note(dest)
+    record = {"version": rel["version"], "from": VERSION,
+              "file": _identity(dest)}
+    try:
+        partial = note.with_name(note.name + ".tmp")
+        partial.write_text(json.dumps(record), encoding="utf-8")
+        os.replace(partial, note)
+        os.replace(staged, rollback.next_path(dest))
+    except OSError as exc:
+        staged.unlink(missing_ok=True)
+        note.unlink(missing_ok=True)
+        return ("error", f"v{rel['version']} was downloaded and checked, but "
+                         f"could not be kept beside {dest} "
+                         f"({exc.strerror or exc}) — kept v{VERSION}.")
+    return ("ok", f"Updated to v{rel['version']} — restart to use it.")
+
+
+def install_waiting(dest=None, launchers=None):
+    """Put the update waiting beside the .pyz `dest` in its place.
+
+    The last launcher to leave the file does it, at its exit, or else the
+    next one to start, before it reads anything more out of the old file
+    (bol.__main__). Returns the version put in place, or None: nothing
+    waits, a launcher still runs from the file, or what waits is not the
+    update of the file there any more -- that is then thrown away, never
+    put in place. Imports nothing once the file is replaced, and never
+    raises.
+    """
+    try:
+        dest = Path(dest) if dest is not None else _self_path()
+        waiting = rollback.next_path(dest)
+        if not os.path.lexists(waiting):
+            return None
+        record = _waiting_record(dest)
+        if record is None:
+            # The file was replaced since, or the record is unreadable: what
+            # waits was checked against another file.
+            waiting.unlink(missing_ok=True)
+            _waiting_note(dest).unlink(missing_ok=True)
+            return None
+        if (launchers or _other_launchers)(dest):
+            return None
+        # Taken by one launcher only, should two leave at once: the other
+        # would keep the new file as the previous one.
+        taken = waiting.with_name(f"{waiting.name}.{os.getpid()}.claimed")
+        try:
+            os.rename(waiting, taken)
+        except OSError:
+            return None
+        try:
+            _keep_previous(dest)
+        except OSError:
+            pass            # no predecessor kept: still a checked update
+        try:
+            os.replace(taken, dest)
+        except OSError:
+            try:
+                os.rename(taken, waiting)
+            except OSError:
+                pass
+            return None
+        rollback.arm(dest, record["from"], record["version"])
+        _waiting_note(dest).unlink(missing_ok=True)
+        return record["version"]
+    except Exception:  # noqa: BLE001 - at exit or at start: never in the way
+        return None
+
+
 def _swap_update(rel, kind, progress=None):
-    """Replace the running AppImage or .pyz with the release's."""
+    """Replace the running AppImage or .pyz with the release's.
+
+    An AppImage is replaced at once: a running one reads from its own
+    mount, which keeps the old file open. A .pyz is read from by path, and
+    its update waits beside it until no launcher runs from it
+    (_leave_waiting).
+    """
     plan = PLANS[kind]
     dest = Path(os.environ["APPIMAGE"]) if kind == "appimage" \
         else _self_path()
@@ -483,6 +603,11 @@ def _swap_update(rel, kind, progress=None):
     busy = _pyz_in_use(rel, dest) if kind == "file" else None
     if busy:
         return ("error", busy)
+    record = _waiting_record(dest) if kind == "file" else None
+    if record and record["version"] == rel["version"]:
+        # Downloaded, checked and run once already: it waits for this
+        # window to close.
+        return ("ok", f"Updated to v{rel['version']} — restart to use it.")
     staged = _staging(dest, rel)
     delta = _appimage_delta(dest, name) if kind == "appimage" else None
     problem = _fetch_checked(rel, url, name, staged, progress, delta)
@@ -503,6 +628,8 @@ def _swap_update(rel, kind, progress=None):
     if busy:
         staged.unlink(missing_ok=True)
         return ("error", busy)
+    if kind == "file":
+        return _leave_waiting(dest, staged, rel)
     try:
         _keep_previous(dest)
     except OSError:

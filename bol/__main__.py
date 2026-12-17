@@ -7,6 +7,7 @@ before it: an entry point that called ``bol.cli.main`` itself answered
 ``bedrock-on-linux optiscaler install`` with "invalid choice" (#306).
 """
 # SPDX-License-Identifier: MIT
+import atexit
 import os
 import sys
 
@@ -69,11 +70,56 @@ def relaunch_in_profile(argv=None, execve=os.execve, base_data=None):
     execve(cmd[0], cmd, env)
 
 
+def install_waiting_update(restart=True, execv=os.execv):
+    """Put in place the update waiting beside the .pyz this launcher runs.
+
+    A .pyz is not replaced while a launcher runs from it (bol.update): its
+    update waits beside it, and the last launcher to leave puts it in place
+    at its exit (``restart=False``). One killed first, or that left while
+    another still ran, leaves it to the next start, which puts it in place
+    before reading anything more out of the old file and then starts again
+    as the new version. Cheap when nothing waits: one file looked for.
+    """
+    from .rollback import PROBE_ENV, next_path, running_file
+    if (os.environ.get("APPIMAGE") or os.environ.get(PROBE_ENV)
+            or "--version" in sys.argv[1:]):
+        return
+    target = running_file()
+    try:
+        if not target or not os.path.lexists(next_path(target)):
+            return
+        from .update import install_waiting
+    except Exception:  # noqa: BLE001 - the old version runs on
+        return
+    version = install_waiting(target)
+    if version is None or not restart:
+        return
+    cmd = _same_launcher(sys.argv, getattr(sys, "orig_argv", None),
+                         sys.executable) + list(sys.argv[1:])
+    try:
+        execv(cmd[0], cmd)
+    except OSError as exc:
+        # This process cannot go on: the rest of it is in the old file.
+        print(f"BedrockOnLinux: updated to v{version}, but it could not be "
+              f"started ({exc}). Start it again.", file=sys.stderr,
+              flush=True)
+        os._exit(1)
+
+
+_AT_EXIT = []
+
+
 def main():
     # First of all: an update that left a launcher unable to start is undone
     # here, before anything of the new version has had a chance to fail.
     from .rollback import guard
     guard()
+    install_waiting_update()
+    if not _AT_EXIT:
+        # Registered first, so it runs last: once the file is replaced,
+        # nothing may be read out of it any more.
+        _AT_EXIT.append(True)
+        atexit.register(install_waiting_update, restart=False)
     # Apple silicon under Asahi: Wine and FEX-Emu need the 4 KiB pages of a
     # muvm microVM, so the whole launcher moves there before it starts
     # anything x86-64 (#250).

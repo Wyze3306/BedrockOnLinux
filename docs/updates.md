@@ -232,7 +232,7 @@ ignored, which is how a later launcher can read more out of the same file.
 | Install | Update |
 |---|---|
 | AppImage | replaces its own file; uses `appimageupdatetool` for a delta download (the `.zsync` beside each release) when the host has it |
-| `.pyz` | replaces its own file |
+| `.pyz` | replaces its own file once no launcher runs from it (6 below) |
 | `.deb` | downloads the package, hands it to `apt` through `pkexec` |
 | `.rpm` | downloads the package, hands it to `dnf` / `zypper` / `rpm` through `pkexec` |
 | Flatpak | the release's `.flatpak` file (branch `master`): tells the player the `flatpak install` command, keeping `--user`; any other branch (FlatPark, Flathub): tells them to run `flatpak update` |
@@ -260,6 +260,15 @@ For every kind that installs something:
    files in place, and a running launcher that imported a module of the new
    version later would mix two versions. The update says what is running
    and asks to close it first.
+6. `.pyz`: a launcher reads each module out of its `.pyz` when it first
+   needs it, by the file's path and at the offsets it read at start, so the
+   file is never replaced while a launcher runs from it, not even the
+   window that installs the update. While another one runs, the update is
+   refused, as in 5. Otherwise the checked file waits beside the old one
+   (`.<name>.next`) and takes its place when the last launcher leaves it,
+   or at the next start, which then starts again as the new version. An
+   AppImage reads from its own mount, which keeps the old file open: it is
+   replaced at once.
 
 `bedrock-on-linux update` installs a launcher update only on a yes: it asks
 in the terminal, and without one to ask in (a script, a cron job, output

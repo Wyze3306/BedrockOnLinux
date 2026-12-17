@@ -217,6 +217,7 @@ from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import (
     check_for_update,
     describe_install,
+    install_waiting,
     self_update,
     update_kind,
 )
@@ -11553,5 +11554,10 @@ def gui():
                 sys.stderr.flush()
             except Exception:
                 pass
+            # What bol.__main__ does at exit, which os._exit skips: the
+            # update this window installed and was not restarted for. The
+            # last thing before leaving, as nothing may be read out of the
+            # old .pyz once it is replaced.
+            install_waiting()
             os._exit(int(rc or 0))
         _ORPHAN_WORKERS.clear()
