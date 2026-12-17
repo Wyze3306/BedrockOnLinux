@@ -120,10 +120,15 @@
   chance (#420).
 - **Closing the window as a play session ends keeps its last news.** The
   Xbox presence is taken down and the last achievements are sent before
-  the launcher leaves, each for no longer than its own deadline.
-- **An update no longer replaces a .pyz another launcher is running
-  from**, which broke that launcher at its next import while the update
-  said it had worked; it names the launcher's PID and how to end it.
+  the launcher leaves, each for no longer than its own deadline, and so
+  they are when the computer shuts down: a stop signal waits for them,
+  10 s at most, where a session stopped that way cut them off.
+- **A .pyz update waits until no launcher runs from the file.** Renamed
+  over it at once, it broke the launchers still running from it at their
+  next page ("bad local file header"), the window that had just installed
+  it included when "Restart now?" was answered No. The checked update now
+  waits beside the .pyz, and the last launcher to close, or the next one
+  to start, puts it in place; restarting from the prompt does it at once.
 - **A mirror that answers a byte range with the whole file (200) or 416 is
   left at once**, where the download retried it for about 40 s.
 - **Only a letter from A to Z before ":" is a drive** in a path from an
