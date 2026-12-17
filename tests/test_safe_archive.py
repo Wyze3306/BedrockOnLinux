@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import fixups, prefix
-from bol.archive import copy_picked_folder, safe_extract_tar
+from bol.archive import copy_picked_folder, leaves_folder, safe_extract_tar
 from bol.log import BolError
 from bol.util import AssetMissing
 
@@ -55,6 +55,21 @@ class SafeTarExtractionTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(
                     ValueError, "unsafe path"):
                 self._extract_members([self._file(name)])
+
+    def test_only_a_letter_from_a_to_z_is_a_drive(self):
+        """isalpha() took any letter before a ":" for a Windows drive, so
+        "é:notes.txt" was refused as a path out of the folder."""
+        for name in ("C:/Users/x/pack", "z:x", "C:\\Windows", "/x",
+                     "a/../../b"):
+            with self.subTest(name=name):
+                self.assertTrue(leaves_folder(name))
+        for name in ("é:notes.txt", "Ω:x", "ß:", "Ｃ:/x", "ж:/x", "1:x",
+                     "notes:v2.txt", ":x", ""):
+            with self.subTest(name=name):
+                self.assertFalse(leaves_folder(name))
+        self._extract_members([self._file("é:notes.txt", b"kept")])
+        self.assertEqual((self.destination / "é:notes.txt").read_bytes(),
+                         b"kept")
 
     def test_escaping_symbolic_link_is_rejected(self):
         member = tarfile.TarInfo("bundle/link")

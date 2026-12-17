@@ -49,10 +49,14 @@ def leaves_folder(name):
     The game and its content are made on Windows, where a drive starts an
     absolute path, so "C:/Users/x/pack" is one too, as "/home/x/pack" is. A
     ":" anywhere else is a character like any other here: the mods refused
-    it and the content importer took it, for the same file.
+    it and the content importer took it, for the same file. A drive is a
+    letter from A to Z: "é:notes.txt" or "Ω:x" is a name, which isalpha()
+    alone took for a drive.
     """
     name = str(name).replace("\\", "/")
-    return (name.startswith("/") or name[1:2] == ":" and name[:1].isalpha()
+    drive = name[:1]
+    return (name.startswith("/")
+            or name[1:2] == ":" and drive.isascii() and drive.isalpha()
             or ".." in PurePosixPath(name).parts)
 
 
