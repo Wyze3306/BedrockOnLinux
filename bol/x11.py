@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from .deps import have
 
 
-def _monitors_via_xlib():
+def _monitors_via_xlib(display=None):
     if not have("Xlib"):
         return None
     try:
@@ -21,7 +21,7 @@ def _monitors_via_xlib():
     connection_errors = (xerror.DisplayError, xerror.ConnectionClosedError,
                          OSError)
     try:
-        d = xdisplay.Display()
+        d = xdisplay.Display(display) if display else xdisplay.Display()
     except connection_errors:
         return None
     try:
@@ -226,6 +226,80 @@ def primary_output_size(runner=None):
     CLI fallback.
     """
     return _primary_via_xlib() or _primary_via_xrandr_cli(runner)
+
+
+def _xinerama_via_xlib(display=None):
+    """The monitors' rectangles in the order Xinerama lists them, or None."""
+    if not have("Xlib"):
+        return None
+    try:
+        from Xlib import display as xdisplay
+        from Xlib import error as xerror
+    except ImportError:
+        return None
+    connection_errors = (xerror.DisplayError, xerror.ConnectionClosedError,
+                         OSError)
+    try:
+        d = xdisplay.Display(display) if display else xdisplay.Display()
+    except connection_errors:
+        return None
+    try:
+        # python-xlib only adds these when the server has the extension.
+        is_active = getattr(d, "xinerama_is_active", None)
+        query = getattr(d, "xinerama_query_screens", None)
+        if is_active is None or query is None or not is_active():
+            return None
+        screens = tuple(
+            (int(screen.x), int(screen.y), int(screen.width),
+             int(screen.height))
+            for screen in query().screens)
+        return screens or None
+    except (
+            xerror.XError, *connection_errors, AttributeError, IndexError,
+            TypeError, ValueError):
+        return None
+    finally:
+        try:
+            d.close()
+        except Exception:
+            pass
+
+
+def _monitors_via_xrandr_cli(display=None, runner=None):
+    """Fallback: the monitors `xrandr --listmonitors` lists, or None."""
+    run = _xrandr_runner(runner)
+    if run is None:
+        return None
+    args = ["--listmonitors"]
+    if display:
+        args = ["--display", str(display)] + args
+    result = run(args)
+    if result is None or getattr(result, "returncode", 1) != 0:
+        return None
+    return _parse_list_monitors(getattr(result, "stdout", "")) or None
+
+
+def primary_monitor(display=None, runner=None):
+    """The primary monitor as window managers number it, or None.
+
+    (index, (x, y, width, height)): the index is the one EWMH's
+    _NET_WM_FULLSCREEN_MONITORS takes, which is the monitor's place in
+    Xinerama's list. The window managers that take it, mutter among them,
+    look a monitor up there by its rectangle, and RandR's own Xinerama
+    lists the monitors RandR GetMonitors does, in the same order, which
+    stands in for it when Xinerama cannot be asked.
+    """
+    monitors = (_monitors_via_xlib(display)
+                or _monitors_via_xrandr_cli(display, runner))
+    if not monitors:
+        return None
+    index = next((number for number, monitor in enumerate(monitors)
+                  if monitor[4]), 0)
+    rect = tuple(int(value) for value in monitors[index][:4])
+    listed = _xinerama_via_xlib(display)
+    if listed and rect in listed:
+        index = listed.index(rect)
+    return index, rect
 
 
 # ---------------------------------------------------------------------------
@@ -672,6 +746,12 @@ _ICONIC_STATE = 3
 # EWMH _NET_ACTIVE_WINDOW source indication: a pager, or another tool acting
 # for the user, which window managers do not hold back as focus stealing.
 _SOURCE_PAGER = 2
+# EWMH source indication of a request made for the window's own program.
+_SOURCE_APPLICATION = 1
+# EWMH _NET_WM_STATE actions.
+_NET_WM_STATE_REMOVE = 0
+_NET_WM_STATE_ADD = 1
+_XA_ATOM = 4                    # Xatom.h
 
 
 class _XClientMessage(ctypes.Structure):
@@ -706,6 +786,14 @@ class _XlibWindowControl(_XlibWindows):
         lib.XSendEvent.argtypes = [
             ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long,
             ctypes.c_void_p]
+        lib.XTranslateCoordinates.restype = ctypes.c_int
+        lib.XTranslateCoordinates.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int,
+            ctypes.c_int, ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong)]
+        lib.XMoveResizeWindow.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+            ctypes.c_uint, ctypes.c_uint]
 
     def _atom(self, name):
         atom = self._atoms.get(name)
@@ -820,6 +908,88 @@ class _XlibWindowControl(_XlibWindows):
             _SUBSTRUCTURE_NOTIFY_MASK | _SUBSTRUCTURE_REDIRECT_MASK,
             ctypes.byref(event)))
 
+    def _ask_window_manager(self, window, name, values):
+        """Send the EWMH root-window message `name` about `window`."""
+        message = self._atom(name)
+        if not message:
+            return False
+        event = _XClientMessage()
+        event.type = _CLIENT_MESSAGE
+        event.send_event = 1
+        event.window = window
+        event.message_type = message
+        event.format = 32
+        for slot, value in enumerate(values):
+            event.data[slot] = value
+        return bool(self._lib.XSendEvent(
+            self._display, ctypes.c_ulong(self.root()), False,
+            _SUBSTRUCTURE_NOTIFY_MASK | _SUBSTRUCTURE_REDIRECT_MASK,
+            ctypes.byref(event)))
+
+    def is_fullscreen(self, window):
+        """Whether _NET_WM_STATE of `window` holds _NET_WM_STATE_FULLSCREEN."""
+        state = self._atom("_NET_WM_STATE")
+        fullscreen = self._atom("_NET_WM_STATE_FULLSCREEN")
+        if not state or not fullscreen:
+            return False
+        actual_type = ctypes.c_ulong()
+        actual_format = ctypes.c_int()
+        count = ctypes.c_ulong()
+        remaining = ctypes.c_ulong()
+        data = ctypes.c_void_p()
+        status = self._lib.XGetWindowProperty(
+            self._display, ctypes.c_ulong(window), ctypes.c_ulong(state),
+            0, 64, False, ctypes.c_ulong(_XA_ATOM),
+            ctypes.byref(actual_type), ctypes.byref(actual_format),
+            ctypes.byref(count), ctypes.byref(remaining), ctypes.byref(data))
+        if status != 0 or not data:
+            return False
+        try:
+            if actual_format.value != 32:
+                return False
+            atoms = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))
+            return any(int(atoms[i]) == fullscreen
+                       for i in range(count.value))
+        finally:
+            self._lib.XFree(data)
+
+    def geometry(self, window):
+        """(x, y, width, height) of `window` on the screen; or None."""
+        attributes = _XWindowAttributes()
+        if not self._lib.XGetWindowAttributes(
+                self._display, ctypes.c_ulong(window),
+                ctypes.byref(attributes)):
+            return None
+        x, y = ctypes.c_int(), ctypes.c_int()
+        child = ctypes.c_ulong()
+        if not self._lib.XTranslateCoordinates(
+                self._display, ctypes.c_ulong(window),
+                ctypes.c_ulong(self.root()), 0, 0, ctypes.byref(x),
+                ctypes.byref(y), ctypes.byref(child)):
+            return None
+        return x.value, y.value, attributes.width, attributes.height
+
+    def fullscreen_on(self, window, monitor):
+        """Ask for `window` to be fullscreen on Xinerama monitor `monitor`
+        alone (EWMH _NET_WM_FULLSCREEN_MONITORS)."""
+        return self._ask_window_manager(
+            window, "_NET_WM_FULLSCREEN_MONITORS",
+            (monitor, monitor, monitor, monitor, _SOURCE_APPLICATION))
+
+    def set_fullscreen(self, window, on):
+        """Ask the window manager to make `window` fullscreen or not."""
+        fullscreen = self._atom("_NET_WM_STATE_FULLSCREEN")
+        if not fullscreen:
+            return False
+        return self._ask_window_manager(
+            window, "_NET_WM_STATE",
+            (_NET_WM_STATE_ADD if on else _NET_WM_STATE_REMOVE, fullscreen,
+             0, _SOURCE_APPLICATION))
+
+    def move_resize(self, window, x, y, width, height):
+        self._lib.XMoveResizeWindow(
+            self._display, ctypes.c_ulong(window), x, y, width, height)
+
 
 @contextmanager
 def _x_window_control(display):
@@ -880,21 +1050,22 @@ def _instance_windows(windows, wm_class, pids):
     return [window for window in found if windows.pid(window) in owned]
 
 
-def _with_window_control(display, windows, action):
-    """Run `action(windows)` on an open display; 0 when there is none."""
+def _with_window_control(display, windows, action, default=0):
+    """Run `action(windows)` on an open display; `default` when there is
+    none."""
     if windows is not None:
         return action(windows)
     target = str(display if display is not None
                  else os.environ.get("DISPLAY", "")).strip()
     if not target:
-        return 0
+        return default
     try:
         with _x_window_control(target) as opened:
             if opened is None:
-                return 0
+                return default
             return action(opened)
     except Exception:
-        return 0
+        return default
 
 
 def count_instance_windows(wm_class, pids=None, display=None, windows=None):
@@ -973,5 +1144,81 @@ def bring_instance_windows_forward(wm_class, pids=None, display=None,
             shown += 1
         opened.flush()
         return shown
+
+    return _with_window_control(display, windows, action)
+
+
+# --- the monitor a fullscreen window is on (#503) --------------------------
+#
+# Wine makes its virtual desktop's X window at the top-left corner of the
+# screen, as large as the primary monitor, and fullscreen when it is exactly
+# that size (winex11 desktop.c, is_desktop_fullscreen; the monitor list it
+# gives the window manager for other fullscreen windows is never sent for
+# that one). The window manager then fullscreens it on the monitor it
+# overlaps most, which is the one at the top-left corner: on a layout whose
+# primary monitor is somewhere else, the game plays on another monitor, at
+# that monitor's size.
+
+
+def _centre_inside(geometry, rect):
+    x, y, width, height = geometry
+    left, top, monitor_width, monitor_height = rect
+    centre_x, centre_y = x + width // 2, y + height // 2
+    return (left <= centre_x < left + monitor_width
+            and top <= centre_y < top + monitor_height)
+
+
+def _fullscreen_toplevels(windows, wm_class, rect):
+    """(on-screen fullscreen `wm_class` toplevels, those not on `rect`)."""
+    wanted = str(wm_class or "").strip().lower()
+    if not wanted:
+        return [], []
+    fullscreen = [window for window in _presentable_toplevels(windows, wanted)
+                  if windows.is_fullscreen(window)]
+    away = []
+    for window in fullscreen:
+        geometry = windows.geometry(window)
+        if geometry is not None and not _centre_inside(geometry, rect):
+            away.append(window)
+    return fullscreen, away
+
+
+def fullscreen_away_from(wm_class, rect, display=None, windows=None):
+    """How many fullscreen `wm_class` toplevels are on another monitor than
+    the one at `rect` = (x, y, width, height).
+
+    None while there is no fullscreen one on screen, the display or libX11
+    included: nothing to place yet, or ever.
+    """
+    def action(opened):
+        fullscreen, away = _fullscreen_toplevels(opened, wm_class, rect)
+        return len(away) if fullscreen else None
+
+    return _with_window_control(display, windows, action, default=None)
+
+
+def fullscreen_on_monitor(wm_class, monitor, rect, display=None,
+                          windows=None, move=False):
+    """Ask for each fullscreen `wm_class` toplevel away from `rect` to be
+    fullscreen on that monitor, number `monitor`; how many were asked.
+
+    Through EWMH's _NET_WM_FULLSCREEN_MONITORS, which mutter and its forks
+    take. With `move`, for a window manager that does not: fullscreen off,
+    the window moved onto `rect`, and fullscreen on again, which a window
+    manager does on the monitor the window is on. Zero, never an error,
+    when the display or libX11 is not there.
+    """
+    def action(opened):
+        _, away = _fullscreen_toplevels(opened, wm_class, rect)
+        for window in away:
+            if move:
+                opened.set_fullscreen(window, False)
+                opened.move_resize(window, *rect)
+                opened.set_fullscreen(window, True)
+            else:
+                opened.fullscreen_on(window, monitor)
+        if away:
+            opened.flush()
+        return len(away)
 
     return _with_window_control(display, windows, action)

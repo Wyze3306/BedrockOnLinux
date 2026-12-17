@@ -6,7 +6,10 @@ shrank inside the desktop and the desktop stayed on screen; these tests hold
 the launcher to minimizing the desktop then, and to giving the game back
 when the desktop is back. Switched to fullscreen, the game's picture stayed
 below the title bar Wine no longer drew; they also hold the launcher to
-moving the picture to the client area the bridge reports.
+moving the picture to the client area the bridge reports. Fullscreen on
+the monitor at the screen's top-left corner rather than on the primary one,
+the desktop put the game on the wrong monitor at the wrong size (#503); they
+hold the launcher to asking the window manager for the primary monitor.
 """
 # SPDX-License-Identifier: MIT
 
@@ -230,15 +233,112 @@ class WatchTests(unittest.TestCase):
                                   return_value=(["wine", "bridge.exe"], {})), \
                 mock.patch.object(virtual_desktop.subprocess, "Popen",
                                   return_value=proc), \
+                mock.patch.object(virtual_desktop, "_Monitor") as monitor, \
                 mock.patch.object(virtual_desktop, "_follow") as followed:
             virtual_desktop._watch(":0")
-        followed.assert_called_once_with(proc, ":0")
+        monitor.assert_called_once_with(":0")
+        followed.assert_called_once_with(proc, ":0", monitor.return_value)
         proc.stdin.close.assert_called_once_with()
         proc.wait.assert_called_once_with(5)
 
     def test_the_helper_is_shipped_with_the_package(self):
         helper = Path(virtual_desktop.__file__).with_name(virtual_desktop.EXE)
         self.assertEqual(helper.read_bytes()[:2], b"MZ")
+
+
+
+class PrimaryMonitorTests(unittest.TestCase):
+    """The desktop is fullscreen on the primary monitor (#503)."""
+
+    PRIMARY = (1920, 0, 2560, 1440)
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = holder.name
+
+    def _follow(self, away, primary=(1, PRIMARY), polls=8):
+        done = threading.Event()
+        self.addCleanup(done.set)
+        bridge = _Bridge([], done)
+        running = iter([True] * polls + [False])
+        with mock.patch.object(virtual_desktop, "_mc_running",
+                               side_effect=lambda: next(running)), \
+                mock.patch.object(virtual_desktop, "_POLL", 0.01), \
+                mock.patch.object(virtual_desktop, "LOGS", Path(self.tmp)), \
+                mock.patch.object(virtual_desktop.x11, "primary_monitor",
+                                  return_value=primary) as looked_up, \
+                mock.patch.object(virtual_desktop.x11,
+                                  "fullscreen_away_from",
+                                  side_effect=away) as checked, \
+                mock.patch.object(virtual_desktop.x11,
+                                  "fullscreen_on_monitor",
+                                  return_value=1) as asked:
+            virtual_desktop._follow(bridge, ":0",
+                                    virtual_desktop._Monitor(":0"))
+        looked_up.assert_called_once_with(":0")
+        log = Path(self.tmp) / "virtual-desktop.log"
+        return asked, checked, log.read_text() if log.exists() else ""
+
+    def test_a_desktop_on_another_monitor_is_asked_onto_the_primary(self):
+        asked, checked, log = self._follow([None, 1, 0])
+        asked.assert_called_once_with("explorer.exe", 1, self.PRIMARY, ":0")
+        self.assertEqual(checked.call_count, 3)
+        self.assertIn("asked the window manager for the primary one "
+                      "(2560x1440 at 1920,0, monitor 1)", log)
+        self.assertIn("on the primary monitor now", log)
+
+    def test_a_window_manager_that_ignores_it_gets_the_desktop_moved(self):
+        with mock.patch.object(virtual_desktop, "_MONITOR_GRACE", 0):
+            asked, checked, log = self._follow(lambda *a: 1)
+        self.assertEqual(asked.call_args_list, [
+            mock.call("explorer.exe", 1, self.PRIMARY, ":0"),
+            mock.call("explorer.exe", 1, self.PRIMARY, ":0", move=True),
+        ])
+        # Then it gives up rather than fight the window manager.
+        self.assertEqual(checked.call_count, 3)
+        self.assertIn("moved it to the primary monitor", log)
+        self.assertIn("kept the virtual desktop on another monitor", log)
+
+    def test_a_desktop_already_on_the_primary_monitor_is_left_alone(self):
+        asked, checked, log = self._follow([0])
+        asked.assert_not_called()
+        checked.assert_called_once()
+        self.assertEqual(log, "")
+
+    def test_a_desktop_that_is_not_fullscreen_is_left_alone(self):
+        with mock.patch.object(virtual_desktop, "_DESKTOP_GRACE", 0):
+            asked, checked, log = self._follow(lambda *a: None)
+        asked.assert_not_called()
+        checked.assert_called_once()
+        self.assertEqual(log, "")
+
+    def test_no_monitor_to_go_to_looks_for_no_desktop(self):
+        asked, checked, _ = self._follow(lambda *a: 1, primary=None)
+        checked.assert_not_called()
+        asked.assert_not_called()
+
+    def test_it_is_done_without_the_bridge_too(self):
+        running = iter([True] * 6 + [False])
+        with mock.patch.object(virtual_desktop, "_mc_running",
+                               side_effect=lambda: next(running)), \
+                mock.patch.object(virtual_desktop, "_POLL", 0.01), \
+                mock.patch.object(virtual_desktop, "LOGS", Path(self.tmp)), \
+                mock.patch.object(virtual_desktop.winehelper, "command",
+                                  return_value=None), \
+                mock.patch.object(virtual_desktop.x11, "primary_monitor",
+                                  return_value=(1, self.PRIMARY)), \
+                mock.patch.object(virtual_desktop.x11,
+                                  "fullscreen_away_from",
+                                  side_effect=[1, 0]), \
+                mock.patch.object(virtual_desktop.x11,
+                                  "fullscreen_on_monitor",
+                                  return_value=1) as asked, \
+                mock.patch.object(virtual_desktop.subprocess,
+                                  "Popen") as spawned:
+            virtual_desktop._watch(":0")
+        asked.assert_called_once_with("explorer.exe", 1, self.PRIMARY, ":0")
+        spawned.assert_not_called()
 
 
 if __name__ == "__main__":

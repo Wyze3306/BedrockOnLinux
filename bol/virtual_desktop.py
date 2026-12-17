@@ -30,6 +30,17 @@ also reports where the client area starts inside the game's X window, and
 the launcher moves the X windows in it there. Measured in a headless
 gamescope at 1600x900: after F11 the game's window is 1606x906 at -3,-3,
 with a 3-pixel frame, and its picture's X window moves from 4,30 to 3,3.
+
+Wine makes the desktop's X window at the screen's top-left corner, the size
+of the primary monitor, and fullscreen. The window manager fullscreens it on
+the monitor it overlaps most, which on a layout whose primary monitor is not
+the one at the top-left corner is another monitor: the game played there,
+at that monitor's size (#503). The launcher asks the window manager for the
+primary monitor instead, and, should it not take that request, moves the
+desktop onto that monitor and makes it fullscreen again. Measured with
+Muffin as a nested Wayland compositor, its own Xwayland and two monitors,
+the primary one on the right: the desktop went fullscreen on the left one,
+and was on the primary one as soon as the window manager was asked.
 """
 # SPDX-License-Identifier: MIT
 
@@ -58,6 +69,11 @@ _ICONIFY_GRACE = 5.0
 # How long a reported client area waits for the X window the game draws in:
 # the game makes its swap chain after its window, behind its loading screen.
 _PLACE_GRACE = 60.0
+# How long the launcher looks for a fullscreen desktop to put on the primary
+# monitor: one the size of another monitor never is fullscreen.
+_DESKTOP_GRACE = 30.0
+# How long a window manager may take to move the desktop when asked.
+_MONITOR_GRACE = 2.0
 
 
 def requested(settings=None, environ=None):
@@ -110,7 +126,59 @@ def _place(placement, display):
     return True
 
 
-def _follow(proc, display):
+class _Monitor:
+    """Puts a fullscreen virtual desktop on the primary monitor (#503)."""
+
+    def __init__(self, display):
+        self._display = display
+        self._target = x11.primary_monitor(display)
+        # None, then "asked" (EWMH), then "moved" (fullscreen off and on).
+        self._stage = None
+        self._since = time.monotonic()
+
+    def step(self):
+        """One look at the desktop; False once there is nothing left to do."""
+        if self._target is None:
+            return False
+        index, rect = self._target
+        away = x11.fullscreen_away_from(DESKTOP_CLASS, rect, self._display)
+        waited = time.monotonic() - self._since
+        if away is None:
+            # Not on screen yet, or not fullscreen: Wine makes it so only
+            # when it is exactly the primary monitor's size. Being moved,
+            # it may be neither for a moment.
+            if self._stage is None:
+                return waited < _DESKTOP_GRACE
+            return waited < _MONITOR_GRACE
+        if not away:
+            if self._stage is not None:
+                _log("virtual desktop on the primary monitor now")
+            return False
+        where = "%dx%d at %d,%d" % (rect[2], rect[3], rect[0], rect[1])
+        if self._stage is None:
+            x11.fullscreen_on_monitor(DESKTOP_CLASS, index, rect,
+                                      self._display)
+            _log(f"virtual desktop fullscreen on another monitor: asked the "
+                 f"window manager for the primary one ({where}, monitor "
+                 f"{index})")
+            self._stage, self._since = "asked", time.monotonic()
+            return True
+        if waited < _MONITOR_GRACE:
+            return True
+        if self._stage == "asked":
+            x11.fullscreen_on_monitor(DESKTOP_CLASS, index, rect,
+                                      self._display, move=True)
+            _log("the window manager left the virtual desktop where it "
+                 "was: moved it to the primary monitor and made it "
+                 "fullscreen again")
+            self._stage, self._since = "moved", time.monotonic()
+            return True
+        _log("the window manager kept the virtual desktop on another "
+             "monitor")
+        return False
+
+
+def _follow(proc, display, monitor=None):
     """Mirror the game's window onto the desktop's X windows."""
     lines = queue.Queue()
     threading.Thread(target=_pump, args=(proc.stdout, lines),
@@ -122,6 +190,8 @@ def _follow(proc, display):
     # Where the game's picture belongs, until it is there.
     placement, reported_at = None, 0.0
     while _mc_running() and proc.poll() is None:
+        if monitor is not None and not monitor.step():
+            monitor = None
         try:
             line = lines.get(timeout=_POLL)
         except queue.Empty:
@@ -173,15 +243,18 @@ def _watch(display):
             if time.monotonic() - started >= _PROCESS_CEILING:
                 return
             time.sleep(_POLL)
+        monitor = _Monitor(display)
         prepared = winehelper.command(EXE)
         if prepared is None:
+            while _mc_running() and monitor.step():
+                time.sleep(_POLL)
             return
         argv, env = prepared
         proc = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True,
                                 errors="replace")
-        _follow(proc, display)
+        _follow(proc, display, monitor)
     except Exception as exc:                              # noqa: BLE001
         _log(f"failed: {type(exc).__name__}: {exc}")
     finally:
