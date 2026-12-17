@@ -69,6 +69,13 @@ def backup_path(target):
     return target.with_name(f".{target.name}.previous")
 
 
+def next_path(target):
+    """Where the update of a .pyz waits until no launcher runs from it
+    (bol.update.install_waiting)."""
+    target = Path(target)
+    return target.with_name(f".{target.name}.next")
+
+
 def running_file():
     """The file an update replaces: the AppImage, else the script run."""
     path = os.environ.get("APPIMAGE") or (sys.argv[0] if sys.argv else "")

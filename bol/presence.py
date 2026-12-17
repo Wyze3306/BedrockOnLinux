@@ -338,14 +338,25 @@ def social_snapshot(credentials=None, timeout=TIMEOUT_SECONDS, path=None):
 # so "inactive" still reaches Xbox Live from the command line, where the
 # process ends with the game.
 _FINISHING = []
-_FINISHING_LOCK = threading.Lock()
+# Reentrant: a stop signal's handler waits for them too (bol.supervision),
+# on the main thread, which it may have interrupted holding the lock.
+_FINISHING_LOCK = threading.RLock()
 
 
-def _finish_at_exit():
+def _finish_at_exit(until=None):
+    """Wait for each session still finishing until its own deadline, and
+    never past ``until`` (a time.monotonic()).
+
+    Each stays listed until its thread is done: a stop signal that
+    interrupts this wait waits for what is left of it.
+    """
     with _FINISHING_LOCK:
+        _FINISHING[:] = [entry for entry in _FINISHING
+                         if entry[0].is_alive()]
         finishing = list(_FINISHING)
-        del _FINISHING[:]
     for thread, deadline in finishing:
+        if until is not None:
+            deadline = min(deadline, until)
         left = deadline - time.monotonic()
         if left > 0:
             thread.join(left)

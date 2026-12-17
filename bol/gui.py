@@ -217,6 +217,7 @@ from .relocation import DIRS_TO_MOVE, FILES_TO_MOVE, migrate_data, paths_overlap
 from .update import (
     check_for_update,
     describe_install,
+    install_waiting,
     self_update,
     update_kind,
 )
@@ -11455,19 +11456,10 @@ def _finish_play_sessions():
 
     Their atexit hooks wait for them too, but the GUI may leave with
     os._exit, which runs none: the presence then stayed up on Xbox Live
-    and the last achievements were never sent. Only a module a session
-    loaded is asked; one imported now could not be under a .pyz that was
-    just replaced.
+    and the last achievements were never sent. The way a stop signal ends
+    the process waits for them the same way.
     """
-    for name in ("presence", "gameevents"):
-        module = sys.modules.get(f"{__package__}.{name}")
-        finish = getattr(module, "_finish_at_exit", None)
-        if finish is None:
-            continue
-        try:
-            finish()
-        except Exception:
-            pass
+    supervision.finish_play_sessions()
 
 
 def gui():
@@ -11553,5 +11545,10 @@ def gui():
                 sys.stderr.flush()
             except Exception:
                 pass
+            # What bol.__main__ does at exit, which os._exit skips: the
+            # update this window installed and was not restarted for. The
+            # last thing before leaving, as nothing may be read out of the
+            # old .pyz once it is replaced.
+            install_waiting()
             os._exit(int(rc or 0))
         _ORPHAN_WORKERS.clear()

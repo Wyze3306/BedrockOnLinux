@@ -2029,7 +2029,7 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             active=False, signum=None, since=None)
         launch.supervision._session_over.set()
 
-    def _play(self, ticks, prefix_idle=True):
+    def _play(self, ticks, prefix_idle=True, preauth=False):
         calls = []
 
         def popen(*_a, **_kw):
@@ -2067,7 +2067,7 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             self._exercise_ready_launch(
                 Path(td), popen, arm=arm, disarm=disarm, mark=mark,
-                prefix_idle=prefix_idle, preauth=False,
+                prefix_idle=prefix_idle, preauth=preauth,
                 record_stop=record_stop)
         return calls
 
@@ -2093,6 +2093,22 @@ class StopRequestLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(launch.supervision._state["signum"], signal.SIGTERM)
         self.presence.stop.assert_called_once_with(timeout=0)
         self.assertTrue(any("asked to stop" in w for w in self._warnings()))
+
+    def test_a_stopped_session_still_hands_over_its_last_posts(self):
+        """Stopped with timeout=0, the Xbox presence and the last
+        achievements were cut off with the process at a shutdown. They go
+        out in the background, as after any session, and the process waits
+        for them on its way out (bol.supervision)."""
+        with mock.patch.object(launch.xbl_presence, "game_publishes",
+                               return_value=False), \
+                mock.patch.object(launch.gameevents, "stop_session") as ended:
+            self._play([self._signal(signal.SIGTERM), 0], preauth=True)
+        self.assertEqual(len(self.xbl_calls), 1)
+        self.xbl.stop.assert_called_once_with(background=True)
+        ended.assert_called_once()
+        self.assertEqual(ended.call_args.kwargs, {"background": True})
+        # Discord's socket says nothing to anyone else: it is not waited for.
+        self.presence.stop.assert_called_once_with(timeout=0)
 
     def test_a_game_that_outlives_the_grace_keeps_its_marker(self):
         grace = launch.supervision.STOP_GRACE_S

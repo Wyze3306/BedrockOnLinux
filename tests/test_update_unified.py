@@ -4,6 +4,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -119,18 +120,32 @@ class SwapTests(unittest.TestCase):
         self.downloads = download.call_count
         return result
 
+    def _install(self, launchers=()):
+        with mock.patch.object(rollback, "DATA", self.dir / "data"):
+            return update.install_waiting(self.target,
+                                          launchers=lambda _dest: launchers)
+
+    def _files(self):
+        return sorted(p.name for p in self.dir.iterdir() if p.is_file())
+
     def test_a_checked_file_that_starts_replaces_the_old_one(self):
         state, _ = self._update(_release(self.name, self.new))
         self.assertEqual(state, "ok")
-        self.assertEqual(self.target.read_bytes(), self.new)
         # Run once before the swap, as itself, marked as a probe.
         argv = self.probe.call_args.args[0]
         self.assertEqual(argv[-1], "--version")
         self.assertEqual(
             self.probe.call_args.kwargs["env"][rollback.PROBE_ENV], "1")
+        # In its place once no launcher runs from the file any more.
+        self.assertEqual(self.target.read_bytes(), self.old)
+        self.assertEqual(self._install(), "3.0.1")
+        self.assertEqual(self.target.read_bytes(), self.new)
+        self.assertEqual(self._files(), [
+            ".bedrock-on-linux.pyz.previous", "bedrock-on-linux.pyz"])
 
     def test_the_previous_file_is_kept_and_the_rollback_armed(self):
         self._update(_release(self.name, self.new))
+        self._install()
         self.assertEqual(rollback.backup_path(self.target).read_bytes(),
                          self.old)
         with mock.patch.object(rollback, "DATA", self.dir / "data"):
@@ -138,6 +153,111 @@ class SwapTests(unittest.TestCase):
         self.assertEqual((marker["from"], marker["to"]),
                          (update.VERSION, "3.0.1"))
         self.assertEqual(marker["target"], str(self.target.resolve()))
+
+    def _window_pyz(self, late, filler=b""):
+        """A .pyz with one module read at start and one read later, as a
+        window reads its pages and the end of a game."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            if filler:
+                archive.writestr("aaa_filler.py", b"# " + filler + b"\n")
+            archive.writestr("bol_window_first.py", "VALUE = 1\n")
+            archive.writestr("bol_window_late.py", f"VALUE = {late!r}\n")
+        return b"#!/usr/bin/env python3\n" + buffer.getvalue()
+
+    def _run_from_target(self):
+        """This process runs from the .pyz, as the window that updates
+        itself does, and has read its first module out of it."""
+        import importlib
+        import zipimport
+        entry = str(self.target)
+        sys.path.insert(0, entry)
+
+        def forget():
+            if entry in sys.path:
+                sys.path.remove(entry)
+            sys.path_importer_cache.pop(entry, None)
+            zipimport._zip_directory_cache.pop(entry, None)
+            for name in ("bol_window_first", "bol_window_late"):
+                sys.modules.pop(name, None)
+        self.addCleanup(forget)
+        importlib.import_module("bol_window_first")
+
+    def test_the_window_that_updated_itself_keeps_reading_its_pyz(self):
+        """Told "Restart now?" No, the window that had just installed the
+        update read its next module out of the new file at the old offsets:
+        "bad local file header", or "SyntaxError: invalid non-printable
+        character U+0003"."""
+        import importlib
+        self.target.write_bytes(self._window_pyz("old late import"))
+        self.old = self.target.read_bytes()
+        self.new = self._window_pyz("new late import", b"x" * 20000)
+        self._run_from_target()
+
+        with mock.patch.object(update, "_other_launchers", return_value=[]):
+            state, message = self._update(_release(self.name, self.new))
+
+        self.assertEqual((state, message),
+                         ("ok", "Updated to v3.0.1 — restart to use it."))
+        late = importlib.import_module("bol_window_late")
+        self.assertEqual(late.VALUE, "old late import")
+        self.assertEqual(self.target.read_bytes(), self.old)
+        # It leaves: the update takes the file's place.
+        self.assertEqual(self._install(), "3.0.1")
+        self.assertEqual(self.target.read_bytes(), self.new)
+
+    def test_the_update_waits_for_every_launcher_running_from_the_pyz(self):
+        self._update(_release(self.name, self.new))
+        self.assertIsNone(self._install(launchers=[4242]))
+        self.assertEqual(self.target.read_bytes(), self.old)
+        self.assertEqual(self._files(), [
+            ".bedrock-on-linux.pyz.next", ".bedrock-on-linux.pyz.next.json",
+            "bedrock-on-linux.pyz"])
+        # The last one leaves.
+        self.assertEqual(self._install(), "3.0.1")
+        self.assertEqual(self.target.read_bytes(), self.new)
+        # Nothing waits any more: the next exit leaves the file alone.
+        self.assertIsNone(self._install())
+        self.assertEqual(self.target.read_bytes(), self.new)
+
+    def test_an_update_already_waiting_is_not_downloaded_again(self):
+        rel = _release(self.name, self.new)
+        self._update(rel)
+        state, message = self._update(rel)
+        self.assertEqual((state, self.downloads), ("ok", 0))
+        self.assertEqual(message, "Updated to v3.0.1 — restart to use it.")
+
+    def test_an_update_for_a_file_replaced_since_is_thrown_away(self):
+        """The player put another launcher there in the meantime: the
+        update was checked against the file it replaced, not this one."""
+        self._update(_release(self.name, self.new))
+        by_hand = _pyz(b"put there by hand")
+        self.target.unlink()
+        self.target.write_bytes(by_hand)
+        self.assertIsNone(self._install())
+        self.assertEqual(self.target.read_bytes(), by_hand)
+        self.assertEqual(self._files(), ["bedrock-on-linux.pyz"])
+
+    def test_a_read_only_pyz_gets_its_update_with_its_mode(self):
+        """update_kind() calls a .pyz this account may not write a .pyz
+        still: the update is renamed over it, in a folder it may write in."""
+        self.target.chmod(0o555)
+        state, _ = self._update(_release(self.name, self.new))
+        self.assertEqual(state, "ok")
+        self.assertEqual(self._install(), "3.0.1")
+        self.assertEqual(self.target.read_bytes(), self.new)
+        self.assertEqual(self.target.stat().st_mode & 0o7777, 0o555)
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write in any folder")
+    def test_a_folder_locked_since_keeps_the_update_waiting(self):
+        self._update(_release(self.name, self.new))
+        self.dir.chmod(0o555)
+        self.addCleanup(self.dir.chmod, 0o755)
+        self.assertIsNone(self._install())
+        self.assertEqual(self.target.read_bytes(), self.old)
+        self.dir.chmod(0o755)
+        self.assertEqual(self._install(), "3.0.1")
+        self.assertEqual(self.target.read_bytes(), self.new)
 
     def test_a_file_that_does_not_start_here_is_never_swapped_in(self):
         self.probe.return_value = SimpleNamespace(
@@ -224,6 +344,9 @@ class SwapTests(unittest.TestCase):
                 kind="appimage")
         self.assertEqual(state, "ok")
         launchers.assert_not_called()
+        # At once, then: nothing waits beside it for a later exit.
+        self.assertEqual(self.target.read_bytes(), self.new)
+        self.assertFalse(os.path.lexists(rollback.next_path(self.target)))
 
     def test_a_folder_that_cannot_be_written_is_said_before_downloading(self):
         """The download started, then failed on "could not be saved: this
@@ -329,6 +452,81 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(state, "ok")
         self.assertEqual(self.downloads, 1)
         self.assertEqual(self.target.read_bytes(), self.new)
+
+
+class WaitingUpdateTests(unittest.TestCase):
+    """The update of a .pyz waits beside it: the last launcher to leave
+    puts it in place, else the next one to start (bol.__main__)."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.dir = Path(holder.name)
+        self.target = self.dir / "bedrock-on-linux.pyz"
+        self.target.write_bytes(_pyz(b"old"))
+        self.new = _pyz(b"new")
+        rollback.next_path(self.target).write_bytes(self.new)
+        update._waiting_note(self.target).write_text(json.dumps({
+            "version": "3.0.1", "from": update.VERSION,
+            "file": update._identity(self.target)}))
+        self.execv = mock.Mock()
+        self.launchers = []
+
+    def _start(self, argv, restart=True, extra=None):
+        from bol import __main__ as entry
+        environ = {k: v for k, v in os.environ.items()
+                   if k not in ("APPIMAGE", rollback.PROBE_ENV)}
+        environ.update(extra or {})
+        with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.object(sys, "argv", [str(self.target)] + argv), \
+                mock.patch.object(sys, "orig_argv", [
+                    sys.executable, "-X", "utf8", str(self.target)] + argv,
+                    create=True), \
+                mock.patch.object(rollback, "DATA", self.dir / "data"), \
+                mock.patch.object(update, "_other_launchers",
+                                  lambda _dest: self.launchers):
+            entry.install_waiting_update(restart=restart, execv=self.execv)
+
+    def test_the_next_start_puts_it_in_place_and_starts_again_as_it(self):
+        self._start(["gui"])
+        self.assertEqual(self.target.read_bytes(), self.new)
+        self.execv.assert_called_once_with(sys.executable, [
+            sys.executable, "-X", "utf8", str(self.target), "gui"])
+        with mock.patch.object(rollback, "DATA", self.dir / "data"):
+            marker = rollback._read(rollback.marker_path())
+        self.assertEqual(marker["to"], "3.0.1")
+
+    def test_at_exit_it_is_put_in_place_without_starting_anything(self):
+        self._start(["update", "--yes"], restart=False)
+        self.assertEqual(self.target.read_bytes(), self.new)
+        self.execv.assert_not_called()
+
+    def test_with_another_launcher_running_the_old_version_carries_on(self):
+        self.launchers = [4242]
+        self._start(["gui"])
+        self.assertEqual(self.target.read_bytes(), _pyz(b"old"))
+        self.assertTrue(rollback.next_path(self.target).exists())
+        self.execv.assert_not_called()
+
+    def test_the_version_check_and_the_probe_change_nothing(self):
+        self._start(["--version"])
+        self._start(["gui"], extra={rollback.PROBE_ENV: "1"})
+        self.assertEqual(self.target.read_bytes(), _pyz(b"old"))
+        self.execv.assert_not_called()
+
+    def test_main_registers_the_exit_hook_once(self):
+        from bol import __main__ as entry
+        with mock.patch.object(entry, "_AT_EXIT", []), \
+                mock.patch.object(entry, "install_waiting_update") as hook, \
+                mock.patch.object(entry.atexit, "register") as register, \
+                mock.patch("bol.rollback.guard"), \
+                mock.patch("bol.hostarch.relaunch_in_muvm",
+                           side_effect=SystemExit(0)):
+            for _ in range(2):
+                with self.assertRaises(SystemExit):
+                    entry.main()
+        self.assertEqual(hook.call_args_list, [mock.call(), mock.call()])
+        register.assert_called_once_with(hook, restart=False)
 
 
 class PackageProbeTests(unittest.TestCase):

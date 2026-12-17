@@ -342,6 +342,42 @@ class LeavingTests(unittest.TestCase):
         # more: a closed window is not held open by it.
         self.assertLess(seen["left"] - seen["ended"], 3.0)
 
+    def test_the_update_waiting_beside_the_pyz_is_put_in_place_last(self):
+        """os._exit runs none of the atexit hooks, and bol.__main__ puts the
+        update a window installed in place at exit: the window that was
+        not restarted for it left it waiting for the next start."""
+        order = []
+
+        def exit_now(_code):
+            order.append("exit")
+            raise _Exited
+
+        worker = mock.Mock()                # a QThread stuck on a socket
+        worker.isRunning.return_value = True
+        gui._ORPHAN_WORKERS.append(worker)
+        app = mock.Mock()
+        app.exec.return_value = 0
+        with mock.patch("bol.deps.ensure_gui_deps"), \
+                mock.patch("bol.gui_shortcuts.start_pending"), \
+                mock.patch.object(gui, "_resolve_gui_display"), \
+                mock.patch.object(gui, "_set_process_name"), \
+                mock.patch.object(gui, "_stall_watch_start"), \
+                mock.patch.object(gui.launcherwindow, "claim"), \
+                mock.patch.object(gui.supervision, "install",
+                                  return_value=False), \
+                mock.patch.object(gui, "QApplication") as qapplication, \
+                mock.patch.object(gui, "MainWindow"), \
+                mock.patch.object(gui, "WindowCallBridge"), \
+                mock.patch.object(gui, "_finish_play_sessions",
+                                  side_effect=lambda: order.append("posts")), \
+                mock.patch.object(gui, "install_waiting", create=True,
+                                  side_effect=lambda: order.append("update")), \
+                mock.patch.object(gui.os, "_exit", side_effect=exit_now):
+            qapplication.instance.return_value = app
+            with self.assertRaises(_Exited):
+                gui.gui()
+        self.assertEqual(order, ["posts", "update", "exit"])
+
 
 if __name__ == "__main__":
     unittest.main()
