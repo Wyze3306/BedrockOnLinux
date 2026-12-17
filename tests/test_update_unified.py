@@ -157,6 +157,74 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(state, "error")
         self.assertEqual(self.target.read_bytes(), self.old)
 
+    def _launcher_pyz(self, late, filler=b""):
+        """A .pyz that imports one module at start and one more once told
+        to, as the launcher does with most of its modules."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            if filler:
+                archive.writestr("aaa_filler.py", b"# " + filler + b"\n")
+            archive.writestr("__main__.py", (
+                "import sys\n"
+                "import first\n"
+                "print('ready', flush=True)\n"
+                "sys.stdin.readline()\n"
+                "import late\n"
+                "print(late.VALUE, flush=True)\n"))
+            archive.writestr("first.py", "VALUE = 1\n")
+            archive.writestr("late.py", f"VALUE = {late!r}\n")
+        return b"#!/usr/bin/env python3\n" + buffer.getvalue()
+
+    def test_a_pyz_another_launcher_runs_from_is_not_replaced(self):
+        """zipimport reads a module out of the .pyz by its path, at the
+        offsets it read at start: the new file renamed over the old one
+        broke the next import of a launcher running from it."""
+        self.target.write_bytes(self._launcher_pyz("old late import"))
+        self.old = self.target.read_bytes()
+        self.new = self._launcher_pyz("new late import", b"x" * 20000)
+        other = subprocess.Popen(
+            [sys.executable, str(self.target)], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.assertEqual(other.stdout.readline().strip(), "ready")
+
+        state, message = self._update(_release(self.name, self.new))
+        out, err = other.communicate("\n", timeout=30)
+
+        self.assertEqual((other.returncode, out.strip(), err), (
+            0, "old late import", ""))
+        self.assertEqual(state, "error")
+        self.assertTrue(message.startswith(
+            "v3.0.1 was not installed: another BedrockOnLinux is running "
+            f"(PID {other.pid}"), message)
+        self.assertIn(f"kill {other.pid}", message)
+        self.assertEqual(self.target.read_bytes(), self.old)
+        self.assertEqual(self.downloads, 0)
+
+    def test_a_launcher_started_during_the_download_keeps_the_old_pyz(self):
+        launchers = mock.Mock(side_effect=[[], [4242]])
+        with mock.patch.object(update, "_other_launchers", launchers):
+            state, message = self._update(_release(self.name, self.new))
+        self.assertEqual(state, "error")
+        self.assertIn("another BedrockOnLinux is running (PID 4242", message)
+        self.assertEqual(self.downloads, 1)
+        self.assertEqual(self.target.read_bytes(), self.old)
+        self.assertEqual([p.name for p in self.dir.iterdir()
+                          if p.is_file()], [self.target.name])
+        self.assertEqual(launchers.call_args.args, (self.target,))
+
+    def test_an_appimage_is_replaced_whoever_runs_it(self):
+        # A running AppImage reads from its own mount, which keeps the old
+        # file open: the swap never asked who runs it, and does not now.
+        with mock.patch.object(update, "_other_launchers",
+                               return_value=[4242]) as launchers:
+            state, _ = self._update(_release(
+                "BedrockOnLinux-3.0.1-x86_64.AppImage", self.new),
+                kind="appimage")
+        self.assertEqual(state, "ok")
+        launchers.assert_not_called()
+
     def test_a_folder_that_cannot_be_written_is_said_before_downloading(self):
         """The download started, then failed on "could not be saved: this
         account may not write in <folder>/.<name>.3.0.1.new.part"."""
