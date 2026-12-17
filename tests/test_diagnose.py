@@ -544,6 +544,25 @@ class OnlineDiagnosisTests(unittest.TestCase):
         self.assertIn("256 bytes of push data", gamesetup.DXVK_NO_ADAPTER)
         self.assertIn("Mesa 25.0", gamesetup.DXVK_NO_ADAPTER)
 
+    def test_an_nvidia_driver_without_vulkan_13_offers_the_legacy_renderer(
+            self):
+        # What DXVK 3.0.1 says on a Kepler GeForce under the 470 series
+        # (#496), and what the notice has to name for it.
+        hits = self._diagnose(
+            "info:  Found device: NVIDIA GeForce GTX 760 (NVIDIA "
+            "470.256.2)\n"
+            "info:    Skipping: Device does not support Vulkan 1.3\n"
+            "warn:  DXVK: No adapters found. Please check your device "
+            "filter settings\n"
+            "warn:  and Vulkan drivers. A Vulkan 1.3 capable setup is "
+            "required.\n",
+            {},
+        )
+        self.assertEqual(hits.count(gamesetup.DXVK_NO_ADAPTER), 1, hits)
+        self.assertIn("NVIDIA's from driver 510.47.03",
+                      gamesetup.DXVK_NO_ADAPTER)
+        self.assertIn("470 series", gamesetup.DXVK_NO_ADAPTER)
+
     def test_llvmpipe_is_not_misdiagnosed_as_old_gpu_fallback(self):
         hits = self._diagnose(
             "Found device: llvmpipe (LLVM 19.1.7, 256 bits)\n"

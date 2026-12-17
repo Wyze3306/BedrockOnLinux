@@ -2445,6 +2445,21 @@ class AutomaticLegacyTests(unittest.TestCase):
             {"custom_env": "PROTON_USE_WINED3D=0"},
             {"PROTON_USE_WINED3D": "1"}))
 
+    def test_the_496_computer_starts_on_legacy(self):
+        # A GeForce GTX 760 on NVIDIA's 470.256.02: Vulkan 1.2, no adapter
+        # for DXVK, and a page fault in dxgi.dll at every PLAY.
+        from bol import gpus
+        gtx_760 = gpus.Gpu("0000:01:00.0", "10de", "1187", "nvidia", True,
+                           "NVIDIA GeForce GTX 760")
+        with mock.patch.object(launch, "dxvk_refusal", lambda settings: (
+                gpus.dxvk_refusal(settings, [gtx_760],
+                                  nvidia=lambda: "470.256.02"))):
+            why = launch._automatic_legacy({"ray_tracing": False})
+        env, warned = self._compat(why)
+        self.assertEqual(env["PROTON_USE_WINED3D"], "1")
+        self.assertIn("NVIDIA's driver 470.256.02 gives the NVIDIA GeForce "
+                      "GTX 760 no Vulkan 1.3", warned.call_args.args[0])
+
     def test_dxvk_says_why_it_refuses_a_gpu(self):
         # Its "Skipping: Device does not support 256 of push data" is the
         # only account of a game that closes before any window.
