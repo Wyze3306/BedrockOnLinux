@@ -522,6 +522,7 @@ class FakeWindows:
         self.hidden = set(hidden)
         self.positions = dict(positions or {})
         self.properties = {}
+        self.writes = []
         self.flushes = 0
         self.visited = []
         self.moves = []
@@ -541,6 +542,17 @@ class FakeWindows:
 
     def set_cardinal(self, window, name, value):
         self.properties[(window, name)] = value
+        self.writes.append((window, name))
+        return True
+
+    def set_cardinals(self, window, name, values):
+        self.properties[(window, name)] = tuple(values)
+        self.writes.append((window, name))
+        return True
+
+    def set_bytes(self, window, name, prop_type, data):
+        self.properties[(window, name)] = (prop_type, bytes(data))
+        self.writes.append((window, name))
         return True
 
     def iconify(self, window):
@@ -768,6 +780,97 @@ class IconifyTests(unittest.TestCase):
         with mock.patch.dict(x11.os.environ, {"DISPLAY": ""}):
             self.assertEqual(x11.iconify_windows("explorer.exe"), 0)
         self.assertEqual(x11.iconify_windows(""), 0)
+
+
+class WindowIdentityTests(unittest.TestCase):
+    """The Wine virtual desktop window carries the launched game's name and
+    icon so GNOME Dock and taskbars identify it instead of explorer.exe."""
+
+    ICON_2X2 = (2, 2, 0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC)
+
+    def test_sets_icon_title_and_class_keeping_instance_name(self):
+        windows = FakeWindows({1: (2, 3), 2: (5,)},
+                              {5: ("explorer.exe", "Explorer.exe"),
+                               3: (GAME_CLASS,)})
+        stamped = x11.set_window_identity(
+            "explorer.exe", title="Minecraft", res_class="Minecraft",
+            app_id="bedrock-on-linux-desktop-release", icon=self.ICON_2X2,
+            windows=windows)
+        self.assertEqual(stamped, (5,))
+        self.assertEqual(windows.flushes, 1)
+        self.assertEqual(windows.properties[(5, "_NET_WM_ICON")],
+                         self.ICON_2X2)
+        self.assertEqual(windows.properties[(5, "_NET_WM_NAME")],
+                         ("UTF8_STRING", b"Minecraft"))
+        self.assertEqual(windows.properties[(5, "_NET_WM_ICON_NAME")],
+                         ("UTF8_STRING", b"Minecraft"))
+        self.assertEqual(windows.properties[(5, "WM_NAME")],
+                         (x11._XA_STRING, b"Minecraft"))
+        self.assertEqual(windows.properties[(5, "WM_ICON_NAME")],
+                         (x11._XA_STRING, b"Minecraft"))
+        self.assertEqual(windows.properties[(5, "_GTK_APPLICATION_ID")],
+                         ("UTF8_STRING", b"bedrock-on-linux-desktop-release"))
+        self.assertEqual(windows.properties[(5, "WM_CLASS")],
+                         (x11._XA_STRING, b"explorer.exe\x00Minecraft\x00"))
+        # Icon, title and _GTK_APPLICATION_ID must be written before WM_CLASS
+        # so shells that re-match on WM_CLASS see them immediately.
+        names = [name for _, name in windows.writes]
+        self.assertLess(names.index("_NET_WM_ICON"), names.index("WM_CLASS"))
+        self.assertLess(names.index("_NET_WM_NAME"), names.index("WM_CLASS"))
+        self.assertLess(names.index("_GTK_APPLICATION_ID"),
+                        names.index("WM_CLASS"))
+
+    def test_descends_through_mutter_x11_frames(self):
+        windows = FakeWindows(
+            {1: (10,), 10: (5,)},
+            {10: ("mutter-x11-frames", "mutter-x11-frames"),
+             5: (GAME_CLASS, GAME_CLASS)})
+        stamped = x11.set_window_identity(
+            GAME_CLASS, res_class="Minecraft",
+            app_id="bedrock-on-linux-desktop-release", icon=self.ICON_2X2,
+            windows=windows)
+        self.assertEqual(stamped, (5,))
+        self.assertEqual(
+            windows.properties[(5, "_GTK_APPLICATION_ID")],
+            ("UTF8_STRING", b"bedrock-on-linux-desktop-release"))
+        self.assertEqual(
+            windows.properties[(5, "WM_CLASS")],
+            (x11._XA_STRING,
+             b"minecraft.windows.exe\x00Minecraft\x00"))
+
+    def test_skips_already_stamped_and_hidden_windows(self):
+        windows = FakeWindows({1: (5, 6)},
+                              {5: ("explorer.exe",), 6: ("explorer.exe",)},
+                              hidden=(6,))
+        self.assertEqual(
+            x11.set_window_identity("explorer.exe", title="Minecraft",
+                                    windows=windows, skip=(5,)),
+            ())
+        self.assertEqual(windows.flushes, 0)
+
+    def test_ignores_malformed_icon_payload(self):
+        windows = FakeWindows({1: (5,)}, {5: ("explorer.exe",)})
+        self.assertEqual(
+            x11.set_window_identity("explorer.exe", icon=(2, 2, 0xFF000000),
+                                    windows=windows),
+            ())
+        self.assertEqual(windows.flushes, 0)
+
+    def test_multi_frame_icon_payload_is_accepted(self):
+        multi = (1, 1, 0xFF010203, 2, 1, 0xFF040506, 0xFF070809)
+        windows = FakeWindows({1: (5,)}, {5: ("explorer.exe",)})
+        self.assertEqual(
+            x11.set_window_identity("explorer.exe", icon=multi,
+                                    windows=windows),
+            (5,))
+        self.assertEqual(windows.properties[(5, "_NET_WM_ICON")], multi)
+
+    def test_no_display_or_empty_class_is_a_noop(self):
+        with mock.patch.dict(x11.os.environ, {"DISPLAY": ""}):
+            self.assertEqual(
+                x11.set_window_identity("explorer.exe", title="Minecraft"),
+                ())
+        self.assertEqual(x11.set_window_identity("", title="Minecraft"), ())
 
 
 class PlaceChildWindowsTests(unittest.TestCase):

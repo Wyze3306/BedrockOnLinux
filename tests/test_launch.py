@@ -140,6 +140,8 @@ class ReadyLaunchHarness:
             # bridging the machine's own virtual desktop setting.
             mock.patch.object(launch.fullscreen_fix, "start"),
             mock.patch.object(launch.virtual_desktop, "start"),
+            mock.patch.object(launch, "_desktop_identity_tagger",
+                              return_value=None),
             # Nor the memory of whatever Minecraft Education runs here.
             mock.patch.object(launch.msal_flights, "start"),
             mock.patch.object(launch, "seed_default_servers"),
