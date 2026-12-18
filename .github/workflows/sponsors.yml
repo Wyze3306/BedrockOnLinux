@@ -1,0 +1,44 @@
+# Keep the sponsors list in README.md and on the website up to date.
+# Runs once a day (and by hand). It commits only when the list changed, then
+# starts the Pages workflow: a push made with the workflow token starts no
+# other workflow by itself.
+name: Sponsors
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sponsors
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Write the sponsors list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/update-sponsors.py
+      - name: Commit and publish if it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git add -A -- README.md site
+          if git diff --cached --quiet; then
+            echo "Sponsors list unchanged."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'sponsors: update the list'
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" HEAD:main
+          gh workflow run pages.yml --ref main
