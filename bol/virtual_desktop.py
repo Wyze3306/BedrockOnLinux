@@ -44,20 +44,43 @@ and was on the primary one as soon as the window manager was asked.
 """
 # SPDX-License-Identifier: MIT
 
+import hashlib
 import os
 import queue
+import re
+import struct
 import subprocess
+import tempfile
 import threading
 import time
+import zlib
+from pathlib import Path
 
-from . import winehelper, x11
-from .config import LOGS
+from . import storeart, winehelper, x11
+from .config import APP, DATA, LOGS, XDG_DATA_HOME
 from .prefix import _mc_running
 from .util import env_flag, load_settings
 
 EXE = "desktop-bridge.exe"
 # The class Wine gives the virtual desktop's X window ("Wine Desktop").
 DESKTOP_CLASS = "explorer.exe"
+# EWMH _NET_WM_ICON sizes: exact integer multiples of the 8x8 launcher blocks
+# so pixel art stays sharp on both 1x and 2x docks.
+_ICON_SIZES = (48, 128)
+# Leave ~10% transparent margin on each side (~80% content size) to match
+# GNOME HIG / freedesktop dock icon optical proportions.
+_ICON_FILL = 0.8
+_PIXEL_ICON_EDITIONS = frozenset(
+    {"release", "preview", "dungeons", "dungeons2", "legends", "uwp"})
+_EDITION_TITLES = {
+    "release": "Minecraft",
+    "preview": "Minecraft Preview",
+    "education": "Minecraft Education",
+    "uwp": "Minecraft",
+    "dungeons": "Minecraft Dungeons",
+    "dungeons2": "Minecraft Dungeons II",
+    "legends": "Minecraft Legends",
+}
 
 # The launch starts xodus-cli and the Steam runtime first; the game's own
 # process follows them by several seconds.
@@ -178,7 +201,265 @@ class _Monitor:
         return False
 
 
-def _follow(proc, display, monitor=None):
+def _edition_title(edition=None):
+    """Display title for the virtual desktop window of `edition`."""
+    eid = str((edition or {}).get("id") or "release").strip().lower()
+    if eid in _EDITION_TITLES:
+        return _EDITION_TITLES[eid]
+    return str((edition or {}).get("name") or "").strip() or "Minecraft"
+
+
+def _matrix_to_cardinals(matrix, sizes=_ICON_SIZES, fill=_ICON_FILL):
+    """Scale a square hex-colour pixel matrix to EWMH _NET_WM_ICON cardinals,
+    centered with transparent dock padding (``fill`` of the canvas)."""
+    rows = len(matrix)
+    if not rows:
+        return None
+    cols = len(matrix[0])
+    if not cols:
+        return None
+    grid = [
+        [0xFF000000 | int(str(color).lstrip("#"), 16) for color in row]
+        for row in matrix
+    ]
+    out = []
+    for size in sizes:
+        # Snap inner size to an exact multiple of the grid so every pixel edge
+        # stays razor-sharp with no sub-pixel distortion.
+        inner_w = min(size, max(cols, round(size * fill / cols) * cols))
+        inner_h = min(size, max(rows, round(size * fill / rows) * rows))
+        pad_x = (size - inner_w) // 2
+        pad_y = (size - inner_h) // 2
+        out.append(size)
+        out.append(size)
+        for y in range(size):
+            if pad_y <= y < pad_y + inner_h:
+                src_row = grid[((y - pad_y) * rows) // inner_h]
+                for x in range(size):
+                    if pad_x <= x < pad_x + inner_w:
+                        out.append(src_row[((x - pad_x) * cols) // inner_w])
+                    else:
+                        out.append(0)
+            else:
+                out.extend((0,) * size)
+    return tuple(out)
+
+
+def _image_to_cardinals(source, sizes=_ICON_SIZES, fill=_ICON_FILL):
+    """Decode a PNG/JPEG file or bytes into EWMH _NET_WM_ICON cardinals,
+    centered with transparent dock padding (``fill`` of the canvas)."""
+    try:
+        from PySide6.QtCore import Qt  # noqa: PLC0415
+        from PySide6.QtGui import QImage, QPainter  # noqa: PLC0415
+    except ImportError:
+        return None
+    image = QImage()
+    if isinstance(source, (Path, str)):
+        if not image.load(str(source)):
+            return None
+    else:
+        if not image.loadFromData(source):
+            return None
+    if image.isNull():
+        return None
+    image = image.convertToFormat(QImage.Format_ARGB32)
+    out = []
+    for size in sizes:
+        inner = max(1, min(size, int(round(size * fill))))
+        scaled = image.scaled(
+            inner, inner, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        canvas = QImage(size, size, QImage.Format_ARGB32)
+        canvas.fill(0)
+        painter = QPainter(canvas)
+        painter.drawImage(
+            (size - scaled.width()) // 2,
+            (size - scaled.height()) // 2,
+            scaled)
+        painter.end()
+        canvas = canvas.convertToFormat(QImage.Format_ARGB32)
+        raw = bytes(canvas.constBits())
+        bpl = canvas.bytesPerLine()
+        row_fmt = f"={size}I"
+        row_bytes = size * 4
+        out.append(size)
+        out.append(size)
+        for y in range(size):
+            start = y * bpl
+            out.extend(struct.unpack(row_fmt, raw[start:start + row_bytes]))
+    return tuple(out)
+
+
+def _edition_icon(edition=None, sizes=_ICON_SIZES):
+    """EWMH _NET_WM_ICON cardinals matching the launcher's logo for `edition`."""
+    eid = str((edition or {}).get("id") or "release").strip().lower()
+    product = (edition or {}).get("product")
+    try:
+        from . import mc_style  # noqa: PLC0415
+    except ImportError:
+        return None
+    icon_file = mc_style._EDITION_ICON_FILES.get(eid)
+    if icon_file:
+        path = mc_style._ASSETS_DIR / icon_file
+        if path.is_file():
+            cardinals = _image_to_cardinals(path, sizes)
+            if cardinals:
+                return cardinals
+    if eid not in _PIXEL_ICON_EDITIONS and product:
+        cached = storeart.ART_CACHE / f"{product}.img"
+        if cached.is_file():
+            cardinals = _image_to_cardinals(cached, sizes)
+            if cardinals:
+                return cardinals
+    if eid == "release":
+        matrix = mc_style._BE_GRASS_8X8
+    elif eid == "preview":
+        matrix = mc_style._BE_PREVIEW_8X8
+    else:
+        matrix = (mc_style._EDITION_FALLBACK_MATRICES.get(eid)
+                  or mc_style._BE_GRASS_8X8)
+    return _matrix_to_cardinals(matrix, sizes)
+
+
+def _largest_icon_frame(cardinals):
+    """Return (width, height, argb_pixels) of the largest frame in `cardinals`."""
+    if not cardinals:
+        return None
+    best = None
+    total = len(cardinals)
+    index = 0
+    while index + 2 <= total:
+        width, height = int(cardinals[index]), int(cardinals[index + 1])
+        step = 2 + width * height
+        if width <= 0 or height <= 0 or index + step > total:
+            return best
+        if best is None or width * height > best[0] * best[1]:
+            best = (width, height, cardinals[index + 2:index + step])
+        index += step
+    return best
+
+
+def _encode_png_rgba(width, height, argb_pixels):
+    """Encode ARGB32 (0xAARRGGBB) pixels as a standard RGBA PNG byte string."""
+    def chunk(kind, data):
+        body = kind + data
+        return (struct.pack(">I", len(data)) + body
+                + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF))
+
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)  # filter type 0 (None)
+        start = y * width
+        for px in argb_pixels[start:start + width]:
+            rows.append((px >> 16) & 0xFF)  # R
+            rows.append((px >> 8) & 0xFF)   # G
+            rows.append(px & 0xFF)          # B
+            rows.append((px >> 24) & 0xFF)  # A
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(rows), 6)
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", idat)
+            + chunk(b"IEND", b""))
+
+
+def _write_if_changed(path, data):
+    """Atomically write `data` (bytes) to `path` only when it differs; return
+    True if the file was updated."""
+    try:
+        if path.is_file() and path.read_bytes() == data:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, staged = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.chmod(staged, 0o644)
+        os.replace(staged, path)
+    except Exception:
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def _ensure_desktop_entry(edition, title, icon, *, data_dir=None,
+                          apps_dir=None):
+    """Write a hidden NoDisplay=true .desktop entry and PNG icon so GNOME
+    Shell (which matches XWayland dock icons via _GTK_APPLICATION_ID /
+    StartupWMClass rather than _NET_WM_ICON) shows the edition's logo."""
+    eid = re.sub(
+        r"[^a-z0-9-]+", "-",
+        str((edition or {}).get("id") or "release").strip().lower()
+    ).strip("-") or "release"
+    app_id = f"{APP}-desktop-{eid}"
+    frame = _largest_icon_frame(icon)
+    if frame is None:
+        return None
+    icons_dir = (Path(data_dir) if data_dir is not None else DATA) / "icons"
+    apps_root = (Path(apps_dir) if apps_dir is not None
+                 else XDG_DATA_HOME / "applications")
+    desktop_path = apps_root / f"{app_id}.desktop"
+    try:
+        png = _encode_png_rgba(*frame)
+        digest = hashlib.sha256(png).hexdigest()[:8]
+        # Content-hashed icon filename busts GNOME Shell's StTextureCache
+        # (which caches GFileIcon textures by path for the whole session).
+        icon_path = icons_dir / f"{app_id}-{digest}.png"
+        _write_if_changed(icon_path, png)
+        for stale in icons_dir.glob(f"{app_id}*.png"):
+            if stale != icon_path:
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
+        entry = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            f"Name={title}\n"
+            "Exec=true\n"
+            f"Icon={icon_path}\n"
+            "Terminal=false\n"
+            "Categories=Game;\n"
+            f"StartupWMClass={title}\n"
+            "NoDisplay=true\n"
+        ).encode("utf-8")
+        _write_if_changed(desktop_path, entry)
+    except OSError:
+        return None
+    return app_id
+
+
+class _Identity:
+    """Gives the virtual desktop's X window the launched edition's name and
+    logo so GNOME Dock and taskbars show the game instead of explorer.exe."""
+
+    def __init__(self, display, edition=None):
+        self._display = display
+        self._title = _edition_title(edition)
+        self._icon = _edition_icon(edition)
+        self._app_id = _ensure_desktop_entry(edition, self._title, self._icon)
+        self._stamped = set()
+        self._since = time.monotonic()
+
+    def step(self):
+        """Stamp the desktop window once on screen; False when done."""
+        stamped = x11.set_window_identity(
+            DESKTOP_CLASS, title=self._title, res_class=self._title,
+            app_id=self._app_id, icon=self._icon, display=self._display,
+            skip=self._stamped)
+        if stamped:
+            self._stamped.update(stamped)
+            _log(f"virtual desktop identity set: {self._title!r}"
+                 + (f" ({self._app_id})" if self._app_id else ""))
+            return False
+        return time.monotonic() - self._since < _DESKTOP_GRACE
+
+
+def _follow(proc, display, monitor=None, identity=None):
     """Mirror the game's window onto the desktop's X windows."""
     lines = queue.Queue()
     threading.Thread(target=_pump, args=(proc.stdout, lines),
@@ -192,6 +473,8 @@ def _follow(proc, display, monitor=None):
     while _mc_running() and proc.poll() is None:
         if monitor is not None and not monitor.step():
             monitor = None
+        if identity is not None and not identity.step():
+            identity = None
         try:
             line = lines.get(timeout=_POLL)
         except queue.Empty:
@@ -234,7 +517,7 @@ def _follow(proc, display, monitor=None):
             state = None
 
 
-def _watch(display):
+def _watch(display, edition=None):
     """Run the bridge for this session; never raises."""
     proc = None
     try:
@@ -244,17 +527,24 @@ def _watch(display):
                 return
             time.sleep(_POLL)
         monitor = _Monitor(display)
+        identity = _Identity(display, edition)
         prepared = winehelper.command(EXE)
         if prepared is None:
-            while _mc_running() and monitor.step():
-                time.sleep(_POLL)
+            while _mc_running() and (monitor is not None
+                                     or identity is not None):
+                if monitor is not None and not monitor.step():
+                    monitor = None
+                if identity is not None and not identity.step():
+                    identity = None
+                if monitor is not None or identity is not None:
+                    time.sleep(_POLL)
             return
         argv, env = prepared
         proc = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True,
                                 errors="replace")
-        _follow(proc, display, monitor)
+        _follow(proc, display, monitor, identity)
     except Exception as exc:                              # noqa: BLE001
         _log(f"failed: {type(exc).__name__}: {exc}")
     finally:
@@ -270,11 +560,11 @@ def _watch(display):
                 proc.kill()
 
 
-def start(settings, environ=None, display=None):
+def start(settings, environ=None, display=None, edition=None):
     """Bridge this launch's virtual desktop, if it has one; the thread."""
     if not display or not requested(settings, environ):
         return None
-    watcher = threading.Thread(target=_watch, args=(display,),
+    watcher = threading.Thread(target=_watch, args=(display, edition),
                                name="desktop-bridge", daemon=True)
     watcher.start()
     return watcher

@@ -1019,6 +1019,43 @@ def _steam_game_window_tagger(env, exe, environ=None, single_window=None,
     return attempt
 
 
+def _desktop_identity_tagger(env, exe, edition_entry=None, *, stamp=None):
+    """Give the game's X11 window the edition's Dock icon and app identity.
+
+    Wine creates a normal (non-virtual-desktop) game window with
+    ``WM_CLASS = (<exe>, <exe>)`` and no ``_GTK_APPLICATION_ID``, so GNOME
+    Shell shows a generic gear icon labeled ``minecraft.windows.exe``.
+    Returns None when there is no X11 display (or under native Wayland), and
+    otherwise a callable polled alongside ``proc.wait`` so replacement windows
+    created on fullscreen switches are stamped too.
+    """
+    display = str(env.get("DISPLAY") or "").strip()
+    if not display or env.get("PROTON_ENABLE_WAYLAND") == "1":
+        return None
+    wm_class = Path(exe).name.lower()
+    if not wm_class:
+        return None
+    title = virtual_desktop._edition_title(edition_entry)
+    icon = virtual_desktop._edition_icon(edition_entry)
+    app_id = virtual_desktop._ensure_desktop_entry(edition_entry, title, icon)
+    apply_identity = (virtual_desktop.x11.set_window_identity
+                      if stamp is None else stamp)
+    tagged = set()
+
+    def attempt():
+        try:
+            fresh = apply_identity(
+                wm_class, res_class=title, app_id=app_id, icon=icon,
+                display=display, skip=tagged)
+        except Exception:
+            return True
+        if fresh:
+            tagged.update(fresh)
+        return False
+
+    return attempt
+
+
 def _warn_custom_env_overrides(custom_env):
     """Name the launcher settings the Advanced field is overriding.
 
@@ -1723,12 +1760,16 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
             version=mc_version_str(Path(gd)), exe_name=Path(exe).name,
             game_proc=proc)
         announced = stop_announced = False
+        tag_desktop_identity = _desktop_identity_tagger(
+            env, exe, edition_entry)
         while True:
             try:
                 rc = proc.wait(timeout=1)
                 game_returned = True
                 break
             except subprocess.TimeoutExpired:
+                if tag_desktop_identity is not None and tag_desktop_identity():
+                    tag_desktop_identity = None
                 waited = supervision.stop_requested_for()
                 if waited is not None:
                     if not stop_announced:
@@ -2305,7 +2346,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # runs the game on an X server of its own, out of this one's reach.
         try:
             virtual_desktop.start(
-                s, display=None if use_gamescope else env.get("DISPLAY"))
+                s, display=None if use_gamescope else env.get("DISPLAY"),
+                edition=edition_entry)
         except Exception as bridge_error:
             warn("The virtual desktop bridge could not be started (%s)."
                  % type(bridge_error).__name__)
@@ -2334,6 +2376,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # adding a thread of its own.
         tag_game_window = None if use_gamescope else \
             _steam_game_window_tagger(env, exe)
+        tag_desktop_identity = (
+            None if use_gamescope or virtual_desktop.requested(s)
+            else _desktop_identity_tagger(env, exe, edition_entry)
+        )
         stop_announced = False
         # The game's WebView2 leaves an updater running that never exits
         # under Wine, and the wrapper waits for it: without this, closing
@@ -2373,6 +2419,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     continue
                 if tag_game_window is not None and tag_game_window():
                     tag_game_window = None
+                if tag_desktop_identity is not None and tag_desktop_identity():
+                    tag_desktop_identity = None
                 if not announced and time.time() - started > 8:
                     announced = True
                     ok(f"{title} is running — close the game window to come "
