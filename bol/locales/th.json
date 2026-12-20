@@ -1066,5 +1066,12 @@
   "the servers of the community list": "เซิร์ฟเวอร์ในรายชื่อของชุมชน",
   "Sent: {what}": "ที่ส่ง: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "เซิร์ฟเวอร์มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง"
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "เซิร์ฟเวอร์มีผู้ใช้งานหนาแน่นในขณะนี้ (HTTP {code}) คอมพิวเตอร์เครื่องนี้ไม่มีปัญหาใด ๆ: โปรดลองอีกครั้งในภายหลัง",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "มีการดาวน์โหลดเวอร์ชันอื่นของ Minecraft กำลังดำเนินการอยู่แล้ว กรุณารอให้เสร็จสิ้นแล้วลองอีกครั้ง",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} กำลังทำงานอยู่ กรุณาปิดก่อนติดตั้งใหม่",
+  "Close the running UWP Minecraft build before installing another UWP build.": "กรุณาปิด Minecraft เวอร์ชัน UWP ที่กำลังทำงานอยู่ก่อนติดตั้งเวอร์ชัน UWP อื่น",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Minecraft เวอร์ชันเหล่านี้เล่นด้วยสำเนาของคุณเอง: ลงชื่อเข้าใช้ในส่วนดาวน์โหลด Minecraft ด้วยบัญชี Microsoft ที่เป็นเจ้าของ Minecraft for Windows เพื่อให้ตัวเปิดเกมตรวจสอบได้",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "บริการตรวจสอบสิทธิ์ของ Microsoft ไม่ตอบกลับ ตัวเปิดเกมจึงไม่สามารถตรวจสอบได้ว่าบัญชีนี้เป็นเจ้าของ {title} กรุณาลองใหม่อีกครั้งในอีกสักครู่",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "ไม่สามารถติดต่อบริการตรวจสอบสิทธิ์ของ Microsoft ได้ ตัวเปิดเกมจึงไม่สามารถตรวจสอบได้ว่าบัญชีนี้เป็นเจ้าของ {title} กรุณาตรวจสอบการเชื่อมต่อเครือข่ายแล้วลองอีกครั้ง",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "บริการตรวจสอบสิทธิ์ของ Microsoft ไม่ยืนยันว่าบัญชีนี้เป็นเจ้าของ {title} ({detail})"
 }

@@ -1066,5 +1066,12 @@
   "the servers of the community list": "servrarna på communityns lista",
   "Sent: {what}": "Skickas: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} är överbelastad just nu (HTTP {code}). Det är inget fel på den här datorn: försök igen senare.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Servern är överbelastad just nu (HTTP {code}). Det är inget fel på den här datorn: försök igen senare."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Servern är överbelastad just nu (HTTP {code}). Det är inget fel på den här datorn: försök igen senare.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "En annan nedladdning av en Minecraft-version pågår redan. Vänta tills den är klar och försök igen.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} körs just nu. Stäng den innan du installerar om.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Stäng den körande UWP-versionen av Minecraft innan du installerar en annan UWP-version.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "De här Minecraft-versionerna spelas med ditt eget exemplar: logga in på Ladda ned Minecraft med Microsoft-kontot som äger Minecraft for Windows så att startprogrammet kan kontrollera det.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsofts licenstjänst svarade inte, så startprogrammet kunde inte kontrollera att det här kontot äger {title}. Försök igen om en stund.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Microsofts licenstjänst gick inte att nå, så startprogrammet kunde inte kontrollera att det här kontot äger {title}. Kontrollera nätverksanslutningen och försök igen.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsofts licenstjänst bekräftade inte att det här kontot äger {title} ({detail})."
 }

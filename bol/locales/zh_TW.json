@@ -1066,5 +1066,12 @@
   "the servers of the community list": "社群清單中的伺服器",
   "Sent: {what}": "傳送內容：{what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} 目前忙碌中（HTTP {code}）。這台電腦沒有任何問題：請稍後再試。",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "伺服器目前忙碌中（HTTP {code}）。這台電腦沒有任何問題：請稍後再試。"
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "伺服器目前忙碌中（HTTP {code}）。這台電腦沒有任何問題：請稍後再試。",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "已有另一個 Minecraft 版本正在下載中。請等待其完成後再試。",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} 正在執行中。請先關閉它再重新安裝。",
+  "Close the running UWP Minecraft build before installing another UWP build.": "安裝另一個 UWP 版本前，請先關閉正在執行的 UWP 版 Minecraft。",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "這些版本的 Minecraft 需要使用你自己的正版副本遊玩：請在「下載 Minecraft」中使用擁有 Minecraft for Windows 的 Microsoft 帳戶登入，以便啟動器進行驗證。",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsoft 授權服務未回應，啟動器無法驗證目前帳戶是否擁有 {title}。請稍後再試。",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "無法連線至 Microsoft 授權服務，啟動器無法驗證目前帳戶是否擁有 {title}。請檢查網路連線或代理設定後再試。",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoft 授權服務未能確認目前帳戶擁有 {title}（{detail}）。"
 }

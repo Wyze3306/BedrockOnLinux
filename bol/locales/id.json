@@ -1066,5 +1066,12 @@
   "the servers of the community list": "server dalam daftar komunitas",
   "Sent: {what}": "Dikirim: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server sedang sibuk (HTTP {code}). Tidak ada masalah pada komputer ini: coba lagi nanti.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Unduhan versi Minecraft lain sedang berlangsung. Tunggu hingga selesai, lalu coba lagi.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} sedang berjalan. Tutup terlebih dahulu sebelum memasang ulang.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Tutup versi UWP Minecraft yang sedang berjalan sebelum memasang versi UWP lainnya.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Versi Minecraft ini dimainkan dengan salinan milikmu sendiri: masuk ke Unduh Minecraft dengan akun Microsoft yang memiliki Minecraft for Windows agar peluncur dapat memeriksanya.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Layanan lisensi Microsoft tidak merespons, sehingga peluncur tidak dapat memeriksa apakah akun ini memiliki {title}. Coba lagi beberapa saat lagi.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Layanan lisensi Microsoft tidak dapat dijangkau, sehingga peluncur tidak dapat memeriksa apakah akun ini memiliki {title}. Periksa koneksi jaringan lalu coba lagi.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Layanan lisensi Microsoft tidak mengonfirmasi bahwa akun ini memiliki {title} ({detail})."
 }

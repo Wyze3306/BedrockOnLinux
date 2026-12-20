@@ -528,13 +528,14 @@ def apply(settings=None, environ: Optional[MutableMapping[str, str]] = None,
         return detected
 
     with _LOCK:
-        _restore_process_env_locked()
         base = {k: v for k, v in _snapshot_inherited_locked().items() if v is not None}
         inherited = _from_environment(base)
         if inherited is not None:
+            _restore_process_env_locked()
             _LAST_RESULT = inherited
             return inherited
         if not enabled(settings, os.environ):
+            _restore_process_env_locked()
             _LAST_RESULT = DetectedProxy(source="none")
             return _LAST_RESULT
 

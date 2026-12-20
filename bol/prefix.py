@@ -304,6 +304,41 @@ def shared_assets_lock(operation, exclusive):
         os.close(fd)
 
 
+@contextmanager
+def build_install_lock(operation="install Minecraft"):
+    """Serialize standalone build downloads across profiles without blocking
+    running games.
+
+    Running games hold ``shared_assets_lock(exclusive=False)``; standalone
+    build installs take that same shared lock plus this exclusive download
+    lock so a player can download another version into its own folder while
+    playing, while still preventing two concurrent downloads from colliding
+    on ``store-download.log`` or ``prune_unfinished_downloads``.
+    """
+    try:
+        shared_root = GAMES.resolve(strict=False).parent
+        shared_root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise BolError(
+            f"Cannot locate the shared game-data root for {operation}: {exc}"
+        ) from exc
+    path = shared_root / ".build-install.lock"
+    fd = _open_lock(path)
+    try:
+        try:
+            filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
+        except BlockingIOError as exc:
+            from .i18n import tr  # noqa: PLC0415
+            raise BolError(tr(
+                "Another Minecraft build download is already in progress. "
+                "Wait for it to finish, then try again."
+            )) from exc
+        with _counted(path):
+            yield fd
+    finally:
+        os.close(fd)
+
+
 def shared_assets_holder():
     """Who holds the shared files right now: None, "games" or "update".
 

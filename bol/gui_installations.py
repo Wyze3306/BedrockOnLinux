@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .gamesetup import setup_or_join
+from .gamesetup import install_build_only
 from .gui_profiles import ElidedLabel
 from .i18n import tr
 from .mc_style import (
@@ -68,8 +68,8 @@ def install_build(ver, cancel, progress=None, setup=None):
             progress(got, total)
 
     try:
-        (setup or setup_or_join)(ver["edition"], ver["tag"],
-                                 progress=checked)
+        (setup or install_build_only)(ver["edition"], ver["tag"],
+                                      progress=checked)
     except Cancelled as exc:
         # Not an Exception, so a worker thread would not report it.
         raise BolError(INSTALL_CANCELLED) from exc
@@ -857,12 +857,24 @@ class InstallationsPage(QWidget):
 
     def open_new_install_dialog(self):
         """Open the New installation dialog to download or select a Minecraft build."""
-        if self._installing or self.win.ui_state.get("busy"):
+        if self._installing:
             OreMessageBox.information(
                 self.win, tr("Installation in progress"),
                 tr("Wait for the current download or launch to finish "
                    "before installing another build."))
             return
+        if self.win.ui_state.get("busy"):
+            play_worker = getattr(self.win, "_workers", {}).get("play")
+            game_running = (
+                bool(self.win.ui_state.get("launch_active"))
+                and not bool(getattr(play_worker, "_setting_up", False))
+            )
+            if not game_running:
+                OreMessageBox.information(
+                    self.win, tr("Operation in progress"),
+                    tr("Wait for the current download or launch to finish "
+                       "before installing another build."))
+                return
         dlg = NewInstallationDialog(self.win, parent=self.win)
         if dlg.exec() != QDialog.Accepted or not dlg.chosen_version:
             return
@@ -897,11 +909,21 @@ class InstallationsPage(QWidget):
         self.install_bar.show()
 
         ticks = self._install_ticks = _InstallTicks()
+        exc_kind = {"needs_signin": False, "not_owned": False}
 
         def work():
+            from .xodus import NotOwned, NotSignedIn  # noqa: PLC0415
+
             def report(got, total):
                 ticks.tick.emit(progress_step_name() or "", got, total)
-            install_build(ver, cancel, report)
+            try:
+                install_build(ver, cancel, report)
+            except NotSignedIn:
+                exc_kind["needs_signin"] = True
+                raise
+            except NotOwned:
+                exc_kind["not_owned"] = True
+                raise
             return label
 
         def on_progress(step, got, total):
@@ -956,7 +978,8 @@ class InstallationsPage(QWidget):
             self.new_install_btn.setEnabled(True)
             self._set_install_progress_phase("")
             self.install_bar.hide()
-            self.win.set_version(installed_label)
+            if not self.win.ui_state.get("launch_active"):
+                self.win.set_version(installed_label)
             self.win.refresh_builds()
             self.win.set_status(
                 tr("Installed {label} — ready to play.").format(
@@ -968,10 +991,11 @@ class InstallationsPage(QWidget):
             self.new_install_btn.setEnabled(True)
             self._set_install_progress_phase("")
             self.install_bar.hide()
-            if "cancelled" in message.lower():
+            if (cancel.is_set() or message == INSTALL_CANCELLED
+                    or "cancelled" in message.lower()):
                 self.win.set_status(tr("Installation cancelled."))
                 return
-            if "sign in" in message.lower() or "microsoft store" in message.lower():
+            if exc_kind["needs_signin"] or exc_kind["not_owned"]:
                 if self.win._offer_store_account_link(message):
                     self.win._link_store_account(
                         then=lambda: self._start_install_build(ver, label)

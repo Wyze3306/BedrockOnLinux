@@ -11141,7 +11141,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
                    "it closed. To abort it, use Settings → Tools → Force stop Minecraft."))
             event.ignore()
             return
-        if self.ui_state.get("busy"):
+        installing = self._installations_page
+        if self.ui_state.get("busy") or (
+                installing is not None and getattr(installing, "_installing", False)):
             self.warn_box(
                 tr("Operation in progress"),
                 tr("Wait for the current preparation task to finish before closing "

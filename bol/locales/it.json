@@ -1066,5 +1066,12 @@
   "the servers of the community list": "i server della lista della community",
   "Sent: {what}": "Inviato: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} è sovraccarico in questo momento (HTTP {code}). Questo computer non ha nessun problema: riprova più tardi.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Il server è sovraccarico in questo momento (HTTP {code}). Questo computer non ha nessun problema: riprova più tardi."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Il server è sovraccarico in questo momento (HTTP {code}). Questo computer non ha nessun problema: riprova più tardi.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "È già in corso il download di un'altra versione di Minecraft. Attendi il completamento e riprova.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} è attualmente in esecuzione. Chiudilo prima di reinstallarlo.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Chiudi la versione UWP di Minecraft in esecuzione prima di installare un'altra versione UWP.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Queste versioni di Minecraft si giocano con la tua copia: accedi a Scarica Minecraft con l'account Microsoft che possiede Minecraft for Windows così che il launcher possa verificarlo.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Il servizio licenze di Microsoft non ha risposto, quindi il launcher non ha potuto verificare che questo account possieda {title}. Riprova tra un momento.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Impossibile raggiungere il servizio licenze di Microsoft, quindi il launcher non ha potuto verificare che questo account possieda {title}. Controlla la connessione di rete e riprova.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Il servizio licenze di Microsoft non ha confermato che questo account possieda {title} ({detail})."
 }

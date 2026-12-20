@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from . import crashdump, engine_arch, hostarch, radvguard, selinux, uwp
+from . import crashdump, engine_arch, hostarch, instances, radvguard, selinux, uwp
 from . import prefix as prefix_mod
 from .auth import msa_signed_in
 from .config import DATA, GAMES, LOGS
@@ -36,11 +36,13 @@ from .games import (
     uses_xbox_live,
     version_dir,
 )
+from .i18n import tr
 from .log import BolError, desktop_notify, doing, info, ok, warn
 from .prefix import (
     active_prefix,
     boot_failure_message,
     boot_prefix,
+    build_install_lock,
     ensure_umu,
     managed_engine,
     prefix_operation_lock,
@@ -101,6 +103,57 @@ def do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
             prefix_operation_lock("install or update BedrockOnLinux"):
         return _do_setup(game_dir, mc_edition, mc_version, proton_tag,
                          force, progress)
+
+
+def _prepare_build_files(gd: Path):
+    """Apply per-build file fixups inside ``gd`` without mutating the shared
+    Wine engine, active prefix, ``DATA/content`` symlink, or settings."""
+    gd = Path(gd)
+    if uwp.is_uwp(edition_for_dir(gd)):
+        return
+    bedrock = is_bedrock(edition_for_dir(gd))
+    xbox_live = uses_xbox_live(gd)
+    if bedrock and load_settings().get("proton_source") == "winegdk":
+        install_gdk_xbox_dlls(gd)
+    if bedrock:
+        fix_curl_ssl(gd)
+        hide_signin_button(gd)
+    elif xbox_live:
+        install_ca_bundle(gd)
+
+
+def install_build_only(edition, version, progress=None):
+    """Download and prepare one build into its own version folder without
+    touching the active ``DATA/content`` symlink, Wine engine, or prefix.
+
+    Decoupled from :func:`do_setup` so a player can download another version
+    from the Installations page while a game is running. Engine/prefix/symlink
+    setup runs when that build is actually launched via PLAY.
+    """
+    arch_problem = hostarch.problem()
+    if arch_problem:
+        raise BolError(arch_problem)
+    name = (edition or {}).get("name") or "Minecraft"
+    edition_id = (edition or {}).get("id")
+    wanted = str(version or "").strip()
+    dest = version_dir(edition_id, wanted) if edition_id and wanted else None
+    if dest is not None and instances.game_dir_in_use(dest):
+        raise BolError(tr(
+            "{name} {version} is currently running. Close it before "
+            "reinstalling.",
+            name=name, version=wanted))
+    if uwp.is_uwp(edition) and prefix_mod.prefix_processes(uwp.prefix_dir()):
+        raise BolError(tr(
+            "Close the running UWP Minecraft build before installing "
+            "another UWP build."))
+    op = f"install {name} {wanted}".strip()
+    with shared_assets_lock(op, exclusive=False), build_install_lock(op):
+        mkdirs()
+        prune_legacy_game_archives()
+        with doing(f"installing {name}"):
+            root = Path(install_game(edition, wanted or None, progress))
+        _prepare_build_files(root)
+        return root
 
 
 def import_uwp_package(path, progress=None, replace=False):
