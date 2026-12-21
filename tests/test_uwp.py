@@ -242,6 +242,20 @@ class LicenceTests(unittest.TestCase):
             self.assertNotIsInstance(caught.exception, xodus.NotOwned)
             self.assertIn("network", str(caught.exception))
 
+    def test_transient_network_error_retries_once_and_succeeds(self):
+        with tempfile.TemporaryDirectory() as td:
+            flag = Path(td) / "attempted"
+            self._cli(
+                td,
+                f'if [ ! -f "{flag}" ]; then\n'
+                f'  touch "{flag}"\n'
+                '  echo "error sending request for url" >&2\n'
+                '  exit 1\n'
+                'fi\n'
+                'mkdir -p "$3" && printf k > "$3/1234.cik"\n',
+            )
+            self.assertTrue(xodus.require_licence(UWP["content_id"]))
+
     def test_without_an_account_nothing_is_asked(self):
         with tempfile.TemporaryDirectory() as td:
             record = self._cli(td, 'echo called > "$RECORD"\n')

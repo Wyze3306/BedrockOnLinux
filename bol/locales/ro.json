@@ -1066,5 +1066,12 @@
   "the servers of the community list": "serverele din lista comunității",
   "Sent: {what}": "Se trimite: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serverul este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serverul este suprasolicitat acum (HTTP {code}). Nu e nicio problemă cu acest computer: încearcă din nou mai târziu.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "O altă descărcare a unei versiuni de Minecraft este deja în curs. Așteaptă să se termine, apoi încearcă din nou.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} rulează în prezent. Închide-l înainte de reinstalare.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Închide versiunea UWP de Minecraft care rulează înainte de a instala o altă versiune UWP.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Aceste versiuni de Minecraft se joacă cu propria ta copie: conectează-te la Descărcare Minecraft cu contul Microsoft care deține Minecraft for Windows, astfel încât lansatorul să poată verifica.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Serviciul de licențiere Microsoft nu a răspuns, așa că lansatorul nu a putut verifica dacă acest cont deține {title}. Încearcă din nou într-un moment.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Serviciul de licențiere Microsoft nu a putut fi contactat, așa că lansatorul nu a putut verifica dacă acest cont deține {title}. Verifică conexiunea la rețea și încearcă din nou.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Serviciul de licențiere Microsoft nu a confirmat că acest cont deține {title} ({detail})."
 }

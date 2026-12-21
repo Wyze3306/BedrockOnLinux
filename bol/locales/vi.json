@@ -1066,5 +1066,12 @@
   "the servers of the community list": "các máy chủ trong danh sách cộng đồng",
   "Sent: {what}": "Được gửi: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Máy chủ hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Máy chủ hiện đang quá tải (HTTP {code}). Máy tính này không có vấn đề gì: hãy thử lại sau.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Một bản tải xuống phiên bản Minecraft khác đang diễn ra. Hãy chờ hoàn tất rồi thử lại.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} hiện đang chạy. Hãy đóng trò chơi trước khi cài đặt lại.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Hãy đóng phiên bản UWP của Minecraft đang chạy trước khi cài đặt phiên bản UWP khác.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Các phiên bản Minecraft này được chơi bằng bản quyền của chính bạn: hãy đăng nhập vào mục Tải xuống Minecraft bằng tài khoản Microsoft sở hữu Minecraft for Windows để trình khởi chạy có thể kiểm tra.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Dịch vụ cấp phép của Microsoft không phản hồi nên trình khởi chạy không thể kiểm tra xem tài khoản này có sở hữu {title} hay không. Hãy thử lại sau giây lát.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Không thể kết nối tới dịch vụ cấp phép của Microsoft nên trình khởi chạy không thể kiểm tra xem tài khoản này có sở hữu {title} hay không. Hãy kiểm tra kết nối mạng và thử lại.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Dịch vụ cấp phép của Microsoft không xác nhận tài khoản này sở hữu {title} ({detail})."
 }

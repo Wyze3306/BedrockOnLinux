@@ -1066,5 +1066,12 @@
   "the servers of the community list": "serwery z listy społeczności",
   "Sent: {what}": "Wysyłane: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serwer jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serwer jest teraz przeciążony (HTTP {code}). Z tym komputerem wszystko w porządku: spróbuj ponownie później.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Trwa już pobieranie innej wersji Minecrafta. Poczekaj na jego zakończenie i spróbuj ponownie.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} jest obecnie uruchomiony. Zamknij go przed ponowną instalacją.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Zamknij uruchomioną wersję UWP Minecrafta przed zainstalowaniem kolejnej wersji UWP.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "W te wersje Minecrafta grasz na własnej kopii: zaloguj się w sekcji Pobierz Minecraft kontem Microsoft posiadającym Minecraft for Windows, aby program uruchamiający mógł to sprawdzić.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Usługa licencyjna Microsoftu nie odpowiedziała, więc program uruchamiający nie mógł sprawdzić, czy to konto posiada {title}. Spróbuj ponownie za chwilę.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Nie udało się połączyć z usługą licencyjną Microsoftu, więc program uruchamiający nie mógł sprawdzić, czy to konto posiada {title}. Sprawdź połączenie sieciowe i spróbuj ponownie.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Usługa licencyjna Microsoftu nie potwierdziła, że to konto posiada {title} ({detail})."
 }

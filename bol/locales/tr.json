@@ -1066,5 +1066,12 @@
   "the servers of the community list": "topluluk listesindeki sunucular",
   "Sent: {what}": "Gönderilen: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Sunucu şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Sunucu şu anda çok yoğun (HTTP {code}). Bu bilgisayarda bir sorun yok: daha sonra tekrar dene.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Başka bir Minecraft sürümünün indirmesi zaten devam ediyor. Bitmesini bekleyip tekrar deneyin.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} şu anda çalışıyor. Yeniden yüklemeden önce kapatın.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Başka bir UWP sürümü yüklemeden önce çalışan UWP Minecraft sürümünü kapatın.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Bu Minecraft sürümleri kendi kopyanızla oynanır: başlatıcının kontrol edebilmesi için Minecraft for Windows'a sahip Microsoft hesabıyla Minecraft İndir bölümüne giriş yapın.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsoft lisans hizmeti yanıt vermedi, bu yüzden başlatıcı bu hesabın {title} sahipliğini doğrulayamadı. Biraz sonra tekrar deneyin.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Microsoft lisans hizmetine ulaşılamadı, bu yüzden başlatıcı bu hesabın {title} sahipliğini doğrulayamadı. Ağ bağlantınızı kontrol edip tekrar deneyin.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoft lisans hizmeti bu hesabın {title} sahipliğini doğrulamadı ({detail})."
 }

@@ -1066,5 +1066,12 @@
   "the servers of the community list": "خوادم قائمة المجتمع",
   "Sent: {what}": "ما يُرسَل: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "الخادم مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "الخادم مشغول حاليًا (HTTP {code}). لا توجد أي مشكلة في هذا الكمبيوتر: أعد المحاولة لاحقًا.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "هناك تنزيل آخر لإصدار Minecraft قيد التقدم بالفعل. انتظر حتى ينتهي ثم حاول مرة أخرى.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} قيد التشغيل حاليًا. أغلقه قبل إعادة التثبيت.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "أغلق إصدار UWP من Minecraft قيد التشغيل قبل تثبيت إصدار UWP آخر.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "تُشغَّل هذه الإصدارات من Minecraft بنسختك الخاصة: سجّل الدخول إلى «تنزيل Minecraft» بحساب Microsoft الذي يملك Minecraft for Windows ليتمكن المشغّل من التحقق منه.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "لم تستجب خدمة الترخيص من Microsoft، لذلك تعذّر على المشغّل التحقق من أن هذا الحساب يملك {title}. حاول مرة أخرى بعد لحظة.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "تعذّر الوصول إلى خدمة الترخيص من Microsoft، لذلك لم يتمكن المشغّل من التحقق من أن هذا الحساب يملك {title}. تحقق من اتصال الشبكة وحاول مرة أخرى.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "لم تؤكد خدمة الترخيص من Microsoft أن هذا الحساب يملك {title} ({detail})."
 }

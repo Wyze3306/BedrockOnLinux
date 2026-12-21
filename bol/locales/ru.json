@@ -1066,5 +1066,12 @@
   "the servers of the community list": "серверы из списка сообщества",
   "Sent: {what}": "Отправляется: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Сервер сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Сервер сейчас перегружен (HTTP {code}). С этим компьютером всё в порядке: попробуйте позже.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Загрузка другой версии Minecraft уже выполняется. Дождитесь её завершения и попробуйте снова.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} сейчас запущена. Закройте игру перед переустановкой.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Закройте запущенную UWP-версию Minecraft перед установкой другой UWP-версии.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Эти версии Minecraft запускаются с вашей собственной копией: войдите в «Загрузка Minecraft» с учётной записью Microsoft, владеющей Minecraft for Windows, чтобы лаунчер мог это проверить.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Служба лицензирования Microsoft не ответила, поэтому лаунчер не смог проверить, владеет ли эта учётная запись {title}. Попробуйте снова чуть позже.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Не удалось связаться со службой лицензирования Microsoft, поэтому лаунчер не смог проверить, владеет ли эта учётная запись {title}. Проверьте подключение к сети и попробуйте снова.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Служба лицензирования Microsoft не подтвердила, что эта учётная запись владеет {title} ({detail})."
 }

@@ -1066,5 +1066,12 @@
   "the servers of the community list": "serverne på fellesskapslisten",
   "Sent: {what}": "Sendes: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} er overbelastet akkurat nå (HTTP {code}). Det er ingenting galt med denne datamaskinen: prøv igjen senere.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serveren er overbelastet akkurat nå (HTTP {code}). Det er ingenting galt med denne datamaskinen: prøv igjen senere."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Serveren er overbelastet akkurat nå (HTTP {code}). Det er ingenting galt med denne datamaskinen: prøv igjen senere.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "En annen nedlasting av en Minecraft-versjon pågår allerede. Vent til den er ferdig, og prøv igjen.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} kjører for øyeblikket. Lukk den før du installerer på nytt.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Lukk den kjørende UWP-versjonen av Minecraft før du installerer en annen UWP-versjon.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Disse versjonene av Minecraft spilles med din egen kopi: logg inn i Last ned Minecraft med Microsoft-kontoen som eier Minecraft for Windows, slik at startprogrammet kan kontrollere det.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsofts lisenstjeneste svarte ikke, så startprogrammet kunne ikke kontrollere at denne kontoen eier {title}. Prøv igjen om et øyeblikk.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Microsofts lisenstjeneste kunne ikke nås, så startprogrammet kunne ikke kontrollere at denne kontoen eier {title}. Kontroller nettverkstilkoblingen og prøv igjen.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsofts lisenstjeneste bekreftet ikke at denne kontoen eier {title} ({detail})."
 }

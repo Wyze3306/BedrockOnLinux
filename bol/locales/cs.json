@@ -1066,5 +1066,12 @@
   "the servers of the community list": "servery z komunitního seznamu",
   "Sent: {what}": "Odesílá se: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Server je teď přetížený (HTTP {code}). S tímto počítačem je vše v pořádku: zkuste to později.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Stahování jiné verze Minecraftu už probíhá. Počkejte na jeho dokončení a zkuste to znovu.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} právě běží. Před přeinstalací jej zavřete.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Před instalací další UWP verze zavřete spuštěnou UWP verzi Minecraftu.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Tyto verze Minecraftu se hrají s vaší vlastní kopií: přihlaste se v části Stáhnout Minecraft účtem Microsoft, který vlastní Minecraft for Windows, aby jej spouštěč mohl ověřit.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Licenční služba Microsoftu neodpověděla, takže spouštěč nemohl ověřit, že tento účet vlastní {title}. Zkuste to za chvíli znovu.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Licenční služba Microsoftu není dostupná, takže spouštěč nemohl ověřit, že tento účet vlastní {title}. Zkontrolujte připojení k síti a zkuste to znovu.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Licenční služba Microsoftu nepotvrdila, že tento účet vlastní {title} ({detail})."
 }

@@ -1066,5 +1066,12 @@
   "the servers of the community list": "yhteisölistan palvelimet",
   "Sent: {what}": "Lähetetään: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Palvelin on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Palvelin on juuri nyt ruuhkautunut (HTTP {code}). Tässä tietokoneessa ei ole vikaa: yritä myöhemmin uudelleen.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Toinen Minecraft-version lataus on jo käynnissä. Odota sen valmistumista ja yritä uudelleen.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} on parhaillaan käynnissä. Sulje se ennen uudelleenasennusta.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Sulje käynnissä oleva Minecraftin UWP-versio ennen toisen UWP-version asentamista.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Näitä Minecraft-versioita pelataan omalla kopiolla: kirjaudu Lataa Minecraft -kohtaan Microsoft-tilillä, joka omistaa Minecraft for Windowsin, jotta käynnistin voi tarkistaa sen.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsoftin lisenssipalvelu ei vastannut, joten käynnistin ei voinut tarkistaa, omistaako tämä tili tuotteen {title}. Yritä hetken kuluttua uudelleen.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Microsoftin lisenssipalveluun ei saatu yhteyttä, joten käynnistin ei voinut tarkistaa, omistaako tämä tili tuotteen {title}. Tarkista verkkoyhteys ja yritä uudelleen.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoftin lisenssipalvelu ei vahvistanut, että tämä tili omistaa tuotteen {title} ({detail})."
 }

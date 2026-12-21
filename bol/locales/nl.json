@@ -1066,5 +1066,12 @@
   "the servers of the community list": "de servers van de communitylijst",
   "Sent: {what}": "Verstuurd: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "De server is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "De server is op dit moment overbelast (HTTP {code}). Er is niets mis met deze computer: probeer het later opnieuw.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Er is al een andere download van een Minecraft-versie bezig. Wacht tot die klaar is en probeer het opnieuw.",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} wordt momenteel uitgevoerd. Sluit het spel voordat je opnieuw installeert.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Sluit de actieve UWP-versie van Minecraft voordat je een andere UWP-versie installeert.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Deze versies van Minecraft worden met je eigen exemplaar gespeeld: meld je bij Minecraft downloaden aan met het Microsoft-account dat Minecraft for Windows bezit, zodat de launcher dit kan controleren.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "De licentieservice van Microsoft reageerde niet, waardoor de launcher niet kon controleren of dit account {title} bezit. Probeer het over een moment opnieuw.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "De licentieservice van Microsoft kon niet worden bereikt, waardoor de launcher niet kon controleren of dit account {title} bezit. Controleer de netwerkverbinding en probeer het opnieuw.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "De licentieservice van Microsoft heeft niet bevestigd dat dit account {title} bezit ({detail})."
 }

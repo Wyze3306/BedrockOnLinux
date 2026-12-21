@@ -1066,5 +1066,12 @@
   "the servers of the community list": "οι διακομιστές της λίστας της κοινότητας",
   "Sent: {what}": "Αποστέλλεται: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Το {host} είναι υπερφορτωμένο αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Ο διακομιστής είναι υπερφορτωμένος αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "Ο διακομιστής είναι υπερφορτωμένος αυτή τη στιγμή (HTTP {code}). Δεν υπάρχει πρόβλημα σε αυτόν τον υπολογιστή: δοκιμάστε ξανά αργότερα.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Βρίσκεται ήδη σε εξέλιξη μια άλλη λήψη έκδοσης του Minecraft. Περιμένετε να ολοκληρωθεί και δοκιμάστε ξανά.",
+  "{name} {version} is currently running. Close it before reinstalling.": "Το {name} {version} εκτελείται αυτή τη στιγμή. Κλείστε το πριν την επανεγκατάσταση.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Κλείστε την εκτελούμενη UWP έκδοση του Minecraft πριν εγκαταστήσετε άλλη UWP έκδοση.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Αυτές οι εκδόσεις του Minecraft παίζονται με το δικό σας αντίγραφο: συνδεθείτε στο «Λήψη Minecraft» με τον λογαριασμό Microsoft που κατέχει το Minecraft for Windows, ώστε να μπορέσει να το ελέγξει ο εκκινητής.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Η υπηρεσία αδειοδότησης της Microsoft δεν απάντησε, οπότε ο εκκινητής δεν μπόρεσε να ελέγξει ότι αυτός ο λογαριασμός κατέχει το {title}. Δοκιμάστε ξανά σε λίγο.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Δεν ήταν δυνατή η πρόσβαση στην υπηρεσία αδειοδότησης της Microsoft, οπότε ο εκκινητής δεν μπόρεσε να ελέγξει ότι αυτός ο λογαριασμός κατέχει το {title}. Ελέγξτε τη σύνδεση δικτύου και δοκιμάστε ξανά.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Η υπηρεσία αδειοδότησης της Microsoft δεν επιβεβαίωσε ότι αυτός ο λογαριασμός κατέχει το {title} ({detail})."
 }

@@ -1066,5 +1066,12 @@
   "the servers of the community list": "a közösségi lista szerverei",
   "Sent: {what}": "Elküldve: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A(z) {host} jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később.",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A kiszolgáló jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később."
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "A kiszolgáló jelenleg túlterhelt (HTTP {code}). Ezzel a számítógéppel nincs baj: próbáld újra később.",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "Egy másik Minecraft-verzió letöltése már folyamatban van. Várd meg, amíg befejeződik, majd próbáld újra.",
+  "{name} {version} is currently running. Close it before reinstalling.": "A(z) {name} {version} jelenleg fut. Zárd be újratelepítés előtt.",
+  "Close the running UWP Minecraft build before installing another UWP build.": "Zárd be a futó UWP Minecraft verziót, mielőtt másik UWP verziót telepítesz.",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "Ezek a Minecraft-verziók a saját példányoddal játszhatók: jelentkezz be a Minecraft letöltése részben azzal a Microsoft-fiókkal, amely birtokolja a Minecraft for Windows kiadást, hogy az indító ellenőrizhesse.",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "A Microsoft licencszolgáltatása nem válaszolt, így az indító nem tudta ellenőrizni, hogy ez a fiók birtokolja-e a(z) {title} játékot. Próbáld újra egy pillanat múlva.",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "A Microsoft licencszolgáltatása nem érhető el, így az indító nem tudta ellenőrizni, hogy ez a fiók birtokolja-e a(z) {title} játékot. Ellenőrizd a hálózati kapcsolatot, majd próbáld újra.",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "A Microsoft licencszolgáltatása nem erősítette meg, hogy ez a fiók birtokolja a(z) {title} játékot ({detail})."
 }

@@ -480,7 +480,7 @@ class InstallationsPageNamesTheUwpStepsTests(unittest.TestCase):
             progress(1, 4)  # the build's own download, after
 
         with headless_window() as window, \
-                mock.patch("bol.gui_installations.setup_or_join", setup), \
+                mock.patch("bol.gui_installations.install_build_only", setup), \
                 mock.patch("bol.xodus.download_stage",
                            return_value="downloading"), \
                 mock.patch.object(window, "set_version"), \

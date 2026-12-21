@@ -1979,7 +1979,7 @@ def not_owned_message(title=None):
         "Otherwise buy or redeem it on that account, then click PLAY again.")
 
 
-def require_licence(content_id, title=None, timeout=120):
+def require_licence(content_id, title=None, timeout=120, log=None):
     """Raise unless the signed-in Store account owns ``content_id``.
 
     For a build that carries no licence of its own: the UWP packages of
@@ -1993,41 +1993,58 @@ def require_licence(content_id, title=None, timeout=120):
     are written to a private folder that is deleted the moment the answer is
     read.
     """
+    from .i18n import tr  # noqa: PLC0415
+
     binary = ensure_cli()
     if not signed_in():
-        raise NotSignedIn(
+        raise NotSignedIn(tr(
             "These builds of Minecraft are played with your own copy: sign in "
             "to Download Minecraft with the Microsoft account that owns "
-            "Minecraft for Windows, so the launcher can check it.")
-    env = _env(binary)
-    _announce_device_registration(env)
-    with tempfile.TemporaryDirectory(prefix="bol-licence-") as folder:
-        keys = Path(folder) / "keys"
-        try:
-            proc = subprocess.run(
-                [str(binary), "license", str(content_id), str(keys)],
-                env=env, capture_output=True, text=True, errors="replace",
-                timeout=timeout, cwd=folder)
-        except subprocess.TimeoutExpired as exc:
-            raise XodusError(
-                "Microsoft's licensing service did not answer, so the "
-                "launcher could not check that this account owns "
-                f"{title or 'Minecraft'}. Try again in a moment.") from exc
-        granted = proc.returncode == 0 and _holds_keys(keys)
-    text = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    if granted and not _NOT_OWNED.search(text):
-        return True
-    _raise_unretryable(text, title=title)
+            "Minecraft for Windows, so the launcher can check it."))
+    game = title or "Minecraft"
+    text = ""
+    for attempt in range(2):
+        env = _env(binary)
+        _announce_device_registration(env)
+        with tempfile.TemporaryDirectory(prefix="bol-licence-") as folder:
+            keys = Path(folder) / "keys"
+            try:
+                proc = subprocess.run(
+                    [str(binary), "license", str(content_id), str(keys)],
+                    env=env, capture_output=True, text=True, errors="replace",
+                    timeout=timeout, cwd=folder)
+            except subprocess.TimeoutExpired as exc:
+                if log is not None:
+                    _note(log, f"-- licence check timed out (attempt {attempt + 1})")
+                raise XodusError(tr(
+                    "Microsoft's licensing service did not answer, so the "
+                    "launcher could not check that this account owns {title}. "
+                    "Try again in a moment.", title=game)) from exc
+            granted = proc.returncode == 0 and _holds_keys(keys)
+        text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if granted and not _NOT_OWNED.search(text):
+            return True
+        if log is not None:
+            _note(log, f"-- licence check exit {proc.returncode} (attempt {attempt + 1})")
+            for line in text.splitlines():
+                stripped = line.strip()
+                if stripped:
+                    _note(log, f"   {stripped[:300]}")
+        _raise_unretryable(text, title=title)
+        if attempt == 0 and _NO_NETWORK.search(text):
+            # A cold-start proxy/TLS hiccup on the first request is often
+            # transient; re-evaluate _env() (including proxy state) once.
+            continue
+        break
     if _NO_NETWORK.search(text):
-        raise XodusError(
+        raise XodusError(tr(
             "Microsoft's licensing service could not be reached, so the "
-            "launcher could not check that this account owns "
-            f"{title or 'Minecraft'}. Check the network connection and try "
-            "again.")
+            "launcher could not check that this account owns {title}. "
+            "Check the network connection and try again.", title=game))
     detail = _failure_line(text.splitlines()) or "no answer"
-    raise XodusError(
+    raise XodusError(tr(
         "Microsoft's licensing service did not confirm that this account "
-        f"owns {title or 'Minecraft'} ({detail[:300]}).")
+        "owns {title} ({detail}).", title=game, detail=detail[:300]))
 
 
 def _holds_keys(keys):
@@ -2203,7 +2220,7 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
     content_id = _content_id_for_sources(http_sources)
     if content_id:
         _note(log, f"== verifying licence for {content_id}")
-        require_licence(content_id, title=title)
+        require_licence(content_id, title=title, log=log)
         if _download_cancelled():
             raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
 
@@ -3202,6 +3219,9 @@ def wrap_encrypted_launch(argv, game_dir: Path, work_dir: Path,
             "PLAY: it downloads a build whose package went missing.")
     binary = ensure_cli()
     _sweep_staged_images()
+    _protect_keyring()
+    if env is not None:
+        proxy.apply_to_env(env)
     restore = webview.apply(binary, env) if env is not None else None
     if env is not None:
         # `xodus-cli run` reads the licence out of the same keyring the

@@ -128,10 +128,23 @@ def install_ca_bundle(game_dir: Path):
     the family gets it."""
     game_dir = Path(game_dir)
     cacert = _ca_bundle()
+    payload = cacert.read_bytes()
     for base in (game_dir, game_dir.parent):
         crt = base / "etc" / "ssl" / "certs" / "ca-bundle.crt"
+        try:
+            if crt.is_file() and crt.read_bytes() == payload:
+                continue
+        except OSError:
+            pass
         crt.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(cacert, crt)
+        # Atomic replace so installing a new build beside a running one never
+        # truncates the shared parent edition's ca-bundle.crt mid-read.
+        tmp = crt.with_name(f".{crt.name}.{os.getpid()}.tmp")
+        try:
+            shutil.copy2(cacert, tmp)
+            os.replace(tmp, crt)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def fix_curl_ssl(game_dir: Path):

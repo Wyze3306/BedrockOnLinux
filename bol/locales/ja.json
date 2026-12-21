@@ -1066,5 +1066,12 @@
   "the servers of the community list": "コミュニティ一覧のサーバー",
   "Sent: {what}": "送信内容: {what}",
   "{host} is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "{host} は現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。",
-  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "サーバーは現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。"
+  "The server is busy right now (HTTP {code}). Nothing is wrong on this computer: try again later.": "サーバーは現在混み合っています (HTTP {code})。このコンピューターに問題はありません。しばらくしてからもう一度お試しください。",
+  "Another Minecraft build download is already in progress. Wait for it to finish, then try again.": "別の Minecraft ビルドのダウンロードがすでに進行中です。完了してからもう一度お試しください。",
+  "{name} {version} is currently running. Close it before reinstalling.": "{name} {version} は現在実行中です。再インストールする前に終了してください。",
+  "Close the running UWP Minecraft build before installing another UWP build.": "別の UWP ビルドをインストールする前に、実行中の UWP 版 Minecraft を終了してください。",
+  "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "これらの Minecraft ビルドは購入済みのコピーでプレイします。ランチャーで確認できるよう、Minecraft for Windows を所有する Microsoft アカウントで「Minecraft をダウンロード」にサインインしてください。",
+  "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsoft のライセンスサービスから応答がなかったため、このアカウントが {title} を所有しているか確認できませんでした。しばらくしてからもう一度お試しください。",
+  "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "Microsoft のライセンスサービスに接続できなかったため、このアカウントが {title} を所有しているか確認できませんでした。ネットワーク接続を確認してもう一度お試しください。",
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoft のライセンスサービスで、このアカウントが {title} を所有していることを確認できませんでした ({detail})。"
 }
