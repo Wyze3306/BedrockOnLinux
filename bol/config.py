@@ -176,7 +176,7 @@ WINEGDK_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
 # installs Wine's modules without their debugging sections.
 WINEGDK_PREFIX_RECIPE = "stripped"
-WINEGDK_BUILD_REV = "wow64-archs-native32"
+WINEGDK_BUILD_REV = "wow64-archs-native33"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -260,6 +260,13 @@ WINEGDK_BUILD_REV = "wow64-archs-native32"
 # native32 exports RtlWow64SuspendThread (0028), which FEX-Emu calls on the
 # ARM64EC engine (#455); it changes nothing for an x86-64 computer, and is
 # built so that both engines come from one source.
+#
+# native33 answers a security query for an http:// URL without a request,
+# where the first such URL a title opened took it down (0029), unlinks a
+# woken wait-on-address entry before releasing it, Wine's fix for a crash
+# after hours of play (0030, #483), and lets wininet accept
+# INTERNET_OPTION_LISTEN_TIMEOUT, which Minecraft Education's sign-in sets
+# (0031, #505).
 WINEGDK_ARCHIVE_SHA256 = "2c0d2275b44de4b51b5fce85b948acf2ffa2b19d19aa28d44f2eeb6d3553f099"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "790b8edec17478169e7b749ab339fb88e52ad06b38cdd0827df2ac0687c71f49"
@@ -272,14 +279,14 @@ WINEGDK_PREFIX_SHA256 = "790b8edec17478169e7b749ab339fb88e52ad06b38cdd0827df2ac0
 # of bytes each, like the x86 ones. An empty rev means there is no published
 # ARM engine and the launcher offers none; build-winegdk.yml and
 # build-engine.yml read these pins when called with arch: aarch64.
-WINEGDK_ARM64_BUILD_REV = "arm64ec-native2"
+WINEGDK_ARM64_BUILD_REV = "arm64ec-native3"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
-# arm64ec-native2 is built from the same source as native32 (0022 to 0028).
+# arm64ec-native3 is built from the same source as native33 (0022 to 0031).
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
-WINEGDK_ARM64_ARCHIVE_SHA256 = "4c048682d0bf2dba9b0bd040aa3a6b5c40dc6a99d7b81f736167cf0f589faa60"
-WINEGDK_ARM64_PREFIX_SHA256 = "4303be484cd420f809bc9398e578af3fb4c5eec8e744417cf58baa3c736b4250"
+WINEGDK_ARM64_ARCHIVE_SHA256 = ""
+WINEGDK_ARM64_PREFIX_SHA256 = ""
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO

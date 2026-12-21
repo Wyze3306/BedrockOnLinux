@@ -426,6 +426,22 @@ both architectures after one GET reached the server; with the patch,
 `http://` and `ws://` URLs are answered with no request at all, and an
 `https://` URL gets the same three thumbprints as before. The packager
 refuses an `xgameruntime.dll` without the line it traces for such a URL.
+native33 and arm64ec-native3 are the first engines built with it.
+
+`0030` is upstream Wine's 81e52628 (Paul Gofman, October 2026), taken as is.
+Wine 11.1's `RtlWakeAddressSingle` and `RtlWakeAddressAll` cleared a waiter's
+`entry->addr` before they unlinked the entry, and `RtlWaitOnAddress` returns
+without the lock once it reads NULL there. A waiter whose wait timed out in
+between returned and reused the stack its entry was on, and the next wake in
+that bucket read through the stale link: Minecraft stopped on a read of
+`0x112` at `ntdll.dll+0x3a2d5` in native32 after hours of play (issue #483).
+The wakers now unlink first and publish the NULL with a release store, and
+the waiter reads it with an acquire load. A program hammering
+`RtlWaitOnAddress` with a zero timeout and `RtlWakeAddressSingle` stopped
+native32's Wine on that line three times out of three within 53 seconds;
+with the unlink moved first, two three-minute runs went through 218 million
+waits without a fault. native33 and arm64ec-native3 are the first engines
+built with it.
 
 `0031` lets wininet accept `INTERNET_OPTION_LISTEN_TIMEOUT` on a handle.
 Minecraft Education's sign-in library sets it on the request it makes after
@@ -433,4 +449,5 @@ redeeming the sign-in code; Wine refused it with
 `ERROR_INTERNET_INVALID_OPTION`, so every sign-in stopped on "Something went
 wrong [53u4r]", error code 12009, after the password. Windows accepts the
 option and does not use it, and the patch does the same. The packager refuses
-a `wininet.dll` without it.
+a `wininet.dll` without it. native33 and arm64ec-native3 are the first engines
+built with it.

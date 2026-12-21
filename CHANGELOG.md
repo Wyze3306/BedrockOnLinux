@@ -678,10 +678,20 @@
   below 12_0: it created six devices, then fell back to Direct3D 11. The
   launcher sets the driver's fake_sparse=true there, as Mesa itself does
   for Elden Ring; fake_sparse=false in the custom environment turns it off.
-- **The diagnosis names a rare crash in the engine's wait-on-address code
-  (#483).** A race in Wine 11.1's RtlWakeAddressSingle (ntdll.dll+0x3a2d5),
-  fixed upstream, can stop Minecraft after hours of play; starting the game
-  again is all it needs.
+- **A rare crash after hours of play is fixed in the engine (#483).** A
+  race in Wine 11.1's wait-on-address code (RtlWakeAddressSingle, a read
+  of 0x112 at ntdll.dll+0x3a2d5) could stop Minecraft after hours of play.
+  The engine, now native33, has upstream Wine's fix (WineGDK patch 0030);
+  on an older engine the diagnosis names that crash and says that
+  starting the game again is all it needs.
+- **The engine answers a game's question about an http:// address without
+  a request.** Asked how an http:// or ws:// address is secured, the engine
+  sent a request to read a certificate such an address does not have, then
+  read the empty answer: the first such address a game opened took it
+  down. It now answers without a request, as Windows does, and https://
+  addresses are checked as before (WineGDK patch 0029). It was found by
+  reading the code, not from a report. The ARM64EC engine, now
+  arm64ec-native3, is built from the same source as native33.
 - **The DLL injection warning names what turned Legacy on (#465):**
   PROTON_USE_WINED3D in the custom environment, the Renderer setting, or
   both.
