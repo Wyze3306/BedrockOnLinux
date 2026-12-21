@@ -1045,8 +1045,8 @@ def _desktop_identity_tagger(env, exe, edition_entry=None, *, stamp=None):
     def attempt():
         try:
             fresh = apply_identity(
-                wm_class, res_class=title, app_id=app_id, icon=icon,
-                display=display, skip=tagged)
+                wm_class, app_id=app_id, icon=icon, display=display,
+                skip=tagged)
         except Exception:
             return True
         if fresh:

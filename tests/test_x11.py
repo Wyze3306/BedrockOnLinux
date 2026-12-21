@@ -639,6 +639,16 @@ class SteamGameWindowTagTests(unittest.TestCase):
         self.assertEqual(self._tag(windows), ())
         self.assertNotIn(2, windows.visited)
 
+    def test_a_toplevel_inside_a_mutter_x11_frames_frame_is_found(self):
+        # Since GNOME 44 the frames Mutter puts around X11 clients belong to
+        # its "mutter-x11-frames" helper, whose windows carry a WM_CLASS of
+        # their own: they are frames all the same.
+        windows = FakeWindows(
+            {1: (2,), 2: (5,)},
+            {2: ("mutter-x11-frames", "mutter-x11-frames"),
+             5: (GAME_CLASS, GAME_CLASS)})
+        self.assertEqual(self._tag(windows), (5,))
+
     def test_wine_own_helper_windows_never_become_focus_candidates(self):
         # Wine gives its 1x1 override-redirect default-IME and message windows
         # the game's own class; giving those an identity would let gamescope
@@ -788,12 +798,12 @@ class WindowIdentityTests(unittest.TestCase):
 
     ICON_2X2 = (2, 2, 0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC)
 
-    def test_sets_icon_title_and_class_keeping_instance_name(self):
+    def test_sets_icon_title_and_app_id_leaving_wm_class_alone(self):
         windows = FakeWindows({1: (2, 3), 2: (5,)},
                               {5: ("explorer.exe", "Explorer.exe"),
                                3: (GAME_CLASS,)})
         stamped = x11.set_window_identity(
-            "explorer.exe", title="Minecraft", res_class="Minecraft",
+            "explorer.exe", title="Minecraft",
             app_id="bedrock-on-linux-desktop-release", icon=self.ICON_2X2,
             windows=windows)
         self.assertEqual(stamped, (5,))
@@ -810,15 +820,9 @@ class WindowIdentityTests(unittest.TestCase):
                          (x11._XA_STRING, b"Minecraft"))
         self.assertEqual(windows.properties[(5, "_GTK_APPLICATION_ID")],
                          ("UTF8_STRING", b"bedrock-on-linux-desktop-release"))
-        self.assertEqual(windows.properties[(5, "WM_CLASS")],
-                         (x11._XA_STRING, b"explorer.exe\x00Minecraft\x00"))
-        # Icon, title and _GTK_APPLICATION_ID must be written before WM_CLASS
-        # so shells that re-match on WM_CLASS see them immediately.
-        names = [name for _, name in windows.writes]
-        self.assertLess(names.index("_NET_WM_ICON"), names.index("WM_CLASS"))
-        self.assertLess(names.index("_NET_WM_NAME"), names.index("WM_CLASS"))
-        self.assertLess(names.index("_GTK_APPLICATION_ID"),
-                        names.index("WM_CLASS"))
+        # ICCCM lets only the client change WM_CLASS, and only while the
+        # window is withdrawn; window rules and the launcher match by it.
+        self.assertNotIn("WM_CLASS", [name for _, name in windows.writes])
 
     def test_descends_through_mutter_x11_frames(self):
         windows = FakeWindows(
@@ -826,17 +830,13 @@ class WindowIdentityTests(unittest.TestCase):
             {10: ("mutter-x11-frames", "mutter-x11-frames"),
              5: (GAME_CLASS, GAME_CLASS)})
         stamped = x11.set_window_identity(
-            GAME_CLASS, res_class="Minecraft",
-            app_id="bedrock-on-linux-desktop-release", icon=self.ICON_2X2,
-            windows=windows)
+            GAME_CLASS, app_id="bedrock-on-linux-desktop-release",
+            icon=self.ICON_2X2, windows=windows)
         self.assertEqual(stamped, (5,))
         self.assertEqual(
             windows.properties[(5, "_GTK_APPLICATION_ID")],
             ("UTF8_STRING", b"bedrock-on-linux-desktop-release"))
-        self.assertEqual(
-            windows.properties[(5, "WM_CLASS")],
-            (x11._XA_STRING,
-             b"minecraft.windows.exe\x00Minecraft\x00"))
+        self.assertNotIn((5, "WM_CLASS"), windows.properties)
 
     def test_skips_already_stamped_and_hidden_windows(self):
         windows = FakeWindows({1: (5, 6)},

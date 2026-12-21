@@ -738,28 +738,29 @@ def _valid_icon_cardinals(icon):
     return True
 
 
-def set_window_identity(wm_class, *, title=None, res_class=None, app_id=None,
-                        icon=None, display=None, windows=None, skip=()):
-    """Give every unstamped `wm_class` toplevel an icon, title, app ID and
-    class name.
+def set_window_identity(wm_class, *, title=None, app_id=None, icon=None,
+                        display=None, windows=None, skip=()):
+    """Give every unstamped `wm_class` toplevel an icon, a title and an app ID.
 
     Returns the IDs of the windows updated by this call, or () when the
     display or libX11 is unavailable, no matching window is on screen yet, or
     every match is in `skip`.
 
-    Keeping the instance name (`res_name`) as `wm_class` while setting
-    `res_class` and `_GTK_APPLICATION_ID` lets desktop shells (GNOME Dock,
-    taskbars) match the game's icon and name instead of ``explorer.exe``
-    without breaking later lookups that still match `wm_class`.
+    ``_GTK_APPLICATION_ID`` names the desktop entry a shell should show the
+    window as: GNOME Shell looks the window's app up again whenever Mutter
+    reports that property changed (GNOME 42 onwards), so writing it on a
+    window already on screen is enough. WM_CLASS is left as Wine set it.
+    ICCCM lets a client change it only while the window is withdrawn, and
+    it is what window rules (KWin, i3, Sway), OBS's window capture and tools
+    such as xdotool match the game by, as well as the launcher's own lookups.
     """
     wanted = str(wm_class or "").strip().lower()
     if not wanted:
         return ()
     clean_title = str(title or "").strip()
-    clean_class = str(res_class or "").strip()
     clean_app_id = str(app_id or "").strip()
     valid_icon = tuple(icon) if _valid_icon_cardinals(icon) else ()
-    if not (clean_title or clean_class or clean_app_id or valid_icon):
+    if not (clean_title or clean_app_id or valid_icon):
         return ()
     if windows is not None:
         stamped = []
@@ -767,8 +768,6 @@ def set_window_identity(wm_class, *, title=None, res_class=None, app_id=None,
             if window in skip:
                 continue
             changed = False
-            # Set icon, title and _GTK_APPLICATION_ID before WM_CLASS so a
-            # window manager that re-matches the window sees them on first read.
             if valid_icon:
                 changed |= bool(windows.set_cardinals(
                     window, "_NET_WM_ICON", valid_icon))
@@ -785,13 +784,6 @@ def set_window_identity(wm_class, *, title=None, res_class=None, app_id=None,
                 changed |= bool(windows.set_bytes(
                     window, "_GTK_APPLICATION_ID", "UTF8_STRING",
                     clean_app_id.encode("utf-8")))
-            if clean_class:
-                raw_class = (
-                    wanted.encode("latin-1", "replace") + b"\x00"
-                    + clean_class.encode("latin-1", "replace") + b"\x00"
-                )
-                changed |= bool(windows.set_bytes(
-                    window, "WM_CLASS", _XA_STRING, raw_class))
             if changed:
                 stamped.append(window)
         if stamped:
@@ -806,9 +798,8 @@ def set_window_identity(wm_class, *, title=None, res_class=None, app_id=None,
             if opened is None:
                 return ()
             return set_window_identity(
-                wanted, title=clean_title, res_class=clean_class,
-                app_id=clean_app_id, icon=valid_icon, windows=opened,
-                skip=skip)
+                wanted, title=clean_title, app_id=clean_app_id,
+                icon=valid_icon, windows=opened, skip=skip)
     except Exception:
         return ()
 

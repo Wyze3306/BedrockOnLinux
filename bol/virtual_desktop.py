@@ -386,11 +386,36 @@ def _write_if_changed(path, data):
     return True
 
 
+def _in_flatpak(environ=None, flatpak_info=Path("/.flatpak-info")):
+    source = os.environ if environ is None else environ
+    return bool(source.get("FLATPAK_ID")) or Path(flatpak_info).is_file()
+
+
+def _launcher_exec():
+    """The Exec value that opens the launcher, as its shortcuts start it."""
+    try:
+        from .shortcuts import launcher_exec_line  # noqa: PLC0415
+        return launcher_exec_line()
+    except Exception:                                     # noqa: BLE001
+        return "true"
+
+
 def _ensure_desktop_entry(edition, title, icon, *, data_dir=None,
-                          apps_dir=None):
+                          apps_dir=None, exec_line=None, environ=None,
+                          flatpak_info=Path("/.flatpak-info")):
     """Write a hidden NoDisplay=true .desktop entry and PNG icon so GNOME
-    Shell (which matches XWayland dock icons via _GTK_APPLICATION_ID /
-    StartupWMClass rather than _NET_WM_ICON) shows the edition's logo."""
+    Shell, which finds an XWayland window's app through the entry its
+    _GTK_APPLICATION_ID names rather than through _NET_WM_ICON, shows the
+    edition's logo and name; return the entry's ID, or None.
+
+    The entry opens the launcher, so that the game pinned to the dock from
+    its running window starts something. Nothing is written from Flatpak:
+    the entry would land in the sandbox's own data directory, which the
+    desktop never reads, and GNOME Shell shows a sandboxed window as the
+    Flatpak's own app anyway.
+    """
+    if _in_flatpak(environ, flatpak_info):
+        return None
     eid = re.sub(
         r"[^a-z0-9-]+", "-",
         str((edition or {}).get("id") or "release").strip().lower()
@@ -410,21 +435,22 @@ def _ensure_desktop_entry(edition, title, icon, *, data_dir=None,
         # (which caches GFileIcon textures by path for the whole session).
         icon_path = icons_dir / f"{app_id}-{digest}.png"
         _write_if_changed(icon_path, png)
-        for stale in icons_dir.glob(f"{app_id}*.png"):
+        # "-" ends the ID: "dungeons*" would take Dungeons II's icon too.
+        for stale in icons_dir.glob(f"{app_id}-*.png"):
             if stale != icon_path:
                 try:
                     stale.unlink()
                 except OSError:
                     pass
+        command = _launcher_exec() if exec_line is None else exec_line
         entry = (
             "[Desktop Entry]\n"
             "Type=Application\n"
             f"Name={title}\n"
-            "Exec=true\n"
+            f"Exec={command}\n"
             f"Icon={icon_path}\n"
             "Terminal=false\n"
             "Categories=Game;\n"
-            f"StartupWMClass={title}\n"
             "NoDisplay=true\n"
         ).encode("utf-8")
         _write_if_changed(desktop_path, entry)
@@ -448,9 +474,8 @@ class _Identity:
     def step(self):
         """Stamp the desktop window once on screen; False when done."""
         stamped = x11.set_window_identity(
-            DESKTOP_CLASS, title=self._title, res_class=self._title,
-            app_id=self._app_id, icon=self._icon, display=self._display,
-            skip=self._stamped)
+            DESKTOP_CLASS, title=self._title, app_id=self._app_id,
+            icon=self._icon, display=self._display, skip=self._stamped)
         if stamped:
             self._stamped.update(stamped)
             _log(f"virtual desktop identity set: {self._title!r}"

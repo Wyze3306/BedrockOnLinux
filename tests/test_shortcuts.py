@@ -140,6 +140,14 @@ class DesktopFileTests(_Isolated):
             shortcuts.exec_line(item, ["/usr/bin/bedrock-on-linux"]),
             "/usr/bin/bedrock-on-linux shortcuts run 0123abcd")
 
+    def test_the_launcher_alone_is_quoted_the_same_way(self):
+        self.assertEqual(
+            shortcuts.launcher_exec_line(['/a b/100% "x" $y `z` \\w']),
+            '"/a b/100%% \\\\"x\\\\" \\\\$y \\\\`z\\\\` \\\\\\\\w"')
+        self.assertEqual(
+            shortcuts.launcher_exec_line(["/usr/bin/bedrock-on-linux"]),
+            "/usr/bin/bedrock-on-linux")
+
     def test_a_line_break_in_the_launchers_path_stays_in_its_exec_line(self):
         """Written as it was, a line break in the path ended the Exec line,
         and the rest of the path was read as a key of its own: here a

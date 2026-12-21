@@ -442,7 +442,7 @@ class IdentityTests(unittest.TestCase):
         args, kwargs = stamped.call_args
         self.assertEqual(args, ("explorer.exe",))
         self.assertEqual(kwargs["title"], "Minecraft Preview")
-        self.assertEqual(kwargs["res_class"], "Minecraft Preview")
+        self.assertNotIn("res_class", kwargs)
         self.assertEqual(kwargs["app_id"], "bedrock-on-linux-desktop-preview")
         self.assertEqual(kwargs["display"], ":0")
         self.assertTrue(kwargs["icon"])
@@ -456,10 +456,52 @@ class IdentityTests(unittest.TestCase):
         desktop_text = desktop_file.read_text(encoding="utf-8")
         self.assertIn("Name=Minecraft Preview", desktop_text)
         self.assertIn(f"Icon={icon_file}", desktop_text)
-        self.assertIn("StartupWMClass=Minecraft Preview", desktop_text)
+        # The window keeps Wine's WM_CLASS, which "Minecraft Preview" would
+        # not match anyway; a generic class would only catch other programs.
+        self.assertNotIn("StartupWMClass", desktop_text)
         self.assertIn("NoDisplay=true", desktop_text)
         log = (root / "virtual-desktop.log").read_text()
         self.assertIn("virtual desktop identity set: 'Minecraft Preview'", log)
+
+    def _entry(self, edition, environ=None, flatpak_info=None):
+        root = Path(self.tmp)
+        app_id = virtual_desktop._ensure_desktop_entry(
+            edition, virtual_desktop._edition_title(edition),
+            virtual_desktop._edition_icon(edition, sizes=(16,)),
+            data_dir=root / "data", apps_dir=root / "apps",
+            exec_line="/usr/bin/bedrock-on-linux",
+            environ={} if environ is None else environ,
+            flatpak_info=flatpak_info or root / "no-flatpak-info")
+        return root, app_id
+
+    def test_the_entry_opens_the_launcher(self):
+        # Pinned to the dock from the running game, the entry is what the
+        # dock starts; "Exec=true" left a pinned icon that did nothing.
+        root, app_id = self._entry({"id": "release"})
+        text = (root / "apps" / f"{app_id}.desktop").read_text(
+            encoding="utf-8")
+        self.assertIn("\nExec=/usr/bin/bedrock-on-linux\n", text)
+
+    def test_one_editions_icon_is_not_taken_for_anothers(self):
+        # The Dungeons entry's ID is the start of Dungeons II's.
+        root, second = self._entry({"id": "dungeons2"})
+        _root, first = self._entry({"id": "dungeons"})
+        icons = root / "data" / "icons"
+        self.assertEqual(len(list(icons.glob(f"{second}-*.png"))), 1)
+        self.assertEqual(len(list(icons.glob(f"{first}-*.png"))), 1)
+
+    def test_nothing_is_written_from_flatpak(self):
+        root = Path(self.tmp)
+        info = root / ".flatpak-info"
+        info.write_text("[Application]\n", encoding="utf-8")
+        for environ, flatpak_info in (
+                ({"FLATPAK_ID": "io.github.wyze3306.BedrockOnLinux"}, None),
+                ({}, info)):
+            with self.subTest(environ=environ):
+                self.assertIsNone(
+                    self._entry({"id": "release"}, environ, flatpak_info)[1])
+        self.assertFalse((root / "data").exists())
+        self.assertFalse((root / "apps").exists())
 
     def test_png_encoder_round_trips_rgba_pixels(self):
         from PySide6.QtGui import QImage  # noqa: PLC0415
@@ -510,7 +552,7 @@ class IdentityTests(unittest.TestCase):
             self.assertFalse(tagger())
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0][0], "minecraft.windows.exe")
-        self.assertEqual(calls[0][1]["res_class"], "Minecraft")
+        self.assertNotIn("res_class", calls[0][1])
         self.assertEqual(calls[0][1]["app_id"],
                          "bedrock-on-linux-desktop-release")
         self.assertNotIn("title", calls[0][1])
