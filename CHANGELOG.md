@@ -94,6 +94,12 @@
 
 ### Fixed
 
+- **Minecraft Education signs in (#505, thanks bit0rbit).** After the
+  password, every sign-in stopped on "Something went wrong [53u4r]", error
+  code 12009. Microsoft had accepted the account; the game's sign-in
+  library then set a timeout option Wine did not know, and Wine refused
+  it. Windows accepts that option and ignores it, and the engine now does
+  the same (WineGDK patch 0031).
 - **A build whose download stopped halfway is downloaded again by itself
   (#524).** A download stopped after it wrote the executable and the
   manifest left a folder that counted as installed: PLAY said "already

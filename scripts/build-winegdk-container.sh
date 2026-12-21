@@ -104,6 +104,8 @@ readonly VENDORED_PLAIN_HTTP_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/00
 readonly VENDORED_PLAIN_HTTP_PATCH_SHA256="a772f86f0fd4a8d8ca5f3a087bd3806fc4d0e113577bd2af98f847181d129053"
 readonly VENDORED_WAKE_ADDRESS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch"
 readonly VENDORED_WAKE_ADDRESS_PATCH_SHA256="9b1b08da4c70ef6caeb7880a38332ec02269b4ca63dfa5929e9507efadc889a7"
+readonly VENDORED_LISTEN_TIMEOUT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch"
+readonly VENDORED_LISTEN_TIMEOUT_PATCH_SHA256="9db0b39a81db0befcd2520371a330374d3f4649ccdac64160921146eebd6d221"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -489,6 +491,16 @@ echo "== Applying the wait-on-address unlink order"
 git -C "$SRC" apply --check "$VENDORED_WAKE_ADDRESS_PATCH" \
   || { echo "!! wait-on-address unlink patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_WAKE_ADDRESS_PATCH"
+
+echo "== Applying wininet's INTERNET_OPTION_LISTEN_TIMEOUT"
+[ -f "$VENDORED_LISTEN_TIMEOUT_PATCH" ] \
+  || { echo "!! missing wininet LISTEN_TIMEOUT patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_LISTEN_TIMEOUT_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_LISTEN_TIMEOUT_PATCH_SHA256" ] \
+  || { echo "!! wininet LISTEN_TIMEOUT patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_LISTEN_TIMEOUT_PATCH" \
+  || { echo "!! wininet LISTEN_TIMEOUT patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_LISTEN_TIMEOUT_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

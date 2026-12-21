@@ -162,7 +162,7 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "0a0d5d6023180ea4f6ef76a8c921f7c8c69a6f767e5fe10c124707003a899558"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
@@ -269,7 +269,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native2"
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
 # arm64ec-native2 is built from the same source as native32 (0022 to 0028).
-WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5"
+WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
 WINEGDK_ARM64_ARCHIVE_SHA256 = "4c048682d0bf2dba9b0bd040aa3a6b5c40dc6a99d7b81f736167cf0f589faa60"
 WINEGDK_ARM64_PREFIX_SHA256 = "4303be484cd420f809bc9398e578af3fb4c5eec8e744417cf58baa3c736b4250"
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
