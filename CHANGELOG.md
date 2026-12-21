@@ -701,6 +701,29 @@
 - **The DLL injection warning names what turned Legacy on (#465):**
   PROTON_USE_WINED3D in the custom environment, the Renderer setting, or
   both.
+- **The UWP builds show their window on GNOME (#423, #424).** Windows.UI
+  made Minecraft's window a popup and gave it a frame only afterwards,
+  which the frame client of GNOME 48 never saw: GNOME held the window back,
+  under X11 as under Wayland, and Wine took that for a minimize. The window
+  now has its frame from the start, and a window GNOME holds back while
+  its frame is made is no longer taken for a minimized one (wine-uwp
+  v2026.11.17-p10).
+- **The UWP builds keep the mouse in the game (#473).** The pointer
+  Minecraft hides in game was never held in its window, so it wandered
+  off: under XWayland the camera stopped and the desktop's pointer showed
+  over the game. While the game is in front with its pointer hidden, the
+  pointer now stays in the window; WINE_UWP_NO_POINTER_CLIP turns this
+  off.
+- **Minecraft for Windows 1.21.114 starts, and the version list goes up to
+  it (#472).** The build asks Windows for a hardware token at start, which
+  Wine did not have, and stopped right after; it now gets one that stays
+  the same for a package in a prefix. The UWP builds above 1.21.51 are
+  listed from ddf8196's fork of MCMrARM's mc-w10-versiondb.
+- **Windows 10 Edition 0.14 and 1.1 get Microsoft's shader compiler
+  (#441).** They compile their shaders at start, as the builds from 1.2 on
+  do, and Wine's compiler refused some of 0.14's and compiled others to
+  nothing the game could draw: the launcher now gives them the compiler
+  from the Windows image too.
 - **The notice after a UWP build crashed at start has its own title
   (#441).** It was shown under "Your worlds are safe"; it now reads
   "Minecraft crashed while starting".
