@@ -1196,13 +1196,15 @@ class SisuRefusalFallbackTests(unittest.TestCase):
         def urlopen(request, timeout=None):
             body = json.loads(request.data)
             requests.append((request.full_url, body))
-            if request.full_url.startswith("https://device.auth"):
+            if request.full_url == (
+                    "https://device.auth.xboxlive.com/device/authenticate"):
                 return self._Response(
                     200, {"Token": "device", "NotAfter": self.expiry})
-            if request.full_url.startswith("https://user.auth"):
+            if request.full_url == (
+                    "https://user.auth.xboxlive.com/user/authenticate"):
                 return self._Response(
                     200, {"Token": "user", "NotAfter": self.expiry})
-            if request.full_url.startswith("https://sisu"):
+            if request.full_url == "https://sisu.xboxlive.com/authorize":
                 if body["RelyingParty"] == "http://xboxlive.com":
                     return self._Response(403, {"Message": "Forbidden"})
                 return self._Response(200, {
@@ -1236,7 +1238,7 @@ class SisuRefusalFallbackTests(unittest.TestCase):
         self.assertEqual(stored["xbl_token"], "xsts-http://xboxlive.com")
         profile_fallbacks = [
             body for url, body in requests
-            if url.startswith("https://xsts")
+            if url == "https://xsts.auth.xboxlive.com/xsts/authorize"
             and body["RelyingParty"] == "http://xboxlive.com"
             and "DeviceToken" in body["Properties"]
         ]
