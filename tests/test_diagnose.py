@@ -153,6 +153,100 @@ class GameCrashDiagnosisTests(unittest.TestCase):
         self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE,
                          self._diagnose(self._PAGE_FAULT))
 
+    # #526: an RX 7600 on CachyOS, the day its Mesa 26.3.1 still wanted the
+    # libdisplay-info.so.3 Arch had replaced. The runtime left RADV out, and
+    # DXVK had no Vulkan at all.
+    _RADV_LEFT_OUT = (
+        "INFO: Running 'GE-Proton10-32' using runtime 'sniper'\n"
+        "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+        "libvulkan_radeon.so not found, ignoring: Missing dependencies: "
+        "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH \"\", "
+        "ld.so.cache, DT_RUNPATH or fallback /lib/x86_64-linux-gnu:"
+        "/usr/lib/x86_64-linux-gnu:/lib64:/usr/lib64:/lib:/usr/lib\n"
+        "i386-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+        "libvulkan_radeon.so not found, ignoring: Missing dependencies: "
+        "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH \"\", "
+        "ld.so.cache, DT_RUNPATH or fallback /lib/i386-linux-gnu:/lib:"
+        "/usr/lib\n")
+    _NO_VULKAN_INSTANCE = (
+        "info:  DXVK: v3.0.1\n"
+        "info:  Enabled instance extensions:\n"
+        "info:    VK_KHR_win32_surface\n"
+        "err:   DxvkInstance::createInstance: Failed to create Vulkan "
+        "instance\n"
+        "err:   Failed to initialize DXVK.\n"
+        "wine: Unhandled page fault on read access to 0000000000000020 at "
+        "address 00006FFFFC9184C2 (thread 0118), starting debugger...\n")
+
+    def _diagnose_both(self, game_log, engine_log, record=None):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "minecraft.log").write_text(game_log, encoding="utf-8")
+            (logs / "proton.log").write_text(engine_log, encoding="utf-8")
+            if record is not None:
+                (logs / "crash.txt").write_text(record, encoding="utf-8")
+            with mock.patch.object(gamesetup, "LOGS", logs), \
+                    mock.patch.object(gamesetup, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(gamesetup, "warn"), \
+                    mock.patch.object(gamesetup, "info"):
+                return gamesetup.diagnose()
+
+    def test_a_vulkan_driver_the_runtime_left_out_is_named(self):
+        hits = self._diagnose_both(self._RADV_LEFT_OUT,
+                                   self._NO_VULKAN_INSTANCE)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("libvulkan_radeon.so needs libdisplay-info.so.3, which "
+                      "this system does not have", hits[0])
+        self.assertIn("update the system again", hits[0])
+        self.assertIn("vulkaninfo --summary", hits[0])
+        # No GPU was turned down, and the crash is DXVK's own.
+        self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
+        self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_its_crash_record_keeps_the_headline_and_drops_the_gpu_advice(
+            self):
+        crash = read_crash(address=DXGI[1] + 0x1584C2, parameters=(0, 0x20),
+                           modules=(EXE, DXGI, NTDLL))
+        hits = self._diagnose_both(self._RADV_LEFT_OUT,
+                                   self._NO_VULKAN_INSTANCE,
+                                   crashdump.describe(crash))
+        self.assertIn("dxgi.dll at +0x1584c2", hits[0])
+        self.assertIn("libdisplay-info.so.3", hits[1])
+        self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
+
+    def test_no_vulkan_instance_without_a_left_out_driver(self):
+        hits = self._diagnose_both("INFO: Running 'GE-Proton10-32'\n",
+                                   self._NO_VULKAN_INSTANCE)
+        self.assertEqual(hits, [gamesetup.VULKAN_UNAVAILABLE])
+
+    def test_a_left_out_driver_vulkan_did_without_says_nothing(self):
+        # Another card's driver, beside one that loaded: DXVK had Vulkan.
+        hits = self._diagnose_both(
+            self._RADV_LEFT_OUT,
+            "info:  DXVK: v3.0.1\n"
+            "info:  Found device: Intel(R) Arc(tm) A380 Graphics (DG2) "
+            "(Intel open-source Mesa driver 26.3.1)\n")
+        self.assertEqual(hits, [])
+
+    def test_several_drivers_and_libraries_are_all_named(self):
+        game_log = (
+            "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+            "libvulkan_intel.so not found, ignoring: Missing dependencies: "
+            "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH "
+            "\"\"; Could not find \"libLLVM.so.21.1\" in LD_LIBRARY_PATH "
+            "\"\"\n"
+            "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+            "libvulkan_lvp.so not found, ignoring: Missing dependencies: "
+            "Could not find \"libLLVM.so.21.1\" in LD_LIBRARY_PATH \"\"\n")
+        hits = self._diagnose_both(game_log, self._NO_VULKAN_INSTANCE)
+        self.assertIn("libvulkan_intel.so and libvulkan_lvp.so need "
+                      "libdisplay-info.so.3 and libLLVM.so.21.1, which this "
+                      "system does not have", hits[0])
+        self.assertIn("looked for them", hits[0])
+
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which
         # nothing in the log showed.

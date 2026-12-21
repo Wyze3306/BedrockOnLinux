@@ -523,6 +523,71 @@ _DXVK_REFUSED = (r"Skipping:\s*Device does not support (?:Vulkan 1\.3|"
 _DXVK_NO_ADAPTER_CRASH = re.compile(
     r"\bin dxgi\.dll at \+0x1584c2\b.*\breading address 0x20\b", re.I)
 
+# Before any device: DXVK could not create a Vulkan instance, which is what
+# the Vulkan loader answers when it was given no driver it could load. The
+# game then crashes in dxgi.dll exactly as on a GPU DXVK turned down (#444),
+# but no GPU was turned down: none was there to look at (#526).
+VULKAN_UNAVAILABLE = (
+    "DXVK could not start Vulkan at all (\"Failed to create Vulkan "
+    "instance\"), so Minecraft saw no GPU and closed at start: the game was "
+    "given no Vulkan driver it could load. Install your GPU's Vulkan driver "
+    "(Mesa's for AMD and Intel graphics, NVIDIA's own for a GeForce), then "
+    "check that 'vulkaninfo --summary' lists the GPU.")
+_VULKAN_INSTANCE_FAILED = re.compile(
+    r"DxvkInstance::createInstance: Failed to create Vulkan instance")
+# The Steam Linux Runtime the game runs in brings the host's Vulkan drivers
+# in with capsule-capture-libs, which leaves out one that needs a library
+# the host does not have, and says so on the game's output. #526's RADV
+# (Mesa 26.3.1) needed libdisplay-info.so.3 the day Arch replaced that
+# library with libdisplay-info.so.4.
+_DRIVER_LEFT_OUT = re.compile(
+    r"capsule-capture-libs: warning: Dependencies of "
+    r"(libvulkan_[\w.+-]+?\.so[\d.]*) not found, ignoring: "
+    r"Missing dependencies:([^\n]*)")
+_MISSING_LIBRARY = re.compile(r"Could not find \"([^\"\n]+)\"")
+
+
+def _drivers_left_out(text):
+    """{driver: [libraries it lacks]} for the Vulkan drivers the runtime left
+    out, in the order the log names them."""
+    found = {}
+    for driver, detail in _DRIVER_LEFT_OUT.findall(text):
+        missing = found.setdefault(driver, [])
+        for library in _MISSING_LIBRARY.findall(detail):
+            if library not in missing:
+                missing.append(library)
+    return {driver: missing for driver, missing in found.items() if missing}
+
+
+def _and(names):
+    names = list(names)
+    return (names[0] if len(names) == 1
+            else ", ".join(names[:-1]) + " and " + names[-1])
+
+
+def vulkan_unavailable(text):
+    """The cause to name when DXVK found no Vulkan at all, or None."""
+    if not _VULKAN_INSTANCE_FAILED.search(text):
+        return None
+    drivers = _drivers_left_out(text)
+    if not drivers:
+        return VULKAN_UNAVAILABLE
+    libraries = list(dict.fromkeys(
+        library for missing in drivers.values() for library in missing))
+    verb = "needs" if len(drivers) == 1 else "need"
+    pronoun = "it" if len(libraries) == 1 else "them"
+    return (f"Your system's Vulkan driver could not be loaded for the game: "
+            f"{_and(drivers)} {verb} {_and(libraries)}, which this system "
+            f"does not have. Steam's runtime, which Minecraft runs in, "
+            f"looked for {pronoun} and left the driver out, so the game saw "
+            "no GPU and closed at start. A system update that replaced a "
+            "library with a newer version before the driver was rebuilt for "
+            "it does this: update the system again, and if the driver still "
+            "asks for the old library, reinstall the package your "
+            "distribution ships the driver in, or report it there. "
+            "'vulkaninfo --summary' lists the GPU once the driver loads.")
+
+
 # A race in the engine's ntdll, Wine 11.1's wait-on-address code:
 # RtlWakeAddressSingle marks a waiter's queue entry removed before it
 # unlinks it, so a waiter whose wait times out in between returns, reuses
@@ -875,6 +940,12 @@ def diagnose(quiet=False):
     if (dxvk_refused and no_dxvk_adapter and not software_only
             and DXVK_NO_ADAPTER not in hits):
         hits.append(DXVK_NO_ADAPTER)
+    # No Vulkan at all is no GPU DXVK turned down, and the page fault that
+    # follows is DXVK's own, in dxgi.dll (#526).
+    no_vulkan = vulkan_unavailable(text)
+    if no_vulkan:
+        hits = [h for h in hits if h not in (UNLOCATED_CRASH, DXVK_NO_ADAPTER)]
+        hits.insert(1 if crash else 0, no_vulkan)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which
