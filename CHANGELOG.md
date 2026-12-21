@@ -94,6 +94,31 @@
 
 ### Fixed
 
+- **A build whose download stopped halfway is downloaded again by itself
+  (#524).** A download stopped after it wrote the executable and the
+  manifest left a folder that counted as installed: PLAY said "already
+  installed", and the game closed at once without v8_libbase.dll and
+  Microsoft.Xbox.Services.C.Thunks.dll. A build's folder is now marked
+  from the start of its download to its end, and PLAY, or `play` on the
+  command line, installs a marked build again in the same folder: mods and
+  whatever else was added stay. The Installations page marks it
+  incomplete, and a download cancelled in the launcher removes the folder
+  it made. A launch that finds DLLs of the game's own missing marks its
+  build the same way; when the new download does not bring them back, the
+  launcher asks for a report instead of downloading it again.
+- **"Not owned" says which copies count (#529).** A copy for a console, a
+  phone or Java Edition read as owning Minecraft, and the dialog after PLAY
+  only said "not owned": it now says that such a copy does not include the
+  Windows one, and when Java Edition counts. The Installations page shows
+  the same dialog; its *Use another account* signs the refused account out
+  first and then installs the build, where the page offered a sign-in over
+  that account. The Download Minecraft row says *Not owned on this account*
+  with Xbox Live signed out too, where it said *Owned*, and the message no
+  longer sends players to a sign-out the account menu does not have.
+- **minecraft.log says why the Xbox Live token refresh failed (#516).** It
+  said only "Xbox Live could not be reached"; the error went to the
+  activity log, which a problem report may not carry. It is now on the same
+  line, scrubbed like the rest of the report.
 - **The mouse works with "Keep the mouse inside the window" again (#509,
   #518, thanks xiaoyueyoqwq).** The launcher took a process whose command
   line names Minecraft.Windows.exe, such as umu-run, for the game, so the
@@ -147,8 +172,8 @@
   aarch64 PySide6 wheels instead of x86-64 ones that never loaded there.
 - **The crash reading names what it finds (#524, #526, #528).** A build
   missing DLLs of its own (status c0000135, what a download stopped short
-  leaves) is named, with the way to download it again; Wine's loader
-  errors are now in every minecraft.log, not only with diagnostics on. A
+  leaves) is named; Wine's loader errors are now in every
+  minecraft.log, not only with diagnostics on. A
   Vulkan driver the Steam runtime left out for a missing library, as RADV
   was when Arch moved to libdisplay-info.so.4, is named with what to do,
   instead of a GPU refusal. The launcher's own engine is no longer said to
