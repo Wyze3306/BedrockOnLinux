@@ -424,15 +424,34 @@ _NOT_A_GAME = frozenset({
 })
 
 
+def _argv0_executable(argv0: str) -> str:
+    """The executable path from a Linux or Wine argv[0], without arguments.
+
+    Wine may put a Windows command line (``exe /arg ...``) in argv[0] as a
+    single NUL-terminated string, optionally quoting the executable path.
+    """
+    text = argv0.strip()
+    if not text:
+        return ""
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end > 1:
+            return text[1:end]
+    match = re.search(r"\.exe(?=\s)", text, re.IGNORECASE)
+    if match:
+        return text[:match.end()]
+    return text
+
+
 def _process_path(pid, proc=Path("/proc")):
-    """A process's argv[0], lower-case, with Windows separators."""
+    """A process's executable path from argv[0], lower-case, Windows separators."""
     try:
         argv0 = (Path(proc) / str(pid) / "cmdline").read_bytes().split(
             b"\0", 1)[0]
     except OSError:
         return ""
-    return argv0.decode("utf-8", "replace").replace("/", "\\").strip() \
-        .lower()
+    exe = _argv0_executable(argv0.decode("utf-8", "replace"))
+    return exe.replace("/", "\\").strip().lower()
 
 
 def _process_image(pid, proc=Path("/proc")):
@@ -2771,16 +2790,25 @@ def _game_process_names():
     return names
 
 
-def _mc_running():
-    names = _game_process_names()
+def _mc_running(proc=Path("/proc")):
+    """Whether a real game executable is running in a managed prefix.
+
+    Match only each process's own executable image (argv[0]), never the whole
+    command line: launch wrappers such as umu-run, bwrap/pressure-vessel,
+    proton, xodus-cli and Wine's start.exe carry the game's path as an
+    argument before the game starts (and while lingering after it exits).
+    Taking a wrapper for the game caused bol.virtual_desktop's
+    desktop-bridge.exe to launch on the host ahead of Proton, starting
+    wineserver without Proton's environment (including winebth.sys=d and
+    ntsync/fsync), leaving Wine's HID stack unloaded and GameInput without a
+    mouse.
+    """
+    names = {name.decode("utf-8", "replace").lower()
+             for name in _game_process_names()}
     pids = prefix_processes(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         pids += prefix_processes(WINE_UWP_PREFIX)
     for pid in pids:
-        try:
-            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
-            if any(name in cmdline for name in names):
-                return True
-        except OSError:
-            continue
+        if _process_image(pid, proc) in names:
+            return True
     return False
