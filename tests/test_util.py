@@ -300,3 +300,96 @@ class DownloadResumeTests(unittest.TestCase):
             util.download("https://example.invalid/pdb", dest, attempts=3)
             self.assertEqual(dest.read_bytes(), body)
         self.assertEqual(ranges, [None, "bytes=400-"])
+
+
+class _CutServer:
+    """A server whose every connection ends ``per_answer`` bytes in, the
+    connection closed before the end it promised: a proxy that cuts every
+    download a few megabytes in (#519). ``ranges`` is False for one that
+    ignores Range and starts over; ``misplace`` makes the first resume
+    answer with bytes from the start of the file."""
+
+    def __init__(self, body, per_answer, ranges=True, misplace=False):
+        self.body, self.per_answer = body, per_answer
+        self.ranges, self.misplace = ranges, misplace
+        self.asked = []
+
+    def urlopen(self, req, timeout=None):
+        wanted = req.get_header("Range")
+        self.asked.append(wanted)
+        start = int(wanted.split("=")[1].rstrip("-")) \
+            if wanted and self.ranges else 0
+        if wanted and self.ranges:
+            served = 0 if self.misplace else start
+            self.misplace = False
+            answer = _Answer(self.body[served:served + self.per_answer], {
+                "Content-Range": f"bytes {served}-{len(self.body) - 1}/"
+                                 f"{len(self.body)}"})
+            answer.status = 206
+            return answer
+        return _Answer(self.body[:self.per_answer],
+                       {"Content-Length": str(len(self.body))})
+
+
+class DownloadProgressRetryTests(unittest.TestCase):
+    """Each resume of an engine download through a proxy that cut it every
+    6 to 8 MB went on from the byte it had reached, and the download still
+    ended after five of them, with 336 MB to go (#519). Only attempts that
+    bring nothing new count against ``attempts`` now."""
+
+    BODY = bytes(range(256)) * 40          # 10240 bytes
+
+    def _download(self, server, attempts=3):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        dest = Path(td.name) / "engine.tar.gz"
+        with mock.patch.object(util.urllib.request, "urlopen",
+                               server.urlopen), \
+                mock.patch.object(util.time, "sleep"), \
+                mock.patch.object(util, "warn") as warn, \
+                mock.patch("bol.log.err"):
+            try:
+                util.download("https://example.invalid/engine.tar.gz", dest,
+                              "Game engine", attempts=attempts)
+            finally:
+                self.warned = [call.args[0] for call in warn.call_args_list]
+        return dest
+
+    def test_a_connection_cut_every_few_bytes_still_brings_the_file(self):
+        server = _CutServer(self.BODY, 1024)
+        dest = self._download(server, attempts=3)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(server.asked, [None] + [
+            f"bytes={n}-" for n in range(1024, len(self.BODY), 1024)])
+        self.assertEqual(len(self.warned), 9)
+        self.assertRegex(self.warned[0],
+                         r"^Game engine: connection dropped at [\d.]+ of "
+                         r"[\d.]+ MiB \(IncompleteRead\(0 bytes read, 9216 "
+                         r"more expected\)\); resuming from there in 2s …$")
+
+    def test_attempts_that_bring_nothing_still_end_the_download(self):
+        server = _CutServer(self.BODY, 0)
+        with self.assertRaises(util.DownloadFailed) as failed:
+            self._download(server, attempts=3)
+        self.assertEqual(len(server.asked), 3)
+        self.assertTrue(failed.exception.dropped)
+        self.assertIn("Download failed after 3 attempts", str(failed.exception))
+        self.assertEqual([line.rsplit("[", 1)[-1] for line in self.warned],
+                         ["1/2] …", "2/2] …"])
+
+    def test_a_server_that_starts_over_is_not_further(self):
+        """One that ignores the range sends the same first bytes each time:
+        never further than the file already was, so it ends."""
+        server = _CutServer(self.BODY, 1024, ranges=False)
+        with self.assertRaises(util.DownloadFailed) as failed:
+            self._download(server, attempts=3)
+        self.assertEqual(len(server.asked), 4)
+        self.assertIn("Download failed after 4 attempts", str(failed.exception))
+
+    def test_a_resume_answered_from_another_place_starts_over(self):
+        """Appending a resume that starts elsewhere left a file of the right
+        size with the wrong bytes."""
+        server = _CutServer(self.BODY, 4096, misplace=True)
+        dest = self._download(server, attempts=3)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(server.asked[:3], [None, "bytes=4096-", None])

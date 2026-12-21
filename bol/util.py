@@ -787,9 +787,28 @@ class EmptyDownload(BolError):
     "Content-Length: 0", or no body at all."""
 
 
+def _content_range_start(header):
+    """Where a "Content-Range: bytes START-END/TOTAL" answer starts, or None
+    when it says no such thing."""
+    match = re.fullmatch(r"\s*bytes\s+(\d+)-\d+/(?:\d+|\*)\s*", header or "")
+    return int(match.group(1)) if match else None
+
+
+class _MisplacedRange(http.client.HTTPException):
+    """A resume answered with bytes from another place in the file."""
+
+
 def download(url, dest: Path, label=None, progress=None, attempts=5,
              missing_ok=False, refuse_empty=False):
     """Download `url` to `dest`, resuming and retrying a dropped connection.
+
+    A connection that drops is resumed from the last byte saved, for as
+    long as the attempts take the file further than it ever was: only
+    `attempts` in a row that bring nothing new end the download. A proxy or
+    a network that cuts every connection a few megabytes in still brings
+    the whole file, one resume after the other; it ended an engine
+    download of 350 MB after five of them, each a few megabytes further
+    than the last (#519).
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
     quietly, for the caller to try another address (download_first). With
@@ -809,12 +828,22 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         raise _not_saved(e, label, dest.parent) or e from e
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_err = None
-    for attempt in range(1, attempts + 1):
+    # The furthest the .part file has ever reached, and the attempts in a
+    # row that have not taken it further. Bytes on disk, not a 206 answer:
+    # a server that answers and closes before the first byte brings
+    # nothing, and one that ignores the range and starts over is not
+    # further until it passes where the file already was.
+    furthest = tmp.stat().st_size if tmp.exists() else 0
+    idle = made = 0
+    while True:
+        made += 1
         stop_if_cancelled()
-        if attempt == 1 and on_connect:
-            # Each later attempt is announced by on_retry instead.
+        if made == 1 and on_connect:
+            # Each later attempt is announced by on_retry, or by on_connect
+            # again after a connection that took the file further.
             on_connect(host)
         have = tmp.stat().st_size if tmp.exists() else 0
+        reached, total = have, 0
         headers = {"User-Agent": APP}
         if have:
             headers["Range"] = f"bytes={have}-"
@@ -826,7 +855,16 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                     have = 0
                 if resuming:
                     cr = r.headers.get("Content-Range", "")
-                    total = int(cr.rsplit("/", 1)[-1]) if "/" in cr else 0
+                    start = _content_range_start(cr)
+                    if start != have:
+                        # Appended where it does not belong, these bytes
+                        # would leave the file wrong with the size right.
+                        tmp.unlink(missing_ok=True)
+                        raise _MisplacedRange(
+                            f"asked for bytes from {have}, the answer was "
+                            f"{cr or 'a range it did not name'}")
+                    total = int(cr.rsplit("/", 1)[-1]) \
+                        if cr.rsplit("/", 1)[-1].strip().isdigit() else 0
                 else:
                     total = int(r.headers.get("Content-Length", 0))
                 got = last = have
@@ -837,6 +875,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                             break
                         f.write(chunk)
                         got += len(chunk)
+                        reached = got
                         # Before the progress: a download already stopped
                         # says nothing more to whoever shows it.
                         stop_if_cancelled()
@@ -880,15 +919,31 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                 raise
             raise not_saved from e
         stop_if_cancelled()
-        if attempt < attempts:
-            wait = min(2 ** attempt, 15)
+        if reached > furthest:
+            # Further than ever: this attempt does not count, and the next
+            # one goes on from where it ended after the shortest wait.
+            furthest, idle = reached, 0
+        else:
+            idle += 1
+            if idle >= attempts:
+                break
+        wait = min(2 ** max(idle, 1), 15)
+        if idle:
             warn(f"{label}: connection dropped ({last_err}); resuming in "
-                 f"{wait}s [{attempt}/{attempts - 1}] …")
+                 f"{wait}s [{idle}/{attempts - 1}] …")
             if on_retry:
-                on_retry(host, attempt, attempts - 1)
-            _pause(wait)
+                on_retry(host, idle, attempts - 1)
+        else:
+            size = (f"{reached / (1 << 20):.1f} of "
+                    f"{total / (1 << 20):.1f} MiB" if total else
+                    f"{reached / (1 << 20):.1f} MiB")
+            warn(f"{label}: connection dropped at {size} ({last_err}); "
+                 f"resuming from there in {wait}s …")
+            if on_connect:
+                on_connect(host)
+        _pause(wait)
     raise _download_failed(
-        f"Download failed after {attempts} attempts: {url}\n{last_err}",
+        f"Download failed after {made} attempts: {url}\n{last_err}",
         True, str(last_err))
 
 
