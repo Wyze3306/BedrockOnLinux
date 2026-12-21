@@ -116,6 +116,16 @@ Copy your worlds first if you want to keep them:
 Then delete `~/.local/share/bedrock-on-linux` and `~/.config/bedrock-on-linux`.
 For the Flatpak: `flatpak uninstall --delete-data io.github.wyze3306.BedrockOnLinux`.
 
+## Sponsors
+
+BedrockOnLinux is free and stays free. If it saved you a reboot into Windows,
+you can [sponsor it](https://github.com/sponsors/Wyze3306), from $1. Every
+sponsor shows up here and on the [website](https://wyze3306.github.io/BedrockOnLinux/#sponsors).
+
+<!-- sponsors:start -->
+*No sponsors yet. [Be the first!](https://github.com/sponsors/Wyze3306) 💚*
+<!-- sponsors:end -->
+
 ## Legal
 
 BedrockOnLinux ships no Minecraft files: the game comes from Microsoft, under

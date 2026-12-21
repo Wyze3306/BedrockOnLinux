@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import virtual_desktop
+from bol import prefix, virtual_desktop
 
 
 class _Output:
@@ -249,7 +249,6 @@ class WatchTests(unittest.TestCase):
     def test_the_helper_is_shipped_with_the_package(self):
         helper = Path(virtual_desktop.__file__).with_name(virtual_desktop.EXE)
         self.assertEqual(helper.read_bytes()[:2], b"MZ")
-
 
 
 class PrimaryMonitorTests(unittest.TestCase):
@@ -517,6 +516,53 @@ class IdentityTests(unittest.TestCase):
         self.assertNotIn("title", calls[0][1])
         self.assertEqual(calls[0][2], set())
         self.assertEqual(calls[1][2], {101})
+
+
+class GameProcessDetectionTests(unittest.TestCase):
+    """_mc_running must ignore launch wrappers so desktop-bridge.exe never
+    starts wineserver on the host ahead of Proton."""
+
+    def _run_with_cmdlines(self, cmdlines):
+        with tempfile.TemporaryDirectory() as td:
+            proc = Path(td)
+            pids = []
+            for pid, raw in enumerate(cmdlines, start=100):
+                pdir = proc / str(pid)
+                pdir.mkdir()
+                (pdir / "cmdline").write_bytes(raw)
+                pids.append(pid)
+            with mock.patch.object(prefix, "prefix_processes",
+                                   return_value=pids), \
+                    mock.patch.object(prefix, "_game_process_names",
+                                      return_value={b"Minecraft.Windows.exe"}), \
+                    mock.patch.object(prefix, "WINE_UWP_PREFIX",
+                                      Path(td) / "no-uwp"):
+                return prefix._mc_running(proc=proc)
+
+    def test_wrappers_naming_the_game_do_not_trigger_mc_running(self):
+        wrappers = [
+            b"/usr/bin/python3\x00/home/u/.local/share/bedrock-on-linux/umu/"
+            b"umu-run\x00/home/u/content/Minecraft.Windows.exe\x00",
+            b"/usr/bin/bwrap\x00--args\x0026\x00/home/u/proton\x00run\x00"
+            b"/home/u/content/Minecraft.Windows.exe\x00",
+            b"/home/u/xodus-cli\x00run\x00/home/u/Minecraft.Windows.exe\x00",
+            b"C:\\windows\\system32\\start.exe\x00/wait\x00/unix\x00"
+            b"/home/u/content/Minecraft.Windows.exe\x00",
+            b"C:\\windows\\system32\\start.exe /wait /unix "
+            b"/home/u/content/Minecraft.Windows.exe\x00",
+        ]
+        self.assertFalse(self._run_with_cmdlines(wrappers))
+
+    def test_real_game_process_triggers_mc_running(self):
+        for cmdline in (
+            b"X:\\.local\\share\\bedrock-on-linux\\content\\"
+            b"Minecraft.Windows.exe   \0",
+            b"X:\\content\\Minecraft.Windows.exe "
+            b"minecraft://creator/?Editor=true\0",
+            b'"C:\\Program Files\\Minecraft\\Minecraft.Windows.exe" -arg\0',
+            b"Z:\\home\\u\\minecraft.windows.exe\0",
+        ):
+            self.assertTrue(self._run_with_cmdlines([cmdline]), cmdline)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,9 @@ session the developer happens to have on the machine running the suite.
 
 import os
 import re
+import tempfile
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -33,7 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from bol import catalog, gui, log, storeart, xodus
+from bol import catalog, gui, log, mods, storeart, xodus
 
 
 def qt_app():
@@ -81,6 +83,11 @@ def headless_window(store_signed_in=False, **settings):
                           return_value=None),
     ]
     with ExitStack() as stack:
+        # Isolate the mods cache per window so an earlier test's fetch (or a
+        # developer's own cache) cannot leak catalogue.json into a later test
+        # that patches mods._get to simulate being offline.
+        mod_cache = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(mock.patch.object(mods, "MOD_CACHE", mod_cache))
         for patch in patches:
             stack.enter_context(patch)
         window = gui.MainWindow()
