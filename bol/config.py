@@ -334,7 +334,7 @@ XODUS_ARCHIVE_SHA256 = ""
 # The same rev built for aarch64 (experimental ARM64EC engine, #250), released
 # under xodus-<rev>-aarch64 as xodus-cli-<rev>-aarch64.tar.gz. Empty = never
 # published: the launcher then offers no native xodus-cli on ARM.
-XODUS_ARM64_ARCHIVE_SHA256 = ""
+XODUS_ARM64_ARCHIVE_SHA256 = "dd1918aa16a49bf93c5b9751c2368debcd429a8452ea86ef87a3f8e5f4deab1d"
 XODUS_DIR = DATA / "xodus"
 XODUS_BIN = XODUS_DIR / "xodus-cli"
 # xodus-cli links wry/tao unconditionally, so libwebkit2gtk-4.1 has to be
