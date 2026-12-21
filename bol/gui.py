@@ -3270,7 +3270,7 @@ class VersionPicker(Popup):
             it = QListWidgetItem(lab)
             is_preview = "BETA" in lab or "Preview" in lab
             # A UWP build is never "the latest": its channel ended with
-            # 1.21.51, and its row names it so beside the Bedrock ones.
+            # 1.21.114, and its row names it so beside the Bedrock ones.
             is_uwp = lab.endswith("  ·  UWP")
             ver_num = lab.split("  ")[0].strip()
             is_latest = (lab in latest) if latest is not None else (idx == 0)
@@ -6069,7 +6069,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         A channel's newest is offered, as the official launcher's "Latest
         release" and "Latest preview" are (#474), and so is the build
-        chosen now. UWP's newest is not: that channel ended with 1.21.51,
+        chosen now. UWP's newest is not: that channel ended with 1.21.114,
         and the New installation list has every build of it.
         """
         newest = _newest_by_edition([l for l, _v in listed],

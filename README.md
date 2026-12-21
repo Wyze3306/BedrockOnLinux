@@ -151,8 +151,9 @@ Thanks to the projects BedrockOnLinux is built on:
   versions, [LeviLamina](https://github.com/LiteLDev/LeviLamina) for mods, and
   [FEX-Emu](https://github.com/FEX-Emu/FEX) and
   [muvm](https://github.com/AsahiLinux/muvm) for ARM computers.
-- [GdkLinks](https://github.com/MinecraftBedrockArchiver/GdkLinks) and
-  [mc-w10-versiondb](https://github.com/MCMrARM/mc-w10-versiondb) for the
-  lists of Minecraft versions.
+- [GdkLinks](https://github.com/MinecraftBedrockArchiver/GdkLinks),
+  [mc-w10-versiondb](https://github.com/MCMrARM/mc-w10-versiondb) and
+  ddf8196's [fork of it](https://github.com/ddf8196/mc-w10-versiondb-auto-update)
+  for the lists of Minecraft versions.
 - [GaGaDown](https://github.com/shuakami/gagadown) for inspiring the
   multi-segment work-stealing downloader and local network proxy detection.

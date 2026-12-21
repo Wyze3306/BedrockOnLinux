@@ -664,7 +664,7 @@ class TestOneTileForMinecraftForWindows:
 
     def test_uwp_s_newest_is_not_offered_until_it_is_chosen(
             self, main_window):
-        """The UWP channel ended with 1.21.51: New installation lists every
+        """The UWP channel ended with 1.21.114: New installation lists every
         build of it. A UWP build chosen and not installed yet stays listed,
         the one PLAY installs."""
         try:
