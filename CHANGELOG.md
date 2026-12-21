@@ -195,6 +195,12 @@
   the folder to save it in. A download server that refuses the package, as
   assets1.xboxlive.cn did with HTTP 403, is said in plain words instead of
   reqwest's error dump.
+- **A Store download asks every server the Store lists (#513).**
+  xodus-cli took the package from the first of them only, and stopped
+  when that one refused it: for Minecraft Dungeons II, assets1.xboxlive.cn,
+  on Microsoft's China CDN, answered 403 Forbidden. Each one is now asked
+  in turn, and when none serves the package the message names every
+  server that refused (xodus 64d39eb87a56-p16).
 - **The keyboard focus ring no longer appears after a mouse click (#521,
   thanks xiaoyueyoqwq).** A button clicked and then hidden, such as Cancel
   on the Installations progress banner, moved the ring to the next control:

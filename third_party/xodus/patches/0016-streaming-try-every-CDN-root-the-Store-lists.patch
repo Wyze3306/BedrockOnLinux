@@ -1,0 +1,214 @@
+From bec7fa1ebb3a16f2c6c30d5b0f69e32ffc711318 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <contact.wyze3306@gmail.com>
+Date: Mon, 21 Dec 2026 17:30:37 +0100
+Subject: [PATCH] streaming: try every CDN root the Store lists
+
+`streaming` built the package's URL from the first of the CDN roots
+GetBasePackage lists, and panicked when that server would not open it.
+For Minecraft Dungeons II, the first root a player got was
+assets1.xboxlive.cn, on Microsoft's China CDN, which answered
+403 Forbidden (BedrockOnLinux #513): the download ended there, though the
+Store had listed the same package on other servers.
+
+Open the package from each root in the Store's order until one serves
+it. A server that does not is reported on stderr in the Debug form the
+panic carried ("ok: Custom { kind: Other, error: reqwest::Error { kind:
+Status(403, None), url: ... } }"), which callers already read; when none
+serves it, the command says so and exits with a failure instead of a
+panic. An http(s) URL given as the source is still opened alone.
+---
+ crates/xodus-cli/src/commands/streaming.rs | 151 +++++++++++++++++----
+ 1 file changed, 125 insertions(+), 26 deletions(-)
+
+diff --git a/crates/xodus-cli/src/commands/streaming.rs b/crates/xodus-cli/src/commands/streaming.rs
+index 6d6640c..c32c124 100644
+--- a/crates/xodus-cli/src/commands/streaming.rs
++++ b/crates/xodus-cli/src/commands/streaming.rs
+@@ -71,8 +71,8 @@ pub async fn run(
+         )
+         .await;
+     } else {
+-        let vurl = if source.starts_with("http://") || source.starts_with("https://") {
+-            source
++        let urls = if source.starts_with("http://") || source.starts_with("https://") {
++            vec![source]
+         } else {
+             let content_id = if Uuid::try_parse(&source).is_err() {
+                 let content_id_task = get_content_id(client, source, market.clone()).await;
+@@ -105,31 +105,39 @@ pub async fn run(
+                 eprintln!("No .msixvc file found");
+                 return ExitCode::FAILURE;
+             };
+-            format!(
+-                "{}{}",
+-                file.cdn_root_paths.first().unwrap(),
+-                file.relative_url
++            package_urls(&file.cdn_root_paths, &file.relative_url)
++        };
++        if urls.is_empty() {
++            eprintln!("The Store lists no download server for the package");
++            return ExitCode::FAILURE;
++        }
++        let opened = open_first(&urls, |url| {
++            let tx = tx.clone();
++            let mut pos = 0;
++            streaming::HttpRead::open(
++                client.clone(),
++                url,
++                Some(move |c: u64, _: u64| {
++                    if tx
++                        .try_send(ProgressEvent::Advanced {
++                            id: usize::MAX,
++                            delta: c - pos,
++                        })
++                        .is_ok()
++                    {
++                        pos = c;
++                    }
++                }),
+             )
++        })
++        .await;
++        let Some((url, http_file)) = opened else {
++            eprintln!(
++                "No download server served the package ({} tried)",
++                urls.len()
++            );
++            return ExitCode::FAILURE;
+         };
+-        let url = &vurl;
+-        let mut pos = 0;
+-        let http_file = streaming::HttpRead::open(
+-            client.clone(),
+-            url,
+-            Some(|c, _| {
+-                if tx
+-                    .try_send(ProgressEvent::Advanced {
+-                        id: usize::MAX,
+-                        delta: c - pos,
+-                    })
+-                    .is_ok()
+-                {
+-                    pos = c;
+-                }
+-            }),
+-        )
+-        .await
+-        .expect("ok");
+         let l = http_file.len();
+ 
+         run_cli_reader(
+@@ -141,7 +149,7 @@ pub async fn run(
+             market,
+             http_file,
+             l,
+-            url,
++            &url,
+             &tx,
+             rx,
+         )
+@@ -151,6 +159,31 @@ pub async fn run(
+     ExitCode::SUCCESS
+ }
+ 
++/// The package's URL on each CDN root the Store lists, in the Store's order.
++fn package_urls(roots: &[String], relative_url: &str) -> Vec<String> {
++    roots
++        .iter()
++        .map(|root| format!("{root}{relative_url}"))
++        .collect()
++}
++
++/// Opens the first of `urls` that `open` opens, in their order. Why each one
++/// before it did not open goes to stderr in the Debug form a panic on that
++/// error carried, which callers read the status and the server out of.
++async fn open_first<T, Open, Opening>(urls: &[String], mut open: Open) -> Option<(String, T)>
++where
++    Open: FnMut(String) -> Opening,
++    Opening: std::future::Future<Output = std::io::Result<T>>,
++{
++    for url in urls {
++        match open(url.clone()).await {
++            Ok(opened) => return Some((url.clone(), opened)),
++            Err(err) => eprintln!("ok: {err:?}"),
++        }
++    }
++    None
++}
++
+ async fn run_cli_reader<Reader>(
+     client: &reqwest::Client,
+     tokens: &TokenManager,
+@@ -459,3 +492,69 @@ where
+     std::fs::remove_file(&final_path).ok();
+     std::fs::rename(&cache_path, &final_path).expect("ok");
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_package_is_on_every_root_the_store_lists_in_its_order() {
++        let roots = vec![
++            "http://assets1.xboxlive.cn/8/".to_string(),
++            "http://assets1.xboxlive.com/8/".to_string(),
++            "http://assets2.xboxlive.com/8/".to_string(),
++        ];
++        assert_eq!(
++            package_urls(&roots, "a.msixvc"),
++            vec![
++                "http://assets1.xboxlive.cn/8/a.msixvc".to_string(),
++                "http://assets1.xboxlive.com/8/a.msixvc".to_string(),
++                "http://assets2.xboxlive.com/8/a.msixvc".to_string(),
++            ]
++        );
++    }
++
++    #[tokio::test]
++    async fn a_server_that_refuses_is_passed_for_the_next() {
++        // #513: assets1.xboxlive.cn, the first root the Store listed for
++        // Minecraft Dungeons II, answered 403 Forbidden.
++        let urls = vec![
++            "http://refused/a.msixvc".to_string(),
++            "http://serves/a.msixvc".to_string(),
++            "http://never-asked/a.msixvc".to_string(),
++        ];
++        let mut asked = Vec::new();
++        let opened = open_first(&urls, |url| {
++            asked.push(url.clone());
++            async move {
++                if url.contains("refused") {
++                    Err(std::io::Error::other("403 Forbidden"))
++                } else {
++                    Ok(format!("opened {url}"))
++                }
++            }
++        })
++        .await;
++        assert_eq!(
++            opened,
++            Some((urls[1].clone(), format!("opened {}", urls[1])))
++        );
++        assert_eq!(asked, urls[..2].to_vec());
++    }
++
++    #[tokio::test]
++    async fn no_server_that_serves_is_none() {
++        let urls = vec![
++            "http://refused/a.msixvc".to_string(),
++            "http://refused-too/a.msixvc".to_string(),
++        ];
++        let mut asked = 0;
++        let opened: Option<(String, ())> = open_first(&urls, |_| {
++            asked += 1;
++            async { Err(std::io::Error::other("403 Forbidden")) }
++        })
++        .await;
++        assert!(opened.is_none());
++        assert_eq!(asked, 2);
++    }
++}
+-- 
+2.56.1.windows.2
+

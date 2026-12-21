@@ -1194,6 +1194,59 @@ class InstallCacheTests(unittest.TestCase):
         self.assertFalse(is_fixable(exc))
         self.assertIn("Status(403, None)", xodus.DOWNLOAD_LOG.read_text())
 
+    @staticmethod
+    def _none_served(*refusals):
+        """What xodus-cli prints when no server the Store lists serves the
+        package (64d39eb87a56-p16 on): why each one did not, then that none
+        did. ``refusals`` are (host, status) pairs, in the Store's order."""
+        return lambda d: (1, [
+            "ok: Custom { kind: Other, error: reqwest::Error { kind: "
+            f'{status}, url: "http://{host}/5/a.msixvc" }} }}'
+            for host, status in refusals] + [
+            f"No download server served the package ({len(refusals)} tried)"])
+
+    def test_every_server_that_refused_is_named(self):
+        # xodus-cli now asks each server the Store lists, one after the
+        # other, before it gives up (#513).
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_pause_download") as paused, \
+                mock.patch.object(xodus, "warn"):
+            calls, exc = self._install(Path(tmp) / "current", [
+                self._none_served(
+                    ("assets1.xboxlive.cn", "Status(403, None)"),
+                    ("assets2.xboxlive.cn", "Status(403, None)"),
+                    ("assets1.xboxlive.com", "Status(404, None)"))],
+                "9P5786PJB9RP")
+        self.assertEqual(calls, ["9P5786PJB9RP"])
+        paused.assert_not_called()
+        self.assertEqual(
+            str(exc),
+            "The Minecraft download failed: Microsoft's download servers "
+            "assets1.xboxlive.cn, assets2.xboxlive.cn and "
+            "assets1.xboxlive.com would not serve the package (HTTP 403 "
+            "Forbidden, HTTP 404 Not Found).")
+        self.assertFalse(is_fixable(exc))
+
+    def test_a_refusal_another_server_made_up_for_is_not_the_failure(self):
+        # The first server refused, the next one served the package, and the
+        # download failed later on something else: not a refusal.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "warn"):
+            _calls, exc = self._install(Path(tmp) / "current", [
+                lambda d: (101, [
+                    "ok: Custom { kind: Other, error: reqwest::Error { kind: "
+                    'Status(403, None), url: "http://assets1.xboxlive.cn/5/'
+                    'a.msixvc" } }',
+                    "thread 'main' (100751) panicked at crates/xodus-cli/src/"
+                    "commands/streaming.rs:290:10:",
+                    'no err: Custom { kind: InvalidData, error: "not an XVD '
+                    'file" }',
+                    "note: run with `RUST_BACKTRACE=1` environment variable "
+                    "to display a backtrace"])],
+                "9P5786PJB9RP")
+        self.assertNotIn("would not serve the package", str(exc))
+        self.assertIn("not an XVD file", str(exc))
+
     def test_a_refusal_from_another_service_is_not_the_package_server(self):
         # A status on a request that is not the package's says nothing of
         # the download servers.

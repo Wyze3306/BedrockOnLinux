@@ -294,7 +294,13 @@ _STATUS_NAMES = {429: "Too Many Requests", 500: "Internal Server Error",
 # An answer about the package rather than the load: unlike a busy server's
 # it is not waited out, and the next mirror, when there is one, is asked.
 _PACKAGE_REFUSED = re.compile(
-    r'Status\((40[34]|410)\b[^}]*?url: "https?://[^"]*\.msixvc"', re.I)
+    r'Status\((40[34]|410)\b[^}]*?url: "https?://([^/":]+)[^"]*\.msixvc"',
+    re.I)
+# xodus-cli asks each server the Store lists for the package in turn
+# (64d39eb87a56-p16), printing why each one it passed did not open it, and
+# says this once none did. Without it, a refusal it printed was a server it
+# passed for the next one, which then served the package.
+_NONE_SERVED = re.compile(r"No download server served the package")
 _REFUSAL_NAMES = {403: "Forbidden", 404: "Not Found", 410: "Gone"}
 _DNS_HOST = re.compile(r'(?:url: "https?://|Domain\(")([^/":)\s]+)')
 _DNS_REASON = re.compile(r'failed to lookup address information: ([^"}]+)')
@@ -2785,15 +2791,20 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             line = _busy_clause(busy_hosts, busy_statuses)
         # It answered, and would not serve the package (#513): said in plain
         # words where the player saw reqwest's Debug dump, which stays in the
-        # download log.
-        refusal = (None if dns_failed or no_route or cut or refused or busy
-                   or _CACHE_SHORT.search(text)
-                   else _PACKAGE_REFUSED.search(text))
-        turned_away = refusal is not None
+        # download log. Every server that said it is named: xodus-cli asks
+        # each one the Store lists before it gives up. One that panicked on
+        # the first refusal instead (64d39eb87a56-p15 and before) said it in
+        # the panic's message.
+        refusals = [] if (dns_failed or no_route or cut or refused or busy
+                          or _CACHE_SHORT.search(text)) else list(
+            _PACKAGE_REFUSED.finditer(
+                text if _NONE_SERVED.search(text) else line))
+        turned_away = bool(refusals)
         if turned_away:
-            if name and name not in turned_hosts:
-                turned_hosts.append(name)
-            turned_statuses.append(int(refusal.group(1)))
+            for refusal in refusals:
+                if refusal.group(2) not in turned_hosts:
+                    turned_hosts.append(refusal.group(2))
+                turned_statuses.append(int(refusal.group(1)))
             line = _turned_away_clause(turned_hosts, turned_statuses)
         raced = False
         if _CACHE_SHORT.search(text):
