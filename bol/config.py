@@ -330,7 +330,8 @@ XODUS_SOURCE_COMMIT = "64d39eb87a56c7d0d7e7fde0b233654ac5477b0f"
 # not a silent replacement of a published one.
 XODUS_REV = "64d39eb87a56-p16"
 # Integrity pin from the reviewed candidate build of the p16 archive.
-XODUS_ARCHIVE_SHA256 = ""
+# https://github.com/Wyze3306/BedrockOnLinux/actions/runs/50850296300
+XODUS_ARCHIVE_SHA256 = "b3ad04c4fe91ffd85c5056a806bbc5fa8e48389cb898c4adb8519bf6c1b4ec9e"
 # The same rev built for aarch64 (experimental ARM64EC engine, #250), released
 # under xodus-<rev>-aarch64 as xodus-cli-<rev>-aarch64.tar.gz. Empty = never
 # published: the launcher then offers no native xodus-cli on ARM.
