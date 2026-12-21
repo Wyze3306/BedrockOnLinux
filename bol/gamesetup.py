@@ -489,8 +489,16 @@ def _licence_service_refusal(text):
     match = _LICENCE_SERVICE_REFUSAL.search(text)
     if not match:
         return None
-    status, reason = match.group(1), (match.group(2) or "").strip()
-    detail = f" ({status}{': ' + reason if reason else ''})" if status else ""
+    from .xodus import _licence_refusal  # noqa: PLC0415
+    read = _licence_refusal(text)
+    if read is not None:
+        # An error page is named by its title: its first line made this
+        # "(HTTP 502: <html>)" (#514).
+        detail = f" ({read[1]})"
+    else:
+        status, reason = match.group(1), (match.group(2) or "").strip()
+        detail = (f" ({status}{': ' + reason if reason else ''})"
+                  if status else "")
     return (f"{LICENCE_SERVICE_REFUSED}{detail}. In Settings ▸ Accounts, "
             "unlink the Store account and link it again with the account "
             "that owns Minecraft, then click PLAY. If the licence is refused "

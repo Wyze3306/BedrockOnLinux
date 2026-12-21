@@ -1073,5 +1073,7 @@
   "These builds of Minecraft are played with your own copy: sign in to Download Minecraft with the Microsoft account that owns Minecraft for Windows, so the launcher can check it.": "这些版本的 Minecraft 需要使用你自己的正版副本游玩：请在“下载 Minecraft”中使用拥有 Minecraft for Windows 的微软账号登录，以便启动器进行验证。",
   "Microsoft's licensing service did not answer, so the launcher could not check that this account owns {title}. Try again in a moment.": "Microsoft 许可服务未响应，启动器无法验证当前账号是否拥有 {title}。请稍后再试。",
   "Microsoft's licensing service could not be reached, so the launcher could not check that this account owns {title}. Check the network connection and try again.": "无法连接到 Microsoft 许可服务，启动器无法验证当前账号是否拥有 {title}。请检查网络连接或代理设置后再试。",
-  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoft 许可服务未能确认当前账号拥有 {title}（{detail}）。"
+  "Microsoft's licensing service did not confirm that this account owns {title} ({detail}).": "Microsoft 许可服务未能确认当前账号拥有 {title}（{detail}）。",
+  "Microsoft's licensing service is having trouble right now ({detail}), so the launcher could not check that this account owns {title}. Nothing is wrong with the account or this computer: try again in a few minutes.": "Microsoft 许可服务当前出现问题（{detail}），启动器无法验证当前账号是否拥有 {title}。账号和这台电脑都没有任何问题：请过几分钟再试。",
+  "Microsoft's licensing service sent back an error page ({detail}) instead of an answer, so the launcher could not check that this account owns {title}. This says nothing about the account. Try again in a few minutes, without a VPN or proxy if this computer uses one.": "Microsoft 许可服务返回了错误页面（{detail}）而不是应答，启动器无法验证当前账号是否拥有 {title}。这与账号本身无关。请过几分钟再试；如果这台电脑使用了 VPN 或代理，请关闭后再试。"
 }

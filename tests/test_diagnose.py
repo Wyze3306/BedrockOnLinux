@@ -237,6 +237,19 @@ class GameCrashDiagnosisTests(unittest.TestCase):
         self.assertEqual(len(refused), 1, hits)
         self.assertIn("(HTTP 401: InvalidMsaTicketFormat:", refused[0])
 
+    def test_an_error_page_is_named_by_its_title(self):
+        # A gateway's HTML page rather than the service's JSON (#514): its
+        # first line made the reason "<html>".
+        hits = self._diagnose(
+            "the licensing service refused the request (HTTP 502): <html>\n"
+            "<head><title>502 Bad Gateway</title></head>\n<body>\n"
+            "<center><h1>502 Bad Gateway</h1></center>\n</body>\n</html>\n")
+        refused = [h for h in hits
+                   if h.startswith(gamesetup.LICENCE_SERVICE_REFUSED)]
+        self.assertEqual(len(refused), 1, hits)
+        self.assertIn("(HTTP 502 Bad Gateway)", refused[0])
+        self.assertNotIn("<html>", refused[0])
+
     def test_a_full_device_group_keeps_its_own_advice(self):
         hits = self._diagnose(
             "request error: the licensing service refused the request "
