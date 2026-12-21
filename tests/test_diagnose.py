@@ -305,7 +305,9 @@ class GameCrashDiagnosisTests(unittest.TestCase):
             "note: run with `RUST_BACKTRACE=1` environment variable to "
             "display a backtrace\n")
         self.assertIn(gamesetup.STORE_SESSION_REFUSED, hits)
-        self.assertIn("sign out", gamesetup.STORE_SESSION_REFUSED)
+        self.assertIn("signs it out", gamesetup.STORE_SESSION_REFUSED)
+        # #512: that menu has no Sign out for the Store account.
+        self.assertNotIn("account menu", gamesetup.STORE_SESSION_REFUSED)
         self.assertNotIn(gamesetup.LICENCE_UNREACHABLE, hits)
 
     def test_a_session_refused_even_signed_in_afresh_is_named(self):

@@ -1496,11 +1496,19 @@ class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self._play([LICENCE_UNREACHABLE])
         self.assertEqual(str(raised.exception), LICENCE_UNREACHABLE)
 
-    def test_a_refused_store_session_ends_the_launch_too(self):
+    def test_a_refused_store_session_is_signed_out_and_asked_for_again(self):
+        # #512: the launch said to sign out from the account menu, which has
+        # no Sign out for this account. The launcher signs the session out,
+        # and PLAY offers the sign-in a NotSignedIn gets, then carries on.
         from bol.gamesetup import STORE_SESSION_REFUSED
-        with self.assertRaises(launch.BolError) as raised:
+        with mock.patch.object(launch.xodus,
+                               "_drop_refused_session") as drop, \
+                self.assertRaises(launch.xodus.SessionRefused) as raised:
             self._play([STORE_SESSION_REFUSED])
-        self.assertEqual(str(raised.exception), STORE_SESSION_REFUSED)
+        drop.assert_called_once_with()
+        self.assertIsInstance(raised.exception, launch.xodus.NotSignedIn)
+        self.assertIn("signed it out", str(raised.exception))
+        self.assertNotIn("account menu", str(raised.exception))
 
     def test_a_licence_the_service_refused_ends_the_launch(self):
         from bol.gamesetup import LICENCE_SERVICE_REFUSED

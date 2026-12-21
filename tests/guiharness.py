@@ -75,6 +75,9 @@ def headless_window(store_signed_in=False, **settings):
         mock.patch.object(gui, "mc_releases", return_value=[]),
         mock.patch.object(gui, "gh_releases", return_value=[]),
         mock.patch.object(xodus, "signed_in", return_value=store_signed_in),
+        # Set by a test elsewhere whose download Microsoft refused: the
+        # account menu would say so in every window after it (#512).
+        mock.patch.dict(xodus._SESSION, refused=False),
         mock.patch.object(catalog, "featured", return_value={}),
         mock.patch.object(storeart, "logos", return_value={}),
         mock.patch.object(catalog, "image", return_value=None),

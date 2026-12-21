@@ -81,6 +81,14 @@ class NotSignedIn(XodusError):
     """No Microsoft account is linked to Xodus."""
 
 
+class SessionRefused(NotSignedIn):
+    """Microsoft refused the saved Microsoft Store session that the download
+    and the game's licence are fetched with (#367). The launcher has signed
+    it out by then (_drop_refused_session), so what is left is the sign-in
+    that makes a new one -- which every caller of NotSignedIn offers, rather
+    than a sign-out the player had to find for themselves (#512)."""
+
+
 class NotOwned(XodusError):
     """The linked account does not own the requested edition."""
 
@@ -155,11 +163,19 @@ _NO_NETWORK = re.compile(
     r"Network is unreachable|tls handshake|UnexpectedEof|"
     r"timed out|ConnectError|Connect,",
     re.I)
-_SESSION_REFUSED_MESSAGE = (
-    "Microsoft no longer accepts this computer's Microsoft Store session, "
-    "which the download is signed with. Open the account menu, sign out of "
-    "the Microsoft Store account (Download Minecraft), sign in again, then "
-    "try again.")
+
+
+def session_refused_message():
+    """What a download Microsoft refused the Store session of says, once the
+    launcher has signed that session out (_raise_unretryable)."""
+    from .i18n import tr  # noqa: PLC0415
+    return tr(
+        "Microsoft no longer accepts this computer's Microsoft Store "
+        "session, which the download is signed with, so the launcher signed "
+        "it out. Sign in to Download Minecraft again: the new sign-in starts "
+        "a new session.")
+
+
 # Out of room, said outright: "not enough free disk space on /home: need
 # 2182632068 bytes, have 4096 bytes (files: 2182632068)". xodus-cli prints it
 # and returns -- exiting 0 -- before a single game file is written.
@@ -1271,6 +1287,7 @@ def _login(attempt, on_line, on_page, on_status):
     if code == 0 and signed_in():
         _record_login_output(finished_sign_in_lines(tail), "linked")
         ok("Microsoft account linked for the Minecraft download.")
+        _SESSION["refused"] = False
         _link_xbox_live_from_store()
         return True
     _record_login_output(tail, f"not linked (exit {code})")
@@ -1321,6 +1338,7 @@ def _link_xbox_live_from_store():
 
 
 def logout(device=False):
+    _SESSION["refused"] = False
     binary = ensure_cli()
     cmd = [str(binary), "logout"] + (["--device"] if device else [])
     subprocess.run(cmd, env=_env(binary), capture_output=True, text=True)
@@ -2214,6 +2232,23 @@ def _drop_refused_session():
         logout()
     except Exception as exc:  # noqa: BLE001 - the sign-in is still asked for
         warn(f"Could not clear the refused Microsoft sign-in ({exc}).")
+    # After logout(), which forgets it: what the account menu says until the
+    # next sign-in (session_refused).
+    _SESSION["refused"] = True
+
+
+# Whether the launcher signed out a Store session Microsoft refused, since
+# the last sign-in or sign-out. Without it the account menu read as an
+# account never linked, or -- when the sign-out failed -- as one ready to
+# download, with no button: the message said to sign out from a menu that
+# had no Sign out (#512).
+_SESSION = {"refused": False}
+
+
+def session_refused():
+    """True from the sign-out of a session Microsoft refused (#512) to the
+    next sign-in or sign-out."""
+    return _SESSION["refused"]
 
 
 def _raise_unretryable(text, dest=None, needed=0, title=None):
@@ -2223,7 +2258,11 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
     if _NOT_OWNED.search(text):
         raise NotOwned(not_owned_message(title))
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
-        raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
+        # Signed out here, as the refused exchange just below is (#412): the
+        # player was told to sign out from an account menu that has no such
+        # button for this account (#512).
+        _drop_refused_session()
+        raise SessionRefused(session_refused_message())
     if _SESSION_FAULT.search(text) and not _NO_NETWORK.search(text):
         _drop_refused_session()
         raise NotSignedIn(_SESSION_FAULT_MESSAGE)

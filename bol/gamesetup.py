@@ -458,16 +458,28 @@ _LICENCE_UNREACHABLE = (
 # refuses even freshly signed in, or an account session that ran out before
 # the game was played in its last week, and the Store sign-in replaces both.
 # Signing out keeps the device, so it does not cost one of the account's ten.
+# The launcher signs it out itself (bol.launch): the account menu has no
+# Sign out for this account, which is where this used to send players (#512).
 STORE_SESSION_REFUSED = (
     "Minecraft could not start because Microsoft no longer accepts the "
     "Microsoft Store sign-in the game's licence is fetched with at every "
-    "start. Open the account menu, sign out of the Microsoft Store account "
-    "(Download Minecraft), sign in again, then click PLAY.")
+    "start, so the launcher signs it out. Sign in to Download Minecraft "
+    "again, then click PLAY.")
 _STORE_SESSION_REFUSED = (
     r"Exchange token supports only singular token[^\n]*Fault|"
     r"Microsoft session was refused again after signing it in afresh|"
     r"not logged in: [^\n]*(?:in the keyring has expired|"
     r"is missing from the keyring)")
+
+
+def store_session_signed_out():
+    """What PLAY says once the launcher has signed out the Store session
+    Microsoft refused at the start (bol.launch, #512)."""
+    return tr(
+        "Minecraft could not start because Microsoft no longer accepts the "
+        "Microsoft Store sign-in the game's licence is fetched with at every "
+        "start, so the launcher signed it out. Sign in to Download Minecraft "
+        "again, then click PLAY.")
 
 
 # The licensing service answered, and the answer was not a licence (#345).

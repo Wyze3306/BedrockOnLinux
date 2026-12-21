@@ -1138,3 +1138,87 @@ class ASignInThatNeverFinishesTests(unittest.TestCase):
                 failed = worker.return_value.failed.connect.call_args[0][0]
                 failed("Microsoft would not")
             self.assertTrue(failures)
+
+
+class RefusedStoreSessionTests(unittest.TestCase):
+    """#512: "Open the account menu, sign out of the Microsoft Store account
+    (Download Minecraft), sign in again" -- and that row had no Sign out. The
+    launcher signs a session Microsoft refused out itself; the row then says
+    so and offers the sign-in in its place."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    @staticmethod
+    @contextmanager
+    def _window():
+        """A window, once the launcher has signed out a session Microsoft
+        refused (bol.xodus._drop_refused_session)."""
+        with headless_window() as window:
+            xodus._SESSION["refused"] = True
+            yield window
+
+    def test_the_download_row_offers_to_sign_in_again(self):
+        for linked in (False, True):
+            # True: the launcher's own sign-out failed.
+            with self.subTest(linked=linked), self._window() as window, \
+                    mock.patch.object(gui, "msa_gamertag", return_value="W"), \
+                    mock.patch.object(xodus, "signed_in",
+                                      return_value=linked):
+                window._refresh_account_row("in")
+                row = _menu(window).download
+                self.assertEqual(row.status.text(),
+                                 gui.tr("Microsoft refused the saved sign-in"))
+                self.assertFalse(row.button.isHidden())
+                self.assertEqual(row.button.text(), gui.tr("Sign in again"))
+                # Not "Not owned": the account owns the game.
+                self.assertEqual(window.acct_sub_label.text(),
+                                 gui.tr("Sign in again"))
+                self.assertNotIn(window.theme.green,
+                                 window.acct_dot.styleSheet())
+
+    def test_even_with_no_one_signed_in_to_play_online(self):
+        with self._window() as window, \
+                mock.patch.object(xodus, "signed_in", return_value=False):
+            row = _menu(window).download
+            self.assertEqual(row.button.text(), gui.tr("Sign in again"))
+            self.assertFalse(row.button.isHidden())
+
+    def test_sign_in_again_signs_out_what_is_left_first(self):
+        with self._window() as window, \
+                mock.patch.object(window, "_link_shared_store_account") as link, \
+                mock.patch.object(window, "_link_store_account") as plain:
+            window.store_click()
+        link.assert_called_once_with()
+        plain.assert_not_called()
+
+    def test_a_signed_in_row_is_back_once_the_sign_in_ends_it(self):
+        with self._window() as window, \
+                mock.patch.object(xodus, "signed_in", return_value=True):
+            xodus._SESSION["refused"] = False
+            row = _menu(window).download
+            self.assertNotEqual(row.status.text(),
+                                gui.tr("Microsoft refused the saved sign-in"))
+
+    def test_play_offers_the_sign_in_that_replaces_it(self):
+        worker = gui.LaunchWorker({"edition": {"id": "release"}, "tag": "1.0"})
+        seen = {"failed": [], "fixable": [], "offer": []}
+        worker.failed.connect(seen["failed"].append)
+        worker.fixable_failure.connect(seen["fixable"].append)
+        worker.needs_store_signin.connect(seen["offer"].append)
+        with mock.patch.object(
+                gui, "setup_or_join",
+                side_effect=xodus.SessionRefused("signed it out")):
+            worker.run()
+        self.assertEqual(seen, {"failed": [], "fixable": [],
+                                "offer": ["signed it out"]})
+
+    def test_the_menu_is_redrawn_when_play_asks_for_it(self):
+        with self._window() as window, \
+                mock.patch.object(xodus, "signed_in", return_value=False), \
+                mock.patch.object(window, "_offer_store_account_link",
+                                  return_value=False):
+            window._store_signin_needed("signed it out")
+            self.assertEqual(window.accounts_menu.download.button.text(),
+                             gui.tr("Sign in again"))

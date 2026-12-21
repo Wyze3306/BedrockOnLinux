@@ -1001,6 +1001,8 @@ class InstallationsPage(QWidget):
                 self.win.set_status(tr("Installation cancelled."))
                 return
             if exc_kind["needs_signin"] or exc_kind["not_owned"]:
+                # A session Microsoft refused is signed out by now (#512).
+                self.win._refresh_accounts()
                 if self.win._offer_store_account_link(message):
                     self.win._link_store_account(
                         then=lambda: self._start_install_build(ver, label)

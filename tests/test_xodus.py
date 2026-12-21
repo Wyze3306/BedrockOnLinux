@@ -1477,10 +1477,13 @@ class InstallRoomTests(unittest.TestCase):
                  "thread 'main' panicked at crates/xodus/src/api/xbox/"
                  "mod.rs:35:13:", "TODO"]
         with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(xodus._SESSION, refused=False), \
                 mock.patch.object(xodus, "logout") as logout:
             calls, exc = self._install(
                 Path(tmp) / "1.26.65.1", [lambda d: (101, lines)],
                 size=3 * self.GIB, free=40 * self.GIB)
+            # The account menu says so, and offers the sign-in (#512).
+            self.assertTrue(xodus.session_refused())
         self.assertIsInstance(exc, xodus.NotSignedIn)
         self.assertIn("cleared it", str(exc))
         logout.assert_called_once_with()
@@ -1497,27 +1500,38 @@ class InstallRoomTests(unittest.TestCase):
         logout.assert_not_called()
         self.assertNotIsInstance(exc, xodus.NotSignedIn)
 
-    def test_a_refused_store_session_says_to_sign_out_and_in(self):
+    def test_a_refused_store_session_is_signed_out_and_asked_for_again(self):
         # #367: what the download ended on with xodus-cli up to -p8, and what
         # a later one says when the session is refused even signed in afresh.
+        # It said to sign out from the account menu, which has no Sign out
+        # for this account (#512): the launcher signs it out, and the sign-in
+        # every NotSignedIn is offered makes a new session.
         for line in (
                 "not implemented: Exchange token supports only singular "
                 "token right now Fault(Fault)",
                 "this device's Microsoft session was refused again after "
                 "signing it in afresh: login.live.com refused the token "
                 "request with a SOAP Fault (reqstatus: none)"):
-            with self.subTest(line=line), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(line=line), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.dict(xodus._SESSION, refused=False), \
+                    mock.patch.object(xodus, "logout") as logout:
                 calls, exc = self._install(
                     Path(tmp) / "1.26.44.3", [lambda d, line=line: (1, [line])],
                     size=3 * self.GIB, free=40 * self.GIB)
-                self.assertNotIsInstance(exc, xodus.NotSignedIn)
-                self.assertIn("sign out of the Microsoft Store account",
-                              str(exc))
+                self.assertIsInstance(exc, xodus.SessionRefused)
+                self.assertIsInstance(exc, xodus.NotSignedIn)
+                self.assertIn("signed it out", str(exc))
+                self.assertNotIn("account menu", str(exc))
+                logout.assert_called_once_with()
+                self.assertTrue(xodus.session_refused())
                 # Every mirror is signed with the same session.
                 self.assertEqual(len(calls), 1)
 
     def test_a_second_attempt_without_network_is_not_a_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(xodus._SESSION, refused=False), \
+                mock.patch.object(xodus, "logout") as logout:
             _, exc = self._install(
                 Path(tmp) / "1.26.44.3",
                 [lambda d: (1, ["this device's Microsoft session was refused "
@@ -1525,12 +1539,16 @@ class InstallRoomTests(unittest.TestCase):
                                 "making a request reqwest::Error { kind: "
                                 "Request }"])] * 3,
                 size=3 * self.GIB, free=40 * self.GIB)
-        self.assertNotIn("sign out of the Microsoft Store account", str(exc))
+            self.assertFalse(xodus.session_refused())
+        self.assertNotIsInstance(exc, xodus.NotSignedIn)
+        logout.assert_not_called()
 
     def test_an_http_refusal_is_a_refusal_not_the_network(self):
         # reqwest names an HTTP status the same way as a dropped connection;
         # Microsoft answering 401 is a refusal, and its fix is signing in.
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(xodus._SESSION, refused=False), \
+                mock.patch.object(xodus, "logout") as logout:
             _, exc = self._install(
                 Path(tmp) / "1.26.44.3",
                 [lambda d: (1, ["this device's Microsoft session was refused "
@@ -1539,7 +1557,8 @@ class InstallRoomTests(unittest.TestCase):
                                 "\"https://login.live.com/RST2.srf\" }"])] * 3,
                 size=3 * self.GIB, free=40 * self.GIB)
         self.assertNotIn("Could not reach Microsoft", str(exc))
-        self.assertIn("sign out of the Microsoft Store account", str(exc))
+        self.assertIsInstance(exc, xodus.SessionRefused)
+        logout.assert_called_once_with()
 
     def test_a_download_that_installed_nothing_repeats_what_it_printed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2411,6 +2430,61 @@ class StoreSignInTests(unittest.TestCase):
                       str(caught.exception))
         self.assertIn("store sign-in: the window did not open", text)
         self.assertEqual(sum(line.startswith("xx ") for line in lines), 1)
+
+    def test_a_sign_in_ends_what_a_refused_session_left(self):
+        # #512: the account menu says "Sign in again" until this sign-in.
+        script = ("printf '%s' '\"user-tokens\" \"user-DA\"' "
+                  "> \"$HOME/.xodus-keyring.ron\"\n")
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, script), \
+                mock.patch.dict(xodus._SESSION, refused=True), \
+                mock.patch.object(xodus, "_link_xbox_live_from_store"):
+            self.assertTrue(xodus.login())
+            self.assertFalse(xodus.session_refused())
+
+    def test_a_sign_in_that_failed_leaves_it(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                self._login(tmp, "echo \"Didn't log in\"; exit 0\n"), \
+                mock.patch.dict(xodus._SESSION, refused=True):
+            with self.assertRaises(xodus.XodusError):
+                xodus.login()
+            self.assertTrue(xodus.session_refused())
+
+
+class RefusedSessionSignOutTests(unittest.TestCase):
+    """#512: a Store session Microsoft refused is signed out by the launcher,
+    which remembers it until the next sign-in or sign-out, for the account
+    menu to say so and offer that sign-in."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(xodus._SESSION, refused=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_sign_out_is_remembered(self):
+        with mock.patch.object(xodus, "logout") as logout:
+            xodus._drop_refused_session()
+        logout.assert_called_once_with()
+        self.assertTrue(xodus.session_refused())
+
+    def test_even_one_that_failed(self):
+        # The menu then offers the sign-in, which signs out first.
+        with mock.patch.object(xodus, "logout",
+                               side_effect=OSError("no xodus-cli")), \
+                mock.patch.object(xodus, "warn"):
+            xodus._drop_refused_session()
+        self.assertTrue(xodus.session_refused())
+
+    def test_a_sign_out_asked_for_ends_it(self):
+        xodus._SESSION["refused"] = True
+        with tempfile.TemporaryDirectory() as tmp, _own_home(tmp), \
+                mock.patch.object(xodus, "ensure_cli",
+                                  return_value=Path(tmp) / "xodus-cli"), \
+                mock.patch.object(xodus, "_env", return_value={}), \
+                mock.patch.object(xodus.subprocess, "run"), \
+                mock.patch.object(xodus, "reset_webview_state"):
+            xodus.logout()
+        self.assertFalse(xodus.session_refused())
 
 
 class WebviewStateTests(unittest.TestCase):
