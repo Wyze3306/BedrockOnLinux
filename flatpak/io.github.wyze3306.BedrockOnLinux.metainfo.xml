@@ -77,6 +77,24 @@
   </supports>
 
   <releases>
+    <release version="3.0.3" date="2026-12-21">
+      <description>
+        <p>Fixes for reports on 3.0.2.</p>
+        <ul>
+          <li>Minecraft can start without Xbox Live while the account stays
+              linked</li>
+          <li>a build can be downloaded while the game is running</li>
+          <li>the game's own window can use Wayland</li>
+          <li>Minecraft Education signs in and Minecraft Dungeons II
+              starts</li>
+          <li>the UWP builds up to 1.21.114 install and show their window on
+              GNOME</li>
+          <li>older NVIDIA and Intel graphics start on Legacy instead of
+              closing</li>
+          <li>a rare crash after hours of play is fixed in the engine</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.2" date="2026-12-10">
       <description>
         <p>Fixes for reports on 3.0.1.</p>

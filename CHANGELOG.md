@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 3.0.3 — 2026-12-21
+
+Fixes for reports on 3.0.2. Minecraft can start without Xbox Live while
+the account stays linked, Installations downloads a build while the game
+runs, and the game's own window can use Wayland. Minecraft Education signs
+in and Minecraft Dungeons II starts. The UWP builds up to 1.21.114
+install, show their window on GNOME and keep the mouse in the game. Older
+NVIDIA and Intel graphics start on Legacy instead of closing, Intel Gen9
+to Gen11 graphics stay on Direct3D 12, and a crash leaves crash.txt in the
+logs folder. A Store download asks every server the Store lists. The
+engine is rebuilt (native33, arm64ec-native3) with a fix for a rare crash
+after hours of play.
+
 ### Added
 
 - **Minecraft can start without Xbox Live while the account stays linked
