@@ -847,7 +847,15 @@ def _accounts_line():
 
 def _collect_checks(settings):
     """What `doctor` prints, as a report reads it: the summaries only."""
-    from . import discord, hidraw, perfcheck, presence, raytracing, webview
+    from . import (
+        discord,
+        hidraw,
+        locatepointer,
+        perfcheck,
+        presence,
+        raytracing,
+        webview,
+    )
     from .ntsync import inproc_sync_problem, inproc_sync_summary
     from .prefix import active_prefix
     from .proton import proton_path
@@ -869,6 +877,7 @@ def _collect_checks(settings):
         ("graphics safety", _safely(_graphics_safety_line)),
         ("wayland driver", _safely(wayland_driver_summary, engine)),
         ("hidraw", _safely(hidraw.summary)),
+        ("left ctrl", _safely(locatepointer.summary)),
         ("ray tracing", _safely(raytracing.ray_tracing_summary)),
         ("ray tracing problem", _safely(raytracing.ray_tracing_problem)),
         ("performance", perfcheck.problems_summary(problems)

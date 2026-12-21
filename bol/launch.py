@@ -109,6 +109,7 @@ from .gpus import (
 from .hidraw import keep_non_controllers_off_hidraw, playstation_pads_through_sdl
 from .inject import start_auto_inject
 from .leftovers import LeftoverReaper
+from .locatepointer import ctrl_key_problem
 from .log import BolError, die, info, ok, warn
 from .ntsync import inproc_sync_problem
 from .perfcheck import (
@@ -1150,6 +1151,23 @@ def _warn_if_performance_degraded(environ=None, settings=None):
         warn(problem)
 
 
+def _warn_if_ctrl_key_taken(environ=None):
+    """Pre-launch heads-up when the desktop keeps a Ctrl key from the game.
+
+    Cinnamon and GNOME on X11 can take Left Ctrl to show where the pointer
+    is. The game then never sees it pressed, so Ctrl+C, Ctrl+V and Ctrl+A do
+    nothing in its text fields while Right Ctrl works, and nothing in a log
+    says why (#504). Two gsettings reads, on those desktops only. Advisory,
+    not a block; BOL_SKIP_CTRL_CHECK=1 silences it.
+    """
+    source = os.environ if environ is None else environ
+    if source.get("BOL_SKIP_CTRL_CHECK") == "1":
+        return
+    problem = ctrl_key_problem(source)
+    if problem:
+        warn(problem)
+
+
 def _resolve_input_backend(backend, host_wayland, engine_root):
     """The graphics backend to really launch with.
 
@@ -1916,6 +1934,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # And for the causes that are not the engine at all: no memory left, no
     # disk left, windowed vsync, a render distance past the main thread.
     _warn_if_performance_degraded(settings=s)
+    # And for a desktop option that keeps Left Ctrl from the game.
+    _warn_if_ctrl_key_taken()
     # Only completed, idle wrappers can retire a current-boot marker.
     retire_idle_current_boot_marker()
     require_safe_graphics_session()

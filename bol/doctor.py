@@ -31,6 +31,8 @@ from .gpu_safety import (
     graphics_safety_problem,
 )
 from .hidraw import summary as hidraw_summary
+from .locatepointer import ctrl_key_problem
+from .locatepointer import summary as ctrl_key_summary
 from .log import BolError, info, ok, warn
 from .ntsync import inproc_sync_problem, inproc_sync_summary
 from .perfcheck import performance_problems, problems_summary
@@ -291,6 +293,12 @@ def doctor(acknowledge_gpu_crash=False):
     # A non-controller hidraw device Wine can open can crash its whole HID
     # stack, and the in-game mouse with it; name the ones PLAY keeps away.
     print(f"  {'hidraw':12} : {hidraw_summary()}")
+    # A desktop option can take Left Ctrl before Wine sees it, and with it
+    # every Ctrl shortcut in the game's text fields (#504).
+    print(f"  {'left ctrl':12} : {ctrl_key_summary()}")
+    ctrl_problem = ctrl_key_problem()
+    if ctrl_problem:
+        warn(ctrl_problem)
     # What the graphics payload granted the game last time it ran: the tier
     # Minecraft's Ray Traced mode is gated on, read back from the launch log
     # rather than measured here, since answering it live would mean opening
