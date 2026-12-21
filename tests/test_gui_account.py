@@ -615,6 +615,20 @@ class NotOwnedSaysWhoPlaysTests(unittest.TestCase):
         self.assertEqual(seen.default, "Use another account")
         self.assertNotIn("Switch account", seen.buttons)
 
+    def test_only_a_signed_in_xbox_live_account_is_said_to_play_on(self):
+        # #529: signed out of Xbox Live, the dialog told the player they
+        # could keep playing with an Xbox Live account they do not have.
+        kept = "You can keep playing with your current Xbox Live account"
+        with headless_window() as window:
+            signed_out = self._refuse(window, xbox=False)
+        with headless_window() as window:
+            other_download = self._refuse(window, differs=True)
+        self.assertNotIn("Xbox Live", signed_out.message)
+        self.assertIn("Sign in under Download Minecraft with the Microsoft "
+                      "account that owns Minecraft for Windows to download "
+                      "and verify the game.", signed_out.message)
+        self.assertIn(kept, other_download.message)
+
     def test_every_way_of_asking_says_which_copies_count(self):
         # #529: whichever buttons the dialog has.
         for differs, xbox in ((False, True), (True, True), (False, False)):
@@ -634,6 +648,9 @@ class NotOwnedSaysWhoPlaysTests(unittest.TestCase):
             self.addCleanup(i18n.set_language, "en")
             seen = self._refuse(window, click="Fermer", xbox=False)
         self.assertIn("ne comprend pas celle pour Windows", seen.message)
+        self.assertIn("Sous T\u00e9l\u00e9charger Minecraft, connectez-vous "
+                      "avec le compte Microsoft qui poss\u00e8de", seen.message)
+        self.assertNotIn("Xbox Live", seen.message)
         self.assertNotIn("does not include", seen.message)
         self.assertEqual(seen.default, "Utiliser un autre compte")
         self.assertFalse(seen.link.called)
@@ -740,6 +757,24 @@ class InstallationsNotOwnedTests(unittest.TestCase):
                                  click=None)
         self.assertFalse(seen.link.called)
         self.assertFalse(seen.signin.called)
+
+    def test_only_a_signed_in_xbox_live_account_is_said_to_play_on(self):
+        kept = "You can keep playing with your current Xbox Live account"
+        for xbox in (False, True):
+            with self.subTest(xbox=xbox), \
+                    headless_window(store_signed_in=True) as window, \
+                    mock.patch.object(gui, "msa_signed_in",
+                                      return_value=xbox):
+                seen = self._install(window, xodus.edition("release"),
+                                     click="Close")
+                if xbox:
+                    self.assertIn(kept, seen.message)
+                else:
+                    self.assertNotIn("Xbox Live", seen.message)
+                    self.assertIn(
+                        "Sign in under Download Minecraft with the "
+                        "Microsoft account that owns Minecraft for Windows "
+                        "to download and verify the game.", seen.message)
 
     def test_another_game_is_told_minecraft_does_not_include_it(self):
         with headless_window(store_signed_in=True) as window:

@@ -1082,5 +1082,6 @@
   "The Microsoft account you signed in with under Download Minecraft does not own {game} for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "你在“下载 Minecraft”中登录的微软账号并未拥有 Windows 版 {game}，因此 Microsoft 不允许下载。启动器和你的电脑都没有问题。",
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "你在“下载 Minecraft”中登录的微软账号并未拥有此版本的 Windows 版 Minecraft，因此 Microsoft 不允许下载。启动器和你的电脑都没有问题。",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• 用另一个微软账号购买的？打开账户菜单，点击“下载 Minecraft”旁的“使用其他账号”，然后用那个账号登录。",
-  "Otherwise buy or redeem it on that account, then click PLAY again.": "否则，请在该账号上购买或兑换，然后再次点击“开始游戏”。"
+  "Otherwise buy or redeem it on that account, then click PLAY again.": "否则，请在该账号上购买或兑换，然后再次点击“开始游戏”。",
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "你当前登录的微软账号未拥有 {game}。\n\n请在“下载 Minecraft”中登录已购买 {game} 的微软账号，以下载并验证游戏。"
 }

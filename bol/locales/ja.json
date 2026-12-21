@@ -1082,5 +1082,6 @@
   "The Microsoft account you signed in with under Download Minecraft does not own {game} for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "「Minecraft をダウンロード」でサインインした Microsoft アカウントは Windows 版の {game} を所有していないため、Microsoft はダウンロードを許可しません。ランチャーやお使いのコンピューターに問題はありません。",
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "「Minecraft をダウンロード」でサインインした Microsoft アカウントは、この Windows 版 Minecraft のエディションを所有していないため、Microsoft はダウンロードを許可しません。ランチャーやお使いのコンピューターに問題はありません。",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• 別の Microsoft アカウントで購入しましたか? アカウント メニューを開き、「Minecraft をダウンロード」の横にある「別のアカウントを使用」をクリックして、そのアカウントでサインインしてください。",
-  "Otherwise buy or redeem it on that account, then click PLAY again.": "それ以外の場合は、そのアカウントで購入するかコードを引き換えてから、もう一度「プレイ」をクリックしてください。"
+  "Otherwise buy or redeem it on that account, then click PLAY again.": "それ以外の場合は、そのアカウントで購入するかコードを引き換えてから、もう一度「プレイ」をクリックしてください。",
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "現在の Microsoft アカウントは {game} を所有していません。\n\n「Minecraft をダウンロード」で、{game} を所有している Microsoft アカウントでサインインして、ダウンロードと所有権確認を行ってください。"
 }

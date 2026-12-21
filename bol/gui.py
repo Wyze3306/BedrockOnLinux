@@ -7925,7 +7925,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # for the download alone -- left the player in game as the account
         # that owns nothing, without the Realms and friends of the one that
         # does (#463). Name who is playing and ask which is meant.
-        gamertag = msa_gamertag() if msa_signed_in() else None
+        xbox_in = msa_signed_in()
+        gamertag = msa_gamertag() if xbox_in else None
         switch_offered = bool(gamertag) and download_account_differs() is False
         if switch_offered:
             text = tr("You are signed in to Xbox Live as {gamertag}, and this "
@@ -7937,7 +7938,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                       "use the account that owns {game} only to download and "
                       "verify the game.", game=game, gamertag=gamertag)
         else:
-            text = self._download_only_text(game)
+            text = self._download_only_text(game, xbox_in)
         text += "\n\n" + self._not_owned_why(edition, game)
         box = self._box(
             QMessageBox.Warning,
@@ -7966,7 +7967,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._offer_pending_restart()
 
     @staticmethod
-    def _download_only_text(game):
+    def _download_only_text(game, xbox_signed_in):
+        if not xbox_signed_in:
+            # No Xbox Live account to keep playing with: the text below
+            # promised one to a player signed out of Xbox Live (#529).
+            return tr("Your current Microsoft account does not own {game}.\n\n"
+                      "Sign in under Download Minecraft with the Microsoft "
+                      "account that owns {game} to download and verify the "
+                      "game.").format(game=game)
         return tr("Your current Microsoft account does not own {game}.\n\n"
                   "You can keep playing with your current Xbox Live account and sign in "
                   "with another Microsoft account that owns {game} to download and "
@@ -8006,7 +8014,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         game = edition.get("name") or "Minecraft"
         self._mark_not_owned(edition.get("id"))
         self._refresh_accounts()
-        text = (self._download_only_text(game) + "\n\n"
+        text = (self._download_only_text(game, msa_signed_in()) + "\n\n"
                 + self._not_owned_why(edition, game))
         box = self._box(
             QMessageBox.Warning,
