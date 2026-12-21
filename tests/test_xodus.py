@@ -1163,6 +1163,44 @@ class InstallCacheTests(unittest.TestCase):
         self.assertEqual(calls, self._MIRRORS)
         self.assertEqual(pauses, [])
         self.assertNotIn("busy", str(exc))
+        self.assertEqual(
+            str(exc),
+            "The Minecraft download failed: Microsoft's download servers "
+            "assets1.xboxlive.com and assets2.xboxlive.com would not serve "
+            "the package (HTTP 404 Not Found).")
+
+    def test_a_refusal_to_serve_is_said_plainly(self):
+        # #513: the server the Store named for a title answered 403, and the
+        # player read reqwest's Debug dump.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "_pause_download") as paused, \
+                mock.patch.object(xodus, "warn"):
+            calls, exc = self._install(
+                Path(tmp) / "current",
+                [self._busy("assets1.xboxlive.cn", "Status(403, None)")],
+                "9P5786PJB9RP")
+        self.assertEqual(calls, ["9P5786PJB9RP"])
+        paused.assert_not_called()
+        self.assertEqual(
+            str(exc),
+            "The Minecraft download failed: Microsoft's download server "
+            "assets1.xboxlive.cn would not serve the package (HTTP 403 "
+            "Forbidden).")
+        self.assertFalse(is_fixable(exc))
+        self.assertIn("Status(403, None)", xodus.DOWNLOAD_LOG.read_text())
+
+    def test_a_refusal_from_another_service_is_not_the_package_server(self):
+        # A status on a request that is not the package's says nothing of
+        # the download servers.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(xodus, "warn"):
+            _calls, exc = self._install(Path(tmp) / "current", [
+                lambda d: (101, [
+                    "panicked at crates/xodus-cli/src/license.rs:40:5:",
+                    "ok: reqwest::Error { kind: Status(403, None), url: "
+                    '"https://licensing.mp.microsoft.com/v7.0/licenses" }'])],
+                "9P5786PJB9RP")
+        self.assertNotIn("would not serve the package", str(exc))
 
     def test_a_proxy_that_refuses_is_named_without_its_password(self):
         found = xodus.proxy.DetectedProxy(

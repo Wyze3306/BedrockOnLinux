@@ -268,6 +268,16 @@ _BUSY_PAUSES = (15, 45, 90)
 _STATUS_NAMES = {429: "Too Many Requests", 500: "Internal Server Error",
                  502: "Bad Gateway", 503: "Service Unavailable",
                  504: "Gateway Timeout"}
+# A download server that answered, and would not hand the package over at
+# all, as reqwest reports it -- in #513, assets1.xboxlive.cn, the server of
+# Microsoft's China CDN the Store named first for Dungeons II:
+#   reqwest::Error { kind: Status(403, None),
+#     url: "…/Microsoft.MinecraftDungeons2_1.2.2.0_x64__8wekyb3d8bbwe.msixvc" }
+# An answer about the package rather than the load: unlike a busy server's
+# it is not waited out, and the next mirror, when there is one, is asked.
+_PACKAGE_REFUSED = re.compile(
+    r'Status\((40[34]|410)\b[^}]*?url: "https?://[^"]*\.msixvc"', re.I)
+_REFUSAL_NAMES = {403: "Forbidden", 404: "Not Found", 410: "Gone"}
 _DNS_HOST = re.compile(r'(?:url: "https?://|Domain\(")([^/":)\s]+)')
 _DNS_REASON = re.compile(r'failed to lookup address information: ([^"}]+)')
 
@@ -1884,6 +1894,17 @@ def _busy_clause(hosts, statuses):
             f"{names} {verb} {codes or 'that it cannot serve the package'})")
 
 
+def _turned_away_clause(hosts, statuses):
+    """The download servers that would not serve the package, briefly."""
+    names = (" and ".join([", ".join(hosts[:-1]), hosts[-1]])
+             if len(hosts) > 1 else "".join(hosts))
+    codes = ", ".join(f"HTTP {code} {_REFUSAL_NAMES[code]}"
+                      for code in sorted(set(statuses)))
+    who = (f"Microsoft's download server{'s' if len(hosts) > 1 else ''} "
+           f"{names}" if names else "Microsoft's download server")
+    return f"{who} would not serve the package ({codes})"
+
+
 def _busy_advice(waited):
     """What to do once every mirror stayed busy for ``waited`` seconds."""
     again = (f"Every mirror was asked again over {_duration(int(waited))}, "
@@ -2421,7 +2442,9 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     refusing = []
     busy_hosts = []
     busy_statuses = []
-    dns_failed = no_route = cut = refused = busy = False
+    turned_hosts = []
+    turned_statuses = []
+    dns_failed = no_route = cut = refused = busy = turned_away = False
     via, detected = None, False
     mirrors = [source for source in plan if not source.startswith("file://")]
     network_rounds = _NETWORK_ROUNDS
@@ -2499,6 +2522,18 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             if status is not None:
                 busy_statuses.append(status)
             line = _busy_clause(busy_hosts, busy_statuses)
+        # It answered, and would not serve the package (#513): said in plain
+        # words where the player saw reqwest's Debug dump, which stays in the
+        # download log.
+        refusal = (None if dns_failed or no_route or cut or refused or busy
+                   or _CACHE_SHORT.search(text)
+                   else _PACKAGE_REFUSED.search(text))
+        turned_away = refusal is not None
+        if turned_away:
+            if name and name not in turned_hosts:
+                turned_hosts.append(name)
+            turned_statuses.append(int(refusal.group(1)))
+            line = _turned_away_clause(turned_hosts, turned_statuses)
         raced = False
         if _CACHE_SHORT.search(text):
             free = _free_space(dest)
@@ -2568,6 +2603,8 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
         # Nothing the player can change but the time: no report to file.
         failure += ". " + _busy_advice(busy_waited)
         raise fixable(_AllSourcesFailed(failure, line))
+    elif turned_away:
+        failure += "."
     raise _AllSourcesFailed(failure, line)
 
 
