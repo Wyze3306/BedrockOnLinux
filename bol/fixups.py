@@ -355,17 +355,76 @@ def _hbui_bundles(game_dir):
         str(Path(game_dir) / "data/gui/dist/hbui/index-*.js")))
 
 
+def _utf8_text(path):
+    """``(text, None)`` of a UTF-8 file, or ``(None, offset)`` of its first
+    byte that is not UTF-8. Raises OSError when it cannot be read."""
+    raw = Path(path).read_bytes()
+    try:
+        return raw.decode("utf-8"), None
+    except UnicodeDecodeError as e:
+        return None, e.start
+
+
+def _hbui_bundle_text(js):
+    """One bundle's text, or its kept copy's when the bundle is damaged.
+
+    Minecraft ships its HBUI bundles as UTF-8 and the launcher writes them
+    back as UTF-8, so a byte that is not -- 0xf5 at byte 299538 of one
+    (#517) -- is a copy damaged on disk. Read strictly, that ended the whole
+    setup in the codec's words, and ``doctor`` with it. The copy kept beside
+    a bundle before its first patch is the game's own text: when the bundle
+    no longer reads and that copy does, the copy's text is the one to patch.
+
+    Returns ``(text, restore, damage)``: ``restore`` is True when ``text`` is
+    the kept copy's, which is then to be put back; ``text`` is None when
+    there is none to read, and ``damage`` is the first byte of the bundle
+    that is not text, or None when it is or when it could not be read.
+    """
+    try:
+        text, damage = _utf8_text(js)
+    except OSError:
+        return None, False, None
+    if text is not None:
+        return text, False, None
+    try:
+        kept = _utf8_text(str(js) + ".bol-orig")[0]
+    except OSError:
+        kept = None
+    return kept, kept is not None, damage
+
+
+def _hbui_damage_message(damaged):
+    """What to do about bundles that are damaged with no copy to put back.
+
+    ``damaged`` holds ``(name, offset)`` pairs.
+    """
+    files = ", ".join(f"{name} (byte {at})" for name, at in damaged)
+    if len(damaged) == 1:
+        what = (f"its menu file {files} is not text any more, and no copy of "
+                "it that reads is kept, so it was left as it is")
+    else:
+        what = (f"its menu files {files} are not text any more, and no copy "
+                "of them that reads is kept, so they were left as they are")
+    return (f"Part of this Minecraft build is damaged on disk: {what}. If the "
+            "game's menus misbehave, remove this version in Installations, "
+            "then press PLAY to download it again.")
+
+
 def _hbui_read_status(game_dir):
     """Both patch states in an installed game directory, without writing.
 
-    Returns ``(name, gate, link)`` for the bundle carrying the Play screen, or
-    ``(None, "missing", "missing")`` when no bundle has either anchor.
+    Returns ``(name, gate, link, damaged)``: the bundle carrying the Play
+    screen and its two states, or ``(None, "missing", "missing")`` when no
+    bundle has either anchor, then the ``(name, offset)`` of each bundle that
+    is damaged with no copy to put back. A damaged bundle whose kept copy
+    reads is told by the copy's text, the one PLAY patches.
     """
-    results = []
+    results, damaged = [], []
     for js in _hbui_bundles(game_dir):
-        try:
-            data = Path(js).read_text()
-        except OSError:
+        data, _restore, damage = _hbui_bundle_text(js)
+        if data is None:
+            if damage is not None:
+                damaged.append((Path(js).name, damage))
             continue
         gate = _hbui_gate_patch(_hbui_gate_from_2_3_0(data))[1]
         if gate == "already" and _hbui_gate_from_2_3_0(data) != data:
@@ -373,7 +432,7 @@ def _hbui_read_status(game_dir):
         results.append((Path(js).name, gate, _hbui_link_patch(data)[1]))
     return max(results,
                key=lambda r: (r[1] != "missing") + (r[2] != "missing"),
-               default=(None, "missing", "missing"))
+               default=(None, "missing", "missing")) + (damaged,)
 
 
 _HBUI_LOST_CONSEQUENCE = (
@@ -397,7 +456,11 @@ def hbui_signin_gate_status(game_dir):
         return "no game installed", None
     if not _hbui_bundles(game_dir):
         return "no HBUI bundle in this build", None
-    _name, gate, link = _hbui_read_status(game_dir)
+    _name, gate, link, damaged = _hbui_read_status(game_dir)
+    if damaged:
+        # Not "rebundled": the anchors may well be in the damaged file.
+        return ("DAMAGED (" + ", ".join(name for name, _at in damaged) + ")",
+                _hbui_damage_message(damaged))
     lost = _hbui_lost_labels(gate, link)
     if lost:
         return ("NOT PATCHED (this build rebundled its UI)",
@@ -430,12 +493,18 @@ def _patch_hbui_signin_gate(game_dir: Path):
              "Microsoft-account gate could not be patched.")
         return False
 
-    results = []
+    results, damaged = [], []
     for js in bundles:
-        try:
-            data = Path(js).read_text()
-        except OSError:
+        data, restore, damage = _hbui_bundle_text(js)
+        if data is None:
+            if damage is not None:
+                damaged.append((Path(js).name, damage))
             continue
+        if restore:
+            shutil.copy2(js + ".bol-orig", js)
+            warn(f"{Path(js).name}, one of this Minecraft build's menu files, "
+                 f"was damaged on disk (byte {damage} is not text), so the "
+                 "copy kept beside it was put back.")
         orig = data
         data, gate = _hbui_gate_patch(_hbui_gate_from_2_3_0(data))
         data, link = _hbui_link_patch(data)
@@ -443,7 +512,8 @@ def _patch_hbui_signin_gate(game_dir: Path):
             bak = js + ".bol-orig"
             if not Path(bak).exists():
                 shutil.copy2(js, bak)
-            Path(js).write_text(data)
+            # As UTF-8 whatever the locale, every byte not patched as it was.
+            Path(js).write_bytes(data.encode("utf-8"))
         results.append((Path(js).name, gate, link))
 
     # The Play screen lives in a single bundle; report on the one that had it.
@@ -451,7 +521,12 @@ def _patch_hbui_signin_gate(game_dir: Path):
         results, key=lambda r: (r[1] != "missing") + (r[2] != "missing"),
         default=(None, "missing", "missing"))
     lost = _hbui_lost_labels(gate, link)
-    if lost:
+    if damaged:
+        # Said instead of "rebundled": the anchors may be in a damaged file.
+        warn(_hbui_damage_message(damaged))
+        if lost:
+            return False
+    elif lost:
         warn("This Minecraft build rebundled its UI past "
              + " and ".join(lost) + ", so " + _HBUI_LOST_CONSEQUENCE)
         return False
