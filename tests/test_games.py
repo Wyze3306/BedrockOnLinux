@@ -421,6 +421,293 @@ class InstallTests(unittest.TestCase):
                     self.assertRaises(BolError):
                 games.install_game(self._edition())
 
+    def _stop_first_download(self, base, said=None):
+        """install_game() with a first download that stops halfway, as the
+        launcher being closed or the computer turned off stops it: the
+        executable and the manifest are written, and nothing after runs.
+        Returns the options each download was asked for."""
+        calls = []
+
+        def download(url, dest, progress=None, **options):
+            calls.append(options)
+            _write_game(Path(dest))
+            if len(calls) == 1:
+                raise _Stopped()
+
+        patches = [mock.patch.object(games, "GAMES", base),
+                   mock.patch.object(games.xodus, "install",
+                                     side_effect=download)]
+        if said is not None:
+            patches.append(said)
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            with self.assertRaises(_Stopped):
+                games.install_game(self._edition(), "1.26.44.3")
+        return calls
+
+    def test_a_download_that_stopped_halfway_is_not_an_installed_build(self):
+        # #524: xodus-cli writes a build one file at a time. A download that
+        # stopped halfway left the executable and the manifest beside a part
+        # of the rest, and a build whose executable is plain counted as
+        # installed: PLAY said "already installed" and started a game
+        # without its DLLs, which closed with c0000135 before any window.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = base / "release" / "1.26.44.3"
+            self._stop_first_download(base)
+            with mock.patch.object(games, "GAMES", base):
+                self.assertIsNone(games._game_root(dest))
+                self.assertEqual(games.installed_versions("release"), set())
+                self.assertGreater(games.unfinished_install(dest)["since"], 0)
+
+    def test_the_next_play_installs_it_again_in_the_same_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = base / "release" / "1.26.44.3"
+            calls = self._stop_first_download(base)
+            # What the folder got meanwhile: LeviLamina's mods.
+            (dest / "mods" / "a-mod").mkdir(parents=True)
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games, "info") as said, \
+                    mock.patch.object(
+                        games.xodus, "install",
+                        side_effect=lambda url, folder, progress=None,
+                        **options: (calls.append(options),
+                                    _write_game(Path(folder)))):
+                root = games.install_game(self._edition(), "1.26.44.3")
+                self.assertEqual(games._game_root(dest), dest)
+            self.assertEqual(root, dest)
+            self.assertTrue((dest / "mods" / "a-mod").is_dir())
+            self.assertFalse((dest / games._UNFINISHED_INSTALL).exists())
+            record = json.loads(
+                (dest / games._INSTALL_METADATA).read_text(encoding="utf-8"))
+        # The second download is told to install the whole build again.
+        self.assertEqual(calls, [{}, {"repair": True}])
+        self.assertNotIn("repaired_missing", record)
+        lines = [call.args[0] for call in said.call_args_list]
+        self.assertNotIn("Minecraft for Windows 1.26.44.3 already installed",
+                         lines)
+        self.assertIn("Minecraft for Windows 1.26.44.3 is not complete (its "
+                      "download stopped before the end): it is installed "
+                      "again, in its own folder.", lines)
+
+    def test_a_build_installed_before_the_mark_stays_installed(self):
+        # Builds an earlier launcher installed carry no mark either way.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = _write_game(base / "release" / "1.26.44.3")
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "install") as install:
+                self.assertEqual(games._game_root(dest), dest)
+                games.install_game(self._edition(), "1.26.44.3")
+        install.assert_not_called()
+
+    def test_an_install_that_wrote_nothing_leaves_no_folder(self):
+        for failure in (games.xodus.NotSignedIn("sign in"),
+                        BolError("no network"),
+                        games.Cancelled("Download stopped.")):
+            with self.subTest(failure=type(failure).__name__), \
+                    tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                with mock.patch.object(games, "GAMES", base), \
+                        mock.patch.object(games.xodus, "install",
+                                          side_effect=failure), \
+                        self.assertRaises(type(failure)):
+                    games.install_game(self._edition(), "1.26.44.3")
+                self.assertEqual(list((base / "release").iterdir()), [])
+
+    def test_a_download_stopped_from_the_launcher_takes_its_folder(self):
+        # Nothing of it can be resumed, and the build was not here before.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+
+            def stopped(url, dest, progress=None):
+                _write_game(Path(dest))
+                raise games.Cancelled("Download stopped.")
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "install",
+                                      side_effect=stopped), \
+                    self.assertRaises(games.Cancelled):
+                games.install_game(self._edition(), "1.26.44.3")
+            self.assertEqual(list((base / "release").iterdir()), [])
+
+    def test_stopping_a_repair_keeps_the_build_and_its_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = base / "release" / "1.26.44.3"
+            self._stop_first_download(base)
+            (dest / "mods").mkdir()
+
+            def stopped(url, folder, progress=None, **options):
+                raise games.Cancelled("Download stopped.")
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "install",
+                                      side_effect=stopped), \
+                    self.assertRaises(games.Cancelled):
+                games.install_game(self._edition(), "1.26.44.3")
+            self.assertTrue((dest / "mods").is_dir())
+            self.assertIsNotNone(games.unfinished_install(dest))
+
+    def test_a_repair_drops_the_copies_its_download_made_redundant(self):
+        # The download put the package's own file back over each one the
+        # launcher had changed. A copy that is that file again goes, so the
+        # setup that follows puts the launcher's file back as on a new
+        # build: install_gdk_xbox_dlls() skips a DLL whose copy exists.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = base / "release" / "1.26.44.3"
+            self._stop_first_download(base)
+            (dest / "libHttpClient.GDK.dll").write_bytes(b"launcher's")
+            (dest / "libHttpClient.GDK.dll.bol-orig").write_bytes(b"package's")
+            hbui = dest / "data" / "gui" / "dist" / "hbui"
+            hbui.mkdir(parents=True)
+            (hbui / "index.js.bol-orig").write_bytes(b"not this file")
+
+            def download(url, folder, progress=None, **options):
+                _write_game(Path(folder))
+                (Path(folder) / "libHttpClient.GDK.dll").write_bytes(
+                    b"package's")
+                (hbui / "index.js").write_bytes(b"the package's")
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.xodus, "install",
+                                      side_effect=download):
+                games.install_game(self._edition(), "1.26.44.3")
+            self.assertFalse(
+                (dest / "libHttpClient.GDK.dll.bol-orig").exists())
+            # Not the file it sits beside: kept.
+            self.assertTrue((hbui / "index.js.bol-orig").exists())
+
+    def test_windows_update_builds_get_no_mark(self):
+        # They are unpacked beside their folder and swapped in whole: a stop
+        # leaves the folder as it was, and a mark on a build left untouched
+        # would only download it again.
+        edition = {"id": "education", "product": "9NBLGGH4R2R6",
+                   "name": "Minecraft Education", "beta": False,
+                   "source": "windows-update"}
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            seen = []
+
+            def unpack(edition, entry, dest, progress=None):
+                seen.append(sorted(path.name for path in base.rglob("*")))
+                raise _Stopped()
+
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games.wustore, "install",
+                                      side_effect=unpack), \
+                    self.assertRaises(_Stopped):
+                games.install_game(edition, "1.26.44.3")
+        self.assertEqual(seen, [["education"]])
+
+    def test_a_build_missing_dlls_of_its_own_is_installed_again(self):
+        # #524 as it reached the reporter: a build an earlier launcher left
+        # without v8_libbase.dll, which its launch found missing.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = _write_game(base / "release" / "1.26.44.3")
+            calls = []
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games, "info") as said, \
+                    mock.patch.object(
+                        games.xodus, "install",
+                        side_effect=lambda url, folder, progress=None,
+                        **options: (calls.append(options),
+                                    _write_game(Path(folder)))):
+                self.assertEqual(games.repair_missing_files(
+                    dest, ["v8_libbase.dll"], mark=True), "pending")
+                games.install_game(self._edition(), "1.26.44.3")
+                self.assertEqual(games._game_root(dest), dest)
+                # It did not bring the file back: another launch that finds
+                # it missing downloads nothing more.
+                self.assertEqual(games.repair_missing_files(
+                    dest, ["V8_LIBBASE.DLL"], mark=True), "repeated")
+                self.assertEqual(games._game_root(dest), dest)
+        self.assertEqual(calls, [{"repair": True}])
+        lines = [call.args[0] for call in said.call_args_list]
+        self.assertIn("Minecraft for Windows 1.26.44.3 is not complete (its "
+                      "last launch found v8_libbase.dll missing from it): it "
+                      "is installed again, in its own folder.", lines)
+
+
+class MissingFilesRepairTests(unittest.TestCase):
+    """What a launch that found DLLs of the game's own missing does (#524)."""
+
+    NAMES = ["v8_libbase.dll", "Microsoft.Xbox.Services.C.Thunks.dll"]
+
+    @contextlib.contextmanager
+    def _build(self, edition="release"):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            folder = _write_game(base / edition / "1.26.71.1")
+            with mock.patch.object(games, "GAMES", base):
+                yield folder
+
+    def test_the_build_is_marked_for_the_next_play(self):
+        with self._build() as folder:
+            # Only looked at: nothing changes.
+            self.assertIsNone(games.repair_missing_files(folder, self.NAMES))
+            self.assertEqual(games._game_root(folder), folder)
+            self.assertEqual(games.repair_missing_files(
+                folder, self.NAMES, mark=True), "pending")
+            self.assertIsNone(games._game_root(folder))
+            self.assertEqual(games.unfinished_install(folder)["missing"],
+                             ["Microsoft.Xbox.Services.C.Thunks.dll",
+                              "v8_libbase.dll"])
+            self.assertEqual(
+                games.repair_missing_files(folder, self.NAMES), "pending")
+
+    def test_the_games_own_folder_inside_the_build_marks_the_build(self):
+        with self._build() as folder:
+            game = _write_game(folder / "game")
+            self.assertEqual(games.repair_missing_files(
+                game, self.NAMES, mark=True), "pending")
+            self.assertTrue((folder / games._UNFINISHED_INSTALL).is_file())
+            self.assertIsNone(games._game_root(game))
+
+    def test_a_file_that_is_in_the_folder_after_all_marks_nothing(self):
+        with self._build() as folder:
+            (folder / "sub").mkdir()
+            (folder / "sub" / "V8_LIBBASE.DLL").write_bytes(b"MZ")
+            self.assertIsNone(games.repair_missing_files(
+                folder, self.NAMES, mark=True))
+            self.assertIsNone(games.unfinished_install(folder))
+
+    def test_what_a_new_download_did_not_bring_is_not_fetched_again(self):
+        with self._build() as folder:
+            games._write_install_record(
+                folder, {"id": "release", "product": "9NBLGGH2JHXJ"},
+                "1.26.71.1", "x", repaired_missing=self.NAMES)
+            self.assertEqual(games.repair_missing_files(
+                folder, self.NAMES[:1], mark=True), "repeated")
+            self.assertIsNone(games.unfinished_install(folder))
+            # Another file than those is another repair.
+            self.assertEqual(games.repair_missing_files(
+                folder, ["PlayFabCore.dll"], mark=True), "pending")
+
+    def test_a_build_the_launcher_does_not_download_is_left_alone(self):
+        # Windows Update's and wine-uwp's builds are installed whole, never
+        # over themselves; a folder of the player's own is theirs.
+        for edition in ("education", "uwp"):
+            with self.subTest(edition=edition), \
+                    self._build(edition) as folder:
+                self.assertIsNone(games.repair_missing_files(
+                    folder, self.NAMES, mark=True))
+                self.assertIsNone(games.unfinished_install(folder))
+        with tempfile.TemporaryDirectory() as tmp:
+            own = _write_game(Path(tmp) / "mine")
+            with mock.patch.object(games, "GAMES", Path(tmp) / "games"):
+                self.assertIsNone(games.repair_missing_files(
+                    own, self.NAMES, mark=True))
+            self.assertFalse((own / games._UNFINISHED_INSTALL).exists())
+
+
+class _Stopped(BaseException):
+    """The process ending mid-download: nothing after it runs."""
+
 
 class SelectionTests(unittest.TestCase):
     def test_managed_folder_records_edition_and_build(self):
@@ -588,6 +875,33 @@ class UnfinishedDownloadTests(unittest.TestCase):
             "Removed what an unfinished download of Minecraft Preview for "
             "Windows 1.26.50.20 left behind (4 KiB).")
 
+    def test_a_folder_left_with_only_the_mark_of_an_install_goes(self):
+        # An install stopped before it wrote anything of the build leaves
+        # the mark it put on the folder alone in there (#524).
+        week = games.UNFINISHED_DOWNLOAD_AGE
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            alone = base / "release" / "1.26.44.3"
+            recent = base / "release" / "1.26.43.1"
+            started = _write_game(base / "release" / "1.26.42.1")
+            for folder, age in ((alone, week + 60), (recent, week - 60),
+                                (started, week + 60)):
+                folder.mkdir(parents=True, exist_ok=True)
+                mark = folder / games._UNFINISHED_INSTALL
+                mark.write_text("{}", encoding="utf-8")
+                stamp = 1_000_000_000 - age
+                os.utime(mark, (stamp, stamp))
+            with mock.patch.object(games, "GAMES", base), \
+                    mock.patch.object(games, "info") as said:
+                freed = games.prune_unfinished_downloads(
+                    max_age=week, now=1_000_000_000)
+            self.assertFalse(alone.exists())
+            self.assertTrue((recent / games._UNFINISHED_INSTALL).exists())
+            # What it wrote is the next PLAY's to finish.
+            self.assertTrue((started / games._UNFINISHED_INSTALL).exists())
+        self.assertEqual(freed, 0)
+        said.assert_not_called()
+
     def test_nothing_to_remove_says_nothing(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(games, "info") as said:
@@ -666,6 +980,16 @@ class InstalledBuildTests(unittest.TestCase):
 
         # It has an exe and a manifest and it cannot start (#216): saying so
         # is the difference between "remove this" and "download it again".
+        self.assertFalse(builds[0]["playable"])
+
+    def test_a_build_whose_install_did_not_finish_is_incomplete(self):
+        # #524: what PLAY downloads again, in Settings ▸ Versions as such.
+        with self._tree() as (_base, games_dir, _settings):
+            folder = _write_game(games_dir / "release" / "1.26.71.1")
+            (folder / games._UNFINISHED_INSTALL).write_text(
+                "{}", encoding="utf-8")
+            builds = games.installed_builds(with_size=False)
+        self.assertEqual([b["version"] for b in builds], ["1.26.71.1"])
         self.assertFalse(builds[0]["playable"])
 
     def test_a_nested_build_uses_the_package_beside_its_executable(self):

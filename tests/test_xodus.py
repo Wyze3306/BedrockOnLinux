@@ -1336,7 +1336,8 @@ class InstallRoomTests(unittest.TestCase):
 
     GIB = 1 << 30
 
-    def _install(self, dest, runs, sources="9NBLGGH2JHXJ", size=0, free=0):
+    def _install(self, dest, runs, sources="9NBLGGH2JHXJ", size=0, free=0,
+                 **options):
         calls = []
 
         def fake(cmd, progress=None, record=None):
@@ -1355,10 +1356,41 @@ class InstallRoomTests(unittest.TestCase):
                 room, \
                 mock.patch.object(xodus, "_run_streaming", side_effect=fake):
             try:
-                xodus.install(sources, dest)
+                xodus.install(sources, dest, **options)
             except xodus.XodusError as exc:
                 return calls, exc
         return calls, None
+
+    def test_a_repair_downloads_the_whole_build_again(self):
+        # #524: the build in the folder lacks files of its own. xodus-cli
+        # writes what differs from the package its completed cache holds,
+        # not from the files on disk: with that cache left, a file the build
+        # lacks that the package did not change would never come back.
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.71.1"
+            _install_build(dest)
+            (dest / "mods").mkdir()
+            seen = []
+
+            def complete(d):
+                seen.append((d / xodus.PACKAGE_CACHE).exists())
+                _install_build(d)
+                return (0, ["Complete"])
+
+            calls, exc = self._install(dest, [complete], size=3 * self.GIB,
+                                       free=9 * self.GIB, repair=True)
+            self.assertTrue((dest / "mods").is_dir())
+        self.assertIsNone(exc)
+        self.assertEqual(seen, [False])
+
+    def test_a_repair_is_measured_as_the_whole_download_it_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "1.26.71.1"
+            _install_build(dest)
+            calls, exc = self._install(dest, [], size=3 * self.GIB,
+                                       free=300 << 20, repair=True)
+        self.assertEqual(calls, [])
+        self.assertIn("not enough room", str(exc))
 
     def test_a_cache_left_by_an_unfinished_attempt_is_dropped_first(self):
         # xodus-cli truncates its work cache at every start, so a cache with

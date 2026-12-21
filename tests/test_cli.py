@@ -98,6 +98,30 @@ class CliTests(unittest.TestCase):
         self.assertTrue(launch.called)
         self.assertNotIn("Not signed in", output.getvalue())
 
+    def test_play_finishes_a_build_that_did_not_finish_installing(self):
+        # #524: started as it is, it closes before its window opens. The
+        # setup installs it again into its folder, and sets it up after.
+        order = []
+        for unfinished, expected in ((True, ["setup", "launch"]),
+                                     (False, ["launch"])):
+            order.clear()
+            with self.subTest(unfinished=unfinished), \
+                    mock.patch.object(sys, "argv",
+                                      ["bedrock-on-linux", "play"]), \
+                    mock.patch.object(cli, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(cli, "update_game_before_play"), \
+                    mock.patch.object(cli, "selected_build_unfinished",
+                                      return_value=unfinished), \
+                    mock.patch.object(
+                        cli, "do_setup",
+                        side_effect=lambda: order.append("setup")), \
+                    mock.patch.object(
+                        cli, "launch",
+                        side_effect=lambda **_kw: order.append("launch")):
+                cli.main()
+                self.assertEqual(order, expected)
+
     def test_profile_create_prints_profile_shortcut_and_command(self):
         profile = Path("/tmp/bol-profiles/family")
         shortcut = Path("/tmp/applications/bol-family.desktop")
