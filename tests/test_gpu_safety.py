@@ -641,6 +641,64 @@ class GraphicsSafetyTests(unittest.TestCase):
             + "amdgpu 0000:01:00.0: ring gfx timeout, signaled seq=9, "
               "emitted seq=12\n"))
 
+    # The line 3.0.2 refused PLAY with on an RX 580 (#533), as the kernel
+    # logs it: kernel 6.18 puts "amdgpu:" after the PCI address, and no ring
+    # timeout followed it.
+    _533_PAGE_FAULT = (
+        "amdgpu 0000:01:00.0: amdgpu: GPU fault detected: 146 0x0a80440c\n"
+        "amdgpu 0000:01:00.0: amdgpu:   VM_CONTEXT1_PROTECTION_FAULT_ADDR   "
+        "0x00000000\n"
+        "amdgpu 0000:01:00.0: amdgpu:   VM_CONTEXT1_PROTECTION_FAULT_STATUS "
+        "0x0A80440C\n")
+
+    def test_a_page_fault_no_timeout_follows_is_no_fault(self):
+        # The read got a dummy page and the GPU went on: nothing to settle.
+        for log in (self._533_PAGE_FAULT, self._POLARIS_PAGE_FAULT,
+                    self._533_PAGE_FAULT * 3):
+            with self.subTest(log=log):
+                self.assertIsNone(gpu_safety._gpu_fault_line(log))
+                notes = []
+                self.assertIsNone(gpu_safety.graphics_safety_problem(
+                    {"XDG_SESSION_TYPE": "wayland"},
+                    journal_runner=lambda args, **_kw: result(
+                        log if args[args.index("-b") + 1] == "0" else ""),
+                    notes=notes))
+                self.assertEqual(notes, [])
+        # One after a ring the driver got back leaves that recovery to say.
+        log = (self._POLARIS_PAGE_FAULT + self._508_LINE + "\n"
+               + self._533_PAGE_FAULT)
+        self.assertIsNone(gpu_safety._gpu_fault_line(log))
+        self.assertEqual(gpu_safety._recovered_hang_notes(log),
+                         [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+
+    def test_the_533_page_fault_lets_play_go_ahead(self):
+        # During this boot, as in the report, and in the boot before it.
+        for boot in ("0", "-1"):
+            with self.subTest(boot=boot):
+                calls, patches = self._real_journal(
+                    {boot: self._533_PAGE_FAULT})
+                with patches[0], patches[1], patches[2], \
+                        mock.patch.object(gpu_safety, "warn") as said, \
+                        mock.patch.dict(os.environ, {
+                            "XDG_SESSION_TYPE": "wayland"}, clear=True):
+                    gpu_safety.require_safe_graphics_session()
+                self.assertEqual(said.call_args_list, [])
+                (Path(self.tempdir.name) / "run"
+                 / "previous-boot-clean").unlink(missing_ok=True)
+
+    def test_a_page_fault_before_a_ring_that_never_came_back_is_a_fault(self):
+        timeout = ("amdgpu 0000:01:00.0: amdgpu: ring gfx timeout, signaled "
+                   "seq=9, emitted seq=12")
+        self.assertEqual(
+            gpu_safety._gpu_fault_line(self._533_PAGE_FAULT + timeout),
+            timeout)
+        failed = "amdgpu 0000:01:00.0: amdgpu: GPU reset begin!"
+        self.assertEqual(
+            gpu_safety._gpu_fault_line(
+                self._533_PAGE_FAULT + timeout + "\n" + failed + "\n"
+                + self._533_PAGE_FAULT),
+            failed.lower())
+
     def test_unrelated_kernel_oops_is_not_misattributed_to_gpu(self):
         text = "amdgpu: initialized normally\n" + ("quiet line\n" * 100)
         text += ("BUG: kernel NULL pointer dereference\n"

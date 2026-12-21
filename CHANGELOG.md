@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A page fault an AMD card's driver logged no longer blocks PLAY until a
+  reboot (#533).** On Polaris and the other GCN 1 to 3 cards, a shader that
+  reads memory it has no mapping for is logged as "GPU fault detected": the
+  read gets a dummy page and the GPU goes on, yet PLAY refused until the
+  next reboot. Only a ring that then timed out and never came back still
+  stops it, as on newer cards, which log the same read as a page fault.
+
 ## 3.0.3 — 2026-12-21
 
 Fixes for reports on 3.0.2. Minecraft can start without Xbox Live while

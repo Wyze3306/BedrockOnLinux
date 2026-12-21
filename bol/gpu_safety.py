@@ -1328,7 +1328,9 @@ _AMDGPU_SOFT_RECOVERED = re.compile(
 # That is no hang: the read is answered with a dummy page and the GPU goes
 # on. When the wave then loops until its ring times out, the timeout that
 # follows says how the driver got the ring back, and a soft recovery or a
-# reset that succeeded settles the fault with it (#508).
+# reset that succeeded settles the fault with it (#508). A page fault no
+# timeout follows held nothing up, and is no fault either: newer cards log
+# the same read as "[gfxhub] page fault", which was never one (#533).
 _AMDGPU_VM_FAULT = re.compile(r"\bamdgpu\b.*\bgpu fault detected\b")
 
 
@@ -1338,6 +1340,7 @@ def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
     The line is the last trouble the driver reported.
     """
     pending = None
+    # Whether ``pending`` is a page fault, which no timeout has followed.
     pending_vm_fault = False
     recovered = None
     for line in lines:
@@ -1357,7 +1360,7 @@ def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
             if not (vm_fault and pending is not None
                     and not pending_vm_fault):
                 pending, pending_vm_fault = line, vm_fault
-    if pending is not None:
+    if pending is not None and not pending_vm_fault:
         return "fault", pending
     if recovered is not None:
         return "recovered", recovered
