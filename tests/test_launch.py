@@ -554,9 +554,11 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         )
         self.assertNotIn("PROTON_LOG", env)
         self.assertNotIn("PROTON_LOG_DIR", env)
-        # Everything off but the line naming the graphics card (#333) and
-        # the one an exception nothing handled ends the game on (#486).
-        self.assertEqual(env["WINEDEBUG"], "-all,err+seh,+vkdevice")
+        # Everything off but the line naming the graphics card (#333), the
+        # one an exception nothing handled ends the game on (#486), and the
+        # loader's errors, which name a DLL missing from the game (#524).
+        self.assertEqual(env["WINEDEBUG"],
+                         "-all,err+seh,err+module,+vkdevice")
 
     def test_diagnostics_keep_errors_without_hot_gdk_traces(self):
         env = {"WINEDEBUG": "trace+all"}

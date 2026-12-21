@@ -14,6 +14,17 @@ from tests.test_crashdump import read as read_crash
 # reporters' games all stopped on in it (#444, #449, #462).
 DXGI = ("C:\\windows\\system32\\dxgi.dll", 0x6FFFFC7C0000, 0x51F000)
 
+# The folder the launcher starts the game from, as Wine's L"" strings print
+# it: separators doubled.
+GAME_FOLDER = ("Z:\\\\home\\\\player\\\\.local\\\\share\\\\bedrock-on-linux"
+               "\\\\content\\\\")
+
+
+def not_found(library, needer):
+    """Wine's line for a DLL that ``needer`` imports and no folder has."""
+    return (f"00e8:err:module:import_dll Library {library} (which is needed "
+            f"by L\"{needer}\") not found\n")
+
 
 class FreezeDiagnosisTests(unittest.TestCase):
     def test_unsupported_dgc_signature_reports_driver_guidance(self):
@@ -152,6 +163,184 @@ class GameCrashDiagnosisTests(unittest.TestCase):
         self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE, hits)
         self.assertNotIn(gamesetup.WAKE_ADDRESS_RACE,
                          self._diagnose(self._PAGE_FAULT))
+
+    # #526: an RX 7600 on CachyOS, the day its Mesa 26.3.1 still wanted the
+    # libdisplay-info.so.3 Arch had replaced. The runtime left RADV out, and
+    # DXVK had no Vulkan at all.
+    _RADV_LEFT_OUT = (
+        "INFO: Running 'GE-Proton10-32' using runtime 'sniper'\n"
+        "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+        "libvulkan_radeon.so not found, ignoring: Missing dependencies: "
+        "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH \"\", "
+        "ld.so.cache, DT_RUNPATH or fallback /lib/x86_64-linux-gnu:"
+        "/usr/lib/x86_64-linux-gnu:/lib64:/usr/lib64:/lib:/usr/lib\n"
+        "i386-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+        "libvulkan_radeon.so not found, ignoring: Missing dependencies: "
+        "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH \"\", "
+        "ld.so.cache, DT_RUNPATH or fallback /lib/i386-linux-gnu:/lib:"
+        "/usr/lib\n")
+    _NO_VULKAN_INSTANCE = (
+        "info:  DXVK: v3.0.1\n"
+        "info:  Enabled instance extensions:\n"
+        "info:    VK_KHR_win32_surface\n"
+        "err:   DxvkInstance::createInstance: Failed to create Vulkan "
+        "instance\n"
+        "err:   Failed to initialize DXVK.\n"
+        "wine: Unhandled page fault on read access to 0000000000000020 at "
+        "address 00006FFFFC9184C2 (thread 0118), starting debugger...\n")
+
+    def _diagnose_both(self, game_log, engine_log, record=None):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "minecraft.log").write_text(game_log, encoding="utf-8")
+            (logs / "proton.log").write_text(engine_log, encoding="utf-8")
+            if record is not None:
+                (logs / "crash.txt").write_text(record, encoding="utf-8")
+            with mock.patch.object(gamesetup, "LOGS", logs), \
+                    mock.patch.object(gamesetup, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value={}), \
+                    mock.patch.object(gamesetup, "warn"), \
+                    mock.patch.object(gamesetup, "info"):
+                return gamesetup.diagnose()
+
+    def test_a_vulkan_driver_the_runtime_left_out_is_named(self):
+        hits = self._diagnose_both(self._RADV_LEFT_OUT,
+                                   self._NO_VULKAN_INSTANCE)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("libvulkan_radeon.so needs libdisplay-info.so.3, which "
+                      "this system does not have", hits[0])
+        self.assertIn("update the system again", hits[0])
+        self.assertIn("vulkaninfo --summary", hits[0])
+        # No GPU was turned down, and the crash is DXVK's own.
+        self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
+        self.assertNotIn(gamesetup.UNLOCATED_CRASH, hits)
+
+    def test_its_crash_record_keeps_the_headline_and_drops_the_gpu_advice(
+            self):
+        crash = read_crash(address=DXGI[1] + 0x1584C2, parameters=(0, 0x20),
+                           modules=(EXE, DXGI, NTDLL))
+        hits = self._diagnose_both(self._RADV_LEFT_OUT,
+                                   self._NO_VULKAN_INSTANCE,
+                                   crashdump.describe(crash))
+        self.assertIn("dxgi.dll at +0x1584c2", hits[0])
+        self.assertIn("libdisplay-info.so.3", hits[1])
+        self.assertNotIn(gamesetup.DXVK_NO_ADAPTER, hits)
+
+    def test_no_vulkan_instance_without_a_left_out_driver(self):
+        hits = self._diagnose_both("INFO: Running 'GE-Proton10-32'\n",
+                                   self._NO_VULKAN_INSTANCE)
+        self.assertEqual(hits, [gamesetup.VULKAN_UNAVAILABLE])
+
+    def test_a_left_out_driver_vulkan_did_without_says_nothing(self):
+        # Another card's driver, beside one that loaded: DXVK had Vulkan.
+        hits = self._diagnose_both(
+            self._RADV_LEFT_OUT,
+            "info:  DXVK: v3.0.1\n"
+            "info:  Found device: Intel(R) Arc(tm) A380 Graphics (DG2) "
+            "(Intel open-source Mesa driver 26.3.1)\n")
+        self.assertEqual(hits, [])
+
+    def test_several_drivers_and_libraries_are_all_named(self):
+        game_log = (
+            "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+            "libvulkan_intel.so not found, ignoring: Missing dependencies: "
+            "Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH "
+            "\"\"; Could not find \"libLLVM.so.21.1\" in LD_LIBRARY_PATH "
+            "\"\"\n"
+            "x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+            "libvulkan_lvp.so not found, ignoring: Missing dependencies: "
+            "Could not find \"libLLVM.so.21.1\" in LD_LIBRARY_PATH \"\"\n")
+        hits = self._diagnose_both(game_log, self._NO_VULKAN_INSTANCE)
+        self.assertIn("libvulkan_intel.so and libvulkan_lvp.so need "
+                      "libdisplay-info.so.3 and libLLVM.so.21.1, which this "
+                      "system does not have", hits[0])
+        self.assertIn("looked for them", hits[0])
+
+    # #524: a 1.26.71.1 whose folder had no v8_libbase.dll and no
+    # Microsoft.Xbox.Services.C.Thunks.dll; its download log stopped at the
+    # download. Wine names every module of the chain.
+    _GAME_FILES_MISSING = (
+        "Effective WINEDLLOVERRIDES: cryptbase=n,b;vrclient=;vrclient_x64=;"
+        "openvr_api=;wineopenxr=;amd_ags_x64=;gameinput=d;mscoree=\n"
+        "MESA-INTEL: warning: Ivy Bridge Vulkan support is incomplete\n"
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8.dll")
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8_libplatform.dll")
+        + not_found("v8_libplatform.dll", GAME_FOLDER + "v8.dll")
+        + not_found("v8.dll", GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8_libplatform.dll")
+        + not_found("v8_libplatform.dll",
+                    GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("v8_libbase.dll",
+                    GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("cohtml.WindowsDesktop.dll",
+                    GAME_FOLDER + "Minecraft.Windows.exe")
+        + not_found("Microsoft.Xbox.Services.C.Thunks.dll",
+                    GAME_FOLDER + "Minecraft.Windows.exe")
+        + "00e8:err:module:find_forwarded_export function not found for "
+          "forward 'cryptbase.SystemFunction001' used by "
+          "L\"C:\\\\windows\\\\system32\\\\ADVAPI32.dll\".\n"
+          "00e8:err:module:loader_init Importing dlls for "
+          f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+          "c0000135\n")
+
+    def test_dlls_missing_from_the_games_folder_are_named(self):
+        hits = self._diagnose(self._GAME_FILES_MISSING)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("Wine could not find v8_libbase.dll and "
+                      "Microsoft.Xbox.Services.C.Thunks.dll, which the game "
+                      "loads at start", hits[0])
+        # The ones that are there and failed for what they need are not.
+        for present in ("v8.dll", "v8_libplatform.dll", "cohtml"):
+            self.assertNotIn(present, hits[0])
+        self.assertIn("this build is missing files", hits[0])
+        self.assertIn("Settings ▸ Versions", hits[0])
+
+    def test_one_missing_dll_reads_as_one(self):
+        hits = self._diagnose(
+            "00e8:err:module:import_dll Library PlayFabCore.dll (which is "
+            f"needed by L\"{GAME_FOLDER}Minecraft.Windows.exe\") not found\n"
+            "00e8:err:module:loader_init Importing dlls for "
+            f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+            "c0000135\n")
+        self.assertIn("could not find PlayFabCore.dll, which", hits[0])
+        self.assertIn("It comes with the game, and it was not", hits[0])
+
+    def test_a_dll_that_is_not_the_games_to_bring_says_nothing(self):
+        for library, overrides in (
+                # Turned off in the custom environment.
+                ("openvr_api.dll", "openvr_api="),
+                ("foo.dll", "foo,bar=d"),
+                ("Bar.dll", "foo.dll,bar.dll=D"),
+                # The engine's, which a new download does not bring.
+                ("xgameruntime.dll", ""),
+                ("api-ms-win-core-psm-appnotify-l1-1-1.dll", "")):
+            log = (
+                f"Effective WINEDLLOVERRIDES: {overrides}\n"
+                f"00e8:err:module:import_dll Library {library} (which is "
+                f"needed by L\"{GAME_FOLDER}Minecraft.Windows.exe\") not "
+                "found\n"
+                "00e8:err:module:loader_init Importing dlls for "
+                f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+                "c0000135\n")
+            with self.subTest(library=library):
+                self.assertEqual(self._diagnose(log), [])
+
+    def test_a_program_of_the_prefix_that_cannot_start_is_not_the_game(self):
+        for exe in ("C:\\\\windows\\\\system32\\\\winedevice.exe",
+                    "C:\\\\Program Files (x86)\\\\Microsoft\\\\EdgeUpdate\\\\"
+                    "MicrosoftEdgeUpdate.exe"):
+            folder = exe.rsplit("\\\\", 1)[0]
+            log = (
+                "00e8:err:module:import_dll Library foo.dll (which is needed "
+                f"by L\"{exe}\") not found\n"
+                "00e8:err:module:import_dll Library bar.dll (which is needed "
+                f"by L\"{folder}\\\\helper.dll\") not found\n"
+                f"00e8:err:module:loader_init Importing dlls for L\"{exe}\" "
+                "failed, status c0000135\n")
+            with self.subTest(exe=exe):
+                self.assertEqual(self._diagnose(log), [])
 
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which

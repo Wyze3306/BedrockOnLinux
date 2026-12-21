@@ -533,6 +533,25 @@ INTEL_GEN7_GEN8 = frozenset((
 # old Intel chips above (#496: a GTX 760 on 470.256.02, in the Flatpak).
 NVIDIA_VULKAN_13 = (510, 47)
 
+# On nouveau, no version settles it, the chip does: no driver gives a
+# Kepler Vulkan 1.3, which takes a memory model (vulkanMemoryModel) its
+# hardware cannot provide, so Mesa's NVK stops at 1.2 there, and it drives
+# no chip older than Kepler at all. NVIDIA numbers its PCI device IDs by
+# generation: every display chip below 0x1340, the GM108 that opens
+# Maxwell, is a Kepler or an older one (pci.ids, December 2026), and only
+# the HD Audio functions of later cards share that range, which are no DRM
+# cards (#524: a GeForce GT 645M, 10de:0fd9, on nouveau).
+NVIDIA_FIRST_MAXWELL = 0x1340
+
+
+def nvidia_before_maxwell(card):
+    """Whether ``card`` is an NVIDIA chip older than Maxwell."""
+    try:
+        return (card.vendor == "10de"
+                and int(card.device, 16) < NVIDIA_FIRST_MAXWELL)
+    except ValueError:
+        return False
+
 
 def nvidia_release(version):
     """(major, minor) of an NVIDIA driver version such as "470.256.02"."""
@@ -577,11 +596,11 @@ def dxvk_refusal(settings=None, gpus=None, mesa=None, nvidia=None):
 
     Judged only where sysfs and the driver's version settle it: every card
     the game sees is either Intel's, a Gen7 or Gen8 chip or one on a Mesa
-    older than 25.0, or NVIDIA's on its own driver older than 510.47.03. A
-    card of any other kind, or a version that cannot be read, answers None,
-    and the default renderer is tried as before. A card chosen in Settings
-    is the only one the game sees. ``mesa`` and ``nvidia`` return the
-    drivers' versions, for tests.
+    older than 25.0, NVIDIA's on its own driver older than 510.47.03, or an
+    NVIDIA chip older than Maxwell on nouveau. A card of any other kind, or
+    a version that cannot be read, answers None, and the default renderer
+    is tried as before. A card chosen in Settings is the only one the game
+    sees. ``mesa`` and ``nvidia`` return the drivers' versions, for tests.
     """
     cards = list_gpus() if gpus is None else list(gpus)
     chosen = chosen_gpu(settings, cards)
@@ -591,9 +610,18 @@ def dxvk_refusal(settings=None, gpus=None, mesa=None, nvidia=None):
         return None
     intel = [card for card in cards if card.vendor == "8086"]
     old_nvidia = [card for card in cards if card.nvidia]
-    if len(intel) + len(old_nvidia) != len(cards):
+    old_chips = [card for card in cards if card.driver == "nouveau"
+                 and nvidia_before_maxwell(card)]
+    if len(intel) + len(old_nvidia) + len(old_chips) != len(cards):
         return None
     reasons = []
+    if old_chips:
+        names = " and ".join(dict.fromkeys(card.name for card in old_chips))
+        reasons.append(
+            f"the {names} is an NVIDIA chip older than Maxwell, and no "
+            "driver gives such a chip the Vulkan 1.3 DXVK needs (nouveau's "
+            "Vulkan stops at 1.2 on a Kepler, such as most GeForce 600 and "
+            "700 cards, and does not drive older chips at all)")
     if old_nvidia:
         version = (nvidia or nvidia_driver_version)()
         release = nvidia_release(version)
