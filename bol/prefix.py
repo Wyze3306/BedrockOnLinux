@@ -1013,6 +1013,15 @@ def _prepare_managed_prefix_layout(prefix):
             (COMPAT / junk).unlink(missing_ok=True)
 
 
+# How long umu-launcher waits for a server, in seconds. Its own 5 seconds
+# (NET_TIMEOUT in umu_run.py) is all a read of the Steam Linux Runtime
+# download may wait: a slow or unsteady connection that paused that long
+# broke it, three breaks gave the whole runtime up ("umu has not been setup
+# for the user"), and the first PLAY ended there (#492, #510, #527). The
+# minute bol.util.download waits; umu reads it from UMU_HTTP_TIMEOUT.
+UMU_HTTP_TIMEOUT = "60"
+
+
 def proton_umu_cmd(exe, prefix=None):
     """Launch GDK-Proton through umu-launcher (Steam Linux Runtime). The GDK
     networking the LAN/server join needs only works inside that runtime, not
@@ -1036,6 +1045,8 @@ def proton_umu_cmd(exe, prefix=None):
                 # UMU appends "umu"; this resolves to the app-owned UMU_DIR.
                 "UMU_FOLDERS_PATH": str(DATA),
                 "UMU_RUNTIME_UPDATE": "0"})
+    # A value the player set is theirs.
+    env.setdefault("UMU_HTTP_TIMEOUT", UMU_HTTP_TIMEOUT)
     eng = managed_engine(env["PROTONPATH"])
     if eng is not None:
         # The ARM64EC engine's proton script picks bin-arm64 before it reads
@@ -1383,10 +1394,34 @@ _UMU_RUNTIME_UNSET = re.compile(
 # ended the download: a read timeout often comes before the DNS failure.
 _RUNTIME_NETWORK_REASONS = NETWORK_FAILURE_REASONS
 _RUNTIME_HOST = re.compile(r"host='([^'\s]+)'")
-# How many times a failed runtime download is resumed within one PLAY.
-# umu-launcher keeps what it downloaded and resumes from there, so each try
-# only has the rest to fetch; the waits match bol.util.download's.
+# How many tries in a row that bring nothing new end a failed runtime
+# download within one PLAY. umu-launcher keeps what it downloaded and
+# resumes from there, so each try only has the rest to fetch, and a try
+# that took it further is not counted, as in bol.util.download (#519); the
+# waits match that one's too.
 RUNTIME_DOWNLOAD_RETRIES = 4
+
+
+def _runtime_download_saved(environ=None):
+    """How many bytes of the Steam Linux Runtime umu-launcher keeps for its
+    next try: the ".parts" files a failed download leaves in its cache
+    (umu_runtime._install_umu moves them to $XDG_CACHE_HOME/umu "for future
+    resumption", and resumes from them on its next run). 0 when there is
+    none, or none can be read."""
+    environ = os.environ if environ is None else environ
+    try:
+        cache = Path(environ.get("XDG_CACHE_HOME")
+                     or Path.home() / ".cache") / "umu"
+        parts = list(cache.glob("SteamLinuxRuntime_*.parts"))
+    except (OSError, RuntimeError):
+        return 0
+    saved = 0
+    for part in parts:
+        try:
+            saved += part.stat().st_size
+        except OSError:
+            pass
+    return saved
 
 
 def _runtime_download_failure(section):
@@ -1632,19 +1667,30 @@ def boot_prefix(prefix=None):
     retried = False
     rng_abort = False
     runtime_retries = 0
+    runtime_furthest = _runtime_download_saved()
     while True:
         attempt_offset = _log_size(log_path)
         failure = _run_wineboot(pfx, log_path, native_cryptbase)
         runtime_failure = _runtime_download_failure(
             _attempt_log(log_path, attempt_offset))
         if runtime_failure:
-            if runtime_retries >= RUNTIME_DOWNLOAD_RETRIES:
-                break
-            runtime_retries += 1
-            wait = min(2 ** runtime_retries, 15)
-            warn(f"Steam Linux Runtime: download interrupted "
-                 f"({runtime_failure}); resuming in {wait}s "
-                 f"[{runtime_retries}/{RUNTIME_DOWNLOAD_RETRIES}] …")
+            saved = _runtime_download_saved()
+            if saved > runtime_furthest:
+                # Further than any try before it: not counted, and the next
+                # one goes on from there after the shortest wait.
+                runtime_furthest, runtime_retries = saved, 0
+                wait = 2
+                warn(f"Steam Linux Runtime: download interrupted at "
+                     f"{saved / (1 << 20):.0f} MiB ({runtime_failure}); "
+                     f"resuming from there in {wait}s …")
+            else:
+                if runtime_retries >= RUNTIME_DOWNLOAD_RETRIES:
+                    break
+                runtime_retries += 1
+                wait = min(2 ** runtime_retries, 15)
+                warn(f"Steam Linux Runtime: download interrupted "
+                     f"({runtime_failure}); resuming in {wait}s "
+                     f"[{runtime_retries}/{RUNTIME_DOWNLOAD_RETRIES}] …")
             time.sleep(wait)
             continue
         if not failure:
