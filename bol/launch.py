@@ -85,6 +85,7 @@ from .gamesetup import (
     boot_prefix_or_x86,
     diagnose,
     licence_blocked_message,
+    store_session_signed_out,
 )
 from .gpu_safety import (
     acknowledge_gpu_crash_command,
@@ -2564,7 +2565,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if LICENCE_UNREACHABLE in hits:
         raise BolError(LICENCE_UNREACHABLE)
     if STORE_SESSION_REFUSED in hits:
-        raise BolError(STORE_SESSION_REFUSED)
+        # Signed out here, as the download does (xodus._raise_unretryable):
+        # the player was told to sign out from an account menu that has no
+        # such button for this account (#512). The sign-in PLAY offers for
+        # a SessionRefused makes a new session, and PLAY then carries on.
+        xodus._drop_refused_session()
+        raise xodus.SessionRefused(store_session_signed_out())
     refused = next((h for h in hits
                     if h.startswith(LICENCE_SERVICE_REFUSED)), None)
     if refused:

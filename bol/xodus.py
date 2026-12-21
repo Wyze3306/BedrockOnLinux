@@ -14,6 +14,8 @@ linked. See third_party/xodus/README.md for the pin and the licensing note.
 
 import fcntl
 import hashlib
+import html
+import http
 import ipaddress
 import json
 import os
@@ -77,6 +79,14 @@ class XodusError(BolError):
 
 class NotSignedIn(XodusError):
     """No Microsoft account is linked to Xodus."""
+
+
+class SessionRefused(NotSignedIn):
+    """Microsoft refused the saved Microsoft Store session that the download
+    and the game's licence are fetched with (#367). The launcher has signed
+    it out by then (_drop_refused_session), so what is left is the sign-in
+    that makes a new one -- which every caller of NotSignedIn offers, rather
+    than a sign-out the player had to find for themselves (#512)."""
 
 
 class NotOwned(XodusError):
@@ -153,11 +163,19 @@ _NO_NETWORK = re.compile(
     r"Network is unreachable|tls handshake|UnexpectedEof|"
     r"timed out|ConnectError|Connect,",
     re.I)
-_SESSION_REFUSED_MESSAGE = (
-    "Microsoft no longer accepts this computer's Microsoft Store session, "
-    "which the download is signed with. Open the account menu, sign out of "
-    "the Microsoft Store account (Download Minecraft), sign in again, then "
-    "try again.")
+
+
+def session_refused_message():
+    """What a download Microsoft refused the Store session of says, once the
+    launcher has signed that session out (_raise_unretryable)."""
+    from .i18n import tr  # noqa: PLC0415
+    return tr(
+        "Microsoft no longer accepts this computer's Microsoft Store "
+        "session, which the download is signed with, so the launcher signed "
+        "it out. Sign in to Download Minecraft again: the new sign-in starts "
+        "a new session.")
+
+
 # Out of room, said outright: "not enough free disk space on /home: need
 # 2182632068 bytes, have 4096 bytes (files: 2182632068)". xodus-cli prints it
 # and returns -- exiting 0 -- before a single game file is written.
@@ -270,6 +288,27 @@ _STATUS_NAMES = {429: "Too Many Requests", 500: "Internal Server Error",
                  504: "Gateway Timeout"}
 _DNS_HOST = re.compile(r'(?:url: "https?://|Domain\(")([^/":)\s]+)')
 _DNS_REASON = re.compile(r'failed to lookup address information: ([^"}]+)')
+# The licensing service turning the licence request down, as xodus-cli
+# reports it (third_party/xodus/patches): the HTTP status, then the reason --
+# the inner error of the service's JSON answer, or else the first 300
+# characters of whatever came back. An error page from a gateway on the way
+# is HTML, over several lines, and its last one -- "</html>" -- was all the
+# player got to read, as if it were the service's answer about the account
+# (#514).
+_LICENCE_REFUSED = re.compile(
+    r"the licensing service refused the request \(HTTP (\d{3})\):[ \t]*(.*)",
+    re.I | re.S)
+_HTML_PAGE = re.compile(r"<\s*(?:!doctype\s+html|html|head|body|title)\b",
+                        re.I)
+_HTML_HEADING = re.compile(
+    r"<title[^>]*>(.*?)</title\s*>|<h1[^>]*>(.*?)</h1\s*>", re.I | re.S)
+_HTML_TAG = re.compile(r"<[^>]*>")
+# Statuses that say the service is overloaded or briefly down rather than
+# anything about the account: asked again after each pause, then said as
+# such. The same ones as _SERVER_BUSY, which a download's own rounds go by.
+_LICENCE_BUSY = frozenset({429, 500, 502, 503, 504})
+_LICENCE_PAUSES = (5, 15)
+_LICENSING_HOST = "licensing.mp.microsoft.com"
 
 # indicatif renders "  12.34 MiB/ 862.00 MiB"; the total bar is the one whose
 # message is the launcher-visible stage rather than a file name.
@@ -1248,6 +1287,7 @@ def _login(attempt, on_line, on_page, on_status):
     if code == 0 and signed_in():
         _record_login_output(finished_sign_in_lines(tail), "linked")
         ok("Microsoft account linked for the Minecraft download.")
+        _SESSION["refused"] = False
         _link_xbox_live_from_store()
         return True
     _record_login_output(tail, f"not linked (exit {code})")
@@ -1298,6 +1338,7 @@ def _link_xbox_live_from_store():
 
 
 def logout(device=False):
+    _SESSION["refused"] = False
     binary = ensure_cli()
     cmd = [str(binary), "logout"] + (["--device"] if device else [])
     subprocess.run(cmd, env=_env(binary), capture_output=True, text=True)
@@ -1843,6 +1884,10 @@ def _unresolved_advice(hosts):
 
 def _failing_host(text, source):
     """The download server a failure names, else the one it came from."""
+    if _LICENCE_REFUSED.search(text):
+        # Busy, as the only refusal that gets this far: the licence's
+        # server, which every mirror asks for the same licence.
+        return _LICENSING_HOST
     host = _DNS_HOST.search(text)
     return host.group(1) if host else urllib.parse.urlsplit(source).hostname
 
@@ -2003,7 +2048,11 @@ def require_licence(content_id, title=None, timeout=120, log=None):
             "Minecraft for Windows, so the launcher can check it."))
     game = title or "Minecraft"
     text = ""
-    for attempt in range(2):
+    pauses = list(_LICENCE_PAUSES)
+    network_retried = False
+    attempt = 0
+    while True:
+        attempt += 1
         env = _env(binary)
         _announce_device_registration(env)
         with tempfile.TemporaryDirectory(prefix="bol-licence-") as folder:
@@ -2014,8 +2063,7 @@ def require_licence(content_id, title=None, timeout=120, log=None):
                     env=env, capture_output=True, text=True, errors="replace",
                     timeout=timeout, cwd=folder)
             except subprocess.TimeoutExpired as exc:
-                if log is not None:
-                    _note(log, f"-- licence check timed out (attempt {attempt + 1})")
+                _note(log, f"-- licence check timed out (attempt {attempt})")
                 raise XodusError(tr(
                     "Microsoft's licensing service did not answer, so the "
                     "launcher could not check that this account owns {title}. "
@@ -2024,16 +2072,28 @@ def require_licence(content_id, title=None, timeout=120, log=None):
         text = (proc.stdout or "") + "\n" + (proc.stderr or "")
         if granted and not _NOT_OWNED.search(text):
             return True
-        if log is not None:
-            _note(log, f"-- licence check exit {proc.returncode} (attempt {attempt + 1})")
-            for line in text.splitlines():
-                stripped = line.strip()
-                if stripped:
-                    _note(log, f"   {stripped[:300]}")
+        _note(log, f"-- licence check exit {proc.returncode} (attempt {attempt})")
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped:
+                _note(log, f"   {stripped[:300]}")
+        # A refusal that is not the service being busy ends here, said by
+        # what it was rather than as "not owned".
         _raise_unretryable(text, title=title)
-        if attempt == 0 and _NO_NETWORK.search(text):
+        refusal = _licence_refusal(text)
+        if refusal is not None:
+            # The service answered, busy: not the network's doing.
+            if pauses:
+                wait = pauses.pop(0)
+                _note(log, f"-- {refusal[1]} from the licensing service; "
+                           f"asking again in {wait}s")
+                _licence_pause(wait)
+                continue
+            raise _licence_refused(refusal, title)
+        if not network_retried and _NO_NETWORK.search(text):
             # A cold-start proxy/TLS hiccup on the first request is often
             # transient; re-evaluate _env() (including proxy state) once.
+            network_retried = True
             continue
         break
     if _NO_NETWORK.search(text):
@@ -2041,10 +2101,112 @@ def require_licence(content_id, title=None, timeout=120, log=None):
             "Microsoft's licensing service could not be reached, so the "
             "launcher could not check that this account owns {title}. "
             "Check the network connection and try again.", title=game))
-    detail = _failure_line(text.splitlines()) or "no answer"
+    detail = _licence_failure_line(text) or "no answer"
     raise XodusError(tr(
         "Microsoft's licensing service did not confirm that this account "
         "owns {title} ({detail}).", title=game, detail=detail[:300]))
+
+
+def _licence_refused(refusal, title=None):
+    """The error for the licensing service turning the licence down.
+
+    ``refusal`` is what _licence_refusal() read. None of these is an answer
+    about the account -- that one is "not entitled", NotOwned -- so none of
+    them may read like one (#514).
+    """
+    from .i18n import tr  # noqa: PLC0415
+
+    status, detail, page = refusal
+    game = title or "Minecraft"
+    if status in _LICENCE_BUSY:
+        # Nothing the player can change but the time: no report to file.
+        return fixable(XodusError(tr(
+            "Microsoft's licensing service is having trouble right now "
+            "({detail}), so the launcher could not check that this account "
+            "owns {title}. Nothing is wrong with the account or this "
+            "computer: try again in a few minutes.",
+            title=game, detail=detail)))
+    if page:
+        return XodusError(tr(
+            "Microsoft's licensing service sent back an error page "
+            "({detail}) instead of an answer, so the launcher could not "
+            "check that this account owns {title}. This says nothing about "
+            "the account. Try again in a few minutes, without a VPN or proxy "
+            "if this computer uses one.", title=game, detail=detail))
+    return XodusError(tr(
+        "Microsoft's licensing service did not confirm that this account "
+        "owns {title} ({detail}).", title=game, detail=detail))
+
+
+def _licence_refusal(text):
+    """Microsoft's licensing service turning the licence request down.
+
+    ``(status, detail, page)``, or None when the request got no such answer.
+    ``detail`` says it in one line -- "HTTP 502 Bad Gateway", "HTTP 401:
+    InvalidMsaTicketFormat: ..." -- and ``page`` is whether the answer was
+    an HTML error page rather than the service's own JSON: what a gateway, a
+    proxy or a filter on the way sends.
+    """
+    match = _LICENCE_REFUSED.search(text or "")
+    if not match:
+        return None
+    status = int(match.group(1))
+    reason = match.group(2).strip()
+    try:
+        phrase = http.HTTPStatus(status).phrase
+    except ValueError:
+        phrase = ""
+    named = f"HTTP {status} {phrase}" if phrase else f"HTTP {status}"
+    page = bool(_HTML_PAGE.search(reason))
+    if page:
+        words = _html_heading(reason)
+        # An error page is titled with its status: "502 Bad Gateway".
+        if words.startswith(str(status)):
+            words = words[len(str(status)):].strip()
+        if not words or words.casefold() == phrase.casefold():
+            detail = named
+        else:
+            detail = f"{named}: {words}"
+    else:
+        words = " ".join(reason.splitlines()[0].split()) if reason else ""
+        detail = f"HTTP {status}: {words}" if words else named
+    return status, detail[:300], page
+
+
+def _html_heading(page):
+    """The words an HTML error page is titled with, or ""."""
+    found = _HTML_HEADING.search(page or "")
+    words = next((group for group in found.groups() if group), "") \
+        if found else ""
+    return " ".join(html.unescape(_HTML_TAG.sub(" ", words)).split())
+
+
+def _licence_failure_line(text):
+    """The line worth showing out of what a licence check printed.
+
+    An HTML page is said by its title: its last line, "</html>", says
+    nothing (#514).
+    """
+    text = text or ""
+    if _HTML_PAGE.search(text):
+        heading = _html_heading(text)
+        if heading:
+            return heading
+        text = html.unescape(_HTML_TAG.sub(" ", text))
+    return _failure_line(text.splitlines())
+
+
+def _licence_pause(seconds):
+    """Wait before asking the licensing service again; a stop ends it."""
+    deadline = time.monotonic() + seconds
+    while True:
+        stop_if_cancelled()
+        if _download_cancelled():
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.25, left))
 
 
 def _holds_keys(keys):
@@ -2070,6 +2232,23 @@ def _drop_refused_session():
         logout()
     except Exception as exc:  # noqa: BLE001 - the sign-in is still asked for
         warn(f"Could not clear the refused Microsoft sign-in ({exc}).")
+    # After logout(), which forgets it: what the account menu says until the
+    # next sign-in (session_refused).
+    _SESSION["refused"] = True
+
+
+# Whether the launcher signed out a Store session Microsoft refused, since
+# the last sign-in or sign-out. Without it the account menu read as an
+# account never linked, or -- when the sign-out failed -- as one ready to
+# download, with no button: the message said to sign out from a menu that
+# had no Sign out (#512).
+_SESSION = {"refused": False}
+
+
+def session_refused():
+    """True from the sign-out of a session Microsoft refused (#512) to the
+    next sign-in or sign-out."""
+    return _SESSION["refused"]
 
 
 def _raise_unretryable(text, dest=None, needed=0, title=None):
@@ -2079,7 +2258,11 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
     if _NOT_OWNED.search(text):
         raise NotOwned(not_owned_message(title))
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
-        raise fixable(XodusError(_SESSION_REFUSED_MESSAGE))
+        # Signed out here, as the refused exchange just below is (#412): the
+        # player was told to sign out from an account menu that has no such
+        # button for this account (#512).
+        _drop_refused_session()
+        raise SessionRefused(session_refused_message())
     if _SESSION_FAULT.search(text) and not _NO_NETWORK.search(text):
         _drop_refused_session()
         raise NotSignedIn(_SESSION_FAULT_MESSAGE)
@@ -2096,6 +2279,12 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
     # one buys nothing but another header download.
     if _LICENSE_UNREADABLE.search(text):
         raise XodusError(_LICENSE_UNREADABLE_MESSAGE)
+    # The same goes for the licensing service turning the licence down. Only
+    # its being busy is worth asking again, after a pause: require_licence()
+    # does, and a download's busy servers are asked again below it.
+    refusal = _licence_refusal(text)
+    if refusal is not None and refusal[0] not in _LICENCE_BUSY:
+        raise _licence_refused(refusal, title)
     if dest is not None:
         free = _free_space(dest)
         # xodus-cli measured the room itself, so this one is settled.

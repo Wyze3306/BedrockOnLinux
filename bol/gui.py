@@ -6701,8 +6701,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
         try:
             from . import xodus
             linked = xodus.signed_in()
+            refused = xodus.session_refused()
         except Exception:
-            linked = False
+            linked = refused = False
+        if refused:
+            # Microsoft refused the session and the launcher signed it out
+            # (#512): this row is where the sign-in that replaces it is, and
+            # "Not owned" or "Offline" would hide that.
+            return (self.theme.gold, tr("Microsoft refused the saved sign-in"),
+                    tr("Sign in again"), None)
         online_in = getattr(self, "_acct_mode", "in") == "out"
         if online_in and getattr(self, "_store_not_owned", False):
             return (self.theme.gold, tr("Not owned on this account"),
@@ -6736,6 +6743,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         store_ok = store_dot == self.theme.green
         signing_in = (mode in ("loading", "cancel")
                       or bool(self.ui_state.get("store_login_active")))
+        try:
+            from . import xodus
+            store_refused = (xodus.session_refused()
+                             and not self.ui_state.get("store_login_active"))
+        except Exception:
+            store_refused = False
 
         if online_in and health == "unreachable":
             pill_dot = self.theme.red
@@ -6746,6 +6759,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
         elif online_in and store_ok:
             pill_dot = self.theme.green
             sub_text = tr("Signed in")
+        elif online_in and store_refused:
+            # Not "Not owned": the account owns the game, and its download
+            # sign-in is what to redo (#512).
+            pill_dot = self.theme.gold
+            sub_text = tr("Sign in again")
         elif online_in:
             pill_dot = self.theme.gold
             sub_text = tr("Not owned")
@@ -6952,6 +6970,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 self._refresh_accounts()
             return
         from . import xodus
+        if xodus.session_refused():
+            # "Sign in again" after a session Microsoft refused (#512). The
+            # launcher signed it out already; should that have failed, this
+            # signs it out first, as a sign-in over it keeps the refused
+            # device session (#367).
+            self.accounts_menu.close()
+            self._link_shared_store_account()
+            return
         if getattr(self, "_store_not_owned", False):
             # Primary account does not own Minecraft: allow linking a separate
             # Microsoft Store account that owns the game while keeping the
@@ -8080,6 +8106,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         self.end_progress()
         self._set_busy(False)
+        # The launcher may have just signed out a session Microsoft refused
+        # (#512): the account menu says so from now on.
+        self._refresh_accounts()
         self.set_status(tr("Microsoft sign-in needed to download Minecraft."),
                         self.theme.gold)
         if self.ui_state.pop("store_signin_offered", False):

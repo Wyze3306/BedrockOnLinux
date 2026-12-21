@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import games, launch, uwp, xodus
-from bol.log import BolError
+from bol.log import BolError, is_fixable
 
 # Where sh is: a build sandbox such as Guix's has no /bin/sh (#404).
 SH = shutil.which("sh") or "/bin/sh"
@@ -263,6 +263,155 @@ class LicenceTests(unittest.TestCase):
                     self.assertRaises(xodus.NotSignedIn):
                 xodus.require_licence(UWP["content_id"])
             self.assertFalse(record.exists())
+
+
+def _refused(status, body):
+    """What xodus-cli prints when the licensing service turns the licence
+    request down (third_party/xodus/patches)."""
+    return (f"the licensing service refused the request (HTTP {status}): "
+            f"{body}\n")
+
+
+def _error_page(title, server="nginx"):
+    """A gateway's error page, as nginx and its kin write one: several
+    lines, the last of them "</html>"."""
+    return (f"<html>\n<head><title>{title}</title></head>\n<body>\n"
+            f"<center><h1>{title}</h1></center>\n"
+            f"<hr><center>{server}</center>\n</body>\n</html>")
+
+
+class LicenceRefusalTests(unittest.TestCase):
+    """require_licence when Microsoft's licensing service turns the request
+    down, said by what it was rather than as the account's copy (#514).
+
+    xodus-cli is not run: each call answers with the next of ``answers``.
+    """
+
+    def setUp(self):
+        self.pauses = []
+        for patcher in (
+                mock.patch.object(xodus, "ensure_cli",
+                                  return_value=Path("xodus-cli")),
+                mock.patch.object(xodus, "signed_in", return_value=True),
+                mock.patch.object(xodus, "_env", return_value={}),
+                mock.patch.object(xodus, "_announce_device_registration"),
+                mock.patch.object(xodus, "_licence_pause",
+                                  side_effect=self.pauses.append)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _answers(self, *answers):
+        """xodus-cli answering each run with the next of ``answers``: what
+        it prints on stderr, or None for a licence it grants."""
+        calls = []
+
+        def run(cmd, **_kwargs):
+            calls.append(cmd)
+            answer = answers[min(len(calls), len(answers)) - 1]
+            if answer is None:
+                keys = Path(cmd[3])
+                keys.mkdir()
+                (keys / "1234.cik").write_bytes(b"k")
+                return xodus.subprocess.CompletedProcess(cmd, 0, "", "")
+            return xodus.subprocess.CompletedProcess(cmd, 1, "", answer)
+
+        patcher = mock.patch.object(xodus.subprocess, "run", side_effect=run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_an_error_page_is_named_by_its_title_not_its_last_line(self):
+        # #514 read "did not confirm that this account owns Minecraft
+        # (</html>)": the last line of a gateway's page, as if it were
+        # Microsoft's answer about the account.
+        calls = self._answers(_refused(403, _error_page("403 Forbidden")))
+        with self.assertRaises(xodus.XodusError) as caught:
+            xodus.require_licence(UWP["content_id"],
+                                  title="Minecraft for Windows")
+        message = str(caught.exception)
+        self.assertNotIsInstance(caught.exception, xodus.NotOwned)
+        self.assertIn("HTTP 403 Forbidden", message)
+        self.assertIn("error page", message)
+        self.assertIn("says nothing about the account", message)
+        self.assertNotIn("</html>", message)
+        self.assertNotIn("did not confirm", message)
+        # Nothing but the time changes a refusal: it is not asked again.
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.pauses, [])
+
+    def test_a_busy_service_is_asked_again_after_a_pause(self):
+        calls = self._answers(_refused(502, _error_page("502 Bad Gateway")),
+                              None)
+        self.assertTrue(xodus.require_licence(UWP["content_id"]))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.pauses, [xodus._LICENCE_PAUSES[0]])
+
+    def test_a_service_busy_every_time_is_said_as_such(self):
+        calls = self._answers(_refused(503, _error_page(
+            "503 Service Temporarily Unavailable")))
+        with self.assertRaises(xodus.XodusError) as caught:
+            xodus.require_licence(UWP["content_id"],
+                                  title="Minecraft for Windows")
+        message = str(caught.exception)
+        self.assertIn("having trouble right now", message)
+        self.assertIn("HTTP 503 Service Unavailable: Service Temporarily "
+                      "Unavailable", message)
+        self.assertIn("Nothing is wrong with the account", message)
+        self.assertNotIn("</html>", message)
+        # The player's to wait out: no report about it.
+        self.assertTrue(is_fixable(caught.exception))
+        self.assertEqual(len(calls), len(xodus._LICENCE_PAUSES) + 1)
+        self.assertEqual(self.pauses, list(xodus._LICENCE_PAUSES))
+
+    def test_the_service_own_reason_is_kept(self):
+        calls = self._answers(_refused(
+            401, "InvalidMsaTicketFormat: There was a problem parsing the "
+                 "request"))
+        with self.assertRaises(xodus.XodusError) as caught:
+            xodus.require_licence(UWP["content_id"],
+                                  title="Minecraft for Windows")
+        self.assertIn("(HTTP 401: InvalidMsaTicketFormat: There was a problem "
+                      "parsing the request)", str(caught.exception))
+        self.assertFalse(is_fixable(caught.exception))
+        self.assertEqual(len(calls), 1)
+
+    def test_a_copy_the_account_lacks_is_still_not_owned(self):
+        self._answers("not entitled to this content: no entitlement\n")
+        with self.assertRaises(xodus.NotOwned):
+            xodus.require_licence(UWP["content_id"])
+        self.assertEqual(self.pauses, [])
+
+    def test_an_unknown_page_is_never_said_by_a_tag(self):
+        # Not a refusal xodus-cli names: still no "</html>".
+        self._answers("unexpected answer:\n<html>\n<body>\n<p>Request "
+                      "blocked</p>\n</body>\n</html>\n")
+        with self.assertRaises(xodus.XodusError) as caught:
+            xodus.require_licence(UWP["content_id"])
+        self.assertIn("(Request blocked)", str(caught.exception))
+
+    def test_a_download_refused_its_licence_ends_at_once(self):
+        # The streaming download asks the same service for the same licence
+        # from every mirror: a refusal is said, and no other mirror asked.
+        page = _refused(403, _error_page("403 Forbidden"))
+        with self.assertRaises(xodus.XodusError) as caught:
+            xodus._raise_unretryable(page, title="Minecraft for Windows")
+        self.assertIn("HTTP 403 Forbidden", str(caught.exception))
+        # A busy one is left to the download's own rounds, which name the
+        # licence's server rather than the mirror.
+        busy = _refused(502, _error_page("502 Bad Gateway"))
+        xodus._raise_unretryable(busy, title="Minecraft for Windows")
+        self.assertEqual(
+            xodus._failing_host(busy, "http://assets1.xboxlive.com/p.msixvc"),
+            "licensing.mp.microsoft.com")
+
+
+class LicencePauseTests(unittest.TestCase):
+    def test_a_stopped_download_ends_the_pause_at_once(self):
+        with mock.patch.dict(xodus._DOWNLOAD, {"cancelled": True}), \
+                mock.patch.object(xodus.time, "sleep") as sleep, \
+                self.assertRaises(xodus.Cancelled):
+            xodus._licence_pause(30)
+        sleep.assert_not_called()
 
 
 class _Paths:
