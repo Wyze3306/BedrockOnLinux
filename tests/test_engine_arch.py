@@ -11,6 +11,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import sys
 import tarfile
 import tempfile
@@ -22,9 +23,11 @@ from unittest import mock
 from bol import (
     config,
     engine_arch,
+    fixups,
     gamesetup,
     hostarch,
     launch,
+    pe,
     prefix,
     vkd3d,
     wine_registry,
@@ -35,9 +38,47 @@ from tests.test_launch import ReadyLaunchHarness
 
 ARM_REV = "arm64ec-native1"
 
+AMD64, ARM64 = 0x8664, 0xAA64
+# What Wine's cryptbase.spec exports; advapi32 forwards the first.
+RNG_EXPORTS = ("SystemFunction036", "SystemFunction040", "SystemFunction041")
+
 
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def _dll(machine, exports):
+    """A minimal PE32+ DLL for ``machine`` whose one section is an export
+    directory naming ``exports``."""
+    d = bytearray(0x400)
+    d[0:2] = b"MZ"
+    struct.pack_into("<I", d, 0x3C, 0x80)
+    d[0x80:0x84] = b"PE\0\0"
+    coff = 0x84
+    struct.pack_into("<HH", d, coff, machine, 1)
+    struct.pack_into("<HH", d, coff + 16, 0xF0, 0x2022)
+    opt = coff + 20
+    struct.pack_into("<H", d, opt, 0x20B)
+    struct.pack_into("<I", d, opt + 108, 16)
+    rva, raw = 0x1000, 0x200
+    struct.pack_into("<II", d, opt + 112, rva, 0x200)
+    section = opt + 0xF0
+    d[section:section + 8] = b".edata\0\0"
+    struct.pack_into("<IIII", d, section + 8, 0x200, rva, 0x200, raw)
+    count = len(exports)
+    functions, names = 40, 40 + 4 * count
+    ordinals = names + 4 * count
+    struct.pack_into("<IIIIII", d, raw + 16, 1, count, count,
+                     rva + functions, rva + names, rva + ordinals)
+    at = ordinals + 2 * count
+    for index, name in enumerate(exports):
+        struct.pack_into("<I", d, raw + functions + 4 * index, rva + 0x1F0)
+        struct.pack_into("<I", d, raw + names + 4 * index, rva + at)
+        struct.pack_into("<H", d, raw + ordinals + 2 * index, index)
+        text = name.encode() + b"\0"
+        d[raw + at:raw + at + len(text)] = text
+        at += len(text)
+    return bytes(d)
 
 
 def _proton_setup_prefix(env):
@@ -853,6 +894,90 @@ class ArmLaunchTests(FakeHost, unittest.TestCase):
         # As umu does: the user folders go in the Wine prefix Proton uses.
         self.assertTrue((named / "pfx/drive_c/users/steamuser").is_dir())
         self.assertFalse(os.path.lexists(named / "drive_c"))
+
+
+class ArmCryptbaseTests(FakeHost, unittest.TestCase):
+    """#515: the ARM engine's system32 gets an ARM64 cryptbase.dll.
+
+    Its own programs, wineboot and the services it starts among them, are
+    ARM64 programs: the x86-64 RNG stub of the OpenSSL XCurl set left
+    advapi32's SystemFunction036 forward unresolved in them, and the game
+    never opened a window.
+    """
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.arm = base / "proton" / "GDK-Proton-xuser-arm64"
+        self.x86 = base / "proton" / "GDK-Proton-xuser"
+        for engine, pe_dir, machine in (
+                (self.arm, "aarch64-windows", ARM64),
+                (self.x86, "x86_64-windows", AMD64)):
+            dll = engine / "files/lib/wine" / pe_dir / "cryptbase.dll"
+            dll.parent.mkdir(parents=True)
+            dll.write_bytes(_dll(machine, RNG_EXPORTS))
+        self.openssl_set = base / "openssl-set"
+        self.openssl_set.mkdir()
+        self.stub = self.openssl_set / "cryptbase.dll"
+        self.stub.write_bytes(_dll(AMD64, ("SystemFunction036",)))
+        self.pfx = base / "compatdata" / "pfx"
+        self.engine = None
+        stack = self.fake_host()
+        for target, name, value in (
+                (config, "WINEGDK_ARM64_OUT", self.arm),
+                (config, "WINEGDK_OUT", self.x86),
+                (prefix, "PFX", self.pfx),
+                (prefix, "WINEGDK_ARM64_OUT", self.arm),
+                (prefix, "WINEGDK_ARM64_BUILD_REV", ARM_REV),
+                (prefix, "WINEGDK_OUT", self.x86),
+                (fixups, "OPENSSL_XCURL_SET", self.openssl_set)):
+            stack.enter_context(mock.patch.object(target, name, value))
+        for where in ("bol.proton.proton_path", "bol.prefix.proton_path"):
+            stack.enter_context(mock.patch(
+                where, side_effect=lambda: self.engine))
+        stack.enter_context(mock.patch.object(fixups, "ok"))
+
+    @property
+    def installed(self):
+        return self.pfx / "drive_c/windows/system32/cryptbase.dll"
+
+    def assert_rng_dll_for(self, machine):
+        self.assertEqual(pe.code_machine(self.installed), machine)
+        self.assertIn("SystemFunction036",
+                      pe.PE(self.installed).export_names())
+
+    def test_a_new_arm_prefix_is_seeded_with_the_engines_arm64_dll(self):
+        # Before the first wineboot, as boot_prefix() seeds it.
+        self.engine = self.arm
+        self.assertTrue(prefix.seed_managed_bootstrap_cryptbase(self.pfx))
+        self.assert_rng_dll_for("arm64")
+        self.assertEqual(
+            self.installed.read_bytes(),
+            (self.arm / "files/lib/wine/aarch64-windows/cryptbase.dll")
+            .read_bytes())
+
+    def test_the_x86_stub_an_earlier_version_installed_is_replaced(self):
+        self.installed.parent.mkdir(parents=True)
+        self.installed.write_bytes(self.stub.read_bytes())
+        self.engine = self.arm
+        self.assertTrue(fixups._install_cryptbase_in_prefix(self.pfx))
+        self.assert_rng_dll_for("arm64")
+
+    def test_the_x86_engine_keeps_the_openssl_stub(self):
+        self.engine = self.x86
+        self.assertTrue(prefix.seed_managed_bootstrap_cryptbase(self.pfx))
+        self.assertEqual(self.installed.read_bytes(), self.stub.read_bytes())
+        self.assert_rng_dll_for("x86_64")
+
+    def test_without_the_stub_each_engine_seeds_its_own_build(self):
+        self.stub.unlink()
+        self.installed.parent.mkdir(parents=True)
+        for engine, machine in ((self.x86, "x86_64"), (self.arm, "arm64")):
+            with self.subTest(machine=machine):
+                self.engine = engine
+                self.assertTrue(fixups._install_cryptbase_in_prefix(self.pfx))
+                self.assert_rng_dll_for(machine)
 
 
 class RegistryDefaultValueTests(unittest.TestCase):

@@ -1883,9 +1883,9 @@ def boot_prefix(prefix=None):
                      "launcher will not write to its system32. Copy a "
                      "cryptbase.dll exporting SystemFunction036 (a Wine or "
                      "Proton build ships one under "
-                     "files/lib/wine/x86_64-windows/) into "
-                     "drive_c/windows/system32, or switch back to the managed "
-                     "engine and prefix.")
+                     "files/lib/wine/x86_64-windows/, or aarch64-windows/ "
+                     "in an ARM build) into drive_c/windows/system32, or "
+                     "switch back to the managed engine and prefix.")
             break
     if runtime_failure:
         LAST_BOOT_PROBLEM = (

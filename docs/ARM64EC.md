@@ -405,6 +405,12 @@ The launcher side is written; it stays dormant until the engine is pinned.
   deletes that nested prefix before the next run, or moves it beside
   `compatdata/` as `compatdata-pfx-nested-<time>` if it holds Minecraft
   folders.
+- **cryptbase.dll:** advapi32 forwards `SystemFunction036` to cryptbase, and
+  Wine's own ARM64 programs (wineboot and the services it starts) load it
+  too. The OpenSSL XCurl set's stub is an x86-64 DLL they cannot load, so
+  with the ARM engine the launcher puts the engine's
+  `aarch64-windows/cryptbase.dll` in system32 instead (`_cryptbase_source`
+  in `bol/fixups.py`, #515).
 - **Emulator for the rest:** xodus-cli and its WebKitGTK runtime are aarch64
   builds wherever `XODUS_ARM64_ARCHIVE_SHA256` is pinned
   (`hostarch.native_helpers()`): `bol/xodus.py` fetches
