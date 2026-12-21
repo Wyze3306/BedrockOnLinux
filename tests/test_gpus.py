@@ -280,9 +280,15 @@ class DxvkRefusalTests(unittest.TestCase):
 
     def test_nouveau_is_not_judged_by_nvidias_version(self):
         nvidia = mock.Mock(return_value="470.256.02")
+        maxwell_on_nouveau = (("card0", "0000:01:00.0", "10de", "1380",
+                               "nouveau", True),)
+        self.assertIsNone(self._refusal(maxwell_on_nouveau, nvidia=nvidia))
+        # A Kepler is, by its chip, whatever NVIDIA's version says.
         kepler_on_nouveau = (("card0", "0000:01:00.0", "10de", "1187",
                               "nouveau", True),)
-        self.assertIsNone(self._refusal(kepler_on_nouveau, nvidia=nvidia))
+        self.assertIn("NVIDIA GeForce GTX 760 is an NVIDIA chip older than "
+                      "Maxwell",
+                      self._refusal(kepler_on_nouveau, nvidia=nvidia))
         nvidia.assert_not_called()
 
     def test_an_old_intel_beside_an_old_nvidia_names_both(self):
@@ -348,6 +354,79 @@ class DxvkRefusalTests(unittest.TestCase):
 
     def test_no_card_no_verdict(self):
         self.assertIsNone(gpus.dxvk_refusal({}, [], mesa=lambda: "23.2.1"))
+
+    # #524: an Ivy Bridge laptop with a GeForce GT 645M (Kepler) beside it,
+    # on nouveau. Built as cards rather than as sysfs, so the verdict alone
+    # is what is under test.
+    _HD_4000 = gpus.Gpu("0000:00:02.0", "8086", "0166", "i915", True,
+                        "Intel HD Graphics 4000")
+    _GT_645M = gpus.Gpu("0000:01:00.0", "10de", "0fd9", "nouveau", False,
+                        "NVIDIA GeForce GT 645M")
+
+    def _judge(self, cards, settings=None, nvidia=None):
+        nvidia = nvidia or mock.Mock(return_value="580.105.08")
+        return gpus.dxvk_refusal(settings or {}, list(cards),
+                                 mesa=lambda: "25.2.8-0ubuntu0.24.04.5",
+                                 nvidia=nvidia)
+
+    def test_a_kepler_on_nouveau_is_refused_for_its_chip(self):
+        nvidia = mock.Mock(return_value="580.105.08")
+        reason = self._judge([self._GT_645M], nvidia=nvidia)
+        self.assertEqual(
+            reason,
+            "the NVIDIA GeForce GT 645M is an NVIDIA chip older than Maxwell, "
+            "and no driver gives such a chip the Vulkan 1.3 DXVK needs "
+            "(nouveau's Vulkan stops at 1.2 on a Kepler, such as most "
+            "GeForce 600 and 700 cards, and does not drive older chips at "
+            "all)")
+        # NVIDIA's version is its own driver's, never nouveau's.
+        nvidia.assert_not_called()
+
+    def test_the_524_laptop_starts_legacy_on_either_card(self):
+        both = self._judge([self._HD_4000, self._GT_645M])
+        self.assertIn("GeForce GT 645M is an NVIDIA chip older than Maxwell",
+                      both)
+        self.assertIn("HD Graphics 4000 has no Vulkan driver", both)
+        self.assertIn("GT 645M", self._judge(
+            [self._HD_4000, self._GT_645M], settings={"gpu": "0000:01:00.0"}))
+        self.assertNotIn("GT 645M", self._judge(
+            [self._HD_4000, self._GT_645M], settings={"gpu": "0000:00:02.0"}))
+
+    def test_maxwell_and_later_on_nouveau_are_trusted(self):
+        # GM108M, the first Maxwell (GeForce 830M), a GTX 750 Ti and an RTX
+        # 4060: NVK gives them Vulkan 1.3 and more.
+        for device in ("1340", "1380", "2882"):
+            card = gpus.Gpu("0000:01:00.0", "10de", device, "nouveau", True,
+                            "NVIDIA card")
+            with self.subTest(device=device):
+                self.assertIsNone(self._judge([card]))
+        # Beside a Kepler, the Maxwell is what DXVK takes.
+        maxwell = gpus.Gpu("0000:02:00.0", "10de", "1380", "nouveau", False,
+                           "NVIDIA GeForce GTX 750 Ti")
+        self.assertIsNone(self._judge([self._GT_645M, maxwell]))
+
+    def test_only_nouveau_is_judged_by_the_chip(self):
+        # NVIDIA's own driver is judged by its version, as for #496; a chip
+        # with no driver bound is none the launcher can say anything about.
+        for driver in ("nvidia", "", "vfio-pci"):
+            card = gpus.Gpu("0000:01:00.0", "10de", "0fd9", driver, True,
+                            "NVIDIA GeForce GT 645M")
+            with self.subTest(driver=driver):
+                self.assertIsNone(self._judge([card]))
+
+    def test_every_nvidia_chip_before_maxwell_is_below_0x1340(self):
+        # From pci.ids: the last Kepler ID, and Fermi and older ones.
+        for device in ("0fd9", "1187", "12ba", "130b", "0dc4", "06c0"):
+            card = gpus.Gpu("0000:01:00.0", "10de", device, "nouveau", True,
+                            "NVIDIA card")
+            with self.subTest(device=device):
+                self.assertTrue(gpus.nvidia_before_maxwell(card))
+        self.assertFalse(gpus.nvidia_before_maxwell(
+            gpus.Gpu("0000:01:00.0", "10de", "1340", "nouveau", True, "")))
+        # Another vendor's ID in the same range is not NVIDIA's.
+        self.assertFalse(gpus.nvidia_before_maxwell(self._HD_4000))
+        self.assertFalse(gpus.nvidia_before_maxwell(
+            gpus.Gpu("0000:01:00.0", "10de", "zzzz", "nouveau", True, "")))
 
     def test_gen7_and_gen8_are_mesas_list(self):
         # ivb, byt and hsw in crocus_pci_ids.h, bdw and chv in
