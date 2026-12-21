@@ -28,7 +28,8 @@ class ReadyLaunchHarness:
                                signed_out=False, notices=None,
                                editor=False, manifest=None,
                                umu_cmd_ends_on_exe=False, boot=None,
-                               prepare_engine=None, record_stop=None):
+                               prepare_engine=None, record_stop=None,
+                               refresh_error=None):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -87,7 +88,9 @@ class ReadyLaunchHarness:
                     {"refresh_token": "refresh"} if account is None
                     else account,
                     "a" * 32)),
-            mock.patch.object(launch, "msa_refresh", return_value=None),
+            mock.patch.object(launch, "msa_refresh",
+                              **({"side_effect": refresh_error}
+                                 if refresh_error else {"return_value": None})),
             mock.patch.object(launch, "msa_save_for_account_epoch",
                               return_value=True),
             mock.patch.object(launch, "account_epoch_is_current",
@@ -2513,11 +2516,12 @@ class ParallelMsaRefreshTests(unittest.TestCase):
                                   saved.append((data["refresh_token"], epoch))
                                   or True):
             future = launch._start_msa_refresh("old")
-            fresh, tok, unreachable = launch._finish_msa_refresh(
+            fresh, tok, unreachable, failure = launch._finish_msa_refresh(
                 future, "old", "epoch-1")
         self.assertEqual(tok, "new")
         self.assertEqual(fresh["access_token"], "a")
         self.assertFalse(unreachable)
+        self.assertIsNone(failure)
         self.assertEqual(saved, [("new", "epoch-1")])
 
     def test_a_transport_failure_keeps_the_cached_token(self):
@@ -2525,14 +2529,38 @@ class ParallelMsaRefreshTests(unittest.TestCase):
                                side_effect=OSError("offline")), \
                 mock.patch.object(launch, "warn"):
             future = launch._start_msa_refresh("old")
-            fresh, tok, unreachable = launch._finish_msa_refresh(
+            fresh, tok, unreachable, failure = launch._finish_msa_refresh(
                 future, "old", "epoch-1")
         self.assertEqual((fresh, tok, unreachable), (None, "old", True))
+        # #516: what failed, for the game log.
+        self.assertEqual(failure, "OSError: offline")
+
+    def test_a_refusal_raises_nothing_to_report(self):
+        # Microsoft's refusal (invalid_grant) is the pre-auth's "signin"
+        # advice already; only a refresh that raised has a cause to add.
+        with mock.patch.object(launch, "msa_refresh", return_value=None):
+            future = launch._start_msa_refresh("old")
+            self.assertEqual(
+                launch._finish_msa_refresh(future, "old", "epoch-1"),
+                (None, "old", False, None))
+
+    def test_the_failure_is_scrubbed_before_the_game_log(self):
+        blob = "EwAIA+pvBAAUKods63Ys1fGlwiccIFJ+qE1hANsAAeDthXGhSnzUvSb8Ph"
+        line = launch._refresh_failure_line(RuntimeError(
+            "xodus-cli xbl-ticket failed for /home/steve/.local/share "
+            f"with t={blob}\nsecond line"))
+        self.assertTrue(line.startswith("RuntimeError: xodus-cli xbl-ticket "
+                                        "failed for "), line)
+        self.assertNotIn(blob, line)
+        self.assertNotIn("steve", line)
+        self.assertNotIn("\n", line)
+        self.assertEqual(launch._refresh_failure_line(TimeoutError()),
+                         "TimeoutError")
 
     def test_no_account_starts_nothing(self):
         self.assertIsNone(launch._start_msa_refresh(None))
         self.assertEqual(launch._finish_msa_refresh(None, None, "e"),
-                         (None, None, False))
+                         (None, None, False, None))
 
     def test_the_token_is_saved_even_when_the_prefix_fails(self):
         saved = []
@@ -2722,7 +2750,7 @@ class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
               "(Xbox error 0x8015DC09)")
 
     def _play(self, preauth=True, diagnostic=None, advice=None,
-              signed_out=False, account=None):
+              signed_out=False, account=None, refresh_error=None):
         notices = []
 
         def popen(_command, **kwargs):
@@ -2741,7 +2769,7 @@ class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             rc = self._exercise_ready_launch(
                 Path(td), popen, lambda: "owned-token", lambda _token: True,
                 preauth=preauth, signed_out=signed_out, notices=notices,
-                account=account)
+                account=account, refresh_error=refresh_error)
             log = (Path(td) / "logs" / "minecraft.log").read_text()
         self.assertEqual(rc, 0)
         return log, notices
@@ -2818,6 +2846,24 @@ class XboxSigninExplainedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                                    signed_out=True)
         self.assertEqual(len(notices), 1)
         self.assertIn("could not be reached", notices[0])
+
+    def test_a_refresh_that_raised_says_what_failed(self):
+        """#516: "Xbox Live could not be reached" at the top of the log,
+        from a refresh whose exception only the console saw."""
+        unreachable = {"stage": "microsoft-token", "category": "network"}
+        log, _notices = self._play(
+            preauth=False, diagnostic=unreachable,
+            advice="Xbox Live could not be reached.",
+            refresh_error=RuntimeError("xodus-cli xbl-ticket exited 101"))
+        self.assertIn(
+            "[BedrockOnLinux] Xbox Live: session NOT prepared (stage: "
+            "microsoft-token). Xbox Live could not be reached. The token "
+            "refresh failed: RuntimeError: xodus-cli xbl-ticket exited 101. "
+            "The game shows this as ", log)
+        # A refresh that went through has nothing to add.
+        log, _notices = self._play(preauth=False, diagnostic=unreachable,
+                                   advice="Xbox Live could not be reached.")
+        self.assertNotIn("token refresh", log)
 
     def test_a_failure_without_a_diagnostic_still_reads_sensibly(self):
         log, _notices = self._play(preauth=False)

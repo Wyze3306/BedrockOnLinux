@@ -1460,17 +1460,35 @@ def _start_msa_refresh(tok, client_id=None):
         pool.shutdown(wait=False)
 
 
+def _refresh_failure_line(exc):
+    """What made the token refresh fail, for minecraft.log (#516).
+
+    The refresh's exception reached only the launcher's console, and the
+    game log a player attaches said "Xbox Live could not be reached" for an
+    xodus-cli error as for a dead network. That log is posted publicly, so
+    the text goes through the problem report's own scrubber first.
+    """
+    from . import scrub  # noqa: PLC0415
+
+    said = " ".join(str(exc).split())
+    text = f"{type(exc).__name__}: {said}" if said else type(exc).__name__
+    return scrub.scrub(text)[:240]
+
+
 def _finish_msa_refresh(refresh, tok, account_epoch):
-    """(fresh, token to use, refresh_unreachable) once ``refresh`` is done."""
+    """(fresh, token to use, refresh_unreachable, failure) once ``refresh``
+    is done; ``failure`` says what the refresh raised, if it did."""
     if refresh is None:
-        return None, tok, False
+        return None, tok, False, None
     fresh = None
     # A transport failure here is the offline case, not a rejected account.
     refresh_unreachable = False
+    failure = None
     try:
         fresh = refresh.result()
     except Exception as e:
         refresh_unreachable = True
+        failure = _refresh_failure_line(e)
         warn(f"Token refresh skipped ({e}) — using cached token.")
     if fresh:
         saved = {"refresh_token": fresh["refresh_token"],
@@ -1481,7 +1499,7 @@ def _finish_msa_refresh(refresh, tok, account_epoch):
             die("The Microsoft account changed during launch; no stale "
                 "token was stored. Click PLAY again after signing in.")
         tok = fresh["refresh_token"]
-    return fresh, tok, refresh_unreachable
+    return fresh, tok, refresh_unreachable, failure
 
 
 def _selected_game(settings):
@@ -1894,8 +1912,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     finally:
         # Collected even when a step above failed: Microsoft may already have
         # handed out a new refresh token, and it must not be dropped.
-        fresh, tok, refresh_unreachable = _finish_msa_refresh(
-            refresh, tok, account_epoch)
+        fresh, tok, refresh_unreachable, refresh_failure = \
+            _finish_msa_refresh(refresh, tok, account_epoch)
     # Xbox Live is required for Realms, servers, the Marketplace and Friends —
     # never for the game itself. Neither a missing account nor an unreachable
     # Xbox Live may keep single-player and LAN worlds from starting (#160).
@@ -1963,6 +1981,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             xbox_signin = (
                 "session NOT prepared" + xbox_failure.where() + ". "
                 + xbox_failure.detail
+                + (f" The token refresh failed: {refresh_failure}."
+                   if refresh_failure else "")
                 + " The game shows this as " + GAME_SIGNIN_ERROR + ".")
             warn(
                 "Could not prepare a complete Xbox Live multiplayer session"
