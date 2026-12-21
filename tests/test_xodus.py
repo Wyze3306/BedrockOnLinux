@@ -686,7 +686,12 @@ class InstallErrorTests(unittest.TestCase):
         self.assertIn("does not own", str(raised.exception))
         # Its steps are the player's: another account, another platform.
         self.assertTrue(raised.exception.player_fixable)
-        self.assertIn("sign out of Download Minecraft", str(raised.exception))
+        # #529: the Download Minecraft row has no sign-out; "Use another
+        # account" is what it offers.
+        self.assertIn('click "Use another account" next to Download '
+                      'Minecraft', str(raised.exception))
+        self.assertNotIn("sign out of Download Minecraft",
+                         str(raised.exception))
 
     def test_device_limit_and_full_disk_are_the_players_to_fix(self):
         from bol.log import is_fixable

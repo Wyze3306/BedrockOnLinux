@@ -2002,26 +2002,64 @@ def _refused_advice(text, via=None, detected=False):
             "game. Allow *.xboxlive.com there, then click PLAY again.")
 
 
+# The games of their own (#429): owning Minecraft does not include them, and
+# what counts as a Windows copy of Minecraft says nothing about theirs.
+_OTHER_GAME_TITLES = frozenset(
+    entry["name"] for entry in MC_PRODUCTS
+    if entry.get("title") in ("dungeons", "dungeons2", "legends"))
+
+
+def not_owned_reasons():
+    """The copies of Minecraft that are not a Windows one, as bullet lines.
+
+    A player who owns Minecraft on a console, a phone or as Java Edition
+    read "not owned" as the launcher being wrong (#529): the dialogs that
+    say it show these too, not only the log.
+    """
+    from .i18n import tr  # noqa: PLC0415
+
+    return tr(
+        "\u2022 A copy for Xbox, PlayStation, Switch, Android or iPhone does "
+        "not include the Windows one.\n"
+        "\u2022 Minecraft: Java Edition counts only when the account shows "
+        "\"Minecraft: Java & Bedrock Edition for PC\" at "
+        "https://www.minecraft.net/msaprofile.")
+
+
 def not_owned_message(title=None):
     """What to do when Microsoft says the account owns no copy (#381, #382).
 
     "Buy or redeem it" alone sent people who do own Minecraft to "Report a
     problem": almost always the copy is on another Microsoft account, or is
-    one for a console, a phone or Java that does not include Windows.
+    one for a console, a phone or Java that does not include Windows. The
+    other account is signed in with the Download Minecraft row's "Use
+    another account": that row has no sign-out to send players to (#529).
     """
-    game = title if title else "this edition of Minecraft"
-    return (
-        "The Microsoft account you signed in with under Download Minecraft "
-        f"does not own {game} for Windows, so Microsoft will not let it be "
-        "downloaded. Nothing is wrong with the launcher or your computer.\n\n"
+    from .i18n import tr  # noqa: PLC0415
+
+    other_game = title in _OTHER_GAME_TITLES
+    if other_game:
+        lines = [tr(
+            "The Microsoft account you signed in with under Download "
+            "Minecraft does not own {game} for Windows, so Microsoft will "
+            "not let it be downloaded. Nothing is wrong with the launcher or "
+            "your computer.", game=title)]
+    else:
+        # Also for "Minecraft for Windows", which said "for Windows" twice.
+        lines = [tr(
+            "The Microsoft account you signed in with under Download "
+            "Minecraft does not own this edition of Minecraft for Windows, "
+            "so Microsoft will not let it be downloaded. Nothing is wrong "
+            "with the launcher or your computer.")]
+    lines += ["", tr(
         "\u2022 Bought it with another Microsoft account? Open the account "
-        "menu, sign out of Download Minecraft, and sign in with that one.\n"
-        "\u2022 A copy for Xbox, PlayStation, Switch, Android or iPhone does "
-        "not include the Windows one.\n"
-        "\u2022 Minecraft: Java Edition counts only when the account shows "
-        "\"Minecraft: Java & Bedrock Edition for PC\" at "
-        "https://www.minecraft.net/msaprofile.\n\n"
-        "Otherwise buy or redeem it on that account, then click PLAY again.")
+        "menu, click \"Use another account\" next to Download Minecraft, "
+        "and sign in with that one.")]
+    if not other_game:
+        lines.append(not_owned_reasons())
+    lines += ["", tr(
+        "Otherwise buy or redeem it on that account, then click PLAY again.")]
+    return "\n".join(lines)
 
 
 def require_licence(content_id, title=None, timeout=120, log=None):

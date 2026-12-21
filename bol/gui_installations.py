@@ -1000,7 +1000,15 @@ class InstallationsPage(QWidget):
                     or "cancelled" in message.lower()):
                 self.win.set_status(tr("Installation cancelled."))
                 return
-            if exc_kind["needs_signin"] or exc_kind["not_owned"]:
+            if exc_kind["not_owned"]:
+                # Not a sign-in over the account Microsoft just refused: the
+                # same "Use another account" as PLAY's, and why a copy the
+                # player has may not count (#529).
+                self.win._offer_another_download_account(
+                    ver.get("edition"),
+                    then=lambda: self._start_install_build(ver, label))
+                return
+            if exc_kind["needs_signin"]:
                 # A session Microsoft refused is signed out by now (#512).
                 self.win._refresh_accounts()
                 if self.win._offer_store_account_link(message):

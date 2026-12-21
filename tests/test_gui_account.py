@@ -530,6 +530,21 @@ class NotOwnedIsPerGameTests(unittest.TestCase):
             window._store_not_owned = False
             self.assertFalse(window._store_not_owned)
 
+    def test_only_minecraft_is_told_which_copies_count(self):
+        """#529: a player whose Minecraft is on a console, a phone or Java
+        was told "not owned" and nothing of why; the reasons were in the
+        log alone. They are Minecraft's, not Dungeons' (#429)."""
+        with headless_window() as window:
+            for edition_id, told in (("release", True), ("preview", True),
+                                     ("dungeons", False), ("legends", False)):
+                window.select_edition(edition_id)
+                _icon, _title, message = self._refuse(
+                    window, xodus.edition(edition_id))
+                self.assertEqual(xodus.not_owned_reasons() in message, told,
+                                 edition_id)
+                self.assertEqual("Java & Bedrock Edition for PC" in message,
+                                 told, edition_id)
+
 
 class NotOwnedSaysWhoPlaysTests(unittest.TestCase):
     """#463: "Use another account" linked the account that owns Minecraft
@@ -599,6 +614,139 @@ class NotOwnedSaysWhoPlaysTests(unittest.TestCase):
             seen = self._refuse(window, xbox=False)
         self.assertEqual(seen.default, "Use another account")
         self.assertNotIn("Switch account", seen.buttons)
+
+    def test_every_way_of_asking_says_which_copies_count(self):
+        # #529: whichever buttons the dialog has.
+        for differs, xbox in ((False, True), (True, True), (False, False)):
+            with headless_window() as window:
+                seen = self._refuse(window, differs=differs, xbox=xbox)
+            self.assertIn("\u2022 A copy for Xbox, PlayStation, Switch, "
+                          "Android or iPhone does not include the Windows "
+                          "one.", seen.message)
+            self.assertIn("https://www.minecraft.net/msaprofile",
+                          seen.message)
+
+    def test_the_reasons_are_said_in_the_players_language(self):
+        from bol import i18n  # noqa: PLC0415
+        with headless_window() as window:
+            # After the window: it sets the language it was saved with.
+            i18n.set_language("fr")
+            self.addCleanup(i18n.set_language, "en")
+            seen = self._refuse(window, click="Fermer", xbox=False)
+        self.assertIn("ne comprend pas celle pour Windows", seen.message)
+        self.assertNotIn("does not include", seen.message)
+        self.assertEqual(seen.default, "Utiliser un autre compte")
+        self.assertFalse(seen.link.called)
+
+
+class NotOwnedDownloadRowTests(unittest.TestCase):
+    """#529: "not owned" tells the player to click "Use another account"
+    next to Download Minecraft. Signed out of Xbox Live, that row said
+    "Owned · Ready to download" and had no button at all."""
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def test_the_row_offers_another_account_with_or_without_xbox_live(self):
+        for phase in ("in", "out"):
+            with headless_window(store_signed_in=True) as window:
+                window._refresh_account_row(phase)
+                window._store_not_owned = True
+                _dot, status, action, _danger = window._store_state()
+                self.assertEqual(
+                    (status, action),
+                    ("Not owned on this account", "Use another account"),
+                    phase)
+                with mock.patch.object(
+                        window, "_link_shared_store_account") as link:
+                    window.store_click()
+                link.assert_called_once_with()
+
+    def test_a_game_that_is_owned_is_left_as_it_was(self):
+        with headless_window(store_signed_in=True) as window:
+            window._refresh_account_row("out")
+            _dot, status, action, _danger = window._store_state()
+        self.assertEqual((status, action),
+                         ("Owned · Ready to download", None))
+
+
+class InstallationsNotOwnedTests(unittest.TestCase):
+    """#529: the Installations page answered "not owned" with a "Sign in"
+    over the account Microsoft had just refused, which signed nothing out,
+    and a message that sent the player to a sign-out the menu does not
+    have. It offers PLAY's "Use another account" now."""
+
+    LABEL = "1.21.51.1"
+
+    @classmethod
+    def setUpClass(cls):
+        qt_app()
+
+    def _install(self, window, edition, click):
+        from PySide6.QtCore import QCoreApplication  # noqa: PLC0415
+        buttons = {}
+
+        def add(label, _role):
+            buttons[label] = mock.Mock(name=label)
+            return buttons[label]
+
+        box = mock.MagicMock()
+        box.addButton.side_effect = add
+        box.clickedButton.side_effect = lambda: buttons.get(click)
+
+        def refused(chosen, _tag, progress=None):
+            raise xodus.NotOwned(xodus.not_owned_message(
+                None if chosen["title"] == "bedrock" else chosen["name"]))
+
+        with mock.patch("bol.gui_installations.install_build_only",
+                        refused), \
+                mock.patch.object(window, "_box", return_value=box) as made, \
+                mock.patch.object(window, "_link_shared_store_account") as link, \
+                mock.patch.object(window, "_link_store_account") as signin, \
+                mock.patch.object(window, "_offer_store_account_link",
+                                  return_value=True) as offer, \
+                mock.patch.object(xodus, "login",
+                                  side_effect=AssertionError("no sign-in")), \
+                mock.patch.object(window, "set_version"), \
+                mock.patch.object(window, "refresh_builds"):
+            window.installations_page._start_install_build(
+                {"edition": edition, "tag": self.LABEL}, self.LABEL)
+            self.assertTrue(window._workers["install-build"].wait(10000))
+            QCoreApplication.processEvents()
+        return SimpleNamespace(
+            title=made.call_args.args[1], message=made.call_args.args[2],
+            buttons=buttons, link=link, signin=signin, offer=offer)
+
+    def test_another_account_signs_the_refused_one_out_first(self):
+        with headless_window(store_signed_in=True) as window:
+            seen = self._install(window, xodus.edition("release"),
+                                 click="Use another account")
+            self.assertTrue(window._store_not_owned)
+        self.assertFalse(seen.offer.called)
+        self.assertFalse(seen.signin.called)
+        seen.link.assert_called_once()
+        self.assertTrue(callable(seen.link.call_args.kwargs["then"]))
+        self.assertEqual(seen.title,
+                         "Minecraft for Windows not owned on this account")
+        self.assertIn(xodus.not_owned_reasons(), seen.message)
+        self.assertNotIn("sign out", seen.message)
+        self.assertEqual(sorted(seen.buttons),
+                         ["Close", "Use another account"])
+
+    def test_closing_it_signs_nothing_in(self):
+        with headless_window(store_signed_in=True) as window:
+            seen = self._install(window, xodus.edition("release"),
+                                 click=None)
+        self.assertFalse(seen.link.called)
+        self.assertFalse(seen.signin.called)
+
+    def test_another_game_is_told_minecraft_does_not_include_it(self):
+        with headless_window(store_signed_in=True) as window:
+            seen = self._install(window, xodus.edition("dungeons"),
+                                 click="Close")
+        self.assertIn("owning Minecraft does not include it", seen.message)
+        self.assertNotIn("Java", seen.message)
 
 
 class SwitchPlayAccountTests(unittest.TestCase):
