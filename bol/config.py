@@ -267,7 +267,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native33"
 # after hours of play (0030, #483), and lets wininet accept
 # INTERNET_OPTION_LISTEN_TIMEOUT, which Minecraft Education's sign-in sets
 # (0031, #505).
-WINEGDK_ARCHIVE_SHA256 = "2c0d2275b44de4b51b5fce85b948acf2ffa2b19d19aa28d44f2eeb6d3553f099"
+WINEGDK_ARCHIVE_SHA256 = "3571b0379ae154eb83bf5b3c67b62e0508e251f33040fd912f7439d8d96390b6"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "69170e08c8385f25a6a2681dac39bea82c80c04ab99aa8ecc8d3cf1fbada7aa3"
 
