@@ -14,6 +14,17 @@ from tests.test_crashdump import read as read_crash
 # reporters' games all stopped on in it (#444, #449, #462).
 DXGI = ("C:\\windows\\system32\\dxgi.dll", 0x6FFFFC7C0000, 0x51F000)
 
+# The folder the launcher starts the game from, as Wine's L"" strings print
+# it: separators doubled.
+GAME_FOLDER = ("Z:\\\\home\\\\player\\\\.local\\\\share\\\\bedrock-on-linux"
+               "\\\\content\\\\")
+
+
+def not_found(library, needer):
+    """Wine's line for a DLL that ``needer`` imports and no folder has."""
+    return (f"00e8:err:module:import_dll Library {library} (which is needed "
+            f"by L\"{needer}\") not found\n")
+
 
 class FreezeDiagnosisTests(unittest.TestCase):
     def test_unsupported_dgc_signature_reports_driver_guidance(self):
@@ -246,6 +257,90 @@ class GameCrashDiagnosisTests(unittest.TestCase):
                       "libdisplay-info.so.3 and libLLVM.so.21.1, which this "
                       "system does not have", hits[0])
         self.assertIn("looked for them", hits[0])
+
+    # #524: a 1.26.71.1 whose folder had no v8_libbase.dll and no
+    # Microsoft.Xbox.Services.C.Thunks.dll; its download log stopped at the
+    # download. Wine names every module of the chain.
+    _GAME_FILES_MISSING = (
+        "Effective WINEDLLOVERRIDES: cryptbase=n,b;vrclient=;vrclient_x64=;"
+        "openvr_api=;wineopenxr=;amd_ags_x64=;gameinput=d;mscoree=\n"
+        "MESA-INTEL: warning: Ivy Bridge Vulkan support is incomplete\n"
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8.dll")
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8_libplatform.dll")
+        + not_found("v8_libplatform.dll", GAME_FOLDER + "v8.dll")
+        + not_found("v8.dll", GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("v8_libbase.dll", GAME_FOLDER + "v8_libplatform.dll")
+        + not_found("v8_libplatform.dll",
+                    GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("v8_libbase.dll",
+                    GAME_FOLDER + "cohtml.WindowsDesktop.dll")
+        + not_found("cohtml.WindowsDesktop.dll",
+                    GAME_FOLDER + "Minecraft.Windows.exe")
+        + not_found("Microsoft.Xbox.Services.C.Thunks.dll",
+                    GAME_FOLDER + "Minecraft.Windows.exe")
+        + "00e8:err:module:find_forwarded_export function not found for "
+          "forward 'cryptbase.SystemFunction001' used by "
+          "L\"C:\\\\windows\\\\system32\\\\ADVAPI32.dll\".\n"
+          "00e8:err:module:loader_init Importing dlls for "
+          f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+          "c0000135\n")
+
+    def test_dlls_missing_from_the_games_folder_are_named(self):
+        hits = self._diagnose(self._GAME_FILES_MISSING)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("Wine could not find v8_libbase.dll and "
+                      "Microsoft.Xbox.Services.C.Thunks.dll, which the game "
+                      "loads at start", hits[0])
+        # The ones that are there and failed for what they need are not.
+        for present in ("v8.dll", "v8_libplatform.dll", "cohtml"):
+            self.assertNotIn(present, hits[0])
+        self.assertIn("this build is missing files", hits[0])
+        self.assertIn("Settings ▸ Versions", hits[0])
+
+    def test_one_missing_dll_reads_as_one(self):
+        hits = self._diagnose(
+            "00e8:err:module:import_dll Library PlayFabCore.dll (which is "
+            f"needed by L\"{GAME_FOLDER}Minecraft.Windows.exe\") not found\n"
+            "00e8:err:module:loader_init Importing dlls for "
+            f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+            "c0000135\n")
+        self.assertIn("could not find PlayFabCore.dll, which", hits[0])
+        self.assertIn("It comes with the game, and it was not", hits[0])
+
+    def test_a_dll_that_is_not_the_games_to_bring_says_nothing(self):
+        for library, overrides in (
+                # Turned off in the custom environment.
+                ("openvr_api.dll", "openvr_api="),
+                ("foo.dll", "foo,bar=d"),
+                ("Bar.dll", "foo.dll,bar.dll=D"),
+                # The engine's, which a new download does not bring.
+                ("xgameruntime.dll", ""),
+                ("api-ms-win-core-psm-appnotify-l1-1-1.dll", "")):
+            log = (
+                f"Effective WINEDLLOVERRIDES: {overrides}\n"
+                f"00e8:err:module:import_dll Library {library} (which is "
+                f"needed by L\"{GAME_FOLDER}Minecraft.Windows.exe\") not "
+                "found\n"
+                "00e8:err:module:loader_init Importing dlls for "
+                f"L\"{GAME_FOLDER}Minecraft.Windows.exe\" failed, status "
+                "c0000135\n")
+            with self.subTest(library=library):
+                self.assertEqual(self._diagnose(log), [])
+
+    def test_a_program_of_the_prefix_that_cannot_start_is_not_the_game(self):
+        for exe in ("C:\\\\windows\\\\system32\\\\winedevice.exe",
+                    "C:\\\\Program Files (x86)\\\\Microsoft\\\\EdgeUpdate\\\\"
+                    "MicrosoftEdgeUpdate.exe"):
+            folder = exe.rsplit("\\\\", 1)[0]
+            log = (
+                "00e8:err:module:import_dll Library foo.dll (which is needed "
+                f"by L\"{exe}\") not found\n"
+                "00e8:err:module:import_dll Library bar.dll (which is needed "
+                f"by L\"{folder}\\\\helper.dll\") not found\n"
+                f"00e8:err:module:loader_init Importing dlls for L\"{exe}\" "
+                "failed, status c0000135\n")
+            with self.subTest(exe=exe):
+                self.assertEqual(self._diagnose(log), [])
 
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which

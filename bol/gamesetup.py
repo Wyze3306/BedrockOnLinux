@@ -588,6 +588,99 @@ def vulkan_unavailable(text):
             "'vulkaninfo --summary' lists the GPU once the driver loads.")
 
 
+# Wine's loader could not find DLLs the game loads at start, and gave up on
+# its executable with STATUS_DLL_NOT_FOUND before any window. It names each
+# library it looked for and the module that needed it, and does it again for
+# every module whose own import failed because of one: in #524, a 1.26.71.1
+# without v8_libbase.dll and Microsoft.Xbox.Services.C.Thunks.dll, so
+# v8.dll, v8_libplatform.dll and cohtml.WindowsDesktop.dll were "not found"
+# too. Those two come with the game, and Wine has none of its own: the build
+# was missing files.
+_GAME_IMPORTS_FAILED = re.compile(
+    r"err:module:loader_init Importing dlls for L\"([^\"\n]+)\" failed, "
+    r"status c0000135", re.I)
+_IMPORT_NOT_FOUND = re.compile(
+    r"err:module:import_dll Library ([^\s(]+) \(which is needed by "
+    r"L\"([^\"\n]+)\"\) not found", re.I)
+# A DLL the custom environment turned off is "not found" too, and a
+# reinstalled game does not bring it back.
+_DISABLED_DLLS = re.compile(r"Effective WINEDLLOVERRIDES: *([^\n]*)")
+# What the engine and Proton give the game, never its own folder: one of
+# them missing is the engine's to repair, so nothing is said about the build.
+# So is an API set, a name Windows itself answers for.
+_ENGINE_DLLS = frozenset((
+    "xgameruntime.dll", "gameinput.dll", "d3d12.dll", "d3d12core.dll",
+    "dxgi.dll", "d3d11.dll", "dxcore.dll", "winevulkan.dll"))
+_API_SET = re.compile(r"(?:api|ext)-ms-", re.I)
+
+
+def _windows_path(path):
+    """A path as Wine's L"" strings print it, with single separators."""
+    return path.replace("\\\\", "\\")
+
+
+def _windows_name(path):
+    return re.split(r"[\\/]", _windows_path(path))[-1]
+
+
+def _windows_folder(path):
+    return _windows_path(path).rsplit("\\", 1)[0].lower()
+
+
+def _in_folder(path, folder):
+    inside = _windows_folder(path)
+    return inside == folder or inside.startswith(folder + "\\")
+
+
+def _dll_stem(name):
+    name = name.strip().lower()
+    return name[:-4] if name.endswith(".dll") else name
+
+
+def missing_game_files(text):
+    """The cause to name when DLLs of the game's own were missing, or None.
+
+    Only for an executable outside the prefix's drive C: the game, which the
+    launcher starts from its own folder, and never one of Wine's programs or
+    of what is installed in the prefix. Only the libraries Wine looked for
+    from that folder and never found: one that appears as a module needing
+    something is there, and failed for what it needs.
+    """
+    games = [path for path in _GAME_IMPORTS_FAILED.findall(text)
+             if not _windows_path(path).lower().startswith("c:\\")]
+    if not games:
+        return None
+    folder = _windows_folder(games[-1])
+    lookups = _IMPORT_NOT_FOUND.findall(text)
+    present = {_windows_name(needer).lower() for _library, needer in lookups}
+    disabled = set()
+    for overrides in _DISABLED_DLLS.findall(text):
+        for entry in overrides.split(";"):
+            names, sep, mode = entry.partition("=")
+            if sep and mode.strip().lower() in ("", "d"):
+                disabled.update(_dll_stem(name) for name in names.split(","))
+    missing = []
+    for library, needer in lookups:
+        if (library.lower() in present or _dll_stem(library) in disabled
+                or not _in_folder(needer, folder)):
+            continue
+        if library not in missing:
+            missing.append(library)
+    if not missing or any(name.lower() in _ENGINE_DLLS or _API_SET.match(name)
+                          for name in missing):
+        return None
+    these = "it" if len(missing) == 1 else "they"
+    return (f"Minecraft could not start: Wine could not find {_and(missing)}, "
+            "which the game loads at start (Windows status c0000135, a DLL "
+            "not found), so it closed before opening a window. "
+            f"{'It comes' if len(missing) == 1 else 'They come'} with the "
+            f"game, and {these} {'was' if len(missing) == 1 else 'were'} not "
+            "in its folder: this build is missing files, which is what a "
+            "download stopped before it finished leaves behind. Remove this "
+            "version in Settings ▸ Versions, then press PLAY to download it "
+            "again.")
+
+
 # A race in the engine's ntdll, Wine 11.1's wait-on-address code:
 # RtlWakeAddressSingle marks a waiter's queue entry removed before it
 # unlinks it, so a waiter whose wait times out in between returns, reuses
@@ -946,6 +1039,11 @@ def diagnose(quiet=False):
     if no_vulkan:
         hits = [h for h in hits if h not in (UNLOCATED_CRASH, DXVK_NO_ADAPTER)]
         hits.insert(1 if crash else 0, no_vulkan)
+    # The game's executable never ran, so this comes first: nothing else the
+    # log holds is the game's doing.
+    missing = missing_game_files(text)
+    if missing:
+        hits.insert(0, missing)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which
