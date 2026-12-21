@@ -107,7 +107,7 @@ _SWITCHES = frozenset((
     "home_featured", "injector_auto_enable", "injector_early", "light_theme",
     "limit_frame_rate", "rail_collapsed", "ray_tracing", "server_browser",
     "show_betas", "show_changelog_on_startup", "ui_is_beta",
-    "warn_offline_play", "xbl_presence",
+    "warn_offline_play", "xbl_presence", "xbl_sign_in",
 ))
 _WORDS = frozenset((
     "custom_env", "engine_rev", "game_dir", "gamescope", "gpu",

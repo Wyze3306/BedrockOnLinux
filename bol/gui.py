@@ -107,6 +107,7 @@ from . import (
     supervision,
 )
 from .auth import (
+    XBL_SIGN_IN_SETTING,
     NativeAuth,
     cached_xbl_avatar,
     download_account_differs,
@@ -116,6 +117,7 @@ from .auth import (
     msa_signed_in,
     msa_signed_out_by_update,
     msa_xuid,
+    xbl_sign_in_enabled,
 )
 from .branding import LINUX_SPLASHES, launcher_splashes
 from .config import (
@@ -136,6 +138,7 @@ from .doctor import acknowledge_gpu_crash, gpu_crash_acknowledgement_status
 from .games import (
     installed_builds,
     installed_versions,
+    is_bedrock,
     keeps_up_to_date,
     list_editions,
     list_versions,
@@ -7703,7 +7706,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         # The Xbox sign-in is Bedrock's; Minecraft Education asks for its
         # own school or work account once it starts.
-        xbox_live = (ver.get("edition") or {}).get("xbox_live", True)
+        edition = ver.get("edition") or {}
+        xbox_live = edition.get("xbox_live", True)
+        if is_bedrock(edition) and not xbl_sign_in_enabled(self.settings):
+            # Turned off in Settings ▸ Accounts (#531): playing offline is
+            # what was asked for, so PLAY neither warns about it nor waits
+            # on an Xbox Live check the game will not use.
+            xbox_live = False
         if xbox_live and not self._online_sign_in_settled():
             return
         if not self._preview_data_settled(ver):
@@ -8425,6 +8434,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
         store_row.addWidget(self.store_btn)
         accounts.addLayout(store_row)
         self._refresh_store_row()
+
+        # The account keeps downloading the game either way (#531).
+        xbl_row = self._switch(tr("Sign in to Xbox Live in Minecraft"),
+                               xbl_sign_in_enabled(self.settings),
+                               tr("Off, Minecraft starts signed out, as if no account were linked. It then opens its signed-out profile, without your account's worlds, settings and servers: single-player and LAN games work, Realms, servers, the Marketplace and Xbox friends do not. The account still downloads and updates the game."))
+        xbl_row.toggled.connect(
+            lambda on: self._save_setting(XBL_SIGN_IN_SETTING, on))
+        accounts.addWidget(xbl_row)
 
         offline_row = self._switch(tr("Warn before playing offline"),
                                  self.settings.get("warn_offline_play", True),

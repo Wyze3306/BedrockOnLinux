@@ -51,6 +51,7 @@ from .auth import (
     xbl_preauth,
     xbl_preauth_diagnostic,
     xbl_preauth_error_message,
+    xbl_sign_in_enabled,
 )
 from .branding import apply_branding
 from .config import CONTENT, DATA, HOME, LOGS, VERSION, WINEGDK_BUILD_REV
@@ -162,6 +163,15 @@ _OFFLINE_MODE_NOTICE = (
     "offline mode — single-player worlds and LAN play work, while Realms, "
     "servers, the Marketplace, the skin packs the account owns and Xbox "
     "friends stay unavailable until Xbox Live sign-in succeeds."
+)
+# The same offline mode, chosen in Settings ▸ Accounts with the account kept
+# for the download (#531). Minecraft then plays its signed-out profile, which
+# has none of the account's worlds: said here, so that is not a surprise.
+_XBOX_LIVE_OFF_NOTICE = (
+    "Xbox Live sign-in is turned off in Settings ▸ Accounts, so Minecraft "
+    "starts signed out: single-player worlds and LAN play work, on the "
+    "signed-out profile, while your account's worlds, Realms, servers, the "
+    "Marketplace and Xbox friends wait until it is turned back on."
 )
 
 # How Minecraft shows a launch whose Xbox Live session was not prepared. Its
@@ -1546,7 +1556,8 @@ def _prepare_bedrock_session(settings):
     # game signs itself in; the in-game button reaches a sign-in the
     # engine does not implement and only ever fails (#227/#228).
     info("Starting Minecraft … your account is already linked; "
-         "join your server from the Servers tab." if msa_signed_in() else
+         "join your server from the Servers tab."
+         if msa_signed_in() and xbl_sign_in_enabled(settings) else
          "Starting Minecraft …")
     return edition
 
@@ -1860,11 +1871,16 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     require_safe_graphics_session()
 
     xbox_live = uses_xbox_live(gd)
+    # Turned off in Settings ▸ Accounts (#531): Minecraft starts signed out,
+    # exactly as with no account linked, while that account still downloads
+    # and licenses it.
+    xbox_live_off = bool(xbox_live and bedrock and not xbl_sign_in_enabled(s))
     app_id = msa_app_id(gd) if xbox_live else None
     account, account_epoch = msa_session_snapshot()
     # Nothing of the Xbox account goes near a game that does not use it: no
     # token in its prefix, no Xbox pre-auth, no presence (#351).
-    tok = account.get("refresh_token") if xbox_live else None
+    tok = (account.get("refresh_token")
+           if xbox_live and not xbox_live_off else None)
     # The token refresh is a round trip to Microsoft that nothing below needs
     # until the Xbox pre-auth: it runs while the prefix is prepared.
     refresh = _start_msa_refresh(tok, client_id=app_id)
@@ -1905,17 +1921,25 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if not xbox_live:
         info(EDUCATION_SIGNIN_NOTICE)
     elif not tok:
-        xbox_signin = ("no Microsoft account is linked for online play, so "
+        # ASCII: minecraft.log is written in the locale's encoding.
+        xbox_signin = ("turned off in Settings > Accounts, so the game "
+                       "starts signed out." if xbox_live_off else
+                       "no Microsoft account is linked for online play, so "
                        "the game starts signed out.")
         # A token from before #386 can still sit in the prefix, and without a
         # pre-auth the engine's XUser would refresh it on its own: "no
-        # account" has to mean offline mode, so it goes.
+        # account" has to mean offline mode, so it goes. So does the linked
+        # account's own, when Xbox Live is turned off: the next launch with
+        # it on writes it back.
         try:
             wine_reg_remove_refresh_token()
         except Exception as e:
             warn(f"Could not clear an old Microsoft token from the Wine "
                  f"prefix ({e}); continuing.")
-        if msa_signed_out_by_update():
+        if xbox_live_off:
+            # A choice, not a fault: told, never warned about.
+            info(_XBOX_LIVE_OFF_NOTICE)
+        elif msa_signed_out_by_update():
             # Signed in yesterday: "no account is linked" would read as the
             # launcher having lost it (#396).
             warn("The Microsoft account an earlier version of the launcher "
