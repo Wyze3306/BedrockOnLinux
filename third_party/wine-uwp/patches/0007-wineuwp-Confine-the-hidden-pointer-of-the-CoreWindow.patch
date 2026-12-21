@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 13 Dec 2026 00:45:00 +0100
+Subject: [PATCH 7/7] wineuwp: Confine the CoreWindow's hidden pointer while it
+ is in front.
+
+Windows.UI hides the pointer of a CoreWindow whose PointerCursor is null,
+but confines it only in game mode, and WindowServer::IsInGameMode() also
+needs an input site (WindowServer+0xbd8) that nothing in Windows.UI ever
+sets here. Its InternalClipCursor( hwnd, TRUE ) never ran: every pointer
+change, move and activation called InternalClipCursor( hwnd, FALSE )
+instead.
+
+Minecraft for Windows hides the pointer in game and turns the camera with
+MouseDevice.MouseMoved. Nothing held the pointer in the window, so it
+wandered off; under XWayland the X server stops seeing the mouse once the
+pointer leaves its windows, so the camera stopped and the desktop's
+pointer showed over the game (BedrockOnLinux #473).
+
+While the CoreWindow is in front with its pointer hidden, confine the
+pointer to its client area on mouse input, take it again after Windows.UI
+frees it, and free it once the pointer shows or the window is left. With
+a hidden pointer confined to one of its windows, XWayland locks it and
+sends relative motion. WINE_UWP_NO_POINTER_CLIP turns this off.
+---
+ dlls/wineuwp/main.c | 62 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+
+diff --git a/dlls/wineuwp/main.c b/dlls/wineuwp/main.c
+index f47b07f..214cd78 100644
+--- a/dlls/wineuwp/main.c
++++ b/dlls/wineuwp/main.c
+@@ -1256,6 +1256,54 @@ static void hook_add_visibility_changed( void )
+ 
+ static void start_app_exit_watchdog( void );
+ 
++/* Windows.UI hides the pointer of a CoreWindow whose PointerCursor is null (SetCursor( NULL )), and holds it inside
++ * the window only in game mode: WindowServer::IsInGameMode() also wants an input site that nothing here provides, so
++ * its InternalClipCursor( hwnd, TRUE ) never runs, and every pointer change, move and activation frees the pointer
++ * instead (InternalClipCursor( hwnd, FALSE )). A game that hides the pointer to turn its camera with raw mouse input
++ * (Minecraft for Windows) then lets the mouse wander off the window: under XWayland the X server stops seeing its
++ * motion once it leaves, so the camera stops and the desktop's pointer shows over the game. Confine the hidden
++ * pointer to the client area while the window is in front, as game mode does, take it again after Windows.UI frees
++ * it, and let it go once the pointer shows or the window is left. WINE_UWP_NO_POINTER_CLIP turns this off. */
++static HWND pointer_clip_window;
++static RECT pointer_clip_request, pointer_clip_rect;
++
++static void update_pointer_clip( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
++{
++    static int disabled = -1;
++    POINT origin = { 0, 0 };
++    RECT rect, clip;
++    BOOL keep;
++
++    if (disabled == -1) disabled = GetEnvironmentVariableW( L"WINE_UWP_NO_POINTER_CLIP", NULL, 0 ) != 0;
++    if (disabled) return;
++
++    keep = msg != WM_NCDESTROY && msg != WM_KILLFOCUS && (msg != WM_ACTIVATE || LOWORD( wparam ) != WA_INACTIVE) &&
++           !GetCursor() && GetForegroundWindow() == hwnd && !IsIconic( hwnd );
++    if (!keep)
++    {
++        if (pointer_clip_window != hwnd) return;
++        pointer_clip_window = NULL;
++        /* Windows.UI may have freed it already, and a clip someone else set is theirs to free */
++        if (GetClipCursor( &clip ) && EqualRect( &clip, &pointer_clip_rect ))
++        {
++            TRACE( "freeing the pointer of %p\n", hwnd );
++            ClipCursor( NULL );
++        }
++        return;
++    }
++    /* take it on mouse input only: an activation may come from a click on the frame that starts a move */
++    if (msg != WM_MOUSEMOVE && msg != WM_INPUT && (msg != WM_SETCURSOR || LOWORD( lparam ) != HTCLIENT)) return;
++    if (!GetClientRect( hwnd, &rect ) || IsRectEmpty( &rect ) || !ClientToScreen( hwnd, &origin )) return;
++    OffsetRect( &rect, origin.x, origin.y );
++    if (pointer_clip_window == hwnd && EqualRect( &rect, &pointer_clip_request ) &&
++        GetClipCursor( &clip ) && EqualRect( &clip, &pointer_clip_rect ))
++        return;
++    if (!ClipCursor( &rect ) || !GetClipCursor( &pointer_clip_rect )) return;
++    TRACE( "pointer of %p hidden, confining it to %s\n", hwnd, wine_dbgstr_rect( &pointer_clip_rect ) );
++    pointer_clip_request = rect;
++    pointer_clip_window = hwnd;
++}
++
+ static LRESULT CALLBACK core_window_subclass_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
+ {
+     hook_add_visibility_changed();
+@@ -1299,6 +1347,20 @@ static LRESULT CALLBACK core_window_subclass_proc( HWND hwnd, UINT msg, WPARAM w
+         TRACE( "CoreWindow %p destroyed\n", hwnd );
+         start_app_exit_watchdog();
+     }
++    switch (msg)
++    {
++    case WM_SETCURSOR:
++    case WM_MOUSEMOVE:
++    case WM_INPUT:
++    case WM_ACTIVATE:
++    case WM_KILLFOCUS:
++    case WM_NCDESTROY:
++    {
++        LRESULT ret = CallWindowProcW( core_window_proc_orig, hwnd, msg, wparam, lparam );
++        update_pointer_clip( hwnd, msg, wparam, lparam );
++        return ret;
++    }
++    }
+     return CallWindowProcW( core_window_proc_orig, hwnd, msg, wparam, lparam );
+ }
+ 
+-- 
+2.47.3
+

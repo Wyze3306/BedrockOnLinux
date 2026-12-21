@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Wyze3306 <remy.grisollet@gmail.com>
+Date: Sun, 13 Dec 2026 13:12:14 +0100
+Subject: [PATCH 10/10] winex11.drv: Don't take an IconicState without
+ _NET_WM_STATE_HIDDEN for a minimize.
+
+Mutter does not show a decorated X11 window before its frame client has
+made the frame (meta_window_is_showable): meanwhile it sets the window's
+WM_STATE to IconicState, then to NormalState once the frame is there. The
+frame comes from another X client, mutter-x11-frames, and can come late.
+
+winex11 took that IconicState for a minimize when it was unexpected, and
+while it waited for its own NormalState request, remapped the window to
+work around Mutter keeping iconic windows mapped. The remap made the frame
+start over, and after a few rounds the window was left minimized: under
+Xwayland, the window of Minecraft for Windows 1.21.51 never showed on
+GNOME (BedrockOnLinux #423, #424).
+
+A window Mutter minimizes, or hides to show the desktop, also gets
+_NET_WM_STATE_HIDDEN, as EWMH asks of a minimized window; Mutter hides the
+windows of other workspaces with IconicState alone, and they are not
+minimized either. So with a window manager that supports
+_NET_WM_STATE_HIDDEN, ignore an IconicState that comes without it, and take
+it for a minimize once the window manager adds it.
+---
+ dlls/winex11.drv/event.c       |  3 ++-
+ dlls/winex11.drv/window.c      | 48 ++++++++++++++++++++++++++++++++++
+ dlls/winex11.drv/x11drv.h      |  3 +++
+ dlls/winex11.drv/x11drv_main.c |  1 +
+ 4 files changed, 54 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/winex11.drv/event.c b/dlls/winex11.drv/event.c
+index 884814b..8bc633c 100644
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -1041,7 +1041,7 @@ static BOOL X11DRV_GravityNotify( HWND hwnd, XEvent *xev )
+ /***********************************************************************
+  *           get_window_wm_state
+  */
+-static int get_window_wm_state( Display *display, Window window )
++int get_window_wm_state( Display *display, Window window )
+ {
+     struct
+     {
+@@ -1144,6 +1144,7 @@ static void handle_net_wm_state_notify( HWND hwnd, XPropertyEvent *event )
+     if (!(data = get_win_data( hwnd ))) return;
+     if (event->state == PropertyNewValue) value = get_window_net_wm_state( event->display, event->window );
+     window_net_wm_state_notify( data, event->serial, value );
++    window_net_wm_hidden_notify( data, event->serial, event->time );
+     release_win_data( data );
+ 
+     NtUserPostMessage( hwnd, WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+index afd3406..f35560d 100644
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1870,6 +1870,36 @@ static BOOL handle_state_change( unsigned long serial, unsigned long *expect_ser
+     return TRUE;
+ }
+ 
++/* Whether the window manager has the window in _NET_WM_STATE_HIDDEN, the state EWMH asks of a
++ * minimized window; Mutter also sets it while it shows the desktop. */
++static BOOL window_is_wm_hidden( struct x11drv_win_data *data )
++{
++    unsigned long i, count, remaining;
++    Atom type, *state;
++    BOOL hidden = FALSE;
++    int format;
++
++    if (XGetWindowProperty( data->display, data->whole_window, x11drv_atom(_NET_WM_STATE), 0,
++                            65536 / sizeof(CARD32), False, XA_ATOM, &type, &format, &count,
++                            &remaining, (unsigned char **)&state ))
++        return FALSE;
++    if (type == XA_ATOM && format == 32)
++        for (i = 0; i < count; i++) if (state[i] == x11drv_atom(_NET_WM_STATE_HIDDEN)) hidden = TRUE;
++    XFree( state );
++    return hidden;
++}
++
++/* Mutter does not show a decorated X11 window before its frame client has made the frame
++ * (meta_window_is_showable): meanwhile it sets the window's WM_STATE to IconicState, then to
++ * NormalState once the frame is there. A window it minimizes also gets _NET_WM_STATE_HIDDEN. */
++static BOOL is_iconic_unshown( struct x11drv_win_data *data, UINT value )
++{
++    if (value != IconicState) return FALSE;
++    if (data->pending_state.wm_state == IconicState || data->current_state.wm_state == IconicState) return FALSE;
++    if (!is_net_supported( x11drv_atom(_NET_WM_STATE_HIDDEN) )) return FALSE;
++    return !window_is_wm_hidden( data );
++}
++
+ void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial, UINT value, Time time )
+ {
+     UINT *desired = &data->desired_state.wm_state, *pending = &data->pending_state.wm_state, *current = &data->current_state.wm_state;
+@@ -1881,6 +1911,14 @@ void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial,
+     expected = *expect_serial ? wine_dbg_sprintf( ", expected %#x/%lu", *pending, *expect_serial ) : "";
+     /* ignore Metacity/Mutter transient NormalState during WithdrawnState <-> IconicState transitions */
+     if (value == NormalState && *current + *pending == IconicState) reason = "transient ";
++    /* Taken for a minimize, the IconicState of a window waiting for its frame minimized it, and
++     * remapping it (see window_set_wm_state) made the frame start over: it never showed. */
++    if (is_iconic_unshown( data, value ))
++    {
++        WARN( "%sIgnoring %s without _NET_WM_STATE_HIDDEN: not shown yet, not minimized%s\n",
++              prefix, received, expected );
++        return;
++    }
+ 
+     if (!handle_state_change( serial, expect_serial, sizeof(value), &value, desired, pending,
+                               current, expected, prefix, received, reason ))
+@@ -1895,6 +1933,16 @@ void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial,
+     else if (!data->wm_state_serial) NtUserRemoveProp( data->hwnd, focus_time_prop );
+ }
+ 
++/* An IconicState ignored without _NET_WM_STATE_HIDDEN (window_wm_state_notify) is a minimize once
++ * the window manager adds it. */
++void window_net_wm_hidden_notify( struct x11drv_win_data *data, unsigned long serial, Time time )
++{
++    if (data->pending_state.wm_state == IconicState || data->current_state.wm_state == IconicState) return;
++    if (!window_is_wm_hidden( data )) return;
++    if (get_window_wm_state( data->display, data->whole_window ) != IconicState) return;
++    window_wm_state_notify( data, serial, IconicState, time );
++}
++
+ void window_net_wm_state_notify( struct x11drv_win_data *data, unsigned long serial, UINT value )
+ {
+     UINT *desired = &data->desired_state.net_wm_state, *pending = &data->pending_state.net_wm_state, *current = &data->current_state.net_wm_state;
+diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+index 22462df..c670873 100644
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -543,6 +543,7 @@ enum x11drv_atoms
+     XATOM__NET_WM_STATE_ABOVE,
+     XATOM__NET_WM_STATE_DEMANDS_ATTENTION,
+     XATOM__NET_WM_STATE_FULLSCREEN,
++    XATOM__NET_WM_STATE_HIDDEN,
+     XATOM__NET_WM_STATE_MAXIMIZED_HORZ,
+     XATOM__NET_WM_STATE_MAXIMIZED_VERT,
+     XATOM__NET_WM_STATE_SKIP_PAGER,
+@@ -726,6 +727,8 @@ extern BOOL window_should_take_focus( HWND hwnd, Time time );
+ extern BOOL window_has_pending_wm_state( HWND hwnd, UINT state );
+ extern void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial, UINT value, Time time );
+ extern void window_net_wm_state_notify( struct x11drv_win_data *data, unsigned long serial, UINT value );
++extern void window_net_wm_hidden_notify( struct x11drv_win_data *data, unsigned long serial, Time time );
++extern int get_window_wm_state( Display *display, Window window );
+ extern void window_wm_hints_notify( struct x11drv_win_data *data, unsigned long serial, const XWMHints *hints );
+ extern void window_mwm_hints_notify( struct x11drv_win_data *data, unsigned long serial, const MwmHints *hints );
+ extern void window_wm_normal_hints_notify( struct x11drv_win_data *data, unsigned long serial, const XSizeHints *hints );
+diff --git a/dlls/winex11.drv/x11drv_main.c b/dlls/winex11.drv/x11drv_main.c
+index b14d4d1..e76b4ab 100644
+--- a/dlls/winex11.drv/x11drv_main.c
++++ b/dlls/winex11.drv/x11drv_main.c
+@@ -146,6 +146,7 @@ const char * const X11DRV_atom_names[NB_XATOMS - FIRST_XATOM] =
+     "_NET_WM_STATE_ABOVE",
+     "_NET_WM_STATE_DEMANDS_ATTENTION",
+     "_NET_WM_STATE_FULLSCREEN",
++    "_NET_WM_STATE_HIDDEN",
+     "_NET_WM_STATE_MAXIMIZED_HORZ",
+     "_NET_WM_STATE_MAXIMIZED_VERT",
+     "_NET_WM_STATE_SKIP_PAGER",
+-- 
+2.47.3
+

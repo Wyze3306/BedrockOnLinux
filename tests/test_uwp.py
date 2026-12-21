@@ -157,6 +157,52 @@ class CatalogueTests(unittest.TestCase):
                 self.assertRaises(uwp.UwpError):
             uwp.version_catalogue(UWP)
 
+    def test_the_fork_adds_the_builds_after_1_21_51_and_defers_to_it(self):
+        # #472: mc-w10-versiondb stops at 1.21.51; ddf8196's fork carries the
+        # same rows on to 1.21.114, the last UWP release.
+        lists = {
+            uwp.MC_UWP_VERSIONDB_URL: [
+                ["1.21.51.1", "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", 0]],
+            uwp.MC_UWP_VERSIONDB_FORK_URL: [
+                ["1.21.51.1", "BBBBBBBB-BBBB-CCCC-DDDD-EEEEEEEEEEEE", 0],
+                ["1.21.114.1", "3738c248-0603-4560-abf4-fdd66e7cd852", 0],
+                ["1.21.120.20", "c1872dc3-ddf8-4a91-844b-8dca1b681324", 2]],
+        }
+        with mock.patch.object(uwp, "_fetch_with_fallback",
+                               side_effect=lambda name, url, ttl: lists[url]) \
+                as fetched:
+            builds = uwp.version_catalogue(UWP)
+        self.assertEqual([b["version"] for b in builds],
+                         ["1.21.114.1", "1.21.51.1"])
+        self.assertEqual(builds[1]["update_id"],
+                         "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        # each list is kept in a cache file of its own
+        self.assertEqual(len({call.args[0] for call in fetched.call_args_list}),
+                         2)
+
+    def test_either_list_alone_still_gives_its_builds(self):
+        rows = [["1.21.114.1", "3738c248-0603-4560-abf4-fdd66e7cd852", 0]]
+        for down in (uwp.MC_UWP_VERSIONDB_URL, uwp.MC_UWP_VERSIONDB_FORK_URL):
+            def fetch(name, url, ttl, down=down):
+                if url == down:
+                    raise OSError("offline")
+                return rows
+
+            with self.subTest(down=down), \
+                    mock.patch.object(uwp, "_fetch_with_fallback",
+                                      side_effect=fetch):
+                self.assertEqual(
+                    [b["version"] for b in uwp.version_catalogue(UWP)],
+                    ["1.21.114.1"])
+
+    def test_the_fork_is_read_at_the_commit_it_was_checked_at(self):
+        # Its rows were checked against mc-w10-versiondb's and its own
+        # Windows Update records: a later push to it is not taken unseen.
+        self.assertRegex(
+            uwp.MC_UWP_VERSIONDB_FORK_URL,
+            r"^https://raw\.githubusercontent\.com/ddf8196/"
+            r"mc-w10-versiondb-auto-update/[0-9a-f]{40}/versions\.json\.min$")
+
     def test_games_lists_them_through_their_own_catalogue(self):
         with tempfile.TemporaryDirectory() as td, \
                 mock.patch.object(games, "GAMES", Path(td)), \
@@ -1323,6 +1369,24 @@ class ShaderCompilerTests(unittest.TestCase):
         self.assertEqual((folder / "local.env").read_text().splitlines(),
                          ["WINE_UWP_INJECT=mod.dll!Start",
                           "WINEDLLOVERRIDES+=d3dcompiler_47=n"])
+
+    def test_the_shader_folders_of_the_xaml_builds_count_too(self):
+        # 0.14 keeps its HLSL in data/shaders/dx11, 1.1 in its vanilla
+        # resource pack: without Microsoft's compiler, Wine's refused 0.14's
+        # vertex shaders and the game used the missing shader (#441).
+        for version, where in (
+                ("0.14.2.1", ("shaders", "dx11")),
+                ("1.1.5.0", ("resource_packs", "vanilla", "shaders", "dx11"))):
+            with self.subTest(version=version):
+                folder = _write_build(self.paths.games / "uwp" / version)
+                folder.joinpath("data", *where).mkdir(parents=True)
+                with mock.patch.object(uwp, "ensure_d3dcompiler",
+                                       return_value=self.compiler):
+                    uwp.link_d3d_runtime(folder)
+                self.assertEqual(
+                    (folder / "D3DCompiler_47.dll").resolve(), self.compiler)
+                self.assertIn("WINEDLLOVERRIDES+=d3dcompiler_47=n",
+                              (folder / "local.env").read_text().splitlines())
 
     def test_a_renderdragon_build_needs_none(self):
         folder = self._build(hlsl=False)

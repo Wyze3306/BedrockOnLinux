@@ -66,11 +66,11 @@ UMU_ARCHIVE_SHA256 = \
 UMU_RUN_SHA256 = \
     "577181dbff2eccdaa78b411c0fd1aa7fde574028449c3e0e99f508536a76870e"
 # The builds of Minecraft for Windows that came as UWP packages, 0.13 to
-# 1.21.51 (#387, bol.uwp), run on wine-uwp: Wine with Windows' UWP app model,
-# from designgears/wine-uwp (LGPL-2.1-or-later). Everything it needs that the
-# profiles can share lives in WINE_UWP: the runtime, the Windows files it
-# borrows, the Direct3D runtime. The prefix is the profile's own, as the
-# game's worlds and its Xbox sign-in are kept there.
+# 1.21.114 (#387, #472, bol.uwp), run on wine-uwp: Wine with Windows' UWP
+# app model, from designgears/wine-uwp (LGPL-2.1-or-later). Everything it
+# needs that the profiles can share lives in WINE_UWP: the runtime, the
+# Windows files it borrows, the Direct3D runtime. The prefix is the
+# profile's own, as the game's worlds and its Xbox sign-in are kept there.
 WINE_UWP = DATA / "wine-uwp"
 WINE_UWP_PREFIX = DATA / "wine-uwp-prefix"
 # The wine-uwp commit the runtime is built from (scripts/build-wine-uwp.sh,
@@ -95,6 +95,14 @@ WINDOWS_EVAL_ISO_SIZE = 7092807680
 # every UWP launcher has used since 2018. [version, update id, 0 = release].
 MC_UWP_VERSIONDB_URL = ("https://raw.githubusercontent.com/MCMrARM/"
                         "mc-w10-versiondb/master/versions.json.min")
+# It stops at 1.21.51. ddf8196's fork carries it on, from the same Windows
+# Update queries, to 1.21.114, the last UWP release before 1.21.120's GDK
+# package (#472). Read at the commit it was checked at: every row of the
+# index above is in it with the same update id, and each build it adds is
+# the x64 Microsoft.MinecraftUWP package of that version.
+MC_UWP_VERSIONDB_FORK_URL = (
+    "https://raw.githubusercontent.com/ddf8196/mc-w10-versiondb-auto-update/"
+    "5fe86c15d6f7954674b072fc9ff0f29e7d9c1241/versions.json.min")
 # DXVK and vkd3d-proton beside the exe, as wine-uwp's Minecraft profile asks:
 # on Wine's own Direct3D the game's flip-model swap chain lags the mouse.
 UWP_D3D_RUNTIME = (
@@ -447,7 +455,7 @@ MC_PRODUCTS = (
      "name": "Minecraft Education", "beta": False, "xbox_live": False,
      "gameinput": False, "title": "education", "catalogue": "windows-update",
      "short": "Education", "exe": "Minecraft.Windows.exe"},
-    # Minecraft for Windows as it shipped up to 1.21.51: UWP packages, which
+    # Minecraft for Windows as it shipped up to 1.21.114: UWP packages, which
     # Windows Update still serves, run on wine-uwp (#387, bol.uwp). The same
     # product as "release", so it is the same copy: wine-uwp grants every app
     # a full licence, and the launcher asks the Store whether the account
