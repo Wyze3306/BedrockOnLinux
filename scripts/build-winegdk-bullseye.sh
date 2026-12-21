@@ -79,8 +79,10 @@ readonly VENDORED_GAME_CONFIG_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0
 readonly VENDORED_GAME_CONFIG_PATCH_SHA256="1b2e0bd173232d108f1e688de6eb76b05cb29f464097b5ca1f9917e274ee48dd"
 readonly VENDORED_WOW64_SUSPEND_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
 readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111"
+readonly VENDORED_PLAIN_HTTP_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch"
+readonly VENDORED_PLAIN_HTTP_PATCH_SHA256="a772f86f0fd4a8d8ca5f3a087bd3806fc4d0e113577bd2af98f847181d129053"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5"
+readonly SOURCE_SHA256SUMS_SHA256="5886811666b1a69578c2fc6491f02f9d52797c09a58e84cb265091f127a5e1d4"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -704,6 +706,11 @@ fi
 [[ "$(sha256sum "$VENDORED_WOW64_SUSPEND_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_WOW64_SUSPEND_PATCH_SHA256" ]] ||
   die "vendored RtlWow64SuspendThread patch SHA-256 mismatch"
+[[ -f "$VENDORED_PLAIN_HTTP_PATCH" ]] ||
+  die "vendored http:// security query patch is missing"
+[[ "$(sha256sum "$VENDORED_PLAIN_HTTP_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_PLAIN_HTTP_PATCH_SHA256" ]] ||
+  die "vendored http:// security query patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -772,6 +779,7 @@ vendored_device_name_patch_sha256=$VENDORED_DEVICE_NAME_PATCH_SHA256
 vendored_app_save_picker_patch_sha256=$VENDORED_APP_SAVE_PICKER_PATCH_SHA256
 vendored_game_config_patch_sha256=$VENDORED_GAME_CONFIG_PATCH_SHA256
 vendored_wow64_suspend_patch_sha256=$VENDORED_WOW64_SUSPEND_PATCH_SHA256
+vendored_plain_http_patch_sha256=$VENDORED_PLAIN_HTTP_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -938,6 +946,11 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_WOW64_SUSPEND_PATCH" ||
   die "vendored RtlWow64SuspendThread patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_WOW64_SUSPEND_PATCH" ||
   die "could not apply vendored RtlWow64SuspendThread patch"
+printf '==> Applying the http:// security query without a request\n'
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_PLAIN_HTTP_PATCH" ||
+  die "vendored http:// security query patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_PLAIN_HTTP_PATCH" ||
+  die "could not apply vendored http:// security query patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

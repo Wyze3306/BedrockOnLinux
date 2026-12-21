@@ -1,0 +1,133 @@
+From aeccc839ae14103471d0fd6fa97f7d673d6de79d Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Sun, 13 Dec 2026 01:40:40 +0100
+Subject: [PATCH] xgameruntime: answer an http:// URL's security query without
+ a request
+
+XNetworkingQuerySecurityInformationForUrlAsync sent a GET to the URL it
+was asked about, to read the server's certificate. An http:// URL, or a
+ws:// one, which is rewritten to http://, has no certificate: Wine's
+WinHTTP then fails WINHTTP_OPTION_SERVER_CERT_CONTEXT without setting an
+error, HRESULT_FROM_WIN32(0) made that S_OK with a NULL context, and
+httpclient_ObtainThumbprints read the context's hCertStore. libHttpClient
+asks this before every request and WebSocket it opens, whatever the
+scheme, so the first http:// URL a title opened took it down from a
+thread-pool thread.
+
+Without TLS there is no certificate to pin and no protocol to pick, so
+such a URL is now answered with no thumbprints and the default protocols
+without a request, as Windows answers from local state alone. A
+certificate query that fails without an error is no certificate: it
+gives no thumbprints instead of a NULL dereference.
+---
+ .../System/Networking/HTTPClient.c            | 57 ++++++++++++++-----
+ 1 file changed, 43 insertions(+), 14 deletions(-)
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c b/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c
+index 6890a50789c..e07a21ce6ad 100644
+--- a/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c
++++ b/dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c
+@@ -23,6 +23,12 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
+ 
++/* The protocols a request may use when nothing narrower is known: Wine's
++ * WinHTTP does not answer WINHTTP_OPTION_SECURITY_INFO. */
++#define HTTPCLIENT_DEFAULT_SECURE_PROTOCOLS ( WINHTTP_FLAG_SECURE_PROTOCOL_ALL | \
++        WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | \
++        WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 )
++
+ struct httpclient_request
+ {
+     HINTERNET session;
+@@ -167,15 +173,20 @@ static HRESULT httpclient_ObtainServerCertificate( HINTERNET inetRequest, PCERT_
+ {
+     DWORD certContextSize = sizeof( PCCERT_CONTEXT );
+     HRESULT status = S_OK;
++    DWORD error;
+ 
+     TRACE( "inetRequest %p, context %p\n", inetRequest, context );
+ 
+     if ( !context ) return E_POINTER;
+     *context = NULL;
+ 
++    /* A connection without TLS has no certificate, and Wine's WinHTTP then
++     * fails this query without setting an error.  That is no certificate,
++     * not a failure: S_OK with a NULL context, which the caller checks for. */
++    SetLastError( ERROR_SUCCESS );
+     if ( !WinHttpQueryOption( inetRequest, WINHTTP_OPTION_SERVER_CERT_CONTEXT, context, &certContextSize ) )
+     {
+-        status = HRESULT_FROM_WIN32( GetLastError() );
++        if ( (error = GetLastError()) != ERROR_SUCCESS ) status = HRESULT_FROM_WIN32( error );
+         goto _CLEANUP;
+     }
+ 
+@@ -200,6 +211,11 @@ static HRESULT httpclient_ObtainThumbprints( HINTERNET inetRequest, SIZE_T *thum
+ 
+     status = httpclient_ObtainServerCertificate( inetRequest, &certContext );
+     if ( FAILED( status ) ) goto _CLEANUP;
++    if ( !certContext )
++    {
++        TRACE( "no server certificate, so no thumbprints\n" );
++        goto _CLEANUP;
++    }
+ 
+     if ( !CertGetCertificateChain( NULL, certContext, NULL, certContext->hCertStore, &chainPara, 0, NULL, &chainContext ) )
+     {
+@@ -340,9 +356,6 @@ HRESULT httpclient_ObtainSecurityInformationForUrl( LPCWSTR url, BYTE **outBuffe
+         goto _CLEANUP;
+     }
+ 
+-    status = httpclient_SendRequest( uc, &client );
+-    if ( FAILED( status ) ) goto _CLEANUP;
+-
+     information = calloc( 1, sizeof(*information) );
+     if ( !information )
+     {
+@@ -350,17 +363,33 @@ HRESULT httpclient_ObtainSecurityInformationForUrl( LPCWSTR url, BYTE **outBuffe
+         goto _CLEANUP;
+     }
+ 
+-    status = httpclient_ObtainThumbprints( client.request, &information->thumbprintCount,
+-            &information->thumbprints );
+-    if ( FAILED( status ) ) goto _CLEANUP;
+-
+-    // TODO: Security Protocol Flags are not supported by wine's WinHTTP
+-    status = httpclient_ObtainSecurityProtocolFlags( client.request,
+-            &information->enabledHttpSecurityProtocolFlags );
+-    if ( FAILED( status ) )
++    if ( uc.nScheme != INTERNET_SCHEME_HTTPS )
++    {
++        /* http:// and ws:// have no TLS: there is no certificate to pin and
++         * no protocol to pick, so a request could not tell anything.  Windows
++         * answers from local state without one, and so does this, rather
++         * than make the title wait for a GET to the same URL before each
++         * request it sends there. */
++        TRACE( "%s has no TLS, answered without a request\n", debugstr_w( url ) );
++        information->enabledHttpSecurityProtocolFlags = HTTPCLIENT_DEFAULT_SECURE_PROTOCOLS;
++    }
++    else
+     {
+-        information->enabledHttpSecurityProtocolFlags = WINHTTP_FLAG_SECURE_PROTOCOL_ALL | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+-        status = S_OK;
++        status = httpclient_SendRequest( uc, &client );
++        if ( FAILED( status ) ) goto _CLEANUP;
++
++        status = httpclient_ObtainThumbprints( client.request, &information->thumbprintCount,
++                &information->thumbprints );
++        if ( FAILED( status ) ) goto _CLEANUP;
++
++        // TODO: Security Protocol Flags are not supported by wine's WinHTTP
++        status = httpclient_ObtainSecurityProtocolFlags( client.request,
++                &information->enabledHttpSecurityProtocolFlags );
++        if ( FAILED( status ) )
++        {
++            information->enabledHttpSecurityProtocolFlags = HTTPCLIENT_DEFAULT_SECURE_PROTOCOLS;
++            status = S_OK;
++        }
+     }
+ 
+     for ( iterator = 0; iterator < information->thumbprintCount; iterator++ )
+-- 
+2.47.3
+

@@ -112,6 +112,9 @@ GAME_CONFIG_PATCH = (
 WOW64_SUSPEND_PATCH = (
     DELTA / "0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch"
 )
+PLAIN_HTTP_PATCH = (
+    DELTA / "0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -119,7 +122,7 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 SHELL_BROWSER_PATCH, PREAUTH_BYPASS_PATCH, AGE_GROUP_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
                 DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
-                WOW64_SUSPEND_PATCH)
+                WOW64_SUSPEND_PATCH, PLAIN_HTTP_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -180,6 +183,7 @@ CHANGED_FILES = {
     "dlls/xgameruntime/GDKComponent/InitInternalGDKC.c",
     "dlls/xgameruntime/GDKComponent/System/XGame.c",
     "dlls/xgameruntime/GDKComponent/System/XSystem.c",
+    "dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c",
     "dlls/xgameruntime/Makefile.in",
     "dlls/xgameruntime/main.c",
     "dlls/xgameruntime/private.h",
@@ -1228,6 +1232,35 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                     re.search(r'^readonly VENDORED_WOW64_SUSPEND_PATCH_SHA256="([^"]+)"',
                               script.read_text(), re.MULTILINE).group(1))
         self.assertIn("RtlWow64SuspendThread || {", PACKAGER.read_text())
+
+    def test_an_http_url_is_answered_without_a_request(self):
+        # libHttpClient asks XNetworkingQuerySecurityInformationForUrlAsync
+        # before every request and WebSocket it opens, whatever the scheme.
+        # The runtime sent a GET to read the certificate; an http:// one has
+        # none, Wine's WinHTTP failed the query without an error, S_OK came
+        # back with a NULL context and its hCertStore was read: the title
+        # went down on the first http:// URL it opened.
+        self.assertEqual(
+            self._changed_files(PLAIN_HTTP_PATCH),
+            {"dlls/xgameruntime/GDKComponent/System/Networking/HTTPClient.c"})
+        additions = self._additions(PLAIN_HTTP_PATCH)
+        # No request for a URL without TLS, as Windows answers from local
+        # state; https:// still reads its certificate.
+        self.assertIn("if ( uc.nScheme != INTERNET_SCHEME_HTTPS )", additions)
+        self.assertIn('"%s has no TLS, answered without a request\\n"',
+                      additions)
+        # A query that fails without an error is no certificate.
+        self.assertIn("SetLastError( ERROR_SUCCESS );", additions)
+        self.assertIn("if ( !certContext )", additions)
+        digest = hashlib.sha256(PLAIN_HTTP_PATCH.read_bytes()).hexdigest()
+        for script in (SCRIPT, CONTAINER_SCRIPT):
+            with self.subTest(script=script.name):
+                self.assertEqual(
+                    digest,
+                    re.search(r'^readonly VENDORED_PLAIN_HTTP_PATCH_SHA256="([^"]+)"',
+                              script.read_text(), re.MULTILINE).group(1))
+        self.assertIn('has_text "$xgdk" "has no TLS, answered without a '
+                      'request"', PACKAGER.read_text())
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("cc"),
                          "needs git and a C compiler")

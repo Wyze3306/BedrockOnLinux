@@ -373,6 +373,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch
   0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch
   0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch
+  0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch
 )
 
 verify_sha256() {
@@ -425,10 +426,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "3df2018f311088abfbee3a47c1a301d93f42bd80f0422b2476dcc9b22e31c9ef" \
+    "4b1331471764b713863d93927411c088603be49fc01e862050630a54dfcca383" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "a55a60011f729ea8161d024158c5d5ff7af0ed5e6e60fffb1cd99abdb5ed98a5" \
+    "5886811666b1a69578c2fc6491f02f9d52797c09a58e84cb265091f127a5e1d4" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -542,6 +543,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch" \
     "bc0601f7e8d838d4ebf7ea4b389d8d33339d55f525e6732a2b62547d99d24111" \
     "WineGDK RtlWow64SuspendThread"
+  verify_sha256 \
+    "$native_root/0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch" \
+    "a772f86f0fd4a8d8ca5f3a087bd3806fc4d0e113577bd2af98f847181d129053" \
+    "WineGDK http:// security query"
 }
 
 has_marker() {
@@ -883,6 +888,12 @@ for arch in "${ARCHES[@]}"; do
       exit 1
     }
   fi
+  # libHttpClient asks it before every request, http:// ones included, and
+  # an http:// URL has no certificate to read (0029).
+  has_text "$xgdk" "has no TLS, answered without a request" || {
+    echo "!! WineGDK http:// security query (0029) missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1082,6 +1093,7 @@ for relative_root, names in (
         "native5/0026-windows.storage-implement-the-Windows-App-SDK-file-save-picker.patch",
         "native5/0027-xgameruntime-accept-a-MicrosoftGame.config-without-an-MSAAppId.patch",
         "native5/0028-ntdll-add-RtlWow64SuspendThread-semi-stub-implementation.patch",
+        "native5/0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

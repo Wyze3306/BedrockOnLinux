@@ -204,9 +204,9 @@ rather than behind a new configure check, and the server protocol files that
 builders also refuse a wineserver that lacks the fallback.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0028`. The Bullseye builder applies
+native5 delta and its follow-ups through `0029`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0028`, then verifies the complete resulting
+always applies `0002` through `0029`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -385,3 +385,24 @@ such export, so on the ARM64EC engine the first emulated process to end with a
 second thread aborted, and wineboot left no prefix (issue #455). It is a
 64-bit export only, and the packager refuses an x86-64 `ntdll.dll` without it.
 native32 and arm64ec-native2 are the first engines built with it.
+
+`0029` answers `XNetworkingQuerySecurityInformationForUrlAsync` for a URL
+without TLS without sending a request. The runtime sent a GET to the URL it
+was asked about, to read the server's certificate, and libHttpClient asks
+before every request and WebSocket it opens, whatever the scheme; the runtime
+reads a `ws://` URL as `http://`. An `http://` connection has no
+certificate: Wine's WinHTTP then fails `WINHTTP_OPTION_SERVER_CERT_CONTEXT`
+without setting an error, `HRESULT_FROM_WIN32(0)` made that `S_OK` with a NULL
+context, and `httpclient_ObtainThumbprints` read the context's `hCertStore`,
+so the first `http://` URL a title opened took it down from a thread-pool
+thread. It was found by reading the code, not from a report. Without TLS
+there is no certificate to pin and no protocol to pick, so such a URL now gets
+no thumbprints and the default protocols without a request, as Windows
+answers this from local state; a certificate query that fails without an
+error gives no thumbprints instead of a NULL dereference. An `https://` URL
+still sends its GET. `tools/xnetworking-probe.c` asks the question through the
+runtime's own interfaces: with native32's DLL an `http://` URL crashed it in
+both architectures after one GET reached the server; with the patch,
+`http://` and `ws://` URLs are answered with no request at all, and an
+`https://` URL gets the same three thumbprints as before. The packager
+refuses an `xgameruntime.dll` without the line it traces for such a URL.
