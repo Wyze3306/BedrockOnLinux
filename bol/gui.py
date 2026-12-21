@@ -6713,10 +6713,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
             # "Not owned" or "Offline" would hide that.
             return (self.theme.gold, tr("Microsoft refused the saved sign-in"),
                     tr("Sign in again"), None)
-        online_in = getattr(self, "_acct_mode", "in") == "out"
-        if online_in and getattr(self, "_store_not_owned", False):
+        if getattr(self, "_store_not_owned", False):
+            # Whether or not Xbox Live is signed in: the refusal is the
+            # download account's, and "not owned" says to use another one
+            # here (#529). Signed out of Xbox Live, this row said "Owned".
             return (self.theme.gold, tr("Not owned on this account"),
                     tr("Use another account"), None)
+        online_in = getattr(self, "_acct_mode", "in") == "out"
         if linked:
             if online_in and download_account_differs():
                 # The game plays as the Xbox Live account above; this one
@@ -7931,7 +7934,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # for the download alone -- left the player in game as the account
         # that owns nothing, without the Realms and friends of the one that
         # does (#463). Name who is playing and ask which is meant.
-        gamertag = msa_gamertag() if msa_signed_in() else None
+        xbox_in = msa_signed_in()
+        gamertag = msa_gamertag() if xbox_in else None
         switch_offered = bool(gamertag) and download_account_differs() is False
         if switch_offered:
             text = tr("You are signed in to Xbox Live as {gamertag}, and this "
@@ -7943,17 +7947,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                       "use the account that owns {game} only to download and "
                       "verify the game.", game=game, gamertag=gamertag)
         else:
-            text = tr("Your current Microsoft account does not own {game}.\n\n"
-                      "You can keep playing with your current Xbox Live account and sign in "
-                      "with another Microsoft account that owns {game} to download and "
-                      "verify the game.").format(game=game)
-        if edition.get("title") in ("dungeons", "dungeons2", "legends"):
-            # A Minecraft owner who landed on another title by mistake read
-            # "not owned" as a refusal of their Minecraft (#429).
-            text += "\n\n" + tr(
-                "{game} is a game of its own: owning Minecraft does not "
-                "include it. To play Minecraft, choose Minecraft in the list "
-                "of games, then click PLAY.").format(game=game)
+            text = self._download_only_text(game, xbox_in)
+        text += "\n\n" + self._not_owned_why(edition, game)
         box = self._box(
             QMessageBox.Warning,
             tr("{game} not owned on this account").format(game=game),
@@ -7979,6 +7974,69 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._link_shared_store_account(then=self.do_play)
         else:
             self._offer_pending_restart()
+
+    @staticmethod
+    def _download_only_text(game, xbox_signed_in):
+        if not xbox_signed_in:
+            # No Xbox Live account to keep playing with: the text below
+            # promised one to a player signed out of Xbox Live (#529).
+            return tr("Your current Microsoft account does not own {game}.\n\n"
+                      "Sign in under Download Minecraft with the Microsoft "
+                      "account that owns {game} to download and verify the "
+                      "game.").format(game=game)
+        return tr("Your current Microsoft account does not own {game}.\n\n"
+                  "You can keep playing with your current Xbox Live account and sign in "
+                  "with another Microsoft account that owns {game} to download and "
+                  "verify the game.").format(game=game)
+
+    @staticmethod
+    def _not_owned_why(edition, game):
+        """What a "not owned" dialog says after who owns what."""
+        if edition.get("title") in ("dungeons", "dungeons2", "legends"):
+            # A Minecraft owner who landed on another title by mistake read
+            # "not owned" as a refusal of their Minecraft (#429).
+            return tr(
+                "{game} is a game of its own: owning Minecraft does not "
+                "include it. To play Minecraft, choose Minecraft in the list "
+                "of games, then click PLAY.").format(game=game)
+        # A copy for a console, a phone or Java reads as owning Minecraft,
+        # and the dialog only said "not owned" to the player who has one;
+        # the reasons were in the log alone (#529).
+        from .xodus import not_owned_reasons  # noqa: PLC0415
+        return not_owned_reasons()
+
+    def _offer_another_download_account(self, edition, then=None):
+        """The Installations page's "not owned": PLAY's dialog, for the
+        download alone (#529).
+
+        The page used to offer a "Sign in" over the account Microsoft had
+        just refused, which signed nothing out; its message sent the player
+        to a sign-out the account menu does not have. This is the download's
+        "Use another account", which signs that account out first, and
+        ``then`` is the installation it was for.
+        """
+        if isinstance(edition, str):
+            # The page's entries may name their edition by its id.
+            from .xodus import edition as edition_entry  # noqa: PLC0415
+            edition = edition_entry(edition) or {"id": edition}
+        edition = edition or {}
+        game = edition.get("name") or "Minecraft"
+        self._mark_not_owned(edition.get("id"))
+        self._refresh_accounts()
+        text = (self._download_only_text(game, msa_signed_in()) + "\n\n"
+                + self._not_owned_why(edition, game))
+        box = self._box(
+            QMessageBox.Warning,
+            tr("{game} not owned on this account").format(game=game),
+            text,
+        )
+        box.addButton(tr("Close"), QMessageBox.RejectRole)
+        other_btn = box.addButton(tr("Use another account"),
+                                  QMessageBox.AcceptRole)
+        box.setDefaultButton(other_btn)
+        box.exec()
+        if box.clickedButton() is other_btn:
+            self._link_shared_store_account(then=then)
 
     def _switch_play_account(self):
         """Sign out of Xbox Live and the download, then sign in again.

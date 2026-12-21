@@ -494,6 +494,38 @@ class NotOwnedMessageTests(unittest.TestCase):
                                     "own this edition of Minecraft"):
             xodus._raise_unretryable("not entitled to this content")
 
+    def test_minecraft_s_copies_are_explained_for_minecraft_only(self):
+        # #529: the Java bundle and the phone editions are Minecraft's; a
+        # Dungeons refusal that talked about them read as one about
+        # Minecraft (#429).
+        for title in (None, "Minecraft for Windows"):
+            message = xodus.not_owned_message(title)
+            self.assertIn(xodus.not_owned_reasons(), message)
+            self.assertIn("Java & Bedrock Edition for PC", message)
+        for title in ("Minecraft Dungeons", "Minecraft Dungeons II",
+                      "Minecraft Legends"):
+            message = xodus.not_owned_message(title)
+            self.assertIn(f"does not own {title} for Windows", message)
+            self.assertIn("Use another account", message)
+            self.assertNotIn("Java", message, title)
+            self.assertNotIn("Android", message, title)
+
+    def test_minecraft_for_windows_is_not_said_twice(self):
+        # The UWP builds' licence check names Minecraft for Windows.
+        self.assertNotIn("for Windows for Windows",
+                         xodus.not_owned_message("Minecraft for Windows"))
+
+    def test_it_is_said_in_the_players_language(self):
+        from bol import i18n  # noqa: PLC0415
+        i18n.set_language("fr")
+        self.addCleanup(i18n.set_language, "en")
+        message = xodus.not_owned_message()
+        self.assertIn("\u00ab\u00a0Utiliser un autre compte\u00a0\u00bb",
+                      message)
+        self.assertIn("ne comprend pas celle pour Windows", message)
+        self.assertIn("https://www.minecraft.net/msaprofile", message)
+        self.assertNotIn("Bought it", message)
+
     def test_install_checks_the_title_s_own_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "current"
