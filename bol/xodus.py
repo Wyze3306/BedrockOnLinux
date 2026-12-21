@@ -2481,7 +2481,8 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
         _drop_download_stage(dest)
 
 
-def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
+def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
+            repair=False):
     """Download + decrypt an edition into ``dest``.
 
     ``product`` is a Store product id, a CDN package URL, or the list of mirror
@@ -2511,6 +2512,16 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     xodus-cli racing its own write (see _CACHE_SHORT), and that is worth
     simply running again: a fresh attempt re-reads only the prefix the parse
     needs rather than the whole build.
+
+    ``repair`` is for a build in ``dest`` that is not whole: its download
+    stopped before the end, or a launch found files of its own missing from
+    it (bol.games, #524). It is installed again over itself, as a fresh
+    install is. xodus-cli writes every file of the package that differs from
+    the package its completed cache holds -- not from the files on disk --
+    so that cache goes first: left, a file the build lacks that the package
+    did not change would never be written again. What is in ``dest`` that
+    is not the package's stays: xodus-cli only ever writes the package's own
+    files.
     """
     binary = ensure_cli()
     if not signed_in():
@@ -2530,6 +2541,11 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     # can still do is make the delta look empty, which is a download that
     # "succeeds" and installs nothing at all.
     _drop_cache(dest, exe)
+    if repair:
+        try:
+            (dest / PACKAGE_CACHE).unlink(missing_ok=True)
+        except OSError:
+            pass
 
     # Only for a download of the whole package: an update to a build already
     # here fetches a delta of unknown size, and refusing that on the whole
@@ -2539,7 +2555,8 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None):
     needed = 0
     package_size = 0
     free = None
-    fresh_install = game_root(dest, exe) is None or lost_package_cache(dest, exe)
+    fresh_install = (repair or game_root(dest, exe) is None
+                     or lost_package_cache(dest, exe))
     # What a launcher killed during an earlier attempt left: the package it
     # was unpacking, and the part file of a fast download. The part stays
     # until it is known whether the fast download resumes it, and its room

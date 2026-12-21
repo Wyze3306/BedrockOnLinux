@@ -21,6 +21,7 @@ from .games import (
     list_editions,
     list_versions,
     remove_build,
+    selected_build_unfinished,
     selected_edition,
 )
 from .gamesetup import do_setup, update_game_before_play
@@ -1147,6 +1148,12 @@ def main():
             # session finish its teardown before the launcher goes.
             supervision.install()
             update_game_before_play(always=a.update)
+            # A build whose install did not finish, or whose last launch
+            # found files of its own missing, is downloaded again into its
+            # folder first, as PLAY in the window does (#524): started as it
+            # is, it closes before its window opens.
+            if selected_build_unfinished():
+                do_setup()
             # Passed only when asked for: a visible launch is the call it
             # has always been.
             try:

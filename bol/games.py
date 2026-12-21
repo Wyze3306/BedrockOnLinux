@@ -1,6 +1,7 @@
 """bol.games — Minecraft edition listing, installation and selection."""
 # SPDX-License-Identifier: MIT
 
+import filecmp
 import json
 import os
 import re
@@ -10,11 +11,15 @@ from pathlib import Path
 
 from . import uwp, wustore, xodus
 from .config import CACHE, CONTENT, GAMES
-from .log import BolError, die, info, ok, warn
+from .log import BolError, Cancelled, die, info, ok, warn
 from .neterrors import unreachable
 from .util import format_display_version, load_settings, save_settings
 
 _INSTALL_METADATA = ".bedrock-on-linux-install.json"
+# Beside it from the moment an install of the build starts until its record
+# is written: a folder that carries it is not a complete build, whatever it
+# holds by then (#524). See unfinished_install().
+_UNFINISHED_INSTALL = ".bedrock-on-linux-unfinished.json"
 
 
 def prune_legacy_game_archives(cache=None):
@@ -100,6 +105,15 @@ def prune_unfinished_downloads(keep=None, max_age=None, now=None):
                 found += folder.glob(xodus._PACKAGE_CACHE_TMP)
                 found = [(path, path.lstat()) for path in found
                          if path.is_file() and not path.is_symlink()]
+                # The note an install puts on its folder (#524) goes too
+                # when nothing else is left in there: an install that wrote
+                # nothing of the build, or nothing but what goes above.
+                mark = folder / _UNFINISHED_INSTALL
+                rest = ({path.name for path in folder.iterdir()}
+                        - {path.name for path, _st in found})
+                if (rest == {mark.name} and mark.is_file()
+                        and not mark.is_symlink()):
+                    found.append((mark, mark.lstat()))
             except OSError:
                 continue
             if max_age is not None and any(
@@ -111,7 +125,8 @@ def prune_unfinished_downloads(keep=None, max_age=None, now=None):
                     path.unlink()
                 except OSError:
                     continue
-                gone += st.st_size
+                if path.name != _UNFINISHED_INSTALL:
+                    gone += st.st_size
             if gone:
                 freed += gone
                 names.append(_build_name(xodus.edition(edition_dir.name),
@@ -121,13 +136,18 @@ def prune_unfinished_downloads(keep=None, max_age=None, now=None):
             except OSError:
                 pass
     if names:
-        which = (names[0] if len(names) == 1
-                 else ", ".join(names[:-1]) + " and " + names[-1])
         noun = ("an unfinished download" if len(names) == 1
                 else "unfinished downloads")
-        info(f"Removed what {noun} of {which} left behind "
+        info(f"Removed what {noun} of {_joined(names)} left behind "
              f"({_human_size(freed)}).")
     return freed
+
+
+def _joined(names):
+    """"a", "a and b", "a, b and c"."""
+    names = list(names)
+    return (names[0] if len(names) == 1
+            else ", ".join(names[:-1]) + " and " + names[-1])
 
 
 def list_editions(include_beta=True):
@@ -390,11 +410,192 @@ def _game_root(dest, exe=xodus.BEDROCK_EXE):
     added here is the other way a folder can look complete and not be one: a
     Store build whose encrypted package went missing cannot be decrypted, so
     it is not something to launch — it is something to download again, and
-    saying so is what gives PLAY a way to repair it (issue #216)."""
+    saying so is what gives PLAY a way to repair it (issue #216).
+
+    And a folder an install of the build started in and did not finish
+    (#524). xodus-cli writes the build one file at a time, so a download
+    stopped halfway leaves the executable and the manifest beside a part of
+    the rest. While the executable was ciphertext, the package missing
+    beside it gave that away; recent builds carry it in plain (1.26.70.3,
+    1.26.71.1), and such a folder counted as installed and started without
+    the DLLs it needs. The note install_game() leaves on the folder until
+    the end says so instead."""
+    root = _complete_root(dest, exe)
+    if root is None or unfinished_install(dest) is not None:
+        return None
+    return root
+
+
+def _complete_root(dest, exe=xodus.BEDROCK_EXE):
+    """_game_root() without the note of an unfinished install: what a
+    folder holds, for install_game() to check once the install is done."""
     root = xodus.game_root(dest, exe)
     if root is None or xodus.lost_package_cache(root, exe):
         return None
     return root
+
+
+def _build_folder(path):
+    """The games/<edition>/<version>/ folder ``path`` is, or is inside;
+    None for a folder anywhere else."""
+    parts = _managed_parts(path)
+    if not parts or len(parts) < 2 or not xodus.edition(parts[0]):
+        return None
+    return GAMES / parts[0] / parts[1]
+
+
+def unfinished_install(folder):
+    """What install_game() noted on the build in ``folder`` (the build's
+    folder, or the game's own folder inside it) when it started to install
+    it, as a dict -- empty for no detail -- or None for a build it finished
+    installing, or never installed (#524).
+
+    The note goes on before the download and comes off once the build is
+    complete and its record written, so a download that stopped on the way,
+    whether the launcher was closed, the computer turned off or the network
+    dropped, leaves it on. So does a launch that found the game's own files
+    missing (repair_missing_files). PLAY then installs the build again, in
+    the same folder.
+    """
+    seen = set()
+    for candidate in (Path(folder), _build_folder(folder)):
+        if candidate is None or candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            raw = (candidate / _UNFINISHED_INSTALL).read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # There, and unreadable: still not a finished install.
+            if (candidate / _UNFINISHED_INSTALL).exists():
+                return {}
+            continue
+        try:
+            note = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return {}
+        return note if isinstance(note, dict) else {}
+    return None
+
+
+def _mark_unfinished(dest, note=None):
+    """Put the note of an unfinished install on ``dest``, keeping what an
+    earlier one said (``note``)."""
+    note = dict(note or {})
+    note.setdefault("since", int(time.time()))
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / _UNFINISHED_INSTALL
+    staged = target.with_name(target.name + ".tmp")
+    try:
+        staged.write_text(json.dumps(note, sort_keys=True) + "\n",
+                          encoding="utf-8")
+        staged.replace(target)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _forget_unstarted(dest):
+    """Take ``dest`` away when the install that put its note on it wrote
+    nothing else there: no folder is left that holds only the note."""
+    dest = Path(dest)
+    try:
+        if [path.name for path in dest.iterdir()] != [_UNFINISHED_INSTALL]:
+            return
+        (dest / _UNFINISHED_INSTALL).unlink()
+        dest.rmdir()
+    except OSError:
+        pass
+
+
+_BACKUP_SUFFIX = ".bol-orig"
+
+
+def _forget_redundant_backups(folder):
+    """After a build was installed again over itself (#524): drop the copies
+    the launcher kept of game files it then changed (``*.bol-orig``) that
+    are now the very file beside them.
+
+    The new download put the package's own file back in place of each one
+    the launcher had changed, so each such copy is the file itself again,
+    and nothing is lost with it. Left, it told the setup that comes next
+    that its own file was already in place: install_gdk_xbox_dlls() skips a
+    DLL whose copy exists, and the build kept the package's
+    libHttpClient.GDK.dll instead of the launcher's. Without them the build
+    is set up as a new one is.
+    """
+    try:
+        backups = sorted(Path(folder).rglob("*" + _BACKUP_SUFFIX))
+    except OSError:
+        return
+    for backup in backups:
+        original = backup.with_name(backup.name[:-len(_BACKUP_SUFFIX)])
+        try:
+            if (backup.is_file() and not backup.is_symlink()
+                    and original.is_file()
+                    and filecmp.cmp(original, backup, shallow=False)):
+                backup.unlink()
+        except OSError:
+            pass
+
+
+# What repair_missing_files() says the next PLAY does with a build.
+REPAIR_PENDING = "pending"
+REPAIR_REPEATED = "repeated"
+
+
+def repair_missing_files(folder, names, mark=False):
+    """What the next PLAY does with the build in ``folder``, whose launch
+    found ``names`` -- DLLs of the game's own -- missing from it (#524).
+
+    REPAIR_PENDING: it installs the build again, in the same folder, as a
+    download that stopped before its end is (unfinished_install); with
+    ``mark``, the note that makes it do so is put on now. REPAIR_REPEATED: the
+    launcher already downloaded this build again for these very files and
+    they were missing after it too, so they do not come with it and another
+    download would only fetch it once more. None: the launcher does not
+    install this build again by itself -- a folder of the player's own, a
+    build from before the move to the Store, one that Windows Update or
+    wine-uwp installs whole -- or one of those files is in the folder after
+    all, so the log was not about it.
+    """
+    build = _build_folder(folder)
+    wanted = {str(name).lower() for name in names if str(name)}
+    if build is None or not wanted or not build.is_dir():
+        return None
+    edition = xodus.edition(build.parent.name)
+    if edition is None or from_windows_update(edition) or uwp.is_uwp(edition):
+        return None
+    if unfinished_install(build) is not None:
+        return REPAIR_PENDING
+    try:
+        for _top, _dirs, files in os.walk(build):
+            if wanted & {name.lower() for name in files}:
+                return None
+    except OSError:
+        return None
+    record = _install_record(build)
+    listed = (record.get("repaired_missing") if isinstance(record, dict)
+              else None)
+    repaired = ({str(name).lower() for name in listed}
+                if isinstance(listed, list) else set())
+    if wanted <= repaired:
+        return REPAIR_REPEATED
+    if not mark:
+        return None
+    _mark_unfinished(build, {"missing": sorted(
+        {str(name) for name in names if str(name)}, key=str.lower)})
+    return REPAIR_PENDING
+
+
+def selected_build_unfinished(settings=None):
+    """Whether the build the launcher would start next did not finish
+    installing (unfinished_install)."""
+    settings = load_settings() if settings is None else settings
+    configured = (settings.get("game_dir") or "").strip()
+    return bool(configured) and unfinished_install(
+        Path(configured).expanduser()) is not None
 
 
 def _install_record(dest):
@@ -405,7 +606,7 @@ def _install_record(dest):
         return {}
 
 
-def _write_install_record(dest, edition, version, url):
+def _write_install_record(dest, edition, version, url, repaired_missing=None):
     record = {
         "schema": 2,
         "edition": edition["id"],
@@ -415,6 +616,10 @@ def _write_install_record(dest, edition, version, url):
         "xodus_rev": xodus.effective_rev(),
         "installed": int(time.time()),
     }
+    if repaired_missing:
+        # The files a launch found missing that this download was for: if
+        # it did not bring them, another one would not either (#524).
+        record["repaired_missing"] = sorted(repaired_missing, key=str.lower)
     target = Path(dest) / _INSTALL_METADATA
     staged = target.with_name("." + target.name + ".tmp")
     try:
@@ -492,6 +697,20 @@ def install_game(edition, version=None, progress=None, force=False):
     if root and not force:
         info(f"{_build_name(edition, entry['version'])} already installed")
         return root
+    # An install of this build that started and did not finish, or a build
+    # its launch found the game's own files missing from (#524): installed
+    # again, over itself, so what else is in the folder -- LeviLamina's
+    # mods, what the launcher added -- stays.
+    unfinished = unfinished_install(dest)
+    listed = (unfinished or {}).get("missing")
+    missing = ([str(name) for name in listed if str(name)]
+               if isinstance(listed, list) else [])
+    if unfinished is not None:
+        why = (f"its last launch found {_joined(missing)} missing from it"
+               if missing else "its download stopped before the end")
+        info(f"{_build_name(edition, entry['version'])} is not complete "
+             f"({why}): it is installed again, in its own folder.")
+    again = bool(root) or unfinished is not None
 
     # Before this download measures the room it needs: what another
     # build's unfinished download left is the size of a whole package.
@@ -505,22 +724,38 @@ def install_game(edition, version=None, progress=None, force=False):
                 else _configured_legacy_root())
 
     if from_windows_update(edition):
-        info(f"{'Reinstalling' if root else 'Installing'} {edition['name']} "
+        info(f"{'Reinstalling' if again else 'Installing'} {edition['name']} "
              f"{entry['version']} — this downloads it from Microsoft's "
              "Windows Update servers …")
         url = (entry.get("package") or {}).get("moniker") or edition["product"]
     elif uwp.is_uwp(edition):
-        info(f"{'Reinstalling' if root else 'Installing'} {edition['name']} "
+        info(f"{'Reinstalling' if again else 'Installing'} {edition['name']} "
              f"{entry['version']} — it comes from Microsoft's Windows Update "
              "servers, for the copy of Minecraft your account owns …")
         url = entry.get("update_id") or edition["product"]
     else:
-        info(f"{'Reinstalling' if root else 'Installing'} "
+        info(f"{'Reinstalling' if again else 'Installing'} "
              f"{_build_name(edition, entry['version'])} — this downloads it "
              "from Microsoft with your own account …")
         # Every mirror the index lists, not just the first: they carry the
         # same package, so a truncated body from one is retryable on the next.
         url = entry["urls"][0] if entry["urls"] else edition["product"]
+    # xodus-cli writes the build into its folder one file at a time, so the
+    # note goes on before its first byte and comes off once the record is
+    # written: whatever stops the install in between leaves the folder
+    # marked. Windows Update's and wine-uwp's installs unpack beside the
+    # folder and swap it in whole, so a stop leaves the folder as it was,
+    # and a note on a build they left untouched would only download it
+    # again.
+    created = not dest.exists()
+    if not (from_windows_update(edition) or uwp.is_uwp(edition)):
+        try:
+            _mark_unfinished(dest, unfinished)
+        except OSError:
+            # A disk too full for a few bytes, or a folder that cannot be
+            # written to: the download stops on the same thing, and its own
+            # room check says so in words, where this would only raise.
+            pass
     try:
         if from_windows_update(edition):
             wustore.install(edition, entry, dest, progress)
@@ -531,13 +766,17 @@ def install_game(edition, version=None, progress=None, force=False):
             # executable that marks its build, and itself in what goes wrong.
             extra = ({} if is_bedrock(edition)
                      else {"exe": exe, "title": edition["name"]})
+            if unfinished is not None:
+                extra["repair"] = True
             xodus.install(entry["urls"], dest, progress, **extra)
     except xodus.NotSignedIn:
         # Actionable, and only the caller can act: never fold this into the
         # fallback below, or the launcher quietly keeps starting the old build
         # instead of offering the sign-in that would install this one.
+        _forget_unstarted(dest)
         raise
     except BolError as exc:
+        _forget_unstarted(dest)
         if fallback is None:
             raise
         warn(f"Could not download {_build_name(edition, entry['version'])} "
@@ -545,11 +784,24 @@ def install_game(edition, version=None, progress=None, force=False):
              "switch to the Microsoft Store, so it stays on its own build "
              "until the download works.")
         return fallback
-    root = _game_root(dest, exe)
+    except Cancelled:
+        # What a download stopped from the launcher leaves cannot be resumed
+        # (bol.xodus drops it), and a build that was not here before it
+        # started is not here now: the folder this install made goes, with
+        # whatever part of the build it got. A build it was installing
+        # again stays, marked, for the next PLAY to finish.
+        if created:
+            shutil.rmtree(dest, ignore_errors=True)
+        raise
+    root = _complete_root(dest, exe)
     if not root:
         die(f"{exe or 'The game executable'} missing after installing "
             f"{_build_name(edition, entry['version'])}.")
-    _write_install_record(dest, edition, entry["version"], url)
+    if unfinished is not None:
+        _forget_redundant_backups(dest)
+    _write_install_record(dest, edition, entry["version"], url,
+                          repaired_missing=missing)
+    (dest / _UNFINISHED_INSTALL).unlink(missing_ok=True)
     shown = entry["version"]
     if not bedrock_numbering(edition):
         # Bedrock packs its own numbering into the package version, so only
@@ -765,8 +1017,10 @@ def _build_entry(folder, edition_entry, version, selected, with_size=True):
         "size": _dir_size(folder) if with_size else None,
         # Complete *and* decryptable: a Store build whose package went missing
         # still has an exe and a manifest and cannot be started (#216), and
-        # the only thing to do with it is download it again.
-        "playable": not xodus.lost_package_cache(root, exe),
+        # the only thing to do with it is download it again. So is one whose
+        # install did not finish (#524), which PLAY does.
+        "playable": (not xodus.lost_package_cache(root, exe)
+                     and unfinished_install(folder) is None),
         "in_use": _holds(folder, selected),
         "installed_at": record.get("installed"),
         # Only what the launcher itself downloaded is the launcher's to

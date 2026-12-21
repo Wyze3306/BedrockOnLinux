@@ -18,6 +18,8 @@ from .fixups import (
 )
 from .gameinput import install_gameinput
 from .games import (
+    REPAIR_PENDING,
+    REPAIR_REPEATED,
     UNFINISHED_DOWNLOAD_AGE,
     _auto_selection,
     _game_root,
@@ -30,6 +32,7 @@ from .games import (
     prune_legacy_game_archives,
     prune_unfinished_downloads,
     remove_replaced_builds,
+    repair_missing_files,
     selected_edition,
     use_game_dir,
     uses_gameinput,
@@ -710,8 +713,9 @@ def _dll_stem(name):
     return name[:-4] if name.endswith(".dll") else name
 
 
-def missing_game_files(text):
-    """The cause to name when DLLs of the game's own were missing, or None.
+def missing_game_dlls(text):
+    """The DLLs of the game's own its log shows missing, in the order Wine
+    looked for them, or None.
 
     Only for an executable outside the prefix's drive C: the game, which the
     launcher starts from its own folder, and never one of Wine's programs or
@@ -742,16 +746,62 @@ def missing_game_files(text):
     if not missing or any(name.lower() in _ENGINE_DLLS or _API_SET.match(name)
                           for name in missing):
         return None
-    these = "it" if len(missing) == 1 else "they"
-    return (f"Minecraft could not start: Wine could not find {_and(missing)}, "
-            "which the game loads at start (Windows status c0000135, a DLL "
-            "not found), so it closed before opening a window. "
-            f"{'It comes' if len(missing) == 1 else 'They come'} with the "
-            f"game, and {these} {'was' if len(missing) == 1 else 'were'} not "
-            "in its folder: this build is missing files, which is what a "
-            "download stopped before it finished leaves behind. Remove this "
-            "version in Settings ▸ Versions, then press PLAY to download it "
-            "again.")
+    return missing
+
+
+def missing_game_files(text, repair=None):
+    """The cause to name when DLLs of the game's own were missing, or None.
+
+    ``repair`` says what is done about it (bol.games.repair_missing_files,
+    #524): REPAIR_PENDING when the next PLAY downloads the build again by
+    itself, REPAIR_REPEATED when the launcher already did that for these
+    very files and they were still missing after, None when the launcher
+    does not download this build again by itself (a folder of the player's
+    own, a build from Windows Update).
+    """
+    missing = missing_game_dlls(text)
+    return _missing_files_message(missing, repair) if missing else None
+
+
+def _missing_files_message(missing, repair):
+    one = len(missing) == 1
+    it, was = ("it", "was") if one else ("them", "were")
+    cause = (f"Minecraft could not start: Wine could not find "
+             f"{_and(missing)}, which the game loads at start (Windows "
+             "status c0000135, a DLL not found), so it closed before opening "
+             f"a window. {'It comes' if one else 'They come'} with the game, "
+             f"and {'it' if one else 'they'} {was} not in its folder: this "
+             "build is missing files, which is what a download stopped "
+             "before it finished leaves behind.")
+    if repair == REPAIR_PENDING:
+        return (cause + " The next PLAY downloads this build again, into its "
+                "own folder: what was added to it, mods included, is kept.")
+    if repair == REPAIR_REPEATED:
+        return (cause + f" The launcher already downloaded this build again "
+                f"for {it}, and {'it' if one else 'they'} {was} still "
+                "missing after that, so another download would not bring "
+                f"{it} back. Report it with 'Report a problem', which "
+                "attaches the game log.")
+    return (cause + " Remove this version in Settings ▸ Versions, then press "
+            "PLAY to download it again.")
+
+
+def _missing_files_repair(missing, launched):
+    """What is done about the build a log shows ``missing`` files of (see
+    missing_game_files): ``launched`` is the build the launch that wrote the
+    log started, and is marked for the next PLAY to download it again; with
+    none, the selected build is only looked at."""
+    folder = launched
+    if folder is None:
+        folder = (load_settings().get("game_dir") or "").strip() or None
+    if not folder:
+        return None
+    try:
+        return repair_missing_files(Path(folder).expanduser(), missing,
+                                    mark=launched is not None)
+    except OSError as exc:
+        warn(f"The build could not be marked to be downloaded again: {exc}")
+        return None
 
 
 # A race in the engine's ntdll, Wine 11.1's wait-on-address code:
@@ -988,11 +1038,14 @@ def last_launch_on_wine_uwp(path=None):
     return bool(_UWP_ENGINE.search(head))
 
 
-def diagnose(quiet=False):
+def diagnose(quiet=False, launched=None):
     """Scan game logs and surface a likely cause.
 
     ``quiet`` returns the causes without printing them, for a problem report
-    (bol.report) that carries them rather than shows them.
+    (bol.report) that carries them rather than shows them. ``launched`` is
+    the folder of the build the launch that just ended started: one whose
+    log shows DLLs of the game's own missing is then marked for the next
+    PLAY to download it again (#524). Without it, nothing is marked.
     """
     from .raytracing import engine_log
     blobs = []
@@ -1127,9 +1180,10 @@ def diagnose(quiet=False):
         hits.insert(1 if crash else 0, no_vulkan)
     # The game's executable never ran, so this comes first: nothing else the
     # log holds is the game's doing.
-    missing = missing_game_files(text)
+    missing = missing_game_dlls(text)
     if missing:
-        hits.insert(0, missing)
+        hits.insert(0, _missing_files_message(
+            missing, _missing_files_repair(missing, launched)))
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which

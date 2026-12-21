@@ -2576,7 +2576,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             warn(gpu_notice)
             if notices is not None:
                 notices.append(gpu_notice)
-        hits = diagnose()
+        # The build that ran: a log of its own that shows it without DLLs
+        # of the game's own gets it downloaded again at the next PLAY
+        # (#524), not only explained.
+        hits = diagnose(launched=gd if game_returned else None)
     # Diagnose only; never reset or relaunch a GPU process automatically.
     broken = any("prefix broken" in h.lower() for h in hits)
     no_display = any("display unavailable" in h.lower() for h in hits)

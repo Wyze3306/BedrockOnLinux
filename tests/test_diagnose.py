@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import crashdump, gamesetup
+from bol import crashdump, games, gamesetup
 from tests.test_crashdump import EXE, NTDLL
 from tests.test_crashdump import read as read_crash
 
@@ -341,6 +341,91 @@ class GameCrashDiagnosisTests(unittest.TestCase):
                 "failed, status c0000135\n")
             with self.subTest(exe=exe):
                 self.assertEqual(self._diagnose(log), [])
+
+    def _diagnose_build(self, log, launched=None, settings=None, quiet=False):
+        with tempfile.TemporaryDirectory() as td:
+            logs = Path(td)
+            (logs / "proton.log").write_bytes(log.encode("utf-8"))
+            with mock.patch.object(gamesetup, "LOGS", logs), \
+                    mock.patch.object(gamesetup, "msa_signed_in",
+                                      return_value=True), \
+                    mock.patch.object(gamesetup, "load_settings",
+                                      return_value=dict(settings or {})), \
+                    mock.patch.object(gamesetup, "warn"), \
+                    mock.patch.object(gamesetup, "info"):
+                return gamesetup.diagnose(quiet=quiet, launched=launched)
+
+    def _build(self, base):
+        folder = base / "release" / "1.26.71.1"
+        folder.mkdir(parents=True)
+        (folder / "Minecraft.Windows.exe").write_bytes(b"MZ")
+        (folder / "AppxManifest.xml").write_text("<Package/>",
+                                                 encoding="utf-8")
+        return folder
+
+    def test_the_build_that_ran_is_downloaded_again_at_the_next_play(self):
+        # #524: the owner's rule is to repair, not only to explain.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            folder = self._build(base)
+            with mock.patch.object(games, "GAMES", base):
+                hits = self._diagnose_build(self._GAME_FILES_MISSING,
+                                            launched=str(folder))
+                note = games.unfinished_install(folder)
+                self.assertIsNone(games._game_root(folder))
+        self.assertEqual(note["missing"],
+                         ["Microsoft.Xbox.Services.C.Thunks.dll",
+                          "v8_libbase.dll"])
+        self.assertIn("this build is missing files", hits[0])
+        self.assertIn("The next PLAY downloads this build again, into its "
+                      "own folder: what was added to it, mods included, is "
+                      "kept.", hits[0])
+        self.assertNotIn("Remove this version", hits[0])
+
+    def test_a_problem_report_marks_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            folder = self._build(base)
+            with mock.patch.object(games, "GAMES", base):
+                hits = self._diagnose_build(
+                    self._GAME_FILES_MISSING, quiet=True,
+                    settings={"game_dir": str(folder)})
+                self.assertIsNone(games.unfinished_install(folder))
+                # Once the launch has marked it, the report says so.
+                games.repair_missing_files(folder, ["v8_libbase.dll"],
+                                           mark=True)
+                marked = self._diagnose_build(
+                    self._GAME_FILES_MISSING, quiet=True,
+                    settings={"game_dir": str(folder)})
+        self.assertIn("Remove this version in Settings", hits[0])
+        self.assertIn("The next PLAY downloads this build again", marked[0])
+
+    def test_files_a_new_download_did_not_bring_back_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            folder = self._build(base)
+            with mock.patch.object(games, "GAMES", base):
+                games._write_install_record(
+                    folder, {"id": "release", "product": "9NBLGGH2JHXJ"},
+                    "1.26.71.1", "x", repaired_missing=[
+                        "v8_libbase.dll",
+                        "Microsoft.Xbox.Services.C.Thunks.dll"])
+                hits = self._diagnose_build(self._GAME_FILES_MISSING,
+                                            launched=str(folder))
+                self.assertIsNone(games.unfinished_install(folder))
+        self.assertIn("The launcher already downloaded this build again for "
+                      "them, and they were still missing after that", hits[0])
+        self.assertIn("'Report a problem'", hits[0])
+
+    def test_a_folder_of_the_players_own_keeps_the_advice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            folder = self._build(base)
+            with mock.patch.object(games, "GAMES", base / "games"):
+                hits = self._diagnose_build(self._GAME_FILES_MISSING,
+                                            launched=str(folder))
+            self.assertFalse((folder / games._UNFINISHED_INSTALL).exists())
+        self.assertIn("Remove this version in Settings", hits[0])
 
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which
