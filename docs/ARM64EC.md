@@ -393,6 +393,18 @@ The launcher side is written; it stays dormant until the engine is pinned.
   aarch64 runs started directly. That needs glibc ≥ 2.41 on the host, which
   the launcher checks before it offers the engine. `BOL_ARM64_RUNNER=umu`
   takes the container path instead.
+- **The prefix Proton sees:** Proton makes its Wine prefix in
+  `$STEAM_COMPAT_DATA_PATH/pfx/`. umu links `<prefix>/pfx` to `.` before
+  it starts Proton (`setup_pfx`), so that Wine prefix is the prefix itself;
+  the direct runner does the same (`_proton_prefix_layout` in
+  `bol/prefix.py`, after umu 1.4.3: the link, `drive_c/users/<login>` linked
+  to `steamuser`, `shadercache`, `gstreamer-1.0`, `tracked_files`, under
+  Proton's `pfx.lock`). The direct runner of 3.0.1 and 3.0.2 did not, so
+  Proton made a second prefix in `compatdata/pfx/pfx/` and setup stopped on
+  "no valid system.reg, user.reg and system32" (#515, #455). The launcher
+  deletes that nested prefix before the next run, or moves it beside
+  `compatdata/` as `compatdata-pfx-nested-<time>` if it holds Minecraft
+  folders.
 - **Emulator for the rest:** xodus-cli and its WebKitGTK runtime are aarch64
   builds wherever `XODUS_ARM64_ARCHIVE_SHA256` is pinned
   (`hostarch.native_helpers()`): `bol/xodus.py` fetches

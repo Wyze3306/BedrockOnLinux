@@ -40,6 +40,22 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _proton_setup_prefix(env):
+    """What the engine's proton script does with a prefix it has never
+    completed (CompatData.setup_prefix, GE-Proton10 and 11): its Wine
+    prefix is $STEAM_COMPAT_DATA_PATH/pfx/, a directory it makes when
+    nothing is there, and wineboot fills it. Returns that path."""
+    base = env["STEAM_COMPAT_DATA_PATH"] + "/"
+    wine_prefix = base + "pfx/"
+    os.makedirs(wine_prefix + "drive_c/windows/system32", exist_ok=True)
+    for hive in ("system.reg", "user.reg"):
+        with open(wine_prefix + hive, "w") as stream:
+            stream.write("WINE REGISTRY Version 2\n")
+    with open(base + "version", "w") as stream:
+        stream.write("11.0-100\n")
+    return wine_prefix
+
+
 class FakeHost:
     """Patch the processor, the page size and glibc for one test."""
 
@@ -621,6 +637,9 @@ class ArmLaunchTests(FakeHost, unittest.TestCase):
             prefix, "prefix_processes", return_value=[]))
         self.ensure_umu = stack.enter_context(mock.patch.object(
             prefix, "ensure_umu", return_value=self.base / "umu-run"))
+        # The login name umu reads from the password database.
+        stack.enter_context(mock.patch(
+            "pwd.getpwuid", return_value=mock.Mock(pw_name="player")))
 
     def test_direct_run_carries_umus_environment(self):
         exe = str(self.base / "game" / "Minecraft.Windows.exe")
@@ -692,6 +711,148 @@ class ArmLaunchTests(FakeHost, unittest.TestCase):
             self.assertTrue(prefix.managed_prefix_engine_is_stale(self.pfx))
             self.assertTrue(prefix.refresh_managed_prefix_runtime(self.pfx))
         self.assertEqual(target.read_bytes(), b"arm64x kernel32")
+
+    def _new_prefix(self):
+        """The profile's prefix before its first wineboot: what the
+        cryptbase seed leaves (bol.prefix.seed_managed_bootstrap_cryptbase)."""
+        shutil.rmtree(self.pfx)
+        (self.pfx / "drive_c/windows/system32").mkdir(parents=True)
+        (self.pfx / "drive_c/windows/system32/cryptbase.dll").write_bytes(
+            b"seeded")
+        self.assertFalse(prefix.prefix_ready(self.pfx))
+
+    def _nested_prefix(self, game_data=False):
+        """What 3.0.2's direct runner left (#515): a Wine prefix Proton made
+        in a pfx directory inside the profile's prefix, which has none."""
+        self._new_prefix()
+        nested = self.pfx / "pfx"
+        (nested / "drive_c/windows/system32").mkdir(parents=True)
+        for hive in ("system.reg", "user.reg"):
+            (nested / hive).write_text("WINE REGISTRY Version 2\n")
+        (nested / "creation_sync_guard").touch()
+        # Proton's record of it, beside it.
+        (self.pfx / "version").write_text("11.0-100\n")
+        (self.pfx / "config_info").write_text("11.0-100\n/engine/files\n")
+        (self.pfx / "tracked_files").write_text(
+            "drive_c/windows/system32/cryptbase.dll\n")
+        if game_data:
+            worlds = (nested / "drive_c/users/steamuser/AppData/Roaming/"
+                      "Minecraft Bedrock/Users/Shared/games/com.mojang")
+            worlds.mkdir(parents=True)
+            (worlds / "world.txt").write_text("a world")
+        return nested
+
+    def assert_prefix_new_to_proton(self):
+        """Proton's record of the nested prefix is gone with it: Proton
+        makes the prefix as a new one, DLL setup included, and an engine
+        downgrade deletes nothing by an old list (CompatData.setup_prefix,
+        upgrade_pfx)."""
+        for name in ("version", "config_info"):
+            self.assertFalse(os.path.lexists(self.pfx / name), name)
+        tracked = self.pfx / "tracked_files"
+        self.assertFalse(tracked.is_file() and tracked.read_text(),
+                         "tracked_files still lists the nested prefix")
+        self.assertTrue(
+            (self.pfx / "drive_c/windows/system32/cryptbase.dll").is_file())
+
+    def test_proton_makes_its_wine_prefix_in_the_prefix_itself(self):
+        # #515: Proton's Wine prefix is $STEAM_COMPAT_DATA_PATH/pfx/, and
+        # nothing linked it to the prefix, so wineboot filled pfx/pfx/.
+        self._new_prefix()
+        _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(env["STEAM_COMPAT_DATA_PATH"], str(self.pfx))
+        wine_prefix = _proton_setup_prefix(env)
+        self.assertEqual(Path(wine_prefix).resolve(), self.pfx.resolve())
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assertEqual(os.readlink(self.pfx / "pfx"), ".")
+        self.assertTrue(prefix.prefix_ready(self.pfx))
+        # What else umu makes in a prefix: the player's files are in
+        # steamuser, whichever name Wine gives the user.
+        self.assertTrue((self.pfx / "drive_c/users/steamuser").is_dir())
+        self.assertEqual(
+            os.readlink(self.pfx / "drive_c/users/player"), "steamuser")
+        for name in ("shadercache", "gstreamer-1.0"):
+            self.assertTrue((self.pfx / name).is_dir(), name)
+        self.assertTrue((self.pfx / "tracked_files").is_file())
+        # The seeded cryptbase is where Wine looks for it.
+        self.assertEqual(
+            (Path(wine_prefix) / "drive_c/windows/system32/cryptbase.dll")
+            .read_bytes(), b"seeded")
+
+    def test_the_link_is_kept_and_a_wrong_one_replaced(self):
+        self._new_prefix()
+        link = self.pfx / "pfx"
+        link.symlink_to(".", target_is_directory=True)
+        prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(os.readlink(link), ".")
+        link.unlink()
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        link.symlink_to(elsewhere, target_is_directory=True)
+        prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(os.readlink(link), ".")
+        self.assertTrue(elsewhere.is_dir())
+
+    def test_a_prefix_made_one_folder_too_deep_is_removed(self):
+        self._nested_prefix()
+        with mock.patch.object(prefix, "info") as said:
+            _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assertEqual(list(self.base.glob(".compatdata-repair-*")), [])
+        self.assertTrue(any("second Wine prefix" in call.args[0]
+                            for call in said.call_args_list))
+        self.assert_prefix_new_to_proton()
+        _proton_setup_prefix(env)
+        self.assertTrue(prefix.prefix_ready(self.pfx))
+
+    def test_one_holding_game_data_is_moved_aside_whole(self):
+        self._nested_prefix(game_data=True)
+        with mock.patch.object(prefix, "warn") as warned:
+            prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        kept = list(self.base.glob("compatdata-pfx-nested-*"))
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(
+            (kept[0] / "drive_c/users/steamuser/AppData/Roaming/Minecraft "
+                       "Bedrock/Users/Shared/games/com.mojang/world.txt")
+            .read_text(), "a world")
+        self.assertTrue(any(str(kept[0]) in call.args[0]
+                            for call in warned.call_args_list))
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assert_prefix_new_to_proton()
+
+    def test_the_x86_engine_through_umu_gets_it_out_too(self):
+        # umu keeps a real pfx directory, so the x86-64 engine the launcher
+        # falls back to (#455) made its prefix in there as well.
+        nested = self._nested_prefix()
+        with mock.patch.dict(os.environ, {engine_arch.RUNNER_ENV: "umu"}), \
+                mock.patch.object(prefix, "info"):
+            cmd, _env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(cmd[1], str(self.base / "umu-run"))
+        self.assertFalse(os.path.lexists(nested))
+        self.assert_prefix_new_to_proton()
+
+    def test_a_busy_prefix_is_left_as_it_is(self):
+        nested = self._nested_prefix()
+        with mock.patch.object(prefix, "prefix_processes",
+                               return_value=[4242]):
+            prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertFalse(nested.is_symlink())
+        self.assertTrue((nested / "system.reg").is_file())
+        self.assertTrue((self.pfx / "version").is_file())
+
+    def test_a_prefix_the_player_named_keeps_its_pfx_directory(self):
+        named = self.base / "named-prefix"
+        (named / "pfx/drive_c").mkdir(parents=True)
+        (named / "pfx/system.reg").write_text("WINE REGISTRY Version 2\n")
+        with mock.patch.dict(os.environ, {"BOL_WINEPREFIX": str(named)}), \
+                mock.patch.object(prefix, "info"):
+            _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=named)
+        self.assertEqual(env["STEAM_COMPAT_DATA_PATH"], str(named))
+        self.assertFalse((named / "pfx").is_symlink())
+        self.assertTrue((named / "pfx/system.reg").is_file())
+        # As umu does: the user folders go in the Wine prefix Proton uses.
+        self.assertTrue((named / "pfx/drive_c/users/steamuser").is_dir())
+        self.assertFalse(os.path.lexists(named / "drive_c"))
 
 
 class RegistryDefaultValueTests(unittest.TestCase):
