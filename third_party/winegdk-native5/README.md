@@ -200,8 +200,28 @@ is given, so a kernel with ntsync behaves exactly as before; fsync itself needs
 workarounds Proton's loader enables are environment switches read by
 `fsync_init()` and off by default, `<linux/futex.h>` is included on Linux
 rather than behind a new configure check, and the server protocol files that
-`tools/make_requests` generates are regenerated (protocol version 931). Both
+`tools/make_requests` generates are regenerated (protocol version 931), and
+clients receive the shared memory over their server socket, as they receive
+`/dev/ntsync`, so a Wine process started outside the wineserver's container (a
+Flatpak app instance, with a `/dev/shm` of its own) still finds it. Both
 builders also refuse a wineserver that lacks the fallback.
+
+Measured on a Ryzen 5 5600 with Linux 6.16, hiding `/dev/ntsync` from the
+whole game tree in a private mount namespace. A Win32 micro-benchmark gives,
+with ntsync / without it / with `0014`: event ping-pong 90k / 26k / 95k round
+trips per second, a semaphore fed to four threads 705k / 36k / 520k items per
+second, a mutex shared by four threads 194k / 45k / 2.4M lock-unlock pairs
+per second. In Minecraft 1.26.60, flying over the same saved world at
+1600x900 with no frame cap, the wineserver did four times the work without
+ntsync (4.4 to 5.2% of a core, 4,900 to 6,300 context switches per second,
+against 0.8 to 1.5% and 570 to 1,300 with ntsync) and the game averaged 200
+FPS over three runs against 224 for three runs on ntsync at the same machine
+load (two more ntsync runs, made while the machine was busier, gave 92 and
+125); one run without ntsync fell to 166 FPS with a 1% low of 18 FPS and a
+506 ms frame. With `0014` and ntsync
+hidden, the wineserver went back to 1.5% of a core and the game ran at 255
+and 250 FPS. The machine was shared with other workloads, so FPS varied by
+run more than by mode; the wineserver figures did not.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
 native5 delta and its follow-ups through `0031`. The Bullseye builder applies
