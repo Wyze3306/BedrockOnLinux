@@ -32,9 +32,11 @@ from .proton import patch_proton
 from .util import (
     AssetMissing,
     download,
+    download_failure_reason,
     download_first,
     files_url,
     gh_releases,
+    https_proxy_in_use,
     load_settings,
     release_asset_url,
     remove_path,
@@ -466,10 +468,23 @@ def _engine_failure_message(eng):
     kind, detail = _INSTALL_FAILURES.get(eng.build_rev, (None, ""))
     rev, asset = eng.build_rev, eng.asset
     if kind == "network":
-        return ("The game engine %s could not be downloaded (%s). Check the "
+        # download()'s own words, "<urlopen error [SSL:
+        # WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1001)>", stay
+        # in the activity log; the player reads what they mean (#525).
+        reason = download_failure_reason(detail, "github.com")
+        said = f": {reason}" if reason else f" ({detail})"
+        proxy = (" This session sends its connections through a proxy "
+                 "(https_proxy): check that it is running and lets "
+                 "github.com through." if https_proxy_in_use() else "")
+        # The archive in the cache is used, and checked, like a downloaded
+        # one: a browser that gets through can fetch it for any install,
+        # where "beside the launcher" was only for an AppImage or a .pyz.
+        return ("The game engine %s could not be downloaded%s.%s Check the "
                 "network connection and retry; a download that stopped part "
-                "way resumes where it stopped. AppImage/zipapp users can also "
-                "place %s beside the launcher." % (rev, detail, asset))
+                "way resumes where it stopped. A web browser can download it "
+                "too: save %s in %s, then try again. AppImage/zipapp users "
+                "can also place %s beside the launcher." %
+                (rev, said, proxy, files_url(asset), CACHE, asset))
     if kind == "disk":
         return ("There is not enough free disk space to install the game "
                 "engine %s (%s). It needs about 3 GiB free in %s while it "

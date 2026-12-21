@@ -649,24 +649,56 @@ def install_lock(path):
         os.close(fd)
 
 
+def _errnos(*names):
+    """A pattern for "[Errno N]" of each errno name this system has.
+
+    The words after the number are the system's, in the language of the
+    session: the launcher's window runs in the player's locale, and a
+    connection reset was "[Errno 104] Förbindelse borttagen av partnern",
+    which no English pattern below read (#525).
+    """
+    codes = sorted({getattr(errno, name) for name in names
+                    if hasattr(errno, name)})
+    return "|".join(rf"\[Errno {code}\]" for code in codes) or r"(?!)"
+
+
+# The getaddrinfo() failures, negative on glibc: elsewhere they are small
+# positive numbers that an errno of another meaning shares.
+_GAI_ERRNOS = "|".join(
+    rf"\[Errno {code}\]" for code in sorted(
+        {getattr(socket, name) for name in ("EAI_NONAME", "EAI_AGAIN",
+                                            "EAI_NODATA")
+         if isinstance(getattr(socket, name, None), int)})
+    if code < 0) or r"(?!)"
+
 # Why a connection failed, in plain words, from the error text it ended on
 # (bol.prefix reads umu-launcher's log with these too, #492).
 NETWORK_FAILURE_REASONS = (
     (re.compile(r"Temporary failure in name resolution|Name or service not "
                 r"known|No address associated with hostname|Failed to "
-                r"resolve"),
+                r"resolve|" + _GAI_ERRNOS),
      "{host} could not be found, so this computer looks offline"),
-    (re.compile(r"Network is unreachable|No route to host"),
+    (re.compile(r"Network is unreachable|No route to host|"
+                + _errnos("ENETUNREACH", "ENETDOWN", "EHOSTUNREACH")),
      "the network is unreachable"),
     (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
      "the secure connection to {host} failed its certificate check, so "
      "something on this network intercepts it"),
-    (re.compile(r"Connection refused"),
+    # What answered the secure connection does not speak it: a proxy, a
+    # captive portal or a filter in the way, not the server (#525).
+    (re.compile(r"WRONG_VERSION_NUMBER|wrong version number"),
+     "the secure connection to {host} was answered by something else than "
+     "{host}, so a proxy, a VPN, a filtering antivirus or router, or a "
+     "captive portal on this network is in the way"),
+    (re.compile(r"Connection refused|" + _errnos("ECONNREFUSED")),
      "{host} refused the connection"),
-    (re.compile(r"[Tt]imed out|[Tt]imeout"),
+    (re.compile(r"[Tt]imed out|[Tt]imeout|" + _errnos("ETIMEDOUT")),
      "the connection to {host} timed out"),
+    # IncompleteRead: the connection closed before the end of the file.
     (re.compile(r"Connection reset|Connection broken|Connection aborted|"
-                r"RemoteDisconnected|Remote end closed"),
+                r"RemoteDisconnected|Remote end closed|IncompleteRead|"
+                r"UNEXPECTED_EOF_WHILE_READING|EOF occurred in violation|"
+                + _errnos("ECONNRESET", "ECONNABORTED")),
      "the connection to {host} was cut"),
 )
 # What only urllib says of a download: a proxy that refused to open the
