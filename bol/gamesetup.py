@@ -702,7 +702,8 @@ _DIAG_RULES = [
     # E_NOTIMPL also appears in benign WindowsAppRuntime bootstrapper messages
     # ("Bootstrapper initialization failed looking for version 1.8"), and the
     # diagnose() guard below also drops this hit when the engine's own XUser
-    # patches are in the log.
+    # patches are in the log, or when the launch ran on the launcher's own
+    # engine, which always has XUser (#528).
     (r"(?:XUserAddAsync|xgameruntime:.*XUser\w*).*"
      r"(?:unimpl|stub|not implemented|E_NOTIMPL|0x80004001)|"
      r"QueryApiImpl.*(?:unimpl|stub|not implemented|E_NOTIMPL|0x80004001)",
@@ -910,6 +911,18 @@ def diagnose(quiet=False):
     # it, QueryApiImpl's included: that E_NOTIMPL is the config's doing, and
     # the engine has XUser (#420).
     if GAME_CONFIG_REFUSED in hits:
+        hits = [h for h in hits if "no WineGDK XUser" not in h]
+    # The rule is for an engine the launcher does not manage. The GDK engines
+    # it installs are GDK-Proton-xuser, WineGDK built with its XUser, and
+    # wine-uwp runs no Gaming Runtime at all; minecraft.log names the engine
+    # a launch ran on when it is one of them, and no other gets that line.
+    # Reinstalling one brings the same pinned files back. Minecraft Dungeons
+    # on native32, whose config the engine reads since native31, was still
+    # told to reinstall the engine it had, and that changed nothing (#528).
+    # In #420 the rule had matched the engine's own line about a Gaming
+    # Runtime class it does not implement, written by the very function
+    # that hands out its XUser.
+    if game_log_engine(LOGS / "minecraft.log"):
         hits = [h for h in hits if "no WineGDK XUser" not in h]
     if re.search(r"preauth: loaded user/XSTS", text, re.I) and not re.search(
             r"native XGame identity loaded", text, re.I):
