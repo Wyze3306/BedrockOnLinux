@@ -1132,6 +1132,13 @@ _RENDERED_ON_CHANNEL = "+vkdevice"
 # otherwise ends the game without a word in any log (#486). Errors of
 # exception dispatch only: a game that runs prints none.
 _UNHANDLED_EXCEPTION_CHANNEL = "err+seh"
+# The loader's errors: a DLL it could not find, and the executable it then
+# gave up on (status c0000135, before any window). Without them a game whose
+# folder lacks one of its own DLLs closes without a word in minecraft.log
+# (#524). A launch that goes well prints two of them, for ADVAPI32's
+# forwards to cryptbase.SystemFunction001 and 002, and nothing once the
+# game runs.
+_LOADER_ERROR_CHANNEL = "err+module"
 
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
@@ -1196,8 +1203,9 @@ def _configure_runtime_compat(env, settings, backend, host_wayland,
         )
     else:
         # Avoid Proton's heavyweight debug log during normal play.
-        env["WINEDEBUG"] = ("-all," + _UNHANDLED_EXCEPTION_CHANNEL + ","
-                            + _RENDERED_ON_CHANNEL)
+        env["WINEDEBUG"] = ",".join((
+            "-all", _UNHANDLED_EXCEPTION_CHANNEL, _LOADER_ERROR_CHANNEL,
+            _RENDERED_ON_CHANNEL))
 
     # vkd3d-proton is silent by default, so "the game does not detect my ray
     # tracing hardware" (#153) arrives with no way to tell whether the game
