@@ -328,10 +328,14 @@ class GameCrashDiagnosisTests(unittest.TestCase):
 
 
 class OnlineDiagnosisTests(unittest.TestCase):
-    def _diagnose(self, log, settings):
+    def _diagnose(self, log, settings, game_log=None):
         with tempfile.TemporaryDirectory() as td:
             logs = Path(td)
             (logs / "proton.log").write_text(log, encoding="utf-8")
+            if game_log is not None:
+                # As bytes: the launcher writes its lines with "\n" alone,
+                # which the preamble's patterns end on.
+                (logs / "minecraft.log").write_bytes(game_log.encode())
             with mock.patch.object(gamesetup, "LOGS", logs), \
                     mock.patch.object(gamesetup, "msa_signed_in",
                                       return_value=True), \
@@ -432,6 +436,8 @@ class OnlineDiagnosisTests(unittest.TestCase):
         self.assertFalse(any("no WineGDK XUser" in hit for hit in hits), hits)
 
     def test_query_api_impl_alone_still_reports_missing_xuser(self):
+        # On an engine the launcher does not manage: minecraft.log names
+        # none, so the rule is all there is to go by.
         hits = self._diagnose(
             "0024:err:xgameruntime:query_api_result unsupported GDK "
             "QueryApiImpl class {0651aae2-4012-4077-bf84-8b9097090e2c}, "
@@ -440,6 +446,31 @@ class OnlineDiagnosisTests(unittest.TestCase):
         )
         self.assertTrue(any("no WineGDK XUser" in hit for hit in hits))
         self.assertNotIn(gamesetup.GAME_CONFIG_REFUSED, hits)
+
+    def test_the_launchers_own_engine_is_not_said_to_lack_xuser(self):
+        # #528: Minecraft Dungeons on wow64-archs-native32, whose
+        # MicrosoftGame.config the engine reads since native31, quit after
+        # 13 s. The launcher said the engine had no WineGDK XUser and to
+        # reinstall it; the player did, and nothing changed. Every engine
+        # the launcher installs is built with XUser, and minecraft.log
+        # names the one the launch ran on.
+        log = ("0024:err:xgameruntime:query_api_result unsupported GDK "
+               "QueryApiImpl class {0651aae2-4012-4077-bf84-8b9097090e2c}, "
+               "interface {0651aae2-4012-4077-bf84-8b9097090e2c}, "
+               "hr 0x80004001.\n")
+        for engine in ("wow64-archs-native32",
+                       "wow64-archs-native31, chosen in Settings",
+                       "arm64ec-native2"):
+            with self.subTest(engine=engine):
+                hits = self._diagnose(
+                    log, {},
+                    game_log=(f"{gamesetup.GAME_LOG_TAG} BedrockOnLinux "
+                              f"3.0.2\n{gamesetup.GAME_LOG_TAG} "
+                              f"{gamesetup.ENGINE_LINE} {engine}\n"
+                              f"{gamesetup.GAME_LOG_TAG} "
+                              f"{gamesetup.EXIT_STATUS_LINE} 1, after 13 s\n"))
+                self.assertFalse(
+                    any("no WineGDK XUser" in hit for hit in hits), hits)
 
     def test_large_log_keeps_initialization_proof_and_tail(self):
         log = (
