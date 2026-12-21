@@ -8434,7 +8434,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         presence_row = self._switch(tr("Appear online to your Xbox friends"),
                                   self.settings.get("xbl_presence", True),
-                                  tr("Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you."))
+                                  tr("While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you."))
         presence_row.toggled.connect(lambda on: self._save_setting("xbl_presence", on))
         accounts.addWidget(presence_row)
 

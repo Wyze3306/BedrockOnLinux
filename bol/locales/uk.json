@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft запущено",
   "Minecraft is running — close the game to come back here.": "Minecraft запущено — закрийте гру, щоб повернутися сюди.",
   "Minecraft not owned on this account": "Цей обліковий запис не має Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft публікує власну присутність, щойно Xbox Live видає йому токен гри. Коли обліковий запис входить без нього, лаунчер сам повідомляє Xbox Live, що ви граєте. Якщо вимкнено, друзі бачать вас не в мережі й не можуть приєднатися до вашого світу чи запросити вас.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Поки Minecraft працює, лаунчер кожні кілька хвилин повідомляє Xbox Live, що ви досі граєте. Без цього Xbox Live за кілька хвилин після початку сеансу перестає показувати вас у Minecraft. Якщо вимкнено, друзі бачать вас не в мережі й не можуть приєднатися до вашого світу чи запросити вас.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Моди",

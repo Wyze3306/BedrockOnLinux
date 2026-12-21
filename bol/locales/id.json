@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft sedang berjalan",
   "Minecraft is running — close the game to come back here.": "Minecraft sedang berjalan — tutup game untuk kembali ke sini.",
   "Minecraft not owned on this account": "Akun ini tidak memiliki Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft memublikasikan kehadirannya sendiri setelah Xbox Live memberinya token judul. Jika akun masuk tanpa token, peluncur memberi tahu Xbox Live bahwa Anda sedang bermain. Jika nonaktif, teman Anda melihat Anda offline dan tidak dapat bergabung ke dunia Anda atau mengundang Anda.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Selama Minecraft berjalan, peluncur memberi tahu Xbox Live setiap beberapa menit bahwa Anda masih bermain. Tanpa itu, Xbox Live berhenti menampilkan Anda di Minecraft beberapa menit setelah sesi dimulai. Jika nonaktif, teman Anda melihat Anda offline dan tidak dapat bergabung ke dunia Anda atau mengundang Anda.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mod",

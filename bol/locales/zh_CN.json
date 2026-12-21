@@ -191,7 +191,7 @@
   "{host} did not answer in time.": "{host} 未能及时响应。",
   "{host} refused the connection.": "{host} 拒绝了连接。",
   "{name} {version} is not in the list of versions next to PLAY yet. Wait for the list to finish loading, or pick it there.": "{name} {version} 还不在“开始游戏”旁边的版本列表中。请等待列表加载完成，或在列表中选择它。",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "游戏获得 Xbox Live 令牌后会自动上报在线状态；若未获取，则由启动器代为上报。关闭后好友将看到你离线，且无法加入或邀请你。",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft 运行期间，启动器每隔几分钟向 Xbox Live 报告你仍在游戏中；否则几分钟后 Xbox Live 便不再显示你在玩 Minecraft。关闭后好友将看到你离线，且无法加入或邀请你。",
   "Minecraft: Bedrock Edition": "Minecraft：基岩版",
   "Minecraft: Preview": "Minecraft：预览版",
   "Mods": "模组",

@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft กำลังทำงาน",
   "Minecraft is running — close the game to come back here.": "Minecraft กำลังทำงาน — ปิดเกมเพื่อกลับมาที่นี่",
   "Minecraft not owned on this account": "บัญชีนี้ไม่ได้เป็นเจ้าของ Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft จะเผยแพร่สถานะของตัวเองเมื่อ Xbox Live ให้โทเค็นของเกม เมื่อบัญชีลงชื่อเข้าใช้โดยไม่มีโทเค็นนี้ ตัวเปิดเกมจะแจ้ง Xbox Live แทนว่าคุณกำลังเล่น หากปิดไว้ เพื่อนจะเห็นคุณเป็นออฟไลน์ และเข้าร่วมโลกของคุณหรือเชิญคุณไม่ได้",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "ขณะที่ Minecraft ทำงาน ตัวเปิดเกมจะแจ้ง Xbox Live ทุก ๆ ไม่กี่นาทีว่าคุณยังเล่นอยู่ หากไม่มีการแจ้งนี้ Xbox Live จะเลิกแสดงว่าคุณอยู่ใน Minecraft หลังเริ่มเล่นได้ไม่กี่นาที หากปิดไว้ เพื่อนจะเห็นคุณเป็นออฟไลน์ และเข้าร่วมโลกของคุณหรือเชิญคุณไม่ได้",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "มอด",

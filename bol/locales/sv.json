@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft körs",
   "Minecraft is running — close the game to come back here.": "Minecraft körs – stäng spelet för att komma tillbaka hit.",
   "Minecraft not owned on this account": "Det här kontot äger inte Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft publicerar sin egen närvaro när Xbox Live ger det en titeltoken. När ett konto loggar in utan en, meddelar startprogrammet i stället Xbox Live att du spelar. Av innebär att dina kompisar ser dig som offline och inte kan ansluta till din värld eller bjuda in dig.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Medan Minecraft körs meddelar startprogrammet Xbox Live med några minuters mellanrum att du fortfarande spelar. Utan det slutar Xbox Live visa dig i Minecraft några minuter in i en session. Av innebär att dina kompisar ser dig som offline och inte kan ansluta till din värld eller bjuda in dig.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Moddar",

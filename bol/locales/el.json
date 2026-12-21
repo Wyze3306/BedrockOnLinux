@@ -209,7 +209,7 @@
   "Minecraft is running": "Το Minecraft εκτελείται",
   "Minecraft is running — close the game to come back here.": "Το Minecraft εκτελείται — κλείστε το παιχνίδι για να επιστρέψετε εδώ.",
   "Minecraft not owned on this account": "Αυτός ο λογαριασμός δεν κατέχει το Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Το Minecraft δημοσιεύει μόνο του την παρουσία του όταν το Xbox Live του δώσει διακριτικό τίτλου. Όταν ένας λογαριασμός συνδέεται χωρίς αυτό, ο εκκινητής ενημερώνει αντί γι' αυτό το Xbox Live ότι παίζετε. Αν είναι ανενεργό, οι φίλοι σας σας βλέπουν εκτός σύνδεσης και δεν μπορούν να μπουν στον κόσμο σας ή να σας προσκαλέσουν.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Όσο τρέχει το Minecraft, ο εκκινητής ενημερώνει το Xbox Live κάθε λίγα λεπτά ότι εξακολουθείτε να παίζετε. Χωρίς αυτό, το Xbox Live σταματά να σας δείχνει στο Minecraft λίγα λεπτά μετά την έναρξη μιας συνεδρίας. Αν είναι ανενεργό, οι φίλοι σας σας βλέπουν εκτός σύνδεσης και δεν μπορούν να μπουν στον κόσμο σας ή να σας προσκαλέσουν.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mod",

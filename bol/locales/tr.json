@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft çalışıyor",
   "Minecraft is running — close the game to come back here.": "Minecraft çalışıyor — buraya dönmek için oyunu kapat.",
   "Minecraft not owned on this account": "Bu hesap Minecraft'a sahip değil",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft, Xbox Live ona bir oyun belirteci verdiğinde kendi durumunu yayımlar. Bir hesap belirteç olmadan oturum açarsa, başlatıcı bunun yerine Xbox Live'a oynadığını bildirir. Kapalıyken arkadaşların seni çevrimdışı görür; dünyana katılamaz ve seni davet edemez.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft çalışırken başlatıcı, hâlâ oynadığını birkaç dakikada bir Xbox Live'a bildirir. Bu olmadan Xbox Live, oturumun birkaç dakikasından sonra seni Minecraft'ta göstermeyi bırakır. Kapalıyken arkadaşların seni çevrimdışı görür; dünyana katılamaz ve seni davet edemez.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Modlar",

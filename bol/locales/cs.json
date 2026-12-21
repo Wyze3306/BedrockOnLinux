@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft běží",
   "Minecraft is running — close the game to come back here.": "Minecraft běží — zavřete hru, abyste se sem vrátili.",
   "Minecraft not owned on this account": "Tento účet nevlastní Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft zveřejňuje vlastní přítomnost, jakmile mu Xbox Live přidělí token titulu. Když se účet přihlásí bez něj, launcher místo toho sdělí Xbox Live, že hrajete. Vypnuto znamená, že vás přátelé uvidí offline a nemohou se připojit k vašemu světu ani vás pozvat.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Když Minecraft běží, launcher každých pár minut sdělí Xbox Live, že stále hrajete. Bez toho vás Xbox Live po několika minutách hraní přestane zobrazovat v Minecraftu. Vypnuto znamená, že vás přátelé uvidí offline a nemohou se připojit k vašemu světu ani vás pozvat.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mody",

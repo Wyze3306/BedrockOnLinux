@@ -209,7 +209,7 @@
   "Minecraft is running": "A Minecraft fut",
   "Minecraft is running — close the game to come back here.": "A Minecraft fut – zárd be a játékot, hogy visszatérj ide.",
   "Minecraft not owned on this account": "Ez a fiók nem birtokolja a Minecraftot",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "A Minecraft maga teszi közzé a jelenlétét, amint az Xbox Live címtokent ad neki. Ha egy fiók token nélkül jelentkezik be, az indító közli helyette az Xbox Live-val, hogy játszol. Kikapcsolva a barátaid offline-nak látnak, és nem tudnak csatlakozni a világodhoz, sem meghívni téged.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Amíg a Minecraft fut, az indító néhány percenként jelzi az Xbox Live-nak, hogy még játszol. Enélkül az Xbox Live néhány perccel a munkamenet kezdete után már nem mutat a Minecraftban. Kikapcsolva a barátaid offline-nak látnak, és nem tudnak csatlakozni a világodhoz, sem meghívni téged.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Modok",

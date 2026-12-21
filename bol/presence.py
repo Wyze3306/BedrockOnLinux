@@ -1,20 +1,19 @@
-"""bol.presence — tell Xbox Live the account is playing (#238, #243).
+"""bol.presence — keep the account online on Xbox Live while playing (#238, #243).
 
-Minecraft under Wine never says it is running. Measured against a live
-account, straight after a full launch, the presence service still answered
+Under Wine, Windows' out-of-process Game Bar ``PresenceWriter`` / Gaming
+Services heartbeat does not exist:
 
-    {"state":"Offline",
-     "lastSeen":{"titleName":"Minecraft Launcher","timestamp":"…12 days ago"}}
+- Without a SISU title token (#149), Minecraft's own presence calls do not go
+  through at all, so the player's card stays "Offline" immediately.
+- Even with a SISU title token (#386), GDK XSAPI
+  (``Microsoft.Xbox.Services.C.Thunks.dll``) only posts Rich Presence on
+  screen/world transitions via ``XblPresenceSetPresenceAsync`` and has no
+  periodic heartbeat timer. Measured on a live session playing continuously in
+  one world: Xbox Live held the account Online for ~6-7 minutes after entering
+  the world and then decayed it to "Offline".
 
-which is the whole of the report: the player's own card reads "Offline" in
-the dressing room and in the social tab, and their friends never see them in
-Minecraft. Presence is written by XSAPI on Windows, and XSAPI is the layer
-that does not come up under Wine, so nothing writes it and no amount of
-reading fixes it -- the game reads its own presence back correctly, and what
-it reads is the truth.
-
-The write the real client makes is a single POST, to an audience the
-launcher already holds a token for (the ``http://xboxlive.com`` XSTS token
+The heartbeat the real platform service makes is a single POST, to an audience
+the launcher already holds a token for (the ``http://xboxlive.com`` XSTS token
 pre-auth mints for Friends/Social):
 
     POST userpresence.xboxlive.com/users/xuid(<xuid>)/devices/current/titles/current
@@ -24,14 +23,17 @@ pre-auth mints for Friends/Social):
 
 The title is deliberately not named in the body. The service takes it from
 the token's own title claim -- sending an ``id`` is answered 400
-ArgumentError -- and reports "Minecraft". So this can say only that Minecraft
-is being played, by the account that is playing it, and cannot be pointed at
-another title.
+ArgumentError -- and reports "Minecraft". Measured live on contract v3:
+sending ``{"state": "active"}`` without an ``activity`` field returns
+``X-Heartbeat-After: 300``, advances ``lastModified``, and preserves the
+``activity.richPresence`` string (such as "In the Minecraft Menus" or
+"Playing in Survival") written by the game.
 
 A session is taken down on the way out, and Xbox lets an unfed record decay
 on its own besides -- measured to "Away" within seven minutes -- so a
 launcher that is killed mid-game cannot leave anyone showing as playing for
-long. That decay is also what ``HEARTBEAT_SECONDS`` is chosen to stay inside.
+long. That decay is also what ``HEARTBEAT_SECONDS`` (and ``X-Heartbeat-After``)
+is chosen to stay inside.
 
 Nothing here may raise into a launch, and nothing here gates one: presence is
 what other people see, never whether the game runs.
@@ -61,6 +63,12 @@ PRESENCE_STATE_URL = "https://userpresence.xboxlive.com/users/xuid(%s)?level=all
 # window spare and is far under the endpoint's own rate limit (3 requests per
 # 15 seconds).
 HEARTBEAT_SECONDS = 240
+# Safety bounds when honoring Xbox Live's ``X-Heartbeat-After`` response
+# header (measured: 300 s). Beat at least 60 s ahead of the server's deadline,
+# never faster than once a minute (well inside the 30 writes / 300 s limit)
+# and never slower than ``HEARTBEAT_SECONDS``.
+MIN_HEARTBEAT_SECONDS = 60
+HEARTBEAT_MARGIN_SECONDS = 60
 # First retry after a refused heartbeat; doubles up to HEARTBEAT_SECONDS.
 RETRY_SECONDS = 30
 TIMEOUT_SECONDS = 15
@@ -93,15 +101,15 @@ def presence_enabled(settings=None, environ=None):
 
 
 def game_publishes(path=None):
-    """Whether the game publishes its own presence this session.
+    """Whether the game publishes its own Rich Presence this session.
 
     With a SISU title token in the pre-auth, the XSTS tokens the engine hands
-    the game carry Minecraft's title claims, and the game's own presence
-    writes go through: "In the menus", "Playing in Survival" and a world
-    friends can join (#386). The launcher's heartbeat would only overwrite
-    that with a bare "Minecraft". Without one -- an account whose SISU calls
-    are refused and that signs in over plain XSTS (#149) -- nothing in the
-    game says it is playing, and the heartbeat is all there is.
+    the game carry Minecraft's title claims, so the game's own
+    ``XblPresenceSetPresenceAsync`` writes go through: "In the Minecraft
+    Menus", "Playing in Survival" and a world friends can join (#386). The
+    launcher still runs its bare ``{"state": "active"}`` heartbeat beside it
+    (acting as Windows' missing ``PresenceWriter``), which resets Xbox Live's
+    timer without clearing the game's Rich Presence string.
     """
     path = preauth_path() if path is None else path
     try:
@@ -115,13 +123,14 @@ def game_publishes(path=None):
 class Credentials:
     """The three pre-auth fields a presence heartbeat needs."""
 
-    __slots__ = ("token", "uhs", "xuid", "expiry")
+    __slots__ = ("token", "uhs", "xuid", "expiry", "heartbeat_after")
 
     def __init__(self, token, uhs, xuid, expiry=None):
         self.token = token
         self.uhs = uhs
         self.xuid = xuid
         self.expiry = expiry
+        self.heartbeat_after = None
 
     def usable(self, now=None, min_ttl=60):
         """Whether a heartbeat sent now would still be inside the token.
@@ -164,9 +173,9 @@ def load_credentials(path=None):
     return Credentials(token, str(uhs), str(xuid), expiry)
 
 
-def _request(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
-             contract="3"):
-    """One authenticated call; returns (status, text) or (None, reason)."""
+def _request_raw(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
+                 contract="3"):
+    """One authenticated call; returns (status, text, headers) or (None, reason, {})."""
 
     headers = {
         "Authorization": "XBL3.0 x=%s;%s" % (credentials.uhs,
@@ -183,15 +192,43 @@ def _request(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
                                      method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read().decode("utf-8", "replace")
+            resp_headers = {k.lower(): v for k, v in response.headers.items()}
+            return (response.status,
+                    response.read().decode("utf-8", "replace"),
+                    resp_headers)
     except urllib.error.HTTPError as error:
         try:
             detail = error.read().decode("utf-8", "replace")
         except Exception:  # the status is what matters; a body is a bonus
             detail = ""
-        return error.code, detail
+        resp_headers = ({k.lower(): v for k, v in error.headers.items()}
+                        if error.headers else {})
+        return error.code, detail, resp_headers
     except Exception as error:
-        return None, type(error).__name__
+        return None, type(error).__name__, {}
+
+
+def _request(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
+             contract="3"):
+    """One authenticated call; returns (status, text) or (None, reason)."""
+    status, text, _headers = _request_raw(
+        credentials, method, url, body=body, timeout=timeout,
+        contract=contract)
+    return status, text
+
+
+def _parse_heartbeat_after(headers):
+    """Positive integer seconds from ``X-Heartbeat-After``, or None."""
+    if not isinstance(headers, dict):
+        return None
+    raw = headers.get("x-heartbeat-after")
+    if raw is None:
+        return None
+    try:
+        seconds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 def _is_final(status):
@@ -215,9 +252,13 @@ def write_state(credentials, state, timeout=TIMEOUT_SECONDS):
     which is not distinguishable from -- and is treated exactly like -- a
     service that answered badly.
     """
-    status, _detail = _request(credentials, "POST",
-                               PRESENCE_URL % credentials.xuid,
-                               {"state": state}, timeout=timeout)
+    status, _detail, headers = _request_raw(
+        credentials, "POST", PRESENCE_URL % credentials.xuid,
+        {"state": state}, timeout=timeout)
+    if status == 200:
+        hb = _parse_heartbeat_after(headers)
+        if hb is not None:
+            credentials.heartbeat_after = hb
     return status
 
 
@@ -422,6 +463,16 @@ class Session:
 
     # -- the thread
 
+    def _heartbeat_interval(self):
+        """Seconds until the next heartbeat, honoring ``X-Heartbeat-After``."""
+        interval = HEARTBEAT_SECONDS
+        server_hb = getattr(self._credentials, "heartbeat_after", None)
+        if isinstance(server_hb, int) and server_hb > 0:
+            target = max(MIN_HEARTBEAT_SECONDS,
+                         server_hb - HEARTBEAT_MARGIN_SECONDS)
+            interval = min(interval, target)
+        return interval
+
     def _run(self):
         published = False
         backoff = RETRY_SECONDS
@@ -436,7 +487,7 @@ class Session:
                     published = True
                     backoff = RETRY_SECONDS
                     self.announced.set()
-                    if self._stopped.wait(HEARTBEAT_SECONDS):
+                    if self._stopped.wait(self._heartbeat_interval()):
                         break
                     continue
                 if _is_final(status):
@@ -495,9 +546,10 @@ def presence_summary(settings=None, environ=None, path=None):
     run precisely when the network is the thing they suspect.
     """
     environ = os.environ if environ is None else environ
-    if game_publishes(path):
-        return "published by the game itself (Rich Presence)"
     if not presence_enabled(settings, environ):
+        if game_publishes(path):
+            return ("off (Settings > Accounts) — launcher heartbeat off; "
+                    "game Rich Presence decays to Offline after ~6 min")
         return ("off (Settings > Accounts) — friends see this account as "
                 "offline while you play")
     credentials = load_credentials(path)
@@ -505,14 +557,14 @@ def presence_summary(settings=None, environ=None, path=None):
         return "on, once an account is linked (nothing to publish yet)"
     if not credentials.usable():
         return "on, but the Xbox Live token has expired — PLAY refreshes it"
+    if game_publishes(path):
+        return "on (game Rich Presence kept online by launcher heartbeat)"
     return "on (published as Minecraft while the game runs)"
 
 
 def presence_problem(settings=None, environ=None, path=None):
     """What to warn about, if anything, alongside the summary line."""
     environ = os.environ if environ is None else environ
-    if game_publishes(path):
-        return None
     if not presence_enabled(settings, environ):
         return ("Xbox Live presence is switched off, so your account stays "
                 "'Offline' to your friends while you play and they cannot "

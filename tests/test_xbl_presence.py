@@ -26,10 +26,11 @@ _TIMEOUT = 10
 class FakePresenceService(threading.Thread):
     """Records every request, and answers whatever the test asked it to."""
 
-    def __init__(self, statuses=None):
+    def __init__(self, statuses=None, heartbeat_after=None):
         super().__init__(daemon=True)
         self.requests = []
         self._statuses = list(statuses or [])
+        self._heartbeat_after = heartbeat_after
         self._lock = threading.Lock()
         service = self
 
@@ -54,6 +55,9 @@ class FakePresenceService(threading.Thread):
             def do_POST(self):
                 status = self._record()
                 self.send_response(status)
+                if status == 200 and service._heartbeat_after is not None:
+                    self.send_header("X-Heartbeat-After",
+                                     str(service._heartbeat_after))
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -102,8 +106,8 @@ def _credentials():
 class ServiceTestCase(unittest.TestCase):
     """A test whose requests go to a fake service instead of Xbox Live."""
 
-    def start_service(self, statuses=None):
-        service = FakePresenceService(statuses)
+    def start_service(self, statuses=None, heartbeat_after=None):
+        service = FakePresenceService(statuses, heartbeat_after=heartbeat_after)
         service.start()
         self.addCleanup(service.close)
         patch = mock.patch.multiple(presence,
@@ -228,6 +232,22 @@ class WireFormatTests(ServiceTestCase):
     def test_reading_the_state_back(self):
         self.start_service()
         self.assertEqual(presence.read_state(_credentials()), "Online")
+
+    def test_heartbeat_after_header_is_recorded_on_credentials(self):
+        self.start_service(heartbeat_after=180)
+        creds = _credentials()
+        self.assertEqual(presence.write_state(creds, "active"), 200)
+        self.assertEqual(creds.heartbeat_after, 180)
+        session = presence.Session(creds)
+        # 180 s - 60 s safety margin = 120 s (tighter than default 240 s).
+        self.assertEqual(session._heartbeat_interval(), 120)
+        creds.heartbeat_after = 300
+        self.assertEqual(session._heartbeat_interval(),
+                         presence.HEARTBEAT_SECONDS)
+        # Never tighter than MIN_HEARTBEAT_SECONDS even if the header is tiny.
+        creds.heartbeat_after = 30
+        self.assertEqual(session._heartbeat_interval(),
+                         presence.MIN_HEARTBEAT_SECONDS)
 
 
 class SessionTests(ServiceTestCase):
@@ -513,6 +533,24 @@ class DoctorSummaryTests(unittest.TestCase):
         self.assertIsNone(presence.presence_problem({}, {}, self._fresh()))
         self.assertIn("Offline", presence.presence_problem(
             {"xbl_presence": False}, {}, self._fresh()))
+
+    def test_title_token_summary_reflects_heartbeat_and_switch(self):
+        with_title = self._path({
+            "xbl_token": "a-token",
+            "xbl_uhs": "1234",
+            "xbl_xuid": "2535416128702156",
+            "xbl_token_expiry_epoch": int(time.time()) + 3600,
+            "title_token": "a-title-token",
+        })
+        self.assertIn("Rich Presence",
+                      presence.presence_summary({}, {}, with_title))
+        self.assertIn("heartbeat",
+                      presence.presence_summary({}, {}, with_title))
+        self.assertIsNone(presence.presence_problem({}, {}, with_title))
+        self.assertIn("off", presence.presence_summary(
+            {"xbl_presence": False}, {}, with_title))
+        self.assertIn("Offline", presence.presence_problem(
+            {"xbl_presence": False}, {}, with_title))
 
 
 class LaunchWarningTests(unittest.TestCase):

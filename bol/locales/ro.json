@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft rulează",
   "Minecraft is running — close the game to come back here.": "Minecraft rulează — închide jocul ca să revii aici.",
   "Minecraft not owned on this account": "Acest cont nu deține Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft își publică singur prezența după ce Xbox Live îi dă un token de titlu. Când un cont se conectează fără token, lansatorul îi spune în schimb lui Xbox Live că joci. Dezactivat înseamnă că prietenii te văd offline și nu se pot alătura lumii tale și nici nu te pot invita.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Cât timp Minecraft rulează, lansatorul îi spune lui Xbox Live la câteva minute că încă joci. Fără asta, Xbox Live nu te mai arată în Minecraft la câteva minute după începutul unei sesiuni. Dezactivat înseamnă că prietenii te văd offline și nu se pot alătura lumii tale și nici nu te pot invita.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Moduri",
