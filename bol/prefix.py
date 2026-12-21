@@ -1038,7 +1038,8 @@ def steam_compat_dir():
 
 
 def _prepare_managed_prefix_layout(prefix):
-    """Remove the obsolete managed-prefix symlink without following it."""
+    """Remove the obsolete managed-prefix symlink without following it, and
+    the Wine prefix an earlier ARM engine run made inside the prefix."""
     if prefix != PFX:
         return
     COMPAT.mkdir(parents=True, exist_ok=True)
@@ -1046,6 +1047,111 @@ def _prepare_managed_prefix_layout(prefix):
         PFX.unlink()
         for junk in ("pfx.lock", "version", "tracked_files", "config_info"):
             (COMPAT / junk).unlink(missing_ok=True)
+    _set_aside_nested_prefix(PFX)
+
+
+# Proton makes its Wine prefix in <STEAM_COMPAT_DATA_PATH>/pfx/. umu-launcher
+# hands it the prefix itself, with this name in it linked to "." (see
+# _proton_prefix_layout), so that Wine prefix is the prefix.
+_PROTON_PFX_LINK = "pfx"
+# Proton's record of that Wine prefix, kept in <STEAM_COMPAT_DATA_PATH>
+# beside it. Proton reads it to tell whether the prefix is new and up to
+# date (setup_prefix, upgrade_pfx).
+_PROTON_PREFIX_RECORD = ("version", "config_info", "tracked_files")
+# Beside COMPAT, where Repair, which deletes COMPAT, cannot reach it.
+_NESTED_KEPT = "compatdata-pfx-nested-"
+
+
+def _set_aside_nested_prefix(prefix):
+    """Take out of the profile's prefix the Wine prefix Proton made in it.
+
+    The ARM engine's direct runner of 3.0.1 and 3.0.2 gave Proton the prefix
+    without umu's pfx link, so Proton made a pfx directory there and a whole
+    Wine prefix inside it, one folder deeper than the launcher looks: setup
+    stopped on "the prefix has no valid system.reg, user.reg and system32"
+    (#515, #455). umu leaves a real directory of that name in place, so the
+    x86-64 engine went on making its prefix in there too. The game never ran
+    in it, since setup stopped first: it is deleted, and Wine makes the
+    prefix where it belongs at the next run. One that holds Minecraft's
+    folders all the same is not the launcher's to delete: it is moved beside
+    the compatibility tree, and named. Either way Proton's record of it goes
+    too (_forget_proton_prefix_record). Nothing is done while a process uses
+    the prefix. Returns whether the nested prefix was taken out.
+    """
+    prefix = Path(prefix)
+    nested = prefix / _PROTON_PFX_LINK
+    if nested.is_symlink() or not nested.is_dir():
+        return False
+    if prefix_processes(prefix):
+        return False
+    try:
+        holds_game_data = bool(_game_data_folders(nested))
+    except (OSError, RuntimeError):
+        return False
+    # The profile's prefix is COMPAT/pfx: beside COMPAT is its parent's.
+    beside = prefix.parent.parent
+    if holds_game_data:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = beside / f"{_NESTED_KEPT}{stamp}"
+        serial = 1
+        while target.exists() or target.is_symlink():
+            serial += 1
+            target = beside / f"{_NESTED_KEPT}{stamp}-{serial}"
+        try:
+            os.rename(nested, target)
+        except OSError as exc:
+            warn("A second Wine prefix was made inside this one, in "
+                 f"{nested}, and Wine cannot use it there; it holds Minecraft "
+                 "worlds or settings and could not be moved aside "
+                 f"({exc.strerror or exc}).")
+            return False
+        _forget_proton_prefix_record(prefix)
+        warn(f"A second Wine prefix was made inside this one, in {nested}, "
+             "where Wine cannot use it. It holds Minecraft worlds or "
+             f"settings, so it was moved to {target}: copy what you need "
+             "from it, then delete it. Wine makes the prefix again where it "
+             "belongs.")
+        return True
+    # A rename first, so that a delete cut short leaves no pfx directory for
+    # Proton to use, only a leftover the next Repair deletes.
+    try:
+        leftover = Path(tempfile.mkdtemp(prefix=_REPAIR_LEFTOVER, dir=beside))
+    except OSError:
+        leftover = None
+    try:
+        if leftover is not None:
+            try:
+                # Laid out as a repair leftover: <leftover>/pfx.
+                os.rename(nested, leftover / prefix.name)
+            except OSError:
+                leftover.rmdir()
+                leftover = None
+        if leftover is None:
+            shutil.rmtree(nested)
+    except OSError as exc:
+        warn(f"A second Wine prefix was made inside this one, in {nested}, "
+             f"and it could not be removed ({exc.strerror or exc}); Wine "
+             "cannot complete the prefix while it is there.")
+        return False
+    if leftover is not None:
+        shutil.rmtree(leftover, ignore_errors=True)
+    _forget_proton_prefix_record(prefix)
+    info(f"Removed the second Wine prefix made inside this one ({nested}); "
+         "Wine makes the prefix again where it belongs.")
+    return True
+
+
+def _forget_proton_prefix_record(prefix):
+    """Delete Proton's record of the nested prefix just taken out. Left in
+    place, it would describe the prefix Proton is about to make as the one
+    it made before: Proton would skip the DLL setup it runs after a change
+    (update_builtin_libs) and, after an engine downgrade, delete what that
+    record lists. Without it the prefix is a new one to Proton."""
+    for name in _PROTON_PREFIX_RECORD:
+        try:
+            (prefix / name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def proton_umu_cmd(exe, prefix=None):
@@ -1115,6 +1221,8 @@ def _proton_direct_cmd(exe, engine, env):
       tracked files, and the prefix stays one for both engines;
       UMU_ID/GAMEID, SteamAppId and SteamGameId the way umu derives them
       (#199); STEAM_COMPAT_INSTALL_PATH beside the game;
+    - what umu does to the prefix before Proton runs (_proton_prefix_layout),
+      without which that <prefix>/pfx was a second prefix (#515);
     - PROTON_USE_WOW64 and STEAM_COMPAT_CLIENT_INSTALL_PATH, set above;
     - the CA bundle: the game reads its own (bol.fixups installs it beside
       the game, #374), and Wine's crypt32 the system's root store, which a
@@ -1133,6 +1241,7 @@ def _proton_direct_cmd(exe, engine, env):
     env["SteamAppId"] = app_id
     env["SteamGameId"] = app_id
     prefix = env["WINEPREFIX"]
+    _proton_prefix_layout(Path(prefix))
     env["STEAM_COMPAT_DATA_PATH"] = prefix
     env["STEAM_COMPAT_SHADER_PATH"] = str(Path(prefix) / "shadercache")
     env["STEAM_COMPAT_TOOL_PATHS"] = str(engine)
@@ -1148,6 +1257,101 @@ def _proton_direct_cmd(exe, engine, env):
     for name, value in _system_ca_environment().items():
         env.setdefault(name, value)
     return [str(proton), env.get("PROTON_VERB") or "run", exe], env
+
+
+def _proton_prefix_layout(prefix):
+    """Prepare ``prefix`` as umu-launcher's setup_pfx does before it starts
+    Proton (umu 1.4.3), for the runner that starts Proton without umu.
+
+    Proton makes its Wine prefix in <STEAM_COMPAT_DATA_PATH>/pfx/, which
+    umu gives the prefix itself with a <prefix>/pfx link to ".": the Wine
+    prefix is then the prefix, the one the launcher checks and both engines
+    use. Without the link, the ARM engine's proton script made a directory
+    there and a second prefix inside it (#515). umu also makes, in a new
+    prefix, drive_c/users/steamuser with drive_c/users/<login> linked to it,
+    the folder Proton's script and the launcher keep the player's files in;
+    and the shader cache and GStreamer folders the prefix's runs write to.
+    All of it under Proton's own pfx.lock, as umu takes it, so that a Proton
+    starting meanwhile never finds the link missing. A real directory named
+    pfx is left as it is, as umu leaves it: the profile's own prefix has
+    already lost its nested one (_set_aside_nested_prefix), and in a prefix
+    the player named it is theirs.
+    """
+    root = Path(prefix)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        lock = os.open(root / "pfx.lock", os.O_CREAT | os.O_WRONLY, 0o644)
+    except OSError as exc:
+        warn(f"Could not prepare the Wine prefix {root} for Proton "
+             f"({exc.strerror or exc}).")
+        return
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            # A file system without locks, where Proton's own lock fails
+            # too: it says so itself.
+            pass
+        for step in (_link_proton_prefix, _link_proton_user):
+            try:
+                step(root)
+            except OSError as exc:
+                warn(f"Could not prepare the Wine prefix {root} for Proton "
+                     f"({exc.strerror or exc}).")
+        for name in ("shadercache", "gstreamer-1.0"):
+            try:
+                (root / name).mkdir(exist_ok=True)
+            except OSError:
+                pass
+        try:
+            (root / "tracked_files").touch()
+        except OSError:
+            pass
+    finally:
+        os.close(lock)
+
+
+def _link_proton_prefix(root):
+    """<root>/pfx, linked to ".", unless a directory has that name."""
+    link = root / _PROTON_PFX_LINK
+    if link.is_symlink():
+        try:
+            ours = link.resolve(strict=True) == root.resolve(strict=True)
+        except (OSError, RuntimeError):
+            ours = False
+        if ours:
+            return
+        link.unlink()
+    if not os.path.lexists(link):
+        link.symlink_to(".", target_is_directory=True)
+
+
+def _link_proton_user(root):
+    """drive_c/users/<login> and steamuser, one linked to the other, as
+    umu's setup_pfx makes them: in a new prefix, <login> -> steamuser. In
+    the Wine prefix Proton uses, <root>/pfx, which is the prefix itself once
+    it is linked to "."; nothing is made where the link could not be."""
+    import pwd
+
+    wine_prefix = root / _PROTON_PFX_LINK
+    if not wine_prefix.is_dir():
+        return
+    try:
+        login = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return
+    if not login or login == "steamuser" or "/" in login:
+        return
+    users = wine_prefix / "drive_c" / "users"
+    steamuser = users / "steamuser"
+    wineuser = users / login
+    if not os.path.lexists(wineuser) and not os.path.lexists(steamuser):
+        steamuser.mkdir(parents=True)
+        wineuser.symlink_to("steamuser", target_is_directory=True)
+    elif wineuser.is_dir() and not os.path.lexists(steamuser):
+        steamuser.symlink_to(login, target_is_directory=True)
+    elif not os.path.lexists(wineuser) and steamuser.is_dir():
+        wineuser.symlink_to("steamuser", target_is_directory=True)
 
 
 # Wine's own launcher: Proton starts a game it is given by its Unix path as
@@ -1714,9 +1918,9 @@ def boot_prefix(prefix=None):
                      "launcher will not write to its system32. Copy a "
                      "cryptbase.dll exporting SystemFunction036 (a Wine or "
                      "Proton build ships one under "
-                     "files/lib/wine/x86_64-windows/) into "
-                     "drive_c/windows/system32, or switch back to the managed "
-                     "engine and prefix.")
+                     "files/lib/wine/x86_64-windows/, or aarch64-windows/ "
+                     "in an ARM build) into drive_c/windows/system32, or "
+                     "switch back to the managed engine and prefix.")
             break
     if runtime_failure:
         LAST_BOOT_PROBLEM = (

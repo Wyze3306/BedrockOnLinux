@@ -11,6 +11,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import sys
 import tarfile
 import tempfile
@@ -22,9 +23,11 @@ from unittest import mock
 from bol import (
     config,
     engine_arch,
+    fixups,
     gamesetup,
     hostarch,
     launch,
+    pe,
     prefix,
     vkd3d,
     wine_registry,
@@ -35,9 +38,63 @@ from tests.test_launch import ReadyLaunchHarness
 
 ARM_REV = "arm64ec-native1"
 
+AMD64, ARM64 = 0x8664, 0xAA64
+# What Wine's cryptbase.spec exports; advapi32 forwards the first.
+RNG_EXPORTS = ("SystemFunction036", "SystemFunction040", "SystemFunction041")
+
 
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def _dll(machine, exports):
+    """A minimal PE32+ DLL for ``machine`` whose one section is an export
+    directory naming ``exports``."""
+    d = bytearray(0x400)
+    d[0:2] = b"MZ"
+    struct.pack_into("<I", d, 0x3C, 0x80)
+    d[0x80:0x84] = b"PE\0\0"
+    coff = 0x84
+    struct.pack_into("<HH", d, coff, machine, 1)
+    struct.pack_into("<HH", d, coff + 16, 0xF0, 0x2022)
+    opt = coff + 20
+    struct.pack_into("<H", d, opt, 0x20B)
+    struct.pack_into("<I", d, opt + 108, 16)
+    rva, raw = 0x1000, 0x200
+    struct.pack_into("<II", d, opt + 112, rva, 0x200)
+    section = opt + 0xF0
+    d[section:section + 8] = b".edata\0\0"
+    struct.pack_into("<IIII", d, section + 8, 0x200, rva, 0x200, raw)
+    count = len(exports)
+    functions, names = 40, 40 + 4 * count
+    ordinals = names + 4 * count
+    struct.pack_into("<IIIIII", d, raw + 16, 1, count, count,
+                     rva + functions, rva + names, rva + ordinals)
+    at = ordinals + 2 * count
+    for index, name in enumerate(exports):
+        struct.pack_into("<I", d, raw + functions + 4 * index, rva + 0x1F0)
+        struct.pack_into("<I", d, raw + names + 4 * index, rva + at)
+        struct.pack_into("<H", d, raw + ordinals + 2 * index, index)
+        text = name.encode() + b"\0"
+        d[raw + at:raw + at + len(text)] = text
+        at += len(text)
+    return bytes(d)
+
+
+def _proton_setup_prefix(env):
+    """What the engine's proton script does with a prefix it has never
+    completed (CompatData.setup_prefix, GE-Proton10 and 11): its Wine
+    prefix is $STEAM_COMPAT_DATA_PATH/pfx/, a directory it makes when
+    nothing is there, and wineboot fills it. Returns that path."""
+    base = env["STEAM_COMPAT_DATA_PATH"] + "/"
+    wine_prefix = base + "pfx/"
+    os.makedirs(wine_prefix + "drive_c/windows/system32", exist_ok=True)
+    for hive in ("system.reg", "user.reg"):
+        with open(wine_prefix + hive, "w") as stream:
+            stream.write("WINE REGISTRY Version 2\n")
+    with open(base + "version", "w") as stream:
+        stream.write("11.0-100\n")
+    return wine_prefix
 
 
 class FakeHost:
@@ -621,6 +678,9 @@ class ArmLaunchTests(FakeHost, unittest.TestCase):
             prefix, "prefix_processes", return_value=[]))
         self.ensure_umu = stack.enter_context(mock.patch.object(
             prefix, "ensure_umu", return_value=self.base / "umu-run"))
+        # The login name umu reads from the password database.
+        stack.enter_context(mock.patch(
+            "pwd.getpwuid", return_value=mock.Mock(pw_name="player")))
 
     def test_direct_run_carries_umus_environment(self):
         exe = str(self.base / "game" / "Minecraft.Windows.exe")
@@ -692,6 +752,232 @@ class ArmLaunchTests(FakeHost, unittest.TestCase):
             self.assertTrue(prefix.managed_prefix_engine_is_stale(self.pfx))
             self.assertTrue(prefix.refresh_managed_prefix_runtime(self.pfx))
         self.assertEqual(target.read_bytes(), b"arm64x kernel32")
+
+    def _new_prefix(self):
+        """The profile's prefix before its first wineboot: what the
+        cryptbase seed leaves (bol.prefix.seed_managed_bootstrap_cryptbase)."""
+        shutil.rmtree(self.pfx)
+        (self.pfx / "drive_c/windows/system32").mkdir(parents=True)
+        (self.pfx / "drive_c/windows/system32/cryptbase.dll").write_bytes(
+            b"seeded")
+        self.assertFalse(prefix.prefix_ready(self.pfx))
+
+    def _nested_prefix(self, game_data=False):
+        """What 3.0.2's direct runner left (#515): a Wine prefix Proton made
+        in a pfx directory inside the profile's prefix, which has none."""
+        self._new_prefix()
+        nested = self.pfx / "pfx"
+        (nested / "drive_c/windows/system32").mkdir(parents=True)
+        for hive in ("system.reg", "user.reg"):
+            (nested / hive).write_text("WINE REGISTRY Version 2\n")
+        (nested / "creation_sync_guard").touch()
+        # Proton's record of it, beside it.
+        (self.pfx / "version").write_text("11.0-100\n")
+        (self.pfx / "config_info").write_text("11.0-100\n/engine/files\n")
+        (self.pfx / "tracked_files").write_text(
+            "drive_c/windows/system32/cryptbase.dll\n")
+        if game_data:
+            worlds = (nested / "drive_c/users/steamuser/AppData/Roaming/"
+                      "Minecraft Bedrock/Users/Shared/games/com.mojang")
+            worlds.mkdir(parents=True)
+            (worlds / "world.txt").write_text("a world")
+        return nested
+
+    def assert_prefix_new_to_proton(self):
+        """Proton's record of the nested prefix is gone with it: Proton
+        makes the prefix as a new one, DLL setup included, and an engine
+        downgrade deletes nothing by an old list (CompatData.setup_prefix,
+        upgrade_pfx)."""
+        for name in ("version", "config_info"):
+            self.assertFalse(os.path.lexists(self.pfx / name), name)
+        tracked = self.pfx / "tracked_files"
+        self.assertFalse(tracked.is_file() and tracked.read_text(),
+                         "tracked_files still lists the nested prefix")
+        self.assertTrue(
+            (self.pfx / "drive_c/windows/system32/cryptbase.dll").is_file())
+
+    def test_proton_makes_its_wine_prefix_in_the_prefix_itself(self):
+        # #515: Proton's Wine prefix is $STEAM_COMPAT_DATA_PATH/pfx/, and
+        # nothing linked it to the prefix, so wineboot filled pfx/pfx/.
+        self._new_prefix()
+        _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(env["STEAM_COMPAT_DATA_PATH"], str(self.pfx))
+        wine_prefix = _proton_setup_prefix(env)
+        self.assertEqual(Path(wine_prefix).resolve(), self.pfx.resolve())
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assertEqual(os.readlink(self.pfx / "pfx"), ".")
+        self.assertTrue(prefix.prefix_ready(self.pfx))
+        # What else umu makes in a prefix: the player's files are in
+        # steamuser, whichever name Wine gives the user.
+        self.assertTrue((self.pfx / "drive_c/users/steamuser").is_dir())
+        self.assertEqual(
+            os.readlink(self.pfx / "drive_c/users/player"), "steamuser")
+        for name in ("shadercache", "gstreamer-1.0"):
+            self.assertTrue((self.pfx / name).is_dir(), name)
+        self.assertTrue((self.pfx / "tracked_files").is_file())
+        # The seeded cryptbase is where Wine looks for it.
+        self.assertEqual(
+            (Path(wine_prefix) / "drive_c/windows/system32/cryptbase.dll")
+            .read_bytes(), b"seeded")
+
+    def test_the_link_is_kept_and_a_wrong_one_replaced(self):
+        self._new_prefix()
+        link = self.pfx / "pfx"
+        link.symlink_to(".", target_is_directory=True)
+        prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(os.readlink(link), ".")
+        link.unlink()
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        link.symlink_to(elsewhere, target_is_directory=True)
+        prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(os.readlink(link), ".")
+        self.assertTrue(elsewhere.is_dir())
+
+    def test_a_prefix_made_one_folder_too_deep_is_removed(self):
+        self._nested_prefix()
+        with mock.patch.object(prefix, "info") as said:
+            _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assertEqual(list(self.base.glob(".compatdata-repair-*")), [])
+        self.assertTrue(any("second Wine prefix" in call.args[0]
+                            for call in said.call_args_list))
+        self.assert_prefix_new_to_proton()
+        _proton_setup_prefix(env)
+        self.assertTrue(prefix.prefix_ready(self.pfx))
+
+    def test_one_holding_game_data_is_moved_aside_whole(self):
+        self._nested_prefix(game_data=True)
+        with mock.patch.object(prefix, "warn") as warned:
+            prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        kept = list(self.base.glob("compatdata-pfx-nested-*"))
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(
+            (kept[0] / "drive_c/users/steamuser/AppData/Roaming/Minecraft "
+                       "Bedrock/Users/Shared/games/com.mojang/world.txt")
+            .read_text(), "a world")
+        self.assertTrue(any(str(kept[0]) in call.args[0]
+                            for call in warned.call_args_list))
+        self.assertTrue((self.pfx / "pfx").is_symlink())
+        self.assert_prefix_new_to_proton()
+
+    def test_the_x86_engine_through_umu_gets_it_out_too(self):
+        # umu keeps a real pfx directory, so the x86-64 engine the launcher
+        # falls back to (#455) made its prefix in there as well.
+        nested = self._nested_prefix()
+        with mock.patch.dict(os.environ, {engine_arch.RUNNER_ENV: "umu"}), \
+                mock.patch.object(prefix, "info"):
+            cmd, _env = prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertEqual(cmd[1], str(self.base / "umu-run"))
+        self.assertFalse(os.path.lexists(nested))
+        self.assert_prefix_new_to_proton()
+
+    def test_a_busy_prefix_is_left_as_it_is(self):
+        nested = self._nested_prefix()
+        with mock.patch.object(prefix, "prefix_processes",
+                               return_value=[4242]):
+            prefix.proton_umu_cmd("wineboot", prefix=self.pfx)
+        self.assertFalse(nested.is_symlink())
+        self.assertTrue((nested / "system.reg").is_file())
+        self.assertTrue((self.pfx / "version").is_file())
+
+    def test_a_prefix_the_player_named_keeps_its_pfx_directory(self):
+        named = self.base / "named-prefix"
+        (named / "pfx/drive_c").mkdir(parents=True)
+        (named / "pfx/system.reg").write_text("WINE REGISTRY Version 2\n")
+        with mock.patch.dict(os.environ, {"BOL_WINEPREFIX": str(named)}), \
+                mock.patch.object(prefix, "info"):
+            _cmd, env = prefix.proton_umu_cmd("wineboot", prefix=named)
+        self.assertEqual(env["STEAM_COMPAT_DATA_PATH"], str(named))
+        self.assertFalse((named / "pfx").is_symlink())
+        self.assertTrue((named / "pfx/system.reg").is_file())
+        # As umu does: the user folders go in the Wine prefix Proton uses.
+        self.assertTrue((named / "pfx/drive_c/users/steamuser").is_dir())
+        self.assertFalse(os.path.lexists(named / "drive_c"))
+
+
+class ArmCryptbaseTests(FakeHost, unittest.TestCase):
+    """#515: the ARM engine's system32 gets an ARM64 cryptbase.dll.
+
+    Its own programs, wineboot and the services it starts among them, are
+    ARM64 programs: the x86-64 RNG stub of the OpenSSL XCurl set left
+    advapi32's SystemFunction036 forward unresolved in them, and the game
+    never opened a window.
+    """
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.arm = base / "proton" / "GDK-Proton-xuser-arm64"
+        self.x86 = base / "proton" / "GDK-Proton-xuser"
+        for engine, pe_dir, machine in (
+                (self.arm, "aarch64-windows", ARM64),
+                (self.x86, "x86_64-windows", AMD64)):
+            dll = engine / "files/lib/wine" / pe_dir / "cryptbase.dll"
+            dll.parent.mkdir(parents=True)
+            dll.write_bytes(_dll(machine, RNG_EXPORTS))
+        self.openssl_set = base / "openssl-set"
+        self.openssl_set.mkdir()
+        self.stub = self.openssl_set / "cryptbase.dll"
+        self.stub.write_bytes(_dll(AMD64, ("SystemFunction036",)))
+        self.pfx = base / "compatdata" / "pfx"
+        self.engine = None
+        stack = self.fake_host()
+        for target, name, value in (
+                (config, "WINEGDK_ARM64_OUT", self.arm),
+                (config, "WINEGDK_OUT", self.x86),
+                (prefix, "PFX", self.pfx),
+                (prefix, "WINEGDK_ARM64_OUT", self.arm),
+                (prefix, "WINEGDK_ARM64_BUILD_REV", ARM_REV),
+                (prefix, "WINEGDK_OUT", self.x86),
+                (fixups, "OPENSSL_XCURL_SET", self.openssl_set)):
+            stack.enter_context(mock.patch.object(target, name, value))
+        for where in ("bol.proton.proton_path", "bol.prefix.proton_path"):
+            stack.enter_context(mock.patch(
+                where, side_effect=lambda: self.engine))
+        stack.enter_context(mock.patch.object(fixups, "ok"))
+
+    @property
+    def installed(self):
+        return self.pfx / "drive_c/windows/system32/cryptbase.dll"
+
+    def assert_rng_dll_for(self, machine):
+        self.assertEqual(pe.code_machine(self.installed), machine)
+        self.assertIn("SystemFunction036",
+                      pe.PE(self.installed).export_names())
+
+    def test_a_new_arm_prefix_is_seeded_with_the_engines_arm64_dll(self):
+        # Before the first wineboot, as boot_prefix() seeds it.
+        self.engine = self.arm
+        self.assertTrue(prefix.seed_managed_bootstrap_cryptbase(self.pfx))
+        self.assert_rng_dll_for("arm64")
+        self.assertEqual(
+            self.installed.read_bytes(),
+            (self.arm / "files/lib/wine/aarch64-windows/cryptbase.dll")
+            .read_bytes())
+
+    def test_the_x86_stub_an_earlier_version_installed_is_replaced(self):
+        self.installed.parent.mkdir(parents=True)
+        self.installed.write_bytes(self.stub.read_bytes())
+        self.engine = self.arm
+        self.assertTrue(fixups._install_cryptbase_in_prefix(self.pfx))
+        self.assert_rng_dll_for("arm64")
+
+    def test_the_x86_engine_keeps_the_openssl_stub(self):
+        self.engine = self.x86
+        self.assertTrue(prefix.seed_managed_bootstrap_cryptbase(self.pfx))
+        self.assertEqual(self.installed.read_bytes(), self.stub.read_bytes())
+        self.assert_rng_dll_for("x86_64")
+
+    def test_without_the_stub_each_engine_seeds_its_own_build(self):
+        self.stub.unlink()
+        self.installed.parent.mkdir(parents=True)
+        for engine, machine in ((self.x86, "x86_64"), (self.arm, "arm64")):
+            with self.subTest(machine=machine):
+                self.engine = engine
+                self.assertTrue(fixups._install_cryptbase_in_prefix(self.pfx))
+                self.assert_rng_dll_for(machine)
 
 
 class RegistryDefaultValueTests(unittest.TestCase):

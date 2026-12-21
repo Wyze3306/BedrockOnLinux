@@ -49,14 +49,19 @@ class PinTests(unittest.TestCase):
                          "PySide6-Essentials==" + deps.pyside6_line())
 
     def test_wheel_urls_name_their_pinned_versions(self):
-        for line, (glibc, wheels) in deps.PYSIDE6_WHEELS.items():
-            names = [url.rsplit("/", 1)[-1] for url, _sha in wheels]
-            self.assertEqual(len(names), 2)
-            for name in names:
-                self.assertIn(f"-{line}-", name)
-                self.assertIn(f"manylinux_{glibc[0]}_{glibc[1]}_x86_64", name)
-            for _url, sha256 in wheels:
-                self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+        for machine, lines in deps.PYSIDE6_WHEELS_BY_MACHINE.items():
+            # Every processor gets the line its Python asks for.
+            self.assertEqual(set(lines), set(deps.PYSIDE6_WHEELS), machine)
+            for line, (glibc, wheels) in lines.items():
+                names = [url.rsplit("/", 1)[-1] for url, _sha in wheels]
+                self.assertEqual(len(names), 2)
+                for name in names:
+                    self.assertIn(f"-{line}-", name)
+                    self.assertTrue(name.endswith(
+                        f"-manylinux_{glibc[0]}_{glibc[1]}_{machine}.whl"),
+                        name)
+                for _url, sha256 in wheels:
+                    self.assertRegex(sha256, r"^[0-9a-f]{64}$")
 
     def test_the_legacy_line_is_the_same_bytes_the_deb_and_rpm_bundle(self):
         pinned = dict(re.findall(
@@ -69,6 +74,43 @@ class PinTests(unittest.TestCase):
                        sha) for url, sha in deps.PRIVATE_WHEELS["Xlib"][2])
         for name, sha256 in wheels.items():
             self.assertEqual(pinned.get(name), sha256, name)
+
+
+class ProcessorTests(unittest.TestCase):
+    """3.0.2 fetched the x86-64 PySide6 on 64-bit ARM too (#515): found on
+    the path, it never loaded, and it was never fetched again."""
+
+    def test_an_arm_system_fetches_the_wheels_built_for_it(self):
+        import importlib
+        self.addCleanup(importlib.reload, deps)
+        with mock.patch("platform.machine", return_value="aarch64"):
+            importlib.reload(deps)
+        tag, glibc, wheels = deps.PRIVATE_WHEELS["PySide6"]
+        self.assertEqual(tag, f"pyside6-{deps.pyside6_line()}-aarch64")
+        self.assertEqual(glibc, (2, 39))
+        for url, _sha in wheels:
+            self.assertTrue(url.endswith("_aarch64.whl"), url)
+
+    def test_each_processor_gets_its_own_wheels_and_folder(self):
+        for machine in ("x86_64", "aarch64"):
+            for python in ((3, 12), (3, 15)):
+                with self.subTest(machine=machine, python=python):
+                    line = deps.pyside6_line(python)
+                    tag, glibc, wheels = deps.pyside6_wheel_set(python,
+                                                                machine)
+                    self.assertEqual(
+                        (glibc, wheels),
+                        deps.PYSIDE6_WHEELS_BY_MACHINE[machine][line])
+                    # The x86-64 folder keeps the name earlier versions gave
+                    # it; the ARM one is never the x86-64 set fetched there.
+                    self.assertEqual(tag, f"pyside6-{line}" if machine ==
+                                     "x86_64" else f"pyside6-{line}-aarch64")
+                    for url, _sha in wheels:
+                        self.assertTrue(url.endswith(f"_{machine}.whl"), url)
+
+    def test_no_set_where_none_is_pinned(self):
+        for machine in ("riscv64", "armv7l", "ppc64le", "i686"):
+            self.assertIsNone(deps.pyside6_wheel_set((3, 12), machine))
 
 
 class UnpackTests(unittest.TestCase):
@@ -214,6 +256,29 @@ class FetchTests(unittest.TestCase):
         (stale / deps._COMPLETE).write_text("old\n")
         deps.ensure_gui_deps()
         self.assertFalse(stale.exists())
+
+    def test_the_x86_set_an_arm_system_was_given_is_replaced(self):
+        # Complete and importable as found, but not this processor's (#515).
+        stale = self.base / "pyside6-6.9.3"
+        (stale / self.module).mkdir(parents=True)
+        (stale / self.module / "__init__.py").write_text("READY = False\n")
+        (stale / deps._COMPLETE).write_text("x86-64 wheels\n")
+        self.sets[self.module] = ("pyside6-6.9.3-aarch64",) + \
+            self.sets[self.module][1:]
+        self.assertEqual(deps.ensure_gui_deps(), [])
+        self.assertEqual(len(self.downloads), 1)
+        self.assertNotIn(str(stale), sys.path)
+        self.assertFalse(stale.exists())
+        self.assertTrue(__import__(self.module).READY)
+
+    def test_a_processor_without_pinned_wheels_downloads_nothing(self):
+        del self.sets[self.module]
+        with mock.patch("platform.machine", return_value="riscv64"):
+            self.assertEqual(deps.ensure_gui_deps(), [self.module])
+        self.assertEqual(self.downloads, [])
+        message = deps.warn.call_args[0][0]
+        self.assertIn("no wheels are pinned for this processor (riscv64)",
+                      message)
 
 
 

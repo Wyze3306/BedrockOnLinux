@@ -345,6 +345,33 @@ PYSIDE6_WHEELS = {
          "16f4b5e41daf49235ae048458243da9efe5f3d8040f9cc5aa454ce69893d3bd9"),
     )),
 }
+# The same lines for 64-bit ARM, where Qt builds them on glibc 2.39 (the ARM
+# engine itself needs 2.41). The bootstrap used to fetch the x86-64 wheels
+# there too: found on the path, they never loaded, and with them in place
+# nothing was ever fetched again (#515).
+PYSIDE6_WHEELS_AARCH64 = {
+    "6.9.3": ((2, 39), (
+        (_PYPI + "4a/fc/026f4c8660494e513fd8c6d95d4d694d490795c6880f1fd23ec9"
+         "96a83e13/shiboken6-6.9.3-cp39-abi3-manylinux_2_39_aarch64.whl",
+         "f66e82510e3a3170a42e3ef865329559b69811ce83102ad1ee57920319427c10"),
+        (_PYPI + "57/a5/0187b2845a6fa534217988f9351c0b85ba1c04e8fd31f1e3c13b"
+         "a1c4386e/pyside6_essentials-6.9.3-cp39-abi3-manylinux_2_39_aarch64"
+         ".whl",
+         "e22e517c592657e291c0cbe7d04078ab415cb225188d7e895f8f7adcdba755d2"),
+    )),
+    "6.12.0": ((2, 39), (
+        (_PYPI + "97/ca/a4415e6218e0dff764fe2b2d30db2fc8f499a08ace07634232ad"
+         "e3f73adc/shiboken6-6.12.0-cp310-abi3-manylinux_2_39_aarch64.whl",
+         "ff72a72b3277b418902d562b987b33a6f6818bed9fe40a49d634d09bc67f620e"),
+        (_PYPI + "5e/4e/f4fd4c016719be832ec49d3c87940459e87fd666179a0a199a39"
+         "98d07916/pyside6_essentials-6.12.0-cp310-abi3-manylinux_2_39_aarch64"
+         ".whl",
+         "08c5841063fc1df69b7fa1ee405f539e66576a83fc48004be3e2c5e35ccbfa69"),
+    )),
+}
+#   processor (platform.machine()) -> PySide6 line -> (minimum glibc, wheels)
+PYSIDE6_WHEELS_BY_MACHINE = {"x86_64": PYSIDE6_WHEELS,
+                             "aarch64": PYSIDE6_WHEELS_AARCH64}
 
 
 def pyside6_line(version_info=None):
@@ -353,7 +380,27 @@ def pyside6_line(version_info=None):
     return "6.9.3" if tuple(version_info[:2]) < (3, 14) else "6.12.0"
 
 
+def pyside6_wheel_set(version_info=None, machine=None):
+    """The private PySide6 set for this Python and processor, as a
+    PRIVATE_WHEELS entry, or None where PyPI has no wheels pinned here: pip
+    or the system's package is then the only way.
+
+    The folder names the processor, but for x86-64, which keeps the name it
+    had when it was the only one: the x86-64 set fetched on an ARM system is
+    complete, and must not pass for that system's own.
+    """
+    machine = platform.machine() if machine is None else machine
+    lines = PYSIDE6_WHEELS_BY_MACHINE.get(machine)
+    if lines is None:
+        return None
+    line = pyside6_line(version_info)
+    tag = f"pyside6-{line}" if machine == "x86_64" \
+        else f"pyside6-{line}-{machine}"
+    return (tag,) + lines[line]
+
+
 _PYSIDE6 = pyside6_line()
+_PYSIDE6_SET = pyside6_wheel_set()
 GUI_DEPS = {
     "PySide6": f"PySide6-Essentials=={_PYSIDE6}",
     "Xlib": "python-xlib==0.33",
@@ -368,7 +415,7 @@ GUI_INSTALL_REQUIREMENTS = tuple(GUI_DEPS.values())
 # site-packages, where it shadows whatever else uses PySide6.
 #   import-name -> (directory tag, minimum glibc, ((wheel url, sha256), ...))
 PRIVATE_WHEELS = {
-    "PySide6": (f"pyside6-{_PYSIDE6}",) + PYSIDE6_WHEELS[_PYSIDE6],
+    **({"PySide6": _PYSIDE6_SET} if _PYSIDE6_SET else {}),
     "Xlib": ("python-xlib-0.33", None, (
         (_PYPI + "fc/b8/ff33610932e0ee81ae7f1269c890f697d56ff74b9f5b2ee5d9b7"
          "fa2c5355/python_xlib-0.33-py2.py3-none-any.whl",
@@ -516,6 +563,9 @@ def _fetch_wheel_set(module, base=None):
     from .config import CACHE
     from .util import download
 
+    if module not in PRIVATE_WHEELS:
+        return ("no wheels are pinned for this processor "
+                f"({platform.machine()})")
     tag, glibc, wheels = PRIVATE_WHEELS[module]
     if glibc is not None:
         host = _host_glibc()

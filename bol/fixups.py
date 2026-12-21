@@ -662,33 +662,55 @@ def _install_openssl_xcurl(game_dir: Path):
        "(PlayFab Azure Front Door bypass)")
 
 
+def _cryptbase_source():
+    """The cryptbase.dll the prefix's system32 gets, or None.
+
+    Wine's own programs load it as well as the game, through advapi32's
+    SystemFunction036 forward, so it is built for the engine's Windows side.
+    The OpenSSL XCurl set's RNG stub is an x86-64 DLL, for the x86-64
+    engine. The ARM64EC engine's own programs, wineboot and the services it
+    starts among them, are ARM64 programs, which cannot load an x86-64 DLL:
+    with that stub in system32 the forward stayed unresolved ("module not
+    found for forward cryptbase.SystemFunction036"), Wine aborted them again
+    and again, and the game never opened a window (#515). That engine gets
+    its own aarch64-windows build, an ARM64X DLL that exports
+    SystemFunction036 as every Wine cryptbase does.
+
+    Without the stub (download failed, or the rev's asset isn't published
+    yet), and without ANY cryptbase, the forward stays unresolved and the
+    game aborts on its first RNG call before opening a window -- a dead
+    prefix / ghost window that masquerades as a GPU/display fault. The
+    cryptbase=n,b override only falls back to a real cryptbase.dll FILE in
+    the prefix, so the engine's own builtin is seeded (it exports
+    SystemFunction036 -- verified). Enough to boot a window; the OpenSSL TLS
+    shim lives in a separate XCurl.dll and is unaffected.
+    """
+    from .engine_arch import ARM64EC, engine_for_path
+    from .proton import proton_path
+    pp = proton_path()
+    eng = engine_for_path(pp) if pp else None
+    if eng is None or eng.arch != ARM64EC:
+        stub = OPENSSL_XCURL_SET / "cryptbase.dll"
+        if stub.is_file() and not stub.is_symlink():
+            return stub
+    # The prefix's system32 is filled from the engine's host directory:
+    # aarch64-windows for the ARM64EC engine, x86_64-windows otherwise.
+    pe_dir = eng.host_pe_dir if eng else "files/lib/wine/x86_64-windows"
+    builtin = (pp / pe_dir / "cryptbase.dll") if pp else None
+    if builtin and builtin.is_file() and not builtin.is_symlink():
+        return builtin
+    return None
+
+
 def _install_cryptbase_in_prefix(pfx=None):
     """Install the cryptbase.dll RNG stub into the prefix system32 — Wine
     resolves advapi32's SystemFunction036 (RtlGenRandom) forward from there,
     not the game dir, and the OpenSSL XCurl aborts at its first TLS RNG call
-    without it. Backs up any existing cryptbase once; idempotent."""
-    src = OPENSSL_XCURL_SET / "cryptbase.dll"
-    if not src.is_file() or src.is_symlink():
-        # OpenSSL XCurl set unavailable (download failed, or the rev's asset
-        # isn't published yet). Without ANY cryptbase, GDK-Proton's advapi32
-        # forward of SystemFunction036 (RtlGenRandom) stays unresolved and the
-        # game aborts on its first RNG call before opening a window — a dead
-        # prefix / ghost window that masquerades as a GPU/display fault. The
-        # cryptbase=n,b override only falls back to a real cryptbase.dll FILE in
-        # the prefix, so seed one from GDK-Proton's own builtin (it exports
-        # SystemFunction036 — verified). Enough to boot a window; the OpenSSL TLS
-        # shim lives in a separate XCurl.dll and is unaffected.
-        from .proton import proton_path
-        pp = proton_path()
-        # The prefix's system32 is filled from the engine's host directory:
-        # aarch64-windows for the ARM64EC engine, x86_64-windows otherwise.
-        from .engine_arch import engine_for_path
-        eng = engine_for_path(pp) if pp else None
-        pe_dir = eng.host_pe_dir if eng else "files/lib/wine/x86_64-windows"
-        builtin = (pp / pe_dir / "cryptbase.dll") if pp else None
-        if not (builtin and builtin.is_file() and not builtin.is_symlink()):
-            return False
-        src = builtin
+    without it. The DLL is the one for the engine's Windows side
+    (_cryptbase_source). Backs up any existing cryptbase once; idempotent."""
+    src = _cryptbase_source()
+    if src is None:
+        return False
     pfx = pfx or active_prefix()
     sys32 = pfx / "drive_c/windows/system32"
     if not sys32.is_dir():
