@@ -1848,14 +1848,16 @@ class XboxPresenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         stopped.assert_called_once()
         self.assertEqual(stopped.call_args.kwargs, {"background": True})
 
-    def test_a_game_that_publishes_its_own_presence_is_left_to_it(self):
-        # A title token makes the game's own Rich Presence go through (#386);
-        # a heartbeat would overwrite it with a bare "Minecraft".
+    def test_a_game_with_title_token_still_gets_the_launcher_heartbeat(self):
+        # Even with a title token (#386), GDK XSAPI has no periodic heartbeat
+        # timer of its own; the launcher heartbeat keeps the session online
+        # without overwriting the game's Rich Presence.
         with mock.patch.object(launch.xbl_presence, "game_publishes",
                                return_value=True):
             self.assertEqual(
                 self._run(extra_settings={"mc_version": "1.26.40.1"}), 0)
-        self.assertEqual(self.xbl_calls, [])
+        self.assertEqual(len(self.xbl_calls), 1)
+        self.xbl.stop.assert_called_once_with(background=True)
 
     def test_an_offline_session_tells_xbox_live_nothing(self):
         # No pre-auth, no token to publish with (#160).

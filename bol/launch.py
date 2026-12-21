@@ -2320,11 +2320,15 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             version=(mc_version_str(Path(gd)) if bedrock else None)
             or build_version(gd),
             exe_name=Path(game_exe).name, game_proc=proc)
-        # Xbox Live presence is the game's own once the pre-auth carries a
-        # title token (#386). An account that signed in without one leaves
-        # nothing in the game saying it plays, and its friends see it
-        # "Offline" and cannot join (#238, #243): the launcher says it.
-        if online and bedrock and not xbl_presence.game_publishes():
+        # Tell Xbox Live the session is active and keep heartbeating it while
+        # the game runs (#238, #243). Even with a title token (#386), GDK
+        # XSAPI only posts Rich Presence on screen/world transitions and has
+        # no heartbeat timer of its own (Windows' Game Bar PresenceWriter
+        # heartbeats out of process); without this, Xbox Live decays the
+        # account to Offline after ~6-7 minutes in one world. A bare
+        # {"state": "active"} heartbeat preserves the game's Rich Presence
+        # while resetting the service's timer.
+        if online and bedrock:
             xbl = xbl_presence.start_session(s)
             xbl_presence.warn_if_unavailable(xbl, s)
         game_events = gameevents.start_session(event_title)

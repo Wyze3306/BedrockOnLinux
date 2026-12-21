@@ -1187,6 +1187,63 @@ class SisuRefusalFallbackTests(unittest.TestCase):
         # The achievements token plus one retry for each of the five audiences.
         self.assertEqual(len(user_only), 6)
 
+    def test_partial_sisu_refusal_forwards_title_token_to_xsts_fallback(self):
+        """When sisu-profile fails while another SISU call returned a
+        TitleToken, the XSTS fallback for http://xboxlive.com must include
+        that TitleToken so xbl_token keeps Minecraft's title claims."""
+        requests = []
+
+        def urlopen(request, timeout=None):
+            body = json.loads(request.data)
+            requests.append((request.full_url, body))
+            if request.full_url.startswith("https://device.auth"):
+                return self._Response(
+                    200, {"Token": "device", "NotAfter": self.expiry})
+            if request.full_url.startswith("https://user.auth"):
+                return self._Response(
+                    200, {"Token": "user", "NotAfter": self.expiry})
+            if request.full_url.startswith("https://sisu"):
+                if body["RelyingParty"] == "http://xboxlive.com":
+                    return self._Response(403, {"Message": "Forbidden"})
+                return self._Response(200, {
+                    "TitleToken": {"Token": "title-tok",
+                                   "NotAfter": self.expiry},
+                    "AuthorizationToken":
+                        self._xsts_token(body["RelyingParty"]),
+                })
+            return self._Response(
+                200, self._xsts_token(body["RelyingParty"]))
+
+        epoch = "c" * 32
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache = root / "winegdk-preauth"
+            cache.mkdir()
+            (cache / ".account-epoch").write_text(epoch + "\n")
+            with mock.patch.object(auth, "DATA", root), \
+                    mock.patch.dict("os.environ",
+                                    {"BOL_PREAUTH_SERIAL": "1"}), \
+                    mock.patch("urllib.request.urlopen",
+                               side_effect=urlopen), \
+                    mock.patch.object(auth, "warn"), \
+                    mock.patch.object(auth, "info"), \
+                    mock.patch.object(auth, "ok"):
+                completed = auth.xbl_preauth("fresh-access-token", epoch)
+            stored = json.loads((cache / "device.json").read_text())
+
+        self.assertTrue(completed)
+        self.assertEqual(stored["title_token"], "title-tok")
+        self.assertEqual(stored["xbl_token"], "xsts-http://xboxlive.com")
+        profile_fallbacks = [
+            body for url, body in requests
+            if url.startswith("https://xsts")
+            and body["RelyingParty"] == "http://xboxlive.com"
+            and "DeviceToken" in body["Properties"]
+        ]
+        self.assertEqual(len(profile_fallbacks), 1)
+        self.assertEqual(profile_fallbacks[0]["Properties"].get("TitleToken"),
+                         "title-tok")
+
 
 class BareForbiddenClassificationTests(unittest.TestCase):
     """Xbox Live names an XErr whenever it truly rejects an account, so a bare

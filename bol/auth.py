@@ -1879,7 +1879,8 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         else:
             held.append(("warn", args))
 
-    def _xsts_user(rp, stage, device_bound=False, record=True):
+    def _xsts_user(rp, stage, device_bound=False, record=True,
+                   title_bound=None):
         if not user_token:
             return None
         properties = {"SandboxId": "RETAIL", "UserTokens": [user_token]}
@@ -1888,6 +1889,8 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
             # so the audience sees what a real GDK title presents.
             properties["DeviceToken"] = device_token
             properties["ProofKey"] = proof_key
+            if isinstance(title_bound, str) and title_bound:
+                properties["TitleToken"] = title_bound
         try:
             r = _xbl_post("https://xsts.auth.xboxlive.com/xsts/authorize", {
                 "RelyingParty": rp,
@@ -2037,10 +2040,19 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
 
         def _xsts_fallback(rp, name):
             tried = []
-            for device_bound in (True, False):
+            # If another SISU call returned a TitleToken, include it first so
+            # a fallback xbl_token still carries Minecraft's title claim for
+            # Rich Presence and joinable multiplayer.
+            attempts = []
+            if isinstance(title_token, str) and title_token:
+                attempts.append((True, title_token))
+            attempts.extend(((True, None), (False, None)))
+            for idx, (device_bound, bound_title) in enumerate(attempts):
+                is_last = idx == len(attempts) - 1
                 claims, events = _attempt(
-                    _xsts_user, rp, "xsts-" + name, device_bound=device_bound,
-                    record=not device_bound)
+                    _xsts_user, rp, "xsts-" + name,
+                    device_bound=device_bound, record=is_last,
+                    title_bound=bound_title)
                 tried.extend(events)
                 if isinstance(claims, dict) and claims.get("Token"):
                     return claims, tried
