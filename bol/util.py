@@ -649,24 +649,56 @@ def install_lock(path):
         os.close(fd)
 
 
+def _errnos(*names):
+    """A pattern for "[Errno N]" of each errno name this system has.
+
+    The words after the number are the system's, in the language of the
+    session: the launcher's window runs in the player's locale, and a
+    connection reset was "[Errno 104] Förbindelse borttagen av partnern",
+    which no English pattern below read (#525).
+    """
+    codes = sorted({getattr(errno, name) for name in names
+                    if hasattr(errno, name)})
+    return "|".join(rf"\[Errno {code}\]" for code in codes) or r"(?!)"
+
+
+# The getaddrinfo() failures, negative on glibc: elsewhere they are small
+# positive numbers that an errno of another meaning shares.
+_GAI_ERRNOS = "|".join(
+    rf"\[Errno {code}\]" for code in sorted(
+        {getattr(socket, name) for name in ("EAI_NONAME", "EAI_AGAIN",
+                                            "EAI_NODATA")
+         if isinstance(getattr(socket, name, None), int)})
+    if code < 0) or r"(?!)"
+
 # Why a connection failed, in plain words, from the error text it ended on
 # (bol.prefix reads umu-launcher's log with these too, #492).
 NETWORK_FAILURE_REASONS = (
     (re.compile(r"Temporary failure in name resolution|Name or service not "
                 r"known|No address associated with hostname|Failed to "
-                r"resolve"),
+                r"resolve|" + _GAI_ERRNOS),
      "{host} could not be found, so this computer looks offline"),
-    (re.compile(r"Network is unreachable|No route to host"),
+    (re.compile(r"Network is unreachable|No route to host|"
+                + _errnos("ENETUNREACH", "ENETDOWN", "EHOSTUNREACH")),
      "the network is unreachable"),
     (re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed"),
      "the secure connection to {host} failed its certificate check, so "
      "something on this network intercepts it"),
-    (re.compile(r"Connection refused"),
+    # What answered the secure connection does not speak it: a proxy, a
+    # captive portal or a filter in the way, not the server (#525).
+    (re.compile(r"WRONG_VERSION_NUMBER|wrong version number"),
+     "the secure connection to {host} was answered by something else than "
+     "{host}, so a proxy, a VPN, a filtering antivirus or router, or a "
+     "captive portal on this network is in the way"),
+    (re.compile(r"Connection refused|" + _errnos("ECONNREFUSED")),
      "{host} refused the connection"),
-    (re.compile(r"[Tt]imed out|[Tt]imeout"),
+    (re.compile(r"[Tt]imed out|[Tt]imeout|" + _errnos("ETIMEDOUT")),
      "the connection to {host} timed out"),
+    # IncompleteRead: the connection closed before the end of the file.
     (re.compile(r"Connection reset|Connection broken|Connection aborted|"
-                r"RemoteDisconnected|Remote end closed"),
+                r"RemoteDisconnected|Remote end closed|IncompleteRead|"
+                r"UNEXPECTED_EOF_WHILE_READING|EOF occurred in violation|"
+                + _errnos("ECONNRESET", "ECONNABORTED")),
      "the connection to {host} was cut"),
 )
 # What only urllib says of a download: a proxy that refused to open the
@@ -787,9 +819,28 @@ class EmptyDownload(BolError):
     "Content-Length: 0", or no body at all."""
 
 
+def _content_range_start(header):
+    """Where a "Content-Range: bytes START-END/TOTAL" answer starts, or None
+    when it says no such thing."""
+    match = re.fullmatch(r"\s*bytes\s+(\d+)-\d+/(?:\d+|\*)\s*", header or "")
+    return int(match.group(1)) if match else None
+
+
+class _MisplacedRange(http.client.HTTPException):
+    """A resume answered with bytes from another place in the file."""
+
+
 def download(url, dest: Path, label=None, progress=None, attempts=5,
              missing_ok=False, refuse_empty=False):
     """Download `url` to `dest`, resuming and retrying a dropped connection.
+
+    A connection that drops is resumed from the last byte saved, for as
+    long as the attempts take the file further than it ever was: only
+    `attempts` in a row that bring nothing new end the download. A proxy or
+    a network that cuts every connection a few megabytes in still brings
+    the whole file, one resume after the other; it ended an engine
+    download of 350 MB after five of them, each a few megabytes further
+    than the last (#519).
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
     quietly, for the caller to try another address (download_first). With
@@ -809,12 +860,22 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         raise _not_saved(e, label, dest.parent) or e from e
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_err = None
-    for attempt in range(1, attempts + 1):
+    # The furthest the .part file has ever reached, and the attempts in a
+    # row that have not taken it further. Bytes on disk, not a 206 answer:
+    # a server that answers and closes before the first byte brings
+    # nothing, and one that ignores the range and starts over is not
+    # further until it passes where the file already was.
+    furthest = tmp.stat().st_size if tmp.exists() else 0
+    idle = made = 0
+    while True:
+        made += 1
         stop_if_cancelled()
-        if attempt == 1 and on_connect:
-            # Each later attempt is announced by on_retry instead.
+        if made == 1 and on_connect:
+            # Each later attempt is announced by on_retry, or by on_connect
+            # again after a connection that took the file further.
             on_connect(host)
         have = tmp.stat().st_size if tmp.exists() else 0
+        reached, total = have, 0
         headers = {"User-Agent": APP}
         if have:
             headers["Range"] = f"bytes={have}-"
@@ -826,7 +887,16 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                     have = 0
                 if resuming:
                     cr = r.headers.get("Content-Range", "")
-                    total = int(cr.rsplit("/", 1)[-1]) if "/" in cr else 0
+                    start = _content_range_start(cr)
+                    if start != have:
+                        # Appended where it does not belong, these bytes
+                        # would leave the file wrong with the size right.
+                        tmp.unlink(missing_ok=True)
+                        raise _MisplacedRange(
+                            f"asked for bytes from {have}, the answer was "
+                            f"{cr or 'a range it did not name'}")
+                    total = int(cr.rsplit("/", 1)[-1]) \
+                        if cr.rsplit("/", 1)[-1].strip().isdigit() else 0
                 else:
                     total = int(r.headers.get("Content-Length", 0))
                 got = last = have
@@ -837,6 +907,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                             break
                         f.write(chunk)
                         got += len(chunk)
+                        reached = got
                         # Before the progress: a download already stopped
                         # says nothing more to whoever shows it.
                         stop_if_cancelled()
@@ -880,15 +951,31 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                 raise
             raise not_saved from e
         stop_if_cancelled()
-        if attempt < attempts:
-            wait = min(2 ** attempt, 15)
+        if reached > furthest:
+            # Further than ever: this attempt does not count, and the next
+            # one goes on from where it ended after the shortest wait.
+            furthest, idle = reached, 0
+        else:
+            idle += 1
+            if idle >= attempts:
+                break
+        wait = min(2 ** max(idle, 1), 15)
+        if idle:
             warn(f"{label}: connection dropped ({last_err}); resuming in "
-                 f"{wait}s [{attempt}/{attempts - 1}] …")
+                 f"{wait}s [{idle}/{attempts - 1}] …")
             if on_retry:
-                on_retry(host, attempt, attempts - 1)
-            _pause(wait)
+                on_retry(host, idle, attempts - 1)
+        else:
+            size = (f"{reached / (1 << 20):.1f} of "
+                    f"{total / (1 << 20):.1f} MiB" if total else
+                    f"{reached / (1 << 20):.1f} MiB")
+            warn(f"{label}: connection dropped at {size} ({last_err}); "
+                 f"resuming from there in {wait}s …")
+            if on_connect:
+                on_connect(host)
+        _pause(wait)
     raise _download_failed(
-        f"Download failed after {attempts} attempts: {url}\n{last_err}",
+        f"Download failed after {made} attempts: {url}\n{last_err}",
         True, str(last_err))
 
 

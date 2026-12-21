@@ -205,5 +205,96 @@ class HbuiStatusTests(unittest.TestCase):
                          ("no game installed", None))
 
 
+def _damage(text, at=None):
+    """``text`` as UTF-8 with the byte #517 found in a bundle put in it."""
+    raw = text.encode("utf-8")
+    at = len(raw) // 2 if at is None else at
+    return raw[:at] + b"\xf5" + raw[at + 1:]
+
+
+class HbuiDamagedBundleTests(unittest.TestCase):
+    """A bundle that is not UTF-8 any more ended the whole setup with
+    "'utf-8' codec can't decode byte 0xf5 in position 299538" (#517)."""
+
+    def _patch(self, gd):
+        with mock.patch.object(fixups, "ok") as said_ok, \
+                mock.patch.object(fixups, "warn") as warned:
+            applied = fixups._patch_hbui_signin_gate(gd)
+        return applied, said_ok, [c.args[0] for c in warned.call_args_list]
+
+    def _game(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        gd = _game_dir(tmp.name, _GATE_NEW + _LINK_NEW)
+        return gd, next(gd.glob("data/gui/dist/hbui/index-*.js"))
+
+    def test_a_damaged_bundle_is_put_back_from_its_kept_copy(self):
+        gd, js = self._game()
+        self.assertTrue(self._patch(gd)[0])
+        patched = js.read_bytes()
+        js.write_bytes(_damage(patched.decode("utf-8")))
+
+        applied, said_ok, warned = self._patch(gd)
+
+        self.assertTrue(applied)
+        said_ok.assert_called_once()
+        self.assertEqual(js.read_bytes(), patched)
+        self.assertEqual(len(warned), 1)
+        self.assertIn(f"{js.name}, one of this Minecraft build's menu files, "
+                      "was damaged on disk", warned[0])
+        self.assertIn("the copy kept beside it was put back", warned[0])
+        self.assertEqual(fixups.hbui_signin_gate_status(str(gd)),
+                         ("OK (gate + link patched)", None))
+
+    def test_a_damaged_bundle_without_a_good_copy_is_left_as_it_is(self):
+        gd, js = self._game()
+        damaged = _damage(_GATE_NEW + _LINK_NEW, at=40)
+        js.write_bytes(damaged)
+
+        applied, said_ok, warned = self._patch(gd)
+
+        self.assertFalse(applied)
+        said_ok.assert_not_called()
+        self.assertEqual(js.read_bytes(), damaged)
+        self.assertFalse(Path(str(js) + ".bol-orig").exists())
+        self.assertEqual(warned, [
+            "Part of this Minecraft build is damaged on disk: its menu file "
+            f"{js.name} (byte 40) is not text any more, and no copy of it "
+            "that reads is kept, so it was left as it is. If the game's "
+            "menus misbehave, remove this version in Installations, then "
+            "press PLAY to download it again."])
+        # A kept copy that is damaged too is no copy to put back.
+        Path(str(js) + ".bol-orig").write_bytes(damaged)
+        self.assertFalse(self._patch(gd)[0])
+        self.assertEqual(js.read_bytes(), damaged)
+
+    def test_the_play_screen_is_still_patched_beside_a_damaged_bundle(self):
+        gd, js = self._game()
+        other = js.with_name("index-ffffffffffffffffffff.js")
+        other.write_bytes(_damage(_DECOY, at=3))
+
+        applied, said_ok, warned = self._patch(gd)
+
+        self.assertTrue(applied)
+        said_ok.assert_called_once()
+        self.assertIn('=>{return"";', js.read_text())
+        self.assertEqual(len(warned), 1)
+        self.assertIn(f"{other.name} (byte 3) is not text", warned[0])
+
+    def test_doctor_says_damaged_instead_of_failing(self):
+        gd, js = self._game()
+        js.write_bytes(_damage(_GATE_NEW + _LINK_NEW, at=7))
+        summary, problem = fixups.hbui_signin_gate_status(str(gd))
+        self.assertEqual(summary, f"DAMAGED ({js.name})")
+        self.assertIn(f"{js.name} (byte 7) is not text", problem)
+
+    def test_doctor_reads_a_damaged_bundle_by_the_copy_play_puts_back(self):
+        gd, js = self._game()
+        self.assertTrue(self._patch(gd)[0])
+        js.write_bytes(_damage(js.read_text()))
+        self.assertEqual(fixups.hbui_signin_gate_status(str(gd))[0],
+                         "not applied yet")
+
+
 if __name__ == "__main__":
     unittest.main()

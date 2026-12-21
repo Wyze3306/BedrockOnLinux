@@ -505,9 +505,56 @@ class WineGDKInstallTests(unittest.TestCase):
                 mock.patch.object(winegdk, "load_settings", return_value={}), \
                 mock.patch.object(winegdk, "warn"):
             with self.assertRaisesRegex(
-                    BolError, "could not be downloaded "
-                    r"\(Network is unreachable\)\. Check the network"):
+                    BolError, "could not be downloaded: the network is "
+                    r"unreachable\. Check the network"):
                 winegdk.ensure_winegdk()
+
+    def test_a_failed_download_is_said_in_plain_words(self):
+        """It was "(Download failed after 5 attempts: <url>\n<urlopen error
+        [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1001)>)",
+        and the way round it only for an AppImage or a .pyz (#525)."""
+        cut = util.DownloadFailed(
+            "Download failed after 5 attempts: https://github.com/x\n"
+            "<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number "
+            "(_ssl.c:1001)>", True, "<urlopen error [SSL: "
+            "WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1001)>")
+        asset = f"GDK-Proton-xuser-{self.REV}.tar.gz"
+        with mock.patch.object(winegdk, "download", side_effect=cut), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "https_proxy_in_use",
+                                  return_value=False), \
+                mock.patch.object(winegdk, "warn"):
+            with self.assertRaises(BolError) as failed:
+                winegdk.ensure_winegdk()
+        said = str(failed.exception)
+        self.assertTrue(said.startswith(
+            f"The game engine {self.REV} could not be downloaded: the secure "
+            "connection to github.com was answered by something else than "
+            "github.com, so a proxy, a VPN, a filtering antivirus or router, "
+            "or a captive portal on this network is in the way. Check the "
+            "network connection and retry"), said)
+        self.assertNotIn("urlopen", said)
+        self.assertIn(f"save {util.files_url(asset)} in {self.cache}, then "
+                      "try again.", said)
+
+    def test_a_proxy_in_use_is_named(self):
+        cut = util.DownloadFailed(
+            "Download failed after 5 attempts: https://github.com/x\n"
+            "IncompleteRead(0 bytes read, 336139319 more expected)", True,
+            "IncompleteRead(0 bytes read, 336139319 more expected)")
+        with mock.patch.object(winegdk, "download", side_effect=cut), \
+                mock.patch.object(winegdk, "_UNPUBLISHED_REVS", set()), \
+                mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "https_proxy_in_use",
+                                  return_value=True), \
+                mock.patch.object(winegdk, "warn"):
+            with self.assertRaises(BolError) as failed:
+                winegdk.ensure_winegdk()
+        self.assertIn("could not be downloaded: the connection to github.com "
+                      "was cut. This session sends its connections through a "
+                      "proxy (https_proxy): check that it is running and lets "
+                      "github.com through.", str(failed.exception))
 
     def test_download_prunes_the_archives_of_other_engine_revisions(self):
         """An update must not need room for every engine it ever installed."""

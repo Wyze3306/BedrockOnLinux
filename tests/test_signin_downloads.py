@@ -14,6 +14,7 @@ import contextlib
 import errno
 import io
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -301,6 +302,53 @@ class FailureReasonTests(unittest.TestCase):
 
     def test_an_unknown_cause_is_not_guessed(self):
         self.assertIsNone(util.download_failure_reason("odd", "github.com"))
+
+    def test_an_error_in_the_session_language_is_read_by_its_number(self):
+        """The window runs in the player's locale, and so do the system's
+        words for an errno: "[Errno 104] Förbindelse borttagen av partnern"
+        was a reset connection that no English pattern read (#525)."""
+        for code, words, said in (
+                (errno.ECONNRESET, "Förbindelse borttagen av partnern",
+                 "the connection to github.com was cut"),
+                (errno.ENETUNREACH, "Nätverket kan inte nås",
+                 "the network is unreachable"),
+                (errno.ECONNREFUSED, "Förbindelsen vägrades",
+                 "github.com refused the connection"),
+                (errno.ETIMEDOUT, "Förbindelsens tidsgräns överskreds",
+                 "the connection to github.com timed out")):
+            text = f"<urlopen error [Errno {code}] {words}>"
+            self.assertEqual(util.download_failure_reason(text, "github.com"),
+                             said, text)
+
+    def test_a_name_that_did_not_resolve_is_read_by_its_number(self):
+        if socket.EAI_AGAIN >= 0:
+            self.skipTest("getaddrinfo() errors are negative on glibc only")
+        text = (f"<urlopen error [Errno {socket.EAI_AGAIN}] Tillfälligt fel "
+                "vid namnuppslagning>")
+        self.assertIn("could not be found",
+                      util.download_failure_reason(text, "github.com"))
+
+    def test_what_python_says_of_a_cut_or_an_intercepted_connection(self):
+        for text, said in (
+                # The connection closed before the end of the file (#519).
+                ("IncompleteRead(0 bytes read, 336139319 more expected)",
+                 "the connection to github.com was cut"),
+                ("<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF "
+                 "occurred in violation of protocol (_ssl.c:1000)>",
+                 "the connection to github.com was cut"),
+                # What answered does not speak TLS (#525).
+                ("<urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version "
+                 "number (_ssl.c:1001)>",
+                 "the secure connection to github.com was answered by "
+                 "something else than github.com, so a proxy, a VPN, a "
+                 "filtering antivirus or router, or a captive portal on this "
+                 "network is in the way")):
+            self.assertEqual(util.download_failure_reason(text, "github.com"),
+                             said, text)
+
+    def test_an_errno_of_another_meaning_is_not_read_as_a_network_one(self):
+        self.assertIsNone(util.download_failure_reason(
+            f"[Errno {errno.ENOENT}] No such file or directory", "github.com"))
 
 
 class HelperDownloadFailureTests(unittest.TestCase):

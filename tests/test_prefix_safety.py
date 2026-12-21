@@ -779,6 +779,24 @@ class PrefixEnvironmentTests(unittest.TestCase):
 
         self.assertEqual(env["PROTON_USE_WOW64"], "1")
 
+    def test_umu_waits_a_minute_for_a_slow_server(self):
+        """umu-launcher's 5 seconds broke the Steam Linux Runtime download
+        on slow connections (#510, #527); a value the player set stays."""
+        for inherited, expected in (({}, "60"),
+                                    ({"UMU_HTTP_TIMEOUT": "0"}, "0")):
+            with self.subTest(inherited=inherited), \
+                    mock.patch.dict(prefix.os.environ, inherited, clear=True), \
+                    mock.patch.object(prefix, "steam_compat_dir",
+                                      return_value=Path("/tmp/steam")), \
+                    mock.patch.object(prefix, "proton_path",
+                                      return_value=Path("/tmp/proton")), \
+                    mock.patch.object(prefix, "ensure_umu",
+                                      return_value=Path("/tmp/umu-run")), \
+                    mock.patch.object(prefix, "info"):
+                _cmd, env = prefix.proton_umu_cmd(
+                    "wineboot", Path("/tmp/external-prefix"))
+            self.assertEqual(env["UMU_HTTP_TIMEOUT"], expected)
+
     def test_custom_engine_does_not_force_pure_wow64_runtime(self):
         managed = Path("/tmp/managed-winegdk")
         custom = Path("/tmp/custom-engine")
@@ -2235,6 +2253,10 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
     def _boot(self, td, outcomes):
         pfx = Path(td) / "pfx"
         runs = []
+        # Where umu-launcher keeps what a failed download brought.
+        cache = Path(td) / "cache"
+        parts = cache / "umu" / (
+            "SteamLinuxRuntime_sniper.tar.xz.3.0.20261209.273065.parts")
 
         def fake_run(_cmd, **kwargs):
             outcome = outcomes[min(len(runs), len(outcomes) - 1)]
@@ -2242,10 +2264,16 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
             if outcome == "ready":
                 _make_ready_prefix(pfx)
             else:
+                if outcome == "further":
+                    parts.parent.mkdir(parents=True, exist_ok=True)
+                    with parts.open("ab") as kept:
+                        kept.write(b"\0" * (1 << 20))
                 kwargs["stdout"].write(_UMU_RUNTIME_FAILURE)
             return SimpleNamespace(returncode=0)
 
-        with mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+        with mock.patch.dict(prefix.os.environ,
+                             {"XDG_CACHE_HOME": str(cache)}), \
+                mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
                 mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
                 mock.patch.object(prefix, "proton_umu_cmd",
                                   return_value=(["umu", "wineboot"], {})), \
@@ -2294,6 +2322,42 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
                    if "Steam Linux Runtime" in c.args[0]]
         self.assertEqual(len(resumed), 2)
         self.assertIn("resuming in 2s [1/4]", resumed[0])
+
+    def test_tries_that_take_the_download_further_are_not_counted(self):
+        """umu-launcher gives the runtime up after three breaks in one run
+        and keeps what it got; five runs of that were all one PLAY had, on
+        connections slow enough to need more (#510, #527)."""
+        outcomes = ["further"] * 7 + ["ready"]
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, warn, _said = self._boot(td, outcomes)
+        self.assertTrue(booted)
+        self.assertEqual(runs, outcomes)
+        self.assertEqual(waits, [2] * 7)
+        resumed = [c.args[0] for c in warn.call_args_list
+                   if "Steam Linux Runtime" in c.args[0]]
+        self.assertIn("download interrupted at 1 MiB", resumed[0])
+        self.assertIn("download interrupted at 7 MiB", resumed[-1])
+
+    def test_tries_that_bring_nothing_after_progress_still_end_it(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, _warn, said = self._boot(
+                td, ["further", "further", "offline"])
+        self.assertFalse(booted)
+        self.assertEqual(len(runs), 2 + prefix.RUNTIME_DOWNLOAD_RETRIES + 1)
+        self.assertEqual(waits, [2, 2, 2, 4, 8, 15])
+        self.assertIn("could not download the Steam Linux Runtime", said)
+
+    def test_what_a_try_kept_is_read_where_umu_keeps_it(self):
+        with tempfile.TemporaryDirectory() as td:
+            umu = Path(td) / "umu"
+            umu.mkdir()
+            (umu / "SteamLinuxRuntime_sniper.tar.xz.3.0.1.parts").write_bytes(
+                b"x" * 10)
+            (umu / "other.parts").write_bytes(b"x" * 99)
+            self.assertEqual(prefix._runtime_download_saved(
+                {"XDG_CACHE_HOME": td}), 10)
+            self.assertEqual(prefix._runtime_download_saved(
+                {"XDG_CACHE_HOME": str(Path(td) / "none")}), 0)
 
     def test_the_last_network_error_is_the_one_named(self):
         timed_out = _UMU_RUNTIME_FAILURE.replace(
