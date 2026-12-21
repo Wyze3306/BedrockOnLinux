@@ -314,6 +314,7 @@ def primary_monitor(display=None, runner=None):
 
 _STEAM_GAME_PROPERTY = "STEAM_GAME"
 _XA_CARDINAL = 6                # Xatom.h
+_XA_STRING = 31                 # Xatom.h
 _PROP_MODE_REPLACE = 0          # X.h
 _IS_VIEWABLE = 2                # X.h, XWindowAttributes.map_state
 # One level for a plain compositing manager such as gamescope's, which leaves
@@ -322,6 +323,14 @@ _IS_VIEWABLE = 2                # X.h, XWindowAttributes.map_state
 # session whose tree is neither.
 _WINDOW_SEARCH_DEPTH = 3
 _WINDOW_SEARCH_BUDGET = 512
+# GNOME / Mutter reparents decorated XWayland windows inside a helper client
+# window that carries its own WM_CLASS ("mutter-x11-frames"). Descend into
+# those frames the same way we descend into class-less WM frames.
+_WM_FRAME_CLASSES = frozenset({"mutter-x11-frames"})
+
+
+def _is_wm_frame(names):
+    return not names or all(name in _WM_FRAME_CLASSES for name in names)
 
 
 class _XClassHint(ctypes.Structure):
@@ -472,19 +481,40 @@ class _XlibWindows:
         return (attributes.map_state == _IS_VIEWABLE
                 and not attributes.override_redirect)
 
-    def set_cardinal(self, window, name, value):
+    def _atom(self, name):
         atom = self._atoms.get(name)
         if atom is None:
             atom = int(self._lib.XInternAtom(
                 self._display, name.encode(), False))
             self._atoms[name] = atom
-        if not atom:
+        return atom
+
+    def set_cardinal(self, window, name, value):
+        return self.set_cardinals(window, name, (value,))
+
+    def set_cardinals(self, window, name, values):
+        atom = self._atom(name)
+        if not atom or not values:
             return False
-        payload = (ctypes.c_ulong * 1)(value)
+        payload = (ctypes.c_ulong * len(values))(*values)
         self._lib.XChangeProperty(
             self._display, ctypes.c_ulong(window), ctypes.c_ulong(atom),
             ctypes.c_ulong(_XA_CARDINAL), 32, _PROP_MODE_REPLACE,
-            ctypes.cast(payload, ctypes.c_void_p), 1)
+            ctypes.cast(payload, ctypes.c_void_p), len(values))
+        return True
+
+    def set_bytes(self, window, name, prop_type, data):
+        atom = self._atom(name)
+        type_atom = (prop_type if isinstance(prop_type, int)
+                     else self._atom(prop_type))
+        if not atom or not type_atom or not data:
+            return False
+        raw = bytes(data)
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        self._lib.XChangeProperty(
+            self._display, ctypes.c_ulong(window), ctypes.c_ulong(atom),
+            ctypes.c_ulong(type_atom), 8, _PROP_MODE_REPLACE,
+            ctypes.cast(buf, ctypes.c_void_p), len(raw))
         return True
 
     def iconify(self, window):
@@ -568,7 +598,7 @@ def _tag_windows(windows, wm_class, value, skip=(),
                             window, _STEAM_GAME_PROPERTY, value)):
                     tagged.append(window)
                 continue
-        if not names and level < depth:
+        if _is_wm_frame(names) and level < depth:
             pending.extend(
                 (child, level + 1) for child in windows.children(window))
     if tagged:
@@ -632,7 +662,7 @@ def find_presentable_window(wm_class, display=None):
                         if opened.is_presentable(window):
                             return True
                         continue
-                if not names and level < depth:
+                if _is_wm_frame(names) and level < depth:
                     pending.extend(
                         (child, level + 1) for child in opened.children(window))
     except Exception:
@@ -656,7 +686,7 @@ def _presentable_toplevels(windows, wanted, depth=_WINDOW_SEARCH_DEPTH,
                 if windows.is_presentable(window):
                     found.append(window)
                 continue
-        if not names and level < depth:
+        if _is_wm_frame(names) and level < depth:
             pending.extend(
                 (child, level + 1) for child in windows.children(window))
     return found
@@ -686,6 +716,92 @@ def iconify_windows(wm_class, display=None, windows=None):
             return iconify_windows(wanted, windows=opened)
     except Exception:
         return 0
+
+
+def _valid_icon_cardinals(icon):
+    """Whether `icon` is a non-empty sequence of valid EWMH _NET_WM_ICON
+    frames ([width, height, argb...], repeated)."""
+    if not icon:
+        return False
+    total = len(icon)
+    index = 0
+    while index < total:
+        if index + 2 > total:
+            return False
+        width, height = int(icon[index]), int(icon[index + 1])
+        if width <= 0 or height <= 0:
+            return False
+        step = 2 + width * height
+        if index + step > total:
+            return False
+        index += step
+    return True
+
+
+def set_window_identity(wm_class, *, title=None, app_id=None, icon=None,
+                        display=None, windows=None, skip=()):
+    """Give every unstamped `wm_class` toplevel an icon, a title and an app ID.
+
+    Returns the IDs of the windows updated by this call, or () when the
+    display or libX11 is unavailable, no matching window is on screen yet, or
+    every match is in `skip`.
+
+    ``_GTK_APPLICATION_ID`` names the desktop entry a shell should show the
+    window as: GNOME Shell looks the window's app up again whenever Mutter
+    reports that property changed (GNOME 42 onwards), so writing it on a
+    window already on screen is enough. WM_CLASS is left as Wine set it.
+    ICCCM lets a client change it only while the window is withdrawn, and
+    it is what window rules (KWin, i3, Sway), OBS's window capture and tools
+    such as xdotool match the game by, as well as the launcher's own lookups.
+    """
+    wanted = str(wm_class or "").strip().lower()
+    if not wanted:
+        return ()
+    clean_title = str(title or "").strip()
+    clean_app_id = str(app_id or "").strip()
+    valid_icon = tuple(icon) if _valid_icon_cardinals(icon) else ()
+    if not (clean_title or clean_app_id or valid_icon):
+        return ()
+    if windows is not None:
+        stamped = []
+        for window in _presentable_toplevels(windows, wanted):
+            if window in skip:
+                continue
+            changed = False
+            if valid_icon:
+                changed |= bool(windows.set_cardinals(
+                    window, "_NET_WM_ICON", valid_icon))
+            if clean_title:
+                utf8 = clean_title.encode("utf-8")
+                latin1 = clean_title.encode("latin-1", "replace")
+                changed |= bool(windows.set_bytes(
+                    window, "_NET_WM_NAME", "UTF8_STRING", utf8))
+                windows.set_bytes(
+                    window, "_NET_WM_ICON_NAME", "UTF8_STRING", utf8)
+                windows.set_bytes(window, "WM_NAME", _XA_STRING, latin1)
+                windows.set_bytes(window, "WM_ICON_NAME", _XA_STRING, latin1)
+            if clean_app_id:
+                changed |= bool(windows.set_bytes(
+                    window, "_GTK_APPLICATION_ID", "UTF8_STRING",
+                    clean_app_id.encode("utf-8")))
+            if changed:
+                stamped.append(window)
+        if stamped:
+            windows.flush()
+        return tuple(stamped)
+    target = str(display if display is not None
+                 else os.environ.get("DISPLAY", "")).strip()
+    if not target:
+        return ()
+    try:
+        with _x_windows(target) as opened:
+            if opened is None:
+                return ()
+            return set_window_identity(
+                wanted, title=clean_title, app_id=clean_app_id,
+                icon=valid_icon, windows=opened, skip=skip)
+    except Exception:
+        return ()
 
 
 def place_child_windows(window, x, y, display=None, windows=None):
@@ -794,14 +910,6 @@ class _XlibWindowControl(_XlibWindows):
         lib.XMoveResizeWindow.argtypes = [
             ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
             ctypes.c_uint, ctypes.c_uint]
-
-    def _atom(self, name):
-        atom = self._atoms.get(name)
-        if atom is None:
-            atom = int(self._lib.XInternAtom(
-                self._display, name.encode(), False))
-            self._atoms[name] = atom
-        return atom
 
     def cardinal(self, window, name):
         """The first 32-bit value of property `name` on `window`, or None."""
@@ -1032,7 +1140,7 @@ def _class_toplevels(windows, wanted, depth=_WINDOW_SEARCH_DEPTH,
                 if not windows.is_override_redirect(window):
                     found.append(window)
                 continue
-        if not names and level < depth:
+        if _is_wm_frame(names) and level < depth:
             pending.extend(
                 (child, level + 1) for child in windows.children(window))
     return found

@@ -495,10 +495,8 @@ def _string(value):
     return "\\s" + text[1:] if text.startswith(" ") else text
 
 
-def exec_line(shortcut, argv=None):
-    """The Exec key of a shortcut's files."""
-    args = list(argv or launcher_argv()) + ["shortcuts", "run",
-                                             shortcut["id"]]
+def _exec_value(args):
+    """An Exec key for ``args``, quoted and then string-escaped."""
     # The string escapes apply on top of the quoting: a backslash inside a
     # quoted argument is four in the file, and a line break or a tab is
     # written as \n or \t. Written as it was, a line break in the
@@ -506,6 +504,18 @@ def exec_line(shortcut, argv=None):
     # the path ("Exec=...") was read as a key of its own.
     return " ".join(_exec_arg(a) for a in args).replace("\\", "\\\\") \
         .replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+
+
+def exec_line(shortcut, argv=None):
+    """The Exec key of a shortcut's files."""
+    return _exec_value(list(argv or launcher_argv())
+                       + ["shortcuts", "run", shortcut["id"]])
+
+
+def launcher_exec_line(argv=None):
+    """The Exec key that opens the launcher itself, started the way the
+    shortcuts start it."""
+    return _exec_value(list(argv or launcher_argv()))
 
 
 def launcher_signature(argv=None):
