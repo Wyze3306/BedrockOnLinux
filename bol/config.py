@@ -162,7 +162,7 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "5886811666b1a69578c2fc6491f02f9d52797c09a58e84cb265091f127a5e1d4"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "0a0d5d6023180ea4f6ef76a8c921f7c8c69a6f767e5fe10c124707003a899558"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
