@@ -191,7 +191,7 @@
   "{host} did not answer in time.": "{host} から時間内に応答がありませんでした。",
   "{host} refused the connection.": "{host} に接続を拒否されました。",
   "{name} {version} is not in the list of versions next to PLAY yet. Wait for the list to finish loading, or pick it there.": "{name} {version} は、まだ「プレイ」の横のバージョン一覧にありません。一覧の読み込みが終わるまで待つか、一覧から選んでください。",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "ゲームが Xbox Live トークンを取得できない場合、ランチャーが代わりにプレイ中ステータスを通知します。オフにするとフレンドからはオフラインに見えます。",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft の実行中、ランチャーは数分ごとにプレイ中であることを Xbox Live に通知します。通知しないと、数分後に Minecraft をプレイ中と表示されなくなります。オフにするとフレンドからはオフラインに見え、ワールドへの参加や招待ができなくなります。",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mod",

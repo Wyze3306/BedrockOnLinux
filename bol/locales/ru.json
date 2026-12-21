@@ -191,7 +191,7 @@
   "{host} did not answer in time.": "{host} не ответил вовремя.",
   "{host} refused the connection.": "{host} отклонил подключение.",
   "{name} {version} is not in the list of versions next to PLAY yet. Wait for the list to finish loading, or pick it there.": "{name} {version} пока нет в списке версий рядом с кнопкой ИГРАТЬ. Дождитесь загрузки списка или выберите версию в нём.",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Если игра не получила токен статуса Xbox Live, лаунчер сам сообщает Xbox Live, что вы в игре. При выключении друзья увидят вас не в сети.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Пока Minecraft запущен, лаунчер каждые несколько минут сообщает Xbox Live, что вы всё ещё в игре. Без этого через несколько минут Xbox Live перестаёт показывать вас в Minecraft. При выключении друзья увидят вас не в сети и не смогут присоединиться к вашему миру или пригласить вас.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Моды",

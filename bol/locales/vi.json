@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft đang chạy",
   "Minecraft is running — close the game to come back here.": "Minecraft đang chạy — đóng trò chơi để quay lại đây.",
   "Minecraft not owned on this account": "Tài khoản này không sở hữu Minecraft",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft tự công bố trạng thái hiện diện khi Xbox Live cấp cho nó mã thông báo tựa game. Khi một tài khoản đăng nhập mà không có mã này, trình khởi chạy sẽ báo cho Xbox Live rằng bạn đang chơi. Nếu tắt, bạn bè sẽ thấy bạn ngoại tuyến và không thể tham gia thế giới của bạn hay mời bạn.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Khi Minecraft đang chạy, trình khởi chạy sẽ báo cho Xbox Live vài phút một lần rằng bạn vẫn đang chơi. Nếu không, Xbox Live sẽ thôi hiển thị bạn trong Minecraft sau vài phút của phiên chơi. Nếu tắt, bạn bè sẽ thấy bạn ngoại tuyến và không thể tham gia thế giới của bạn hay mời bạn.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mod",

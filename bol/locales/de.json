@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft läuft",
   "Minecraft is running — close the game to come back here.": "Minecraft läuft – schließe das Spiel, um hierher zurückzukehren.",
   "Minecraft not owned on this account": "Minecraft gehört nicht zu diesem Konto",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft veröffentlicht seine eigene Präsenz, sobald Xbox Live ihm ein Titeltoken gibt. Meldet sich ein Konto ohne eines an, teilt der Launcher Xbox Live stattdessen mit, dass du spielst. Aus heißt: Deine Freunde sehen dich dann offline und können deiner Welt nicht beitreten oder dich einladen.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Solange Minecraft läuft, teilt der Launcher Xbox Live alle paar Minuten mit, dass du noch spielst. Ohne das zeigt Xbox Live dich nach wenigen Minuten einer Sitzung nicht mehr in Minecraft an. Aus heißt: Deine Freunde sehen dich dann offline und können deiner Welt nicht beitreten oder dich einladen.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "Mods",

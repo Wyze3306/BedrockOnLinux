@@ -209,7 +209,7 @@
   "Minecraft is running": "Minecraft 실행 중",
   "Minecraft is running — close the game to come back here.": "Minecraft 실행 중입니다. 여기로 돌아오려면 게임을 닫으세요.",
   "Minecraft not owned on this account": "이 계정은 Minecraft를 소유하지 않음",
-  "Minecraft publishes its own presence once Xbox Live gives it a title token. When an account signs in without one, the launcher tells Xbox Live you are playing instead. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft는 Xbox Live에서 타이틀 토큰을 받으면 자체 상태를 게시합니다. 계정이 토큰 없이 로그인하면 런처가 대신 Xbox Live에 플레이 중임을 알립니다. 끄면 친구에게 오프라인으로 보이며 친구가 당신의 세계에 참가하거나 초대할 수 없습니다.",
+  "While Minecraft runs, the launcher tells Xbox Live every few minutes that you are still playing. Without it, Xbox Live stops showing you in Minecraft a few minutes into a session. Off means your friends then see you as offline and cannot join your world or invite you.": "Minecraft가 실행되는 동안 런처가 몇 분마다 Xbox Live에 아직 플레이 중임을 알립니다. 이 알림이 없으면 세션을 시작하고 몇 분 뒤 Xbox Live에 Minecraft 플레이 중으로 표시되지 않습니다. 끄면 친구에게 오프라인으로 보이며 친구가 당신의 세계에 참가하거나 초대할 수 없습니다.",
   "Minecraft: Bedrock Edition": "Minecraft: Bedrock Edition",
   "Minecraft: Preview": "Minecraft: Preview",
   "Mods": "모드",
