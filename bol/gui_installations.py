@@ -884,6 +884,11 @@ class InstallationsPage(QWidget):
                 style.unpolish(bar)
                 style.polish(bar)
 
+    def _hide_install_bar(self):
+        if self.cancel_install_btn.hasFocus():
+            self.cancel_install_btn.clearFocus()
+        self.install_bar.hide()
+
     def _start_install_build(self, ver: dict, label: str):
         from .gui import NAMED_PROGRESS, Worker  # noqa: PLC0415
         from .xodus import download_stage  # noqa: PLC0415
@@ -955,7 +960,7 @@ class InstallationsPage(QWidget):
             self._installing = False
             self.new_install_btn.setEnabled(True)
             self._set_install_progress_phase("")
-            self.install_bar.hide()
+            self._hide_install_bar()
             self.win.set_version(installed_label)
             self.win.refresh_builds()
             self.win.set_status(
@@ -967,7 +972,7 @@ class InstallationsPage(QWidget):
             self._installing = False
             self.new_install_btn.setEnabled(True)
             self._set_install_progress_phase("")
-            self.install_bar.hide()
+            self._hide_install_bar()
             if "cancelled" in message.lower():
                 self.win.set_status(tr("Installation cancelled."))
                 return
@@ -990,7 +995,7 @@ class InstallationsPage(QWidget):
             self._installing = False
             self.new_install_btn.setEnabled(True)
             self._set_install_progress_phase("")
-            self.install_bar.hide()
+            self._hide_install_bar()
 
     def _cancel_install(self):
         from .xodus import cancel_download  # noqa: PLC0415
