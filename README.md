@@ -113,8 +113,11 @@ list of what it connects to is in [`docs/network.md`](docs/network.md).
 
 Copy your worlds first if you want to keep them:
 `~/.local/share/bedrock-on-linux/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock`.
-Then delete `~/.local/share/bedrock-on-linux` and `~/.config/bedrock-on-linux`.
-For the Flatpak: `flatpak uninstall --delete-data io.github.wyze3306.BedrockOnLinux`.
+Then delete `~/.local/share/bedrock-on-linux`, or the folder you moved it to
+in Settings ▸ Advanced ▸ Storage. `~/.config/bedrock-on-linux` exists only
+when you moved it: delete it too. For the Flatpak:
+`flatpak uninstall --delete-data io.github.wyze3306.BedrockOnLinux`. Every
+file the launcher keeps is listed in [`docs/files.md`](docs/files.md).
 
 ## Sponsors
 
