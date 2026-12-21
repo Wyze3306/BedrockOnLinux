@@ -1005,6 +1005,45 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         # engine sign in on its own (#386): offline means it is gone.
         self.launch_mocks["wine_reg_remove_refresh_token"].assert_called_once()
 
+    def test_xbox_live_turned_off_starts_signed_out_with_the_account_kept(self):
+        """Settings ▸ Accounts can start Minecraft signed out while the
+        account stays linked for the download (#531)."""
+        observed = {}
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch, "msa_signed_in", return_value=True):
+            self.assertEqual(
+                self._exercise_ready_launch(
+                    Path(td), self._successful_popen(observed),
+                    lambda: "owned-token", lambda _token: True,
+                    extra_settings={"xbl_sign_in": False},
+                ),
+                0,
+            )
+            game_log = (Path(td) / "logs" / "minecraft.log").read_text(
+                encoding="utf-8")
+
+        # The linked account goes nowhere near the game: no refresh, no
+        # token in the prefix, no pre-auth, no presence.
+        for name in ("msa_refresh", "wine_reg_set_refresh_token",
+                     "ensure_login_deps", "xbl_preauth"):
+            with self.subTest(step=name):
+                self.launch_mocks[name].assert_not_called()
+        self.assertEqual(self.xbl_calls, [])
+        self.assertNotIn("WINEGDK_PREAUTH_DEVICE", observed["env"])
+        # The token a launch with it on wrote is taken back out of the
+        # prefix, or the engine would sign the game in on its own.
+        self.launch_mocks["wine_reg_remove_refresh_token"].assert_called_once()
+        # A choice, told as one: not a missing account, not a warning, and
+        # not "your account is already linked" either.
+        said = [str(call.args[0]) for call
+                in self.launch_mocks["info"].call_args_list if call.args]
+        self.assertIn(launch._XBOX_LIVE_OFF_NOTICE, said)
+        self.assertIn("Starting Minecraft …", said)
+        warned = "\n".join(self._warnings())
+        self.assertNotIn("No Microsoft account is linked", warned)
+        self.assertNotIn("offline mode", warned)
+        self.assertIn("Xbox Live: turned off in Settings > Accounts", game_log)
+
     def test_education_is_kept_away_from_the_xbox_account(self):
         """Minecraft Education signs in with a school or work account of its
         own (#351): the Xbox account, its pre-auth, its presence and the

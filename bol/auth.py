@@ -133,6 +133,22 @@ def msa_signed_out_by_update():
     return bool(token) and token != XODUS_XBL_TOKEN
 
 
+# Settings ▸ Accounts, "Sign in to Xbox Live in Minecraft" (#531).
+XBL_SIGN_IN_SETTING = "xbl_sign_in"
+
+
+def xbl_sign_in_enabled(settings):
+    """Whether Minecraft signs in to Xbox Live with the linked account.
+
+    Off, PLAY starts Minecraft signed out, as when no account is linked,
+    while that account still downloads, updates and licenses the game.
+    Nothing else gave that choice once an account was linked: signing out
+    unlinks the download as well, and linking the download links Xbox Live
+    again (#386, #531).
+    """
+    return bool((settings or {}).get(XBL_SIGN_IN_SETTING, True))
+
+
 def shown_gamertag(device):
     """The gamertag to show for a pre-auth cache: the one Minecraft and
     the Xbox app show.

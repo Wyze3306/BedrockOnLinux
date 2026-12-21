@@ -129,7 +129,7 @@ SETTINGS_REPORTED = (
     "auto_update_game", "xbl_presence", "injector_auto_enable",
     "injector_dll_type", "injector_delay", "injector_early", "controller_nav",
     "mc_edition", "mc_version", "network_updates", "update_channel",
-    "warn_offline_play", "server_browser",
+    "warn_offline_play", "server_browser", "xbl_sign_in",
 )
 _SCALAR = (str, int, float, bool)
 

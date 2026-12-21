@@ -951,6 +951,49 @@ class PlayingOfflineIsWarnedAboutTests(unittest.TestCase):
                 row.switch.click()
             saved.assert_called_once_with("warn_offline_play", True)
 
+    def test_xbox_live_turned_off_plays_without_a_question(self):
+        # Offline on purpose (#531): neither the offline warning nor the
+        # unreachable-Xbox-Live one stands between PLAY and the game.
+        with headless_window(xbl_sign_in=False) as window, \
+                self._armed(window) as patched:
+            window.do_play()
+            self.assertFalse(patched._offer_online_sign_in.called)
+            self.assertTrue(patched._start_worker.called)
+        for setting, asks in (({}, True), ({"xbl_sign_in": False}, False)):
+            with self.subTest(setting=setting), \
+                    headless_window(**setting) as window, \
+                    self._armed(window) as patched, \
+                    mock.patch.object(gui, "msa_signed_in", return_value=True), \
+                    mock.patch.object(window, "_offer_unreachable_xbox_action",
+                                      return_value="cancel") as asked:
+                window._acct_health = "unreachable"
+                window.do_play()
+                self.assertEqual(asked.called, asks)
+                self.assertEqual(patched._start_worker.called, not asks)
+        # Bedrock's alone, as the launch's: Dungeons still signs in, so it
+        # is still warned about.
+        dungeons = {"edition": {"id": "dungeons", "title": "dungeons"},
+                    "tag": "1.0"}
+        with headless_window(xbl_sign_in=False) as window, \
+                self._armed(window) as patched, \
+                mock.patch.object(window, "selected_version",
+                                  return_value=dungeons):
+            window.do_play()
+            self.assertTrue(patched._offer_online_sign_in.called)
+
+    def test_settings_can_turn_xbox_live_off(self):
+        # The download keeps its account; only the game starts signed out.
+        with headless_window() as window:
+            _ = window.settings_page   # switches are built lazily
+            row = next(r for r in window._switches
+                       if any(c.text() == gui.tr(
+                           "Sign in to Xbox Live in Minecraft")
+                              for c in r.findChildren(gui.QLabel)))
+            self.assertTrue(row.switch.isChecked())
+            with mock.patch.object(window, "_save_setting") as saved:
+                row.switch.click()
+            saved.assert_called_once_with("xbl_sign_in", False)
+
 
 class XboxPreauthWarmUpTests(unittest.TestCase):
     """launch.py runs xbl_preauth again at PLAY, so this is a warm-up, not a
