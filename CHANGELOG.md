@@ -4,6 +4,36 @@
 
 ### Added
 
+- **Minecraft can start without Xbox Live while the account stays linked
+  (#531).** Settings ▸ Accounts has *Sign in to Xbox Live in Minecraft*,
+  on by default. Off, PLAY starts Bedrock the way it starts with no account
+  linked: no Xbox Live token in the Wine prefix (one an earlier launch wrote
+  is taken out), no presence, no offline warning before PLAY. The account
+  still downloads, updates and licenses the game. Minecraft then opens its
+  signed-out profile, without the account's worlds, Realms, servers,
+  Marketplace or Xbox friends, as the switch's help says. Dungeons and
+  Legends still sign in.
+- **Installations can download a build while Minecraft is running (#520,
+  thanks xiaoyueyoqwq).** The new build goes into its own version folder
+  without touching the running game, the engine or the Wine prefix; those
+  are set up when the build is first played. One build downloads at a time,
+  a build that is running cannot be reinstalled, and the licence check's
+  messages are now translated.
+- **The game's window shows its edition in the dock (#511, thanks
+  xiaoyueyoqwq).** GNOME and other docks showed a gear named
+  minecraft.windows.exe, or explorer.exe for the virtual desktop. The
+  window now carries the edition's icon and app identity, the virtual
+  desktop its name too, and a hidden desktop entry gives GNOME the icon and
+  opens the launcher when the game is pinned. WM_CLASS stays as Wine sets
+  it, so window rules, OBS and xdotool still find the game; the Flatpak
+  writes no desktop entry. The launcher's own window lookups now also find
+  windows that GNOME 44 and later decorates with mutter-x11-frames.
+- **PLAY says when the desktop keeps Left Ctrl from the game (#504).**
+  Cinnamon's *Show position of pointer when the Control key is pressed* and
+  GNOME's *Locate Pointer* take Left Ctrl on X11, so Ctrl+C, Ctrl+V and
+  Ctrl+A do nothing in the game's text fields while Right Ctrl works. PLAY,
+  `doctor` and problem reports now name the option and say to use Right
+  Ctrl or turn it off; BOL_SKIP_CTRL_CHECK=1 silences the notice.
 - **"Only 30 FPS" gets an answer before PLAY (#493).** The launcher now
   says when Minecraft's last session drew on the slower of two graphics
   cards, or in software; when something holds the game at 30 FPS or less
@@ -64,6 +94,82 @@
 
 ### Fixed
 
+- **The mouse works with "Keep the mouse inside the window" again (#509,
+  #518, thanks xiaoyueyoqwq).** The launcher took a process whose command
+  line names Minecraft.Windows.exe, such as umu-run, for the game, so the
+  virtual desktop's bridge started Wine's server before Proton did, outside
+  the Steam runtime and without Proton's settings, and the game got no
+  mouse input. Only a process whose own executable is the game counts now.
+- **Friends keep seeing you in Minecraft through a long session (#530,
+  thanks ihsanharh).** Xbox Live turned the account Offline about six
+  minutes into a world: on Windows a system service keeps the game's
+  presence alive, and under Wine nothing did. The launcher now tells Xbox
+  Live every few minutes that the session is still active, as often as the
+  service asks, without replacing what the game shows ("Playing in
+  Survival"), and an Xbox Live token from the fallback sign-in keeps
+  Minecraft's title. The *Appear online to your Xbox friends* help says so.
+- **A Microsoft Store sign-in that Microsoft refuses is signed out and
+  offered again (#512).** The launcher said to sign out of Download
+  Minecraft from an account menu that had no such button. It now signs
+  that session out itself, at the download and at PLAY; the account card
+  and the Download Minecraft row say *Microsoft refused the saved sign-in*
+  with a *Sign in again* button, and PLAY carries on after the new sign-in.
+  The Installations page offers that sign-in again too.
+- **A licence check answered with an error page says so (#514).** An HTML
+  page from the licensing service or a gateway on the way read "did not
+  confirm that this account owns Minecraft (`</html>`)", as if it were
+  about the account. The message now gives the HTTP status and the page's title
+  and says it is not about the account; 429 and 5xx answers are asked
+  again after 5 and 15 seconds.
+- **Downloads keep resuming as long as they get further (#519, #510,
+  #527).** Every dropped connection used up one of five attempts, so a
+  network that cuts each connection a few megabytes in ended a 350 MB
+  engine download. A drop after new bytes no longer counts: only five tries
+  in a row that bring nothing end a download, and a resume answered from
+  the wrong place in the file starts over. The Steam Linux Runtime download
+  counts its tries the same way, and umu-launcher now waits a minute for a
+  slow read (UMU_HTTP_TIMEOUT) instead of 5 seconds.
+- **A damaged menu file no longer stops PLAY (#517).** A byte that is not
+  text in one of the game's HBUI bundles ended the setup with "'utf-8'
+  codec can't decode byte 0xf5", and `doctor` failed the same way. The copy
+  of that file kept before the launcher's first patch is put back and
+  patched again; when there is none, the file is left as it is and the
+  launcher says to download that version again. The bundles are now written
+  as UTF-8 whatever the locale.
+- **The ARM engine makes its Wine prefix where the launcher looks (#515,
+  #455).** Started without umu, Proton made a second prefix in
+  compatdata/pfx/pfx/, and setup stopped on "no valid system.reg, user.reg
+  and system32". The ARM engine's runner now prepares the prefix as umu
+  does, and the nested prefix 3.0.1 and 3.0.2 left is removed, or moved
+  beside compatdata/ when it holds Minecraft folders. The prefix gets the
+  engine's ARM64 cryptbase.dll instead of the x86-64 one Wine's own ARM64
+  programs could not load, and on 64-bit ARM the launcher fetches the
+  aarch64 PySide6 wheels instead of x86-64 ones that never loaded there.
+- **The crash reading names what it finds (#524, #526, #528).** A build
+  missing DLLs of its own (status c0000135, what a download stopped short
+  leaves) is named, with the way to download it again; Wine's loader
+  errors are now in every minecraft.log, not only with diagnostics on. A
+  Vulkan driver the Steam runtime left out for a missing library, as RADV
+  was when Arch moved to libdisplay-info.so.4, is named with what to do,
+  instead of a GPU refusal. The launcher's own engine is no longer said to
+  lack WineGDK XUser and to need reinstalling.
+- **An NVIDIA chip older than Maxwell on nouveau starts on Legacy (#524).**
+  No driver gives a Kepler the Vulkan 1.3 DXVK needs, nouveau included, as
+  with NVIDIA's 470 driver (#496).
+- **Download failures say what happened (#525, #513).** An engine download
+  that something on the network answers instead of GitHub (SSL "wrong
+  version number", or a reset in the system's language) is said as a
+  proxy, VPN, filter or captive portal in the way; the message names the
+  proxy in use and gives the link to download the engine in a browser and
+  the folder to save it in. A download server that refuses the package, as
+  assets1.xboxlive.cn did with HTTP 403, is said in plain words instead of
+  reqwest's error dump.
+- **The keyboard focus ring no longer appears after a mouse click (#521,
+  thanks xiaoyueyoqwq).** A button clicked and then hidden, such as Cancel
+  on the Installations progress banner, moved the ring to the next control:
+  it now follows Tab and Shift+Tab only, and scroll areas never take focus.
+- **Opening the activity log rescales the home artwork once (#522, thanks
+  xiaoyueyoqwq).** It was visibly resized twice.
 - **Xbox Live signs in again from the .pyz after a system update (#507).**
   The .pyz could get the package Xbox Live signs with (cryptography) only
   through pip, which SteamOS and most desktops do not have, and a copy pip
