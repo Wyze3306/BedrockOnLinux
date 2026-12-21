@@ -27,6 +27,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QObject,
     QPoint,
     QPointF,
@@ -5721,13 +5722,32 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def toggle_details(self):
         self.ui_state["details"] = not self.ui_state["details"]
-        self.log_drawer.setVisible(self.ui_state["details"])
-        if hasattr(self.details_btn, "set_open_state"):
-            self.details_btn.set_open_state(self.ui_state["details"])
-        said = (tr("Hide the activity log") if self.ui_state["details"]
-                else tr("Show the activity log"))
-        self.details_btn.setText(said)
-        self.details_btn.setToolTip(said)
+        scroll = getattr(self, "_play_scroll", None)
+        if _alive(scroll):
+            scroll.setUpdatesEnabled(False)
+        try:
+            self.log_drawer.setVisible(self.ui_state["details"])
+            if hasattr(self.details_btn, "set_open_state"):
+                self.details_btn.set_open_state(self.ui_state["details"])
+            said = (tr("Hide the activity log") if self.ui_state["details"]
+                    else tr("Show the activity log"))
+            self.details_btn.setText(said)
+            self.details_btn.setToolTip(said)
+            if _alive(scroll):
+                # Settle both the vertical height change and any scrollbar
+                # show/hide width adjustment before the hero backdrop repaints,
+                # so MinecraftStage only rescales once instead of twice.
+                QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+                QApplication.sendPostedEvents(scroll.viewport(), QEvent.Resize)
+                scroll._sync_content_width()
+                QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+                content = scroll.widget()
+                if content is not None and content.layout() is not None:
+                    content.layout().activate()
+        finally:
+            if _alive(scroll):
+                scroll.setUpdatesEnabled(True)
+                scroll.update()
 
     # ------------------------------------------------------------ logging
     _FRIENDLY = (

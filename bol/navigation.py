@@ -365,7 +365,11 @@ class TabShowsFocus:
 
     Put before the Qt class: ``class MyDialog(TabShowsFocus, QDialog)``.
     Tab goes through ``focusNextPrevChild`` of the focused control's window,
-    which is the one place a keyboard move can be told from any other.
+    which is the one place a keyboard move can be told from any other —
+    except Qt also invokes ``focusNextPrevChild`` when a focused widget is
+    hidden or disabled (e.g. clicking Cancel on a banner that then hides),
+    so ``KeyboardFocusRing`` only activates when a real Tab/Backtab key press
+    is in progress.
     """
 
     def focusNextPrevChild(self, next_child):  # noqa: N802 - Qt override
@@ -400,12 +404,32 @@ class KeyboardFocusRing(QObject):
         self._rings = {}
         self._target = None
         self._on = False
+        self._tab_pressed = False
         self._mouse_at = None
         self._timer = QTimer(self)
         self._timer.setInterval(self.MOUSE_POLL_MS)
         self._timer.timeout.connect(self._tick)
-        QApplication.instance().focusChanged.connect(self._focus_changed)
+        app = QApplication.instance()
+        app.focusChanged.connect(self._focus_changed)
+        app.installEventFilter(self)
         _KEYBOARD_RINGS[:] = [self]
+
+    def eventFilter(self, obj, event):  # noqa: N802 - Qt override
+        et = event.type()
+        if (et == QEvent.KeyPress
+                and event.key() in (Qt.Key_Tab, Qt.Key_Backtab)
+                and not (event.modifiers() & (
+                    Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier))):
+            self._tab_pressed = True
+            QTimer.singleShot(0, self._clear_tab_pressed)
+        elif et == QEvent.MouseButtonPress:
+            self._tab_pressed = False
+            if self._on:
+                self.hide()
+        return False
+
+    def _clear_tab_pressed(self):
+        self._tab_pressed = False
 
     @property
     def shown(self) -> bool:
@@ -420,6 +444,9 @@ class KeyboardFocusRing(QObject):
                 pass
 
     def tabbed(self):
+        if not self._tab_pressed:
+            return
+        self._tab_pressed = False
         self._on = True
         self._mouse_at = QCursor.pos()
         self._timer.start()
@@ -441,7 +468,8 @@ class KeyboardFocusRing(QObject):
             hidden = widget is None or not widget.isVisible()
         except RuntimeError:
             hidden = True
-        if hidden or getattr(widget, "_keyboard_focus", None) is not None:
+        if (hidden or isinstance(widget, QScrollArea)
+                or getattr(widget, "_keyboard_focus", None) is not None):
             self._hide_rings()
             return
         nav = self._controller() if self._controller is not None else None
