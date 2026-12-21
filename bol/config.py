@@ -285,7 +285,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native3"
 # then an x86 engine revision must not make the published ARM one refused.
 # arm64ec-native3 is built from the same source as native33 (0022 to 0031).
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
-WINEGDK_ARM64_ARCHIVE_SHA256 = ""
+WINEGDK_ARM64_ARCHIVE_SHA256 = "92a962b610d4f36bede44cbd6fb6c419ea8f162fa8d3824079af628b8ecb1a5c"
 WINEGDK_ARM64_PREFIX_SHA256 = "5fcbed826a63033e54743580f2bb0d88618e6e8549164ef86dcefa856f12026c"
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
