@@ -13,9 +13,14 @@ import threading
 import time
 from pathlib import Path
 
-from .config import CACHE, LOGS
+from .config import CACHE, LOGS, VERSION
 from .log import BolError, desktop_notify
-from .prefix import _mc_running, active_prefix, prefix_processes
+from .prefix import (
+    _mc_running,
+    active_prefix,
+    prefix_processes,
+    programs_seen,
+)
 from .proton import proton_path
 from .winehelper import engine_env, engine_wine
 
@@ -91,6 +96,38 @@ def _extract_injector():
     return inj
 
 
+# What injector.exe's exit code says about how far it got (src/injector.c).
+_INJECTOR_STEPS = {
+    0: "Windows loaded the DLL into the game",
+    2: "the injector was started without a DLL",
+    3: "the injector found no Minecraft.Windows.exe in this Wine session",
+    4: "Wine did not let the injector open the game's process",
+    5: "the DLL's path could not be written into the game's memory",
+    6: "the thread that loads the DLL could not be started in the game",
+    7: "the game's LoadLibrary refused the DLL",
+    8: "the game's LoadLibrary did not come back",
+    9: "the game's answer to LoadLibrary could not be read",
+}
+
+
+def _log_line(message):
+    """One dated line in injector.log, which problem reports carry."""
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        with open(LOGS / "injector.log", "a", encoding="utf-8",
+                  errors="replace") as log:
+            log.write(f"{time.strftime('%F %T')} {message}\n")
+    except OSError:
+        pass
+
+
+def log_game_not_found():
+    """Write down why an injection asked for by hand did not start: no
+    running Minecraft was found, and this is what runs instead (#540)."""
+    _log_line("not injected: no running Minecraft was found; "
+              + programs_seen())
+
+
 def run_injector(dll_path):
     """Inject the given client .dll into the running Minecraft and wait for the
     outcome. The game must already be running (main menu reached). Returns the
@@ -101,6 +138,7 @@ def run_injector(dll_path):
     if dll.suffix.lower() != ".dll":
         raise BolError(f"Not a .dll: {dll.name}")
     if not _mc_running():
+        log_game_not_found()
         raise BolError("Start Minecraft first and wait for the main menu, then "
                        "inject.")
     if _wine_debugger_running():
@@ -123,15 +161,26 @@ def run_injector(dll_path):
                 "WINEDEBUG": os.environ.get("WINEDEBUG", "-all")})
     engine_env(pp, env)
     LOGS.mkdir(parents=True, exist_ok=True)
-    with open(LOGS / "injector.log", "a") as log:
-        log.write(f"\n--- inject {dll} ---\n")
+    began = time.monotonic()
+    with open(LOGS / "injector.log", "a", encoding="utf-8",
+              errors="replace") as log:
+        log.write(f"\n--- inject {dll} ---\n"
+                  f"{time.strftime('%F %T')} launcher {VERSION}, "
+                  f"engine {Path(pp).name}\n")
         log.flush()
         try:
             r = subprocess.run(
                 [str(wine), str(inj), wpath, "Minecraft.Windows.exe"],
                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=60)
         except subprocess.TimeoutExpired:
+            log.write("ERR the injector itself did not finish within 60 s\n")
             raise BolError("Injection timed out — is the game still running?")
+        # Wine's own exit codes are not the injector's: anything else than
+        # these is a wine that did not get as far as running it.
+        step = _INJECTOR_STEPS.get(
+            r.returncode, "wine ended before the injector said anything")
+        log.write(f"exit code {r.returncode} after "
+                  f"{time.monotonic() - began:.1f} s: {step}\n")
     if r.returncode == 8:
         raise BolError(
             "Injection timed out while the DLL was being loaded. Minecraft "
@@ -152,8 +201,7 @@ def run_injector(dll_path):
         )
     post_failure = _post_injection_failure()
     if post_failure:
-        with open(LOGS / "injector.log", "a") as log:
-            log.write(f"ERR post-injection: {post_failure}\n")
+        _log_line(f"ERR post-injection: {post_failure}")
         raise BolError(
             f"{dll.name} was loaded, but {post_failure}. Use a client release "
             "made for the exact Minecraft version shown in the launcher; a "
@@ -170,7 +218,14 @@ _AUTO_INJECT_WINDOW_SETTLE = 1.5
 # A Wayland-backend session gives the game no X window at all, so the wait
 # for one is capped rather than open-ended.
 _AUTO_INJECT_WINDOW_CEILING = 30.0
-_AUTO_INJECT_PROCESS_CEILING = 30.0
+# What a launch starts first is xodus-cli, the Steam runtime and Proton: the
+# game's own process follows them, by seconds on a warm start and by minutes
+# where a container, a licence or a prefix has to be fetched or brought up to
+# date. So the wait lasts as long as the session does; the ceiling is for a
+# caller that has no session to ask, and past the note the log says what runs
+# instead of the game.
+_AUTO_INJECT_PROCESS_CEILING = 120.0
+_AUTO_INJECT_PROCESS_NOTE = 60.0
 _AUTO_INJECT_POLL = 0.25
 
 # The window is up long before the game is: it opens on the loading screen,
@@ -189,14 +244,8 @@ _GAME_DATA_DIRS = ("Minecraft Bedrock", "Minecraft Bedrock Preview")
 _AUTO_INJECT_MENU_CEILING = 150.0
 
 
-def _auto_inject_log(message):
-    LOGS.mkdir(parents=True, exist_ok=True)
-    with open(LOGS / "injector.log", "a") as log:
-        log.write(f"{message}\n")
-
-
 def _auto_inject_failed(message, detail=None):
-    _auto_inject_log(f"Auto-inject failed: {detail or message}")
+    _log_line(f"Auto-inject failed: {detail or message}")
     desktop_notify(message, "DLL Injector")
 
 
@@ -238,17 +287,39 @@ def _auto_inject_dll(settings):
     return Path(path)
 
 
-def _await_game_process():
-    """Wait for the game to appear; False once its absence has been reported."""
-    deadline = time.monotonic() + _AUTO_INJECT_PROCESS_CEILING
-    while time.monotonic() < deadline:
+def _await_game_process(alive=None):
+    """Wait for the game to appear; False once its absence has been reported.
+
+    ``alive`` says whether the session the game is started in still runs.
+    Until 3.0.3 the first wrapper naming the game ended this wait; now that
+    only the game itself does (_game_pids), 30 seconds were not enough for a
+    start that has something to fetch first, and the DLL was never injected.
+    """
+    started = time.monotonic()
+    noted = False
+    while True:
         if _mc_running():
+            _log_line("Auto-inject: Minecraft's process is there after "
+                      f"{time.monotonic() - started:.0f} s")
             return True
-        time.sleep(0.2)
-    _auto_inject_failed(
-        "Auto-inject failed: Minecraft process did not start.",
-        detail=(f"Minecraft process did not start within "
-                f"{_AUTO_INJECT_PROCESS_CEILING:.0f}s."))
+        waited = time.monotonic() - started
+        if not noted and waited >= _AUTO_INJECT_PROCESS_NOTE:
+            noted = True
+            _log_line(f"Auto-inject: no Minecraft process after "
+                      f"{waited:.0f} s, still waiting; {programs_seen()}")
+        if alive is not None and not alive():
+            break
+        if alive is None and waited >= _AUTO_INJECT_PROCESS_CEILING:
+            break
+        time.sleep(1.0 if noted else 0.2)
+    detail = f"no Minecraft process was seen in {waited:.0f} s."
+    if alive is not None and not noted:
+        # A launch that failed at once says so itself.
+        _log_line(f"Auto-inject: the session ended; {detail}")
+    else:
+        _auto_inject_failed(
+            "Auto-inject failed: Minecraft process did not start.",
+            detail=detail)
     return False
 
 
@@ -317,8 +388,8 @@ def _await_injection_moment(delay, since=None):
             if waited and settled and menu:
                 return True
             if waited and now - window_seen_at >= _AUTO_INJECT_MENU_CEILING:
-                _auto_inject_log("The game never said its menu was up; "
-                                 "injecting anyway.")
+                _log_line("The game never said its menu was up; "
+                          "injecting anyway.")
                 return True
         elif waited and now - started >= _AUTO_INJECT_WINDOW_CEILING and (
                 menu or now - started >= _AUTO_INJECT_MENU_CEILING):
@@ -326,8 +397,10 @@ def _await_injection_moment(delay, since=None):
         time.sleep(_AUTO_INJECT_POLL)
 
 
-def perform_auto_inject(settings):
-    """Inject the configured DLL once the game it was launched for is ready."""
+def perform_auto_inject(settings, alive=None):
+    """Inject the configured DLL once the game it was launched for is ready.
+
+    ``alive`` says whether the launch this belongs to still runs."""
     settings = settings or {}
     dll_path = _auto_inject_dll(settings)
     if dll_path is None:
@@ -335,7 +408,7 @@ def perform_auto_inject(settings):
     # Everything the launcher writes is written before the game starts, so
     # a marker newer than this is the game's.
     since = time.time()
-    if not _await_game_process():
+    if not _await_game_process(alive):
         return
     delay = float(settings.get("injector_delay", 5))
     if settings.get("injector_early", False):
@@ -346,6 +419,8 @@ def perform_auto_inject(settings):
     else:
         ready = _await_injection_moment(delay, since)
     if not ready:
+        _log_line("Auto-inject: Minecraft closed before it was ready; "
+                  "nothing was injected")
         return
     try:
         name = run_injector(dll_path)
@@ -386,15 +461,17 @@ def dll_settings_dir(dll=None, prefix=None, create=False):
     return folder
 
 
-def start_auto_inject(settings):
+def start_auto_inject(settings, alive=None):
     """Start this launch's auto-injection watcher, if the player asked for one.
 
-    Returns the thread it started, or None when the setting is off, so every
-    launch path can call this the same way.
+    ``alive`` says whether the launch still runs: its watcher waits for the
+    game that long. Returns the thread it started, or None when the setting
+    is off, so every launch path can call this the same way.
     """
     if not (settings or {}).get("injector_auto_enable", False):
         return None
-    watcher = threading.Thread(target=perform_auto_inject, args=(settings,),
+    watcher = threading.Thread(target=perform_auto_inject,
+                               args=(settings, alive),
                                name="auto-inject", daemon=True)
     watcher.start()
     return watcher

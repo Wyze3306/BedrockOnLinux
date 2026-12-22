@@ -606,6 +606,37 @@ class GameProcessDetectionTests(unittest.TestCase):
         ):
             self.assertTrue(self._run_with_cmdlines([cmdline]), cmdline)
 
+    def test_a_game_that_is_not_recognised_is_described(self):
+        """What injector.log says when no Minecraft was found (#540)."""
+        with tempfile.TemporaryDirectory() as td:
+            proc = Path(td)
+            for pid, image, pfx in (
+                    (100, b"/usr/bin/python3\0umu-run", b"/data/pfx"),
+                    (101, b"C:\\windows\\system32\\services.exe",
+                     b"/data/pfx/pfx/"),
+                    (102, b"Z:\\g\\Minecraft.Windows.exe", b"/elsewhere/pfx/"),
+                    (103, b"Z:\\g\\Minecraft.Windows.exe", None),
+                    (104, b"/usr/bin/bash", b"/elsewhere/pfx/")):
+                (proc / str(pid)).mkdir()
+                (proc / str(pid) / "cmdline").write_bytes(image + b"\0")
+                if pfx is not None:
+                    (proc / str(pid) / "environ").write_bytes(
+                        b"WINEPREFIX=" + pfx + b"\0")
+            with mock.patch.object(prefix, "prefix_processes",
+                                   return_value=[100, 101]), \
+                    mock.patch.object(prefix, "_game_process_names",
+                                      return_value={b"Minecraft.Windows.exe"}):
+                said = prefix.programs_seen(proc)
+            with mock.patch.object(prefix, "prefix_processes",
+                                   return_value=[]):
+                nothing = prefix.programs_seen(proc / "none")
+        self.assertEqual(
+            said, "programs in its Wine prefix: python3, services.exe; "
+            "minecraft.windows.exe runs outside it, in "
+            f"{Path('/elsewhere/pfx')}; minecraft.windows.exe runs outside "
+            "it, in a prefix that cannot be read")
+        self.assertEqual(nothing, "programs in its Wine prefix: none")
+
 
 if __name__ == "__main__":
     unittest.main()

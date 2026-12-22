@@ -3110,3 +3110,31 @@ def _mc_running(proc=Path("/proc")):
         if _process_image(pid, proc) in names:
             return True
     return False
+
+
+def programs_seen(proc=Path("/proc")):
+    """One line on what runs in the game's prefix, for a log.
+
+    Written where a running Minecraft was expected and none was found: a
+    game that runs and is not recognised then says why. Either its program
+    has another name, or it is in a prefix the launcher does not take for
+    its own (#540).
+    """
+    try:
+        inside = set(prefix_processes(active_prefix()))
+        names = sorted({_process_image(pid, proc) or "?" for pid in inside})
+        said = ("programs in its Wine prefix: "
+                + (", ".join(names) if names else "none"))
+        wanted = {name.decode("utf-8", "replace").lower()
+                  for name in _game_process_names()}
+        for entry in sorted(Path(proc).glob("[0-9]*")):
+            pid = int(entry.name)
+            if pid in inside or _process_image(pid, proc) not in wanted:
+                continue
+            other = _environ_prefix(pid, proc)
+            said += (f"; {_process_image(pid, proc)} runs outside it, "
+                     + (f"in {other}" if other is not None
+                        else "in a prefix that cannot be read"))
+        return said
+    except Exception as error:
+        return f"programs in its Wine prefix: unknown ({error})"

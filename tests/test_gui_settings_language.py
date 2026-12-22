@@ -258,10 +258,13 @@ class ToolsTabTests(_French):
     def test_the_dll_injector_speaks_the_players_language(self):
         with headless_window(injector_dll_type="file") as window, \
                 mock.patch.object(gui, "_mc_running", return_value=False), \
+                mock.patch.object(gui, "log_game_not_found") as logged, \
                 mock.patch.object(gui, "dll_settings_dir",
                                   return_value=None):
             page = window.settings_page
             window._do_inject()
+            # A report then says what ran instead of the game (#540).
+            logged.assert_called_once_with()
             window.open_dll_settings()
             hints = [edit.placeholderText()
                      for edit in page.findChildren(QLineEdit)]

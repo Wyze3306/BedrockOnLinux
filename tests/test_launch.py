@@ -1766,13 +1766,15 @@ class AutoInjectionLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             proc = mock.Mock()
             proc.wait.side_effect = lambda timeout=None: (
                 events.append("waited") or 0)
+            self.game_proc = proc
             return proc
 
-        def start(passed):
+        def start(passed, alive):
             events.append("auto-inject")
             if start_fails:
                 raise RuntimeError("no thread")
             self.injected_settings = passed
+            self.session_alive = alive
             return mock.Mock()
 
         self.injected_settings = None
@@ -1794,6 +1796,11 @@ class AutoInjectionLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(events, ["spawned", "auto-inject", "waited"])
         started.assert_called_once()
         self.assertTrue(self.injected_settings["injector_auto_enable"])
+        # The watcher waits for the game as long as this session runs (#540).
+        self.game_proc.poll.return_value = None
+        self.assertTrue(self.session_alive())
+        self.game_proc.poll.return_value = 0
+        self.assertFalse(self.session_alive())
 
     def test_the_watcher_is_offered_every_launch_and_declines_by_default(self):
         rc, events, started = self._play({})

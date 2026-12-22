@@ -149,7 +149,7 @@ from .gamesetup import setup_or_join
 from .gui_installations import InstallationsPage
 from .gui_profiles import ProfilesPage
 from .i18n import tr, trn
-from .inject import dll_settings_dir, run_injector
+from .inject import dll_settings_dir, log_game_not_found, run_injector
 from .launch import (
     direct_launch_readiness,
     launch,
@@ -9986,6 +9986,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _do_inject(self):
         if not _mc_running():
+            log_game_not_found()
             self.warn_box(
                 tr("DLL injector"),
                 tr("Start Minecraft first and wait for the main menu, then "
