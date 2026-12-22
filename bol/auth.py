@@ -992,6 +992,11 @@ _XBL_PREAUTH_MESSAGES = {
         "Xbox Live could not be reached. Check the Internet connection, DNS, "
         "VPN or proxy and firewall, then try again."
     ),
+    "outage": (
+        "Xbox's sign-in service is currently experiencing an outage. This is "
+        "not an issue with your internet connection. Please try again once "
+        "the service is back up."
+    ),
     "local": (
         "Xbox Live support is incomplete in this installation. Run Repair, "
         "then try again."
@@ -1022,6 +1027,7 @@ _XBL_PREAUTH_DIAGNOSTIC_PRIORITY = {
     "incomplete": 10,
     "service": 20,
     "network": 30,
+    "outage": 35,
     "local": 40,
     "dependency": 40,
     "session": 40,
@@ -1076,6 +1082,50 @@ _XBL_ERROR_CODE_MESSAGES = {
         "region. Single-player worlds and LAN play still work."
     ),
 }
+
+
+# What the official Xbox status page's own client asks for. The status
+# endpoint is public JSON with no authentication; it tells whether Xbox Live
+# itself reports an active Sign-in outage (#543). Best-effort only, so a
+# failed lookup can never replace the ordinary network diagnostic.
+_XBOX_STATUS_URL = "https://xnotify.xboxlive.com/servicestatusv6/US/en-US"
+_XBOX_SIGNIN_SCENARIO_ID = 35048
+_XBOX_STATUS_TTL = 60.0
+_XBOX_STATUS_CACHE = None  # (monotonic timestamp, outage bool)
+_XBOX_STATUS_LOCK = threading.Lock()
+
+
+def _xbox_signin_outage(timeout=4.0):
+    """Whether Microsoft reports an active Xbox Live Sign-in outage."""
+    global _XBOX_STATUS_CACHE
+    now = time.monotonic()
+    with _XBOX_STATUS_LOCK:
+        cached = _XBOX_STATUS_CACHE
+    if cached is not None and now - cached[0] < _XBOX_STATUS_TTL:
+        return cached[1]
+
+    outage = False
+    try:
+        request = urllib.request.Request(
+            _XBOX_STATUS_URL, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read())
+        for service in payload.get("CoreServices") or []:
+            if not isinstance(service, dict):
+                continue
+            for scenario in service.get("Scenarios") or []:
+                if (isinstance(scenario, dict)
+                        and scenario.get("Id") == _XBOX_SIGNIN_SCENARIO_ID):
+                    status = scenario.get("Status") or {}
+                    outage = isinstance(status, dict) and status.get("Id") == 2
+                    break
+            if outage:
+                break
+    except Exception:
+        outage = False
+    with _XBOX_STATUS_LOCK:
+        _XBOX_STATUS_CACHE = (now, outage)
+    return outage
 
 
 # What a pre-auth request running beside others would have warned about and
@@ -1718,6 +1768,14 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         elif category is not None:
             _record_xbl_preauth_diagnostic(
                 stage or "unknown", category)
+        diagnostic = xbl_preauth_diagnostic()
+        if (diagnostic
+                and diagnostic.get("category") == "network"
+                and diagnostic.get("stage") != "microsoft-token"
+                and _xbox_signin_outage()):
+            _record_xbl_preauth_diagnostic(
+                diagnostic.get("stage", "unknown"), "outage",
+                diagnostic.get("http_status"), diagnostic.get("error_code"))
         warn(message)
         current_epoch = _account_cache_epoch(cache)
         current_ready = (

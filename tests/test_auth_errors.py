@@ -85,6 +85,65 @@ class PreauthFailureDiagnosticTests(unittest.TestCase):
         self.assertNotIn("http_status", diagnostic)
         self.assertIn("DNS", auth.xbl_preauth_error_message())
 
+    def _run_device_failure_with_status(self, status_payload):
+        def urlopen(request, timeout=None):
+            if request.full_url == auth._XBOX_STATUS_URL:
+                return _Response(200, status_payload)
+            raise OSError("simulated timeout")
+
+        warnings = []
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(auth, "DATA", Path(td)), \
+                mock.patch.object(auth, "_XBOX_STATUS_CACHE", None), \
+                mock.patch("urllib.request.urlopen",
+                           side_effect=urlopen), \
+                mock.patch.object(auth, "warn",
+                                  side_effect=lambda text:
+                                  warnings.append(str(text))), \
+                mock.patch.object(auth, "info"), \
+                mock.patch.object(auth, "ok"):
+            self.assertFalse(auth.xbl_preauth(self.access_secret))
+        return (auth.xbl_preauth_diagnostic(),
+                auth.xbl_preauth_error_message(), warnings)
+
+    @staticmethod
+    def _status_payload(scenario_id, status_id):
+        return {
+            "Status": {"Overall": {"State": "Impacted", "Id": 2}},
+            "CoreServices": [{
+                "Id": 23,
+                "Name": "Account & profile",
+                "Status": {"Name": "Impacted", "Id": 2},
+                "Scenarios": [{
+                    "Id": scenario_id,
+                    "Name": "Sign-in",
+                    "Status": {"Name": "Impacted", "Id": status_id},
+                }],
+            }],
+        }
+
+    def test_active_signin_outage_replaces_the_generic_network_advice(self):
+        diagnostic, message, _warnings = self._run_device_failure_with_status(
+            self._status_payload(auth._XBOX_SIGNIN_SCENARIO_ID, 2))
+
+        self.assertEqual(diagnostic["stage"], "device-auth")
+        self.assertEqual(diagnostic["category"], "outage")
+        self.assertIn("Xbox's sign-in service is currently experiencing an "
+                      "outage", message)
+        self.assertIn("not an issue with your internet connection", message)
+        self.assertNotIn(self.access_secret, message)
+
+    def test_healthy_or_unrelated_status_keeps_the_network_advice(self):
+        for payload in (
+                self._status_payload(auth._XBOX_SIGNIN_SCENARIO_ID, 1),
+                self._status_payload(12345, 2)):
+            with self.subTest(payload=payload):
+                diagnostic, message, _warnings = \
+                    self._run_device_failure_with_status(payload)
+                self.assertEqual(diagnostic["category"], "network")
+                self.assertIn("DNS", message)
+                self.assertNotIn("experiencing an outage", message)
+
     def test_missing_xbox_profile_is_an_account_failure(self):
         expiry = "2999-01-01T00:00:00Z"
         failure = {
