@@ -50,6 +50,8 @@ no longer matches keeps its vanilla tab, and the launcher says so.
 """
 # SPDX-License-Identifier: MIT
 
+import functools
+import hashlib
 import json
 import pkgutil
 import re
@@ -1021,6 +1023,11 @@ def _discover(data):
     names["LOCALE"] = _one(r"[,;{ ](" + _N + r")=(?:\(0,[\w$]+\.createContext"
                            r"\)|[\w$]+\.createContext)\(\{translationPrefix:"
                            r"\"hbui\"", data)
+    # The hook telling a page whether it is the one on screen: the game keeps
+    # the pages behind it alive.
+    names["SHOWN"] = _one(r"\]\.(?:pathname|hash):" + _N + r",\[\],\["
+                          + _HOOK + r"\(" + _N + r"\),(" + _N + r")\(\)\]\)",
+                          data)
     if not all(names.get(k) for k in _PLACEHOLDERS):
         return None
     names["_tab_start"] = start
@@ -1033,7 +1040,7 @@ _PLACEHOLDERS = (
     "TEXT", "SPACER",
 )
 # The optional names and their stand-ins.
-_OPTIONAL_DEFAULTS = {"SIZE": "bol_wide", "LOCALE": "null"}
+_OPTIONAL_DEFAULTS = {"SIZE": "bol_wide", "LOCALE": "null", "SHOWN": "null"}
 
 
 # The game's second Servers tab, which draws the page (see the module's
@@ -1117,6 +1124,23 @@ def outdated(data):
     return any(mark in data for mark in _OLD_MARKS)
 
 
+@functools.lru_cache(maxsize=1)
+def _revision_line():
+    """The line naming this launcher's version of the page's code."""
+    code = _template() + repr(_HOOKS)
+    return ('var bol_rev="'
+            + hashlib.sha256(code.encode("utf-8")).hexdigest()[:16] + '";')
+
+
+def stale(data):
+    """Whether a bundle holds this page with another version's code: one
+    that works, but that a fix made since has not reached."""
+    try:
+        return MARK in data and _revision_line() not in data
+    except OSError:
+        return False
+
+
 def patch_body(data):
     """Add the page to a bundle body; ``(text, status)``.
 
@@ -1135,7 +1159,7 @@ def patch_body(data):
     if not names:
         return data, "lost"
     try:
-        code = _render(_template(), names)
+        code = _revision_line() + "\n" + _render(_template(), names)
     except (OSError, KeyError):
         return data, "lost"
     out = _hook(data)

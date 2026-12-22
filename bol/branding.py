@@ -504,7 +504,11 @@ def feature_partner_servers(game_dir, partners=PARTNERS, browser=None):
             disk = js.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        data = _from_vanilla(js) if serverbrowser.outdated(disk) else disk
+        # Another version's page is made afresh too; with no copy of the
+        # game's own to make it from, that one keeps working as it is.
+        afresh = (serverbrowser.outdated(disk)
+                  or browser is not None and serverbrowser.stale(disk))
+        data = _from_vanilla(js) if afresh else disk
         new, status = _partner_patch(data or disk, partners)
         browser_status = None
         if status in ("applied", "already") and browser is not None:

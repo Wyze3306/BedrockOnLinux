@@ -253,6 +253,8 @@ function bol_say(bol_text) {
 // screen otherwise. The details of the server are loaded first either way,
 // as the game's tab always has them loaded by the time anyone presses Play.
 function bol_join(bol_kind, bol_id) {
+  bol_feat.hold = true;
+  bol_walk();
   if (bol_ctx.load) bol_ctx.load(bol_id, bol_kind);
   if (bol_ctx.direct && bol_ctx.direct(bol_kind, bol_id)) return;
   bol_ctx.router.push("/online-play-warning/" + __JU__(bol_kind) + "/"
@@ -299,9 +301,13 @@ function bol_findCard(bol_all, bol_key) {
 // The game's featured servers come with an icon only; their banner, player
 // count and description are in their details, which the game loads one
 // server at a time. Walked through once per session, in the background,
-// one by one, while the list shows and no server page is open.
+// one by one, only while this page is the one on screen: the game holds a
+// single server's details, and a page left open behind another one is still
+// alive. The game's "My servers" page joins and edits whatever server those
+// details name, so a featured one loaded behind it took the place of the
+// player's own.
 
-var bol_feat = {info: {}, tried: {}, pending: null, at: 0};
+var bol_feat = {info: {}, tried: {}, pending: null, at: 0, hold: false};
 var bol_FEAT_WAIT = 6000, bol_PING_WAIT = 2500;
 
 // A featured card with what its details told.
@@ -320,7 +326,8 @@ function bol_withDetails(bol_c) {
 function bol_featStep(bol_det, bol_ids, bol_now) {
   var bol_f = bol_feat;
   if (bol_f.pending != null) {
-    var bol_mine = bol_det && bol_det.ok && bol_det.id === bol_f.pending;
+    var bol_mine = bol_det && bol_det.ok && bol_det.id === bol_f.pending
+      && bol_det.kd === __KD__.ThirdParty;
     var bol_age = bol_now - bol_f.at;
     if (bol_mine) {
       var bol_pinged = bol_det.ping > 0 || bol_age > bol_PING_WAIT;
@@ -348,11 +355,18 @@ function bol_featStep(bol_det, bol_ids, bol_now) {
   return 0;
 }
 
+// The details belong to someone else now: the server being loaded is left
+// for the next walk.
+function bol_yield() {
+  if (bol_feat.pending != null) delete bol_feat.tried[bol_feat.pending];
+  bol_feat.pending = null;
+}
 var bol_walkTimer = null;
 function bol_walk() {
   clearTimeout(bol_walkTimer);
   bol_walkTimer = null;
-  if (!bol_sb.hubs || bol_sb.pages || !bol_sb.base) return;
+  if (!bol_sb.shown || bol_feat.hold || bol_sb.pages) return bol_yield();
+  if (!bol_sb.hubs || !bol_sb.base) return;
   var bol_ids = bol_sb.base.featured.filter(function (bol_c) {
     return bol_c.kind === "tp";
   }).map(function (bol_c) { return String(bol_c.id); });
@@ -544,7 +558,7 @@ var bol_NO = bol_facet(false);
 // player's lists as the game last gave them, and the blocks published.
 var bol_sb = {query: "", lang: "", mode: "", open: {}, snap: null,
               used: null, base: null, all: null, det: null, hubs: 0,
-              pages: 0, ids: bol_facet(["bol.f.bar"]), fabs: {},
+              shown: false, pages: 0, ids: bol_facet(["bol.f.bar"]), fabs: {},
               vals: {"bol.f.bar": {type: "bol:bar"}}, sigs: {}, lays: {}};
 
 // Ids of this file's layouts, blocks and servers ("bol.hub", "bol.f.bar",
@@ -684,8 +698,11 @@ function bol_cardOf(bol_id) {
 // The game's details of a server it knows, once loaded.
 function bol_detOf(bol_c) {
   var bol_d = bol_sb.det;
+  // The two lists number their servers apart: an id alone may be another's.
   return bol_c && bol_c.id != null && bol_d && bol_d.ok
-    && bol_d.id === String(bol_c.id) ? bol_d : null;
+    && bol_d.id === String(bol_c.id)
+    && bol_d.kd === (bol_c.kind === "tp" ? __KD__.ThirdParty
+                                         : __KD__.External) ? bol_d : null;
 }
 function bol_facts(bol_c) {
   var bol_s = bol_c.s || {}, bol_out = [];
@@ -910,7 +927,7 @@ function bol_hooks(bol_id) {
   var bol_detNow = __UFM__(function (bol_v) {
     var bol_n = bol_v.networkDetails || {};
     return {ok: !!bol_v.hasLoadedDetails,
-            id: bol_n.id == null ? "" : String(bol_n.id),
+            id: bol_n.id == null ? "" : String(bol_n.id), kd: bol_n.type,
             img: bol_n.imagePath || "", on: bol_n.playerCount,
             mx: bol_n.capacity, ping: bol_n.pingStatus || 0,
             name: String(bol_n.name || bol_n.title || ""),
@@ -923,6 +940,9 @@ function bol_hooks(bol_id) {
                       img: String(bol_a.imagePath || "")};
             })};
   }, [], [bol_det]);
+  // Whether this page is the one on screen. A build that does not tell
+  // gets no walk: the featured cards then keep their icon.
+  var bol_seen = __SHOWN__ ? __SHOWN__() : null;
   // The game's language, followed live.
   var bol_loc = __LOCALE__ ? bol_R.useContext(__LOCALE__) : null;
   var bol_code = bol_uiOf(bol_loc && bol_loc.locale);
@@ -941,6 +961,19 @@ function bol_hooks(bol_id) {
       bol_walk();
     };
   }, []);
+  bol_R.useEffect(function () {
+    if (!bol_hub || !bol_seen) return undefined;
+    var bol_off = bol_seen.observe(function (bol_v) {
+      bol_sb.shown = bol_v === true;
+      if (bol_sb.shown) bol_feat.hold = false;
+      bol_walk();
+    });
+    return function () {
+      bol_off();
+      bol_sb.shown = false;
+      bol_walk();
+    };
+  }, [bol_seen]);
   bol_R.useEffect(function () {
     return bol_snap.observe(function (bol_v) {
       bol_sb.snap = bol_v;

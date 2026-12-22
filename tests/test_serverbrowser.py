@@ -437,7 +437,7 @@ class BundlePatch(unittest.TestCase):
                   "NOTIF": "JM", "USF": "Fo", "UNWRAP": "Po", "BUTTON": "Cg",
                   "ROUTER": "_", "TEXTFIELD": "wz", "UFS": "nt",
                   "DROPDOWN": "$be", "TEXT": "Qd", "SPACER": "Ud",
-                  "SIZE": "Jc", "LOCALE": "Ki"}
+                  "SIZE": "Jc", "LOCALE": "Ki", "SHOWN": "W"}
         self.assertEqual({k: names[k] for k in expect}, expect)
 
     def test_wrapped_shape_names(self):
@@ -717,6 +717,29 @@ class Branding(unittest.TestCase):
         self.assertEqual(js.with_name(js.name + ".bol-orig").read_text(
             encoding="utf-8"), _DIRECT)
 
+    def test_another_versions_page_is_brought_up_to_date(self):
+        # A fix to the page's code reached nobody whose game was patched
+        # before it: the page was there already.
+        game, js = self._game(_DIRECT)
+        on = sb.build_payload(sb._valid_entries(_entries()))
+        self.assertTrue(branding.feature_partner_servers(game, browser=on))
+        fresh = js.read_text(encoding="utf-8")
+        self.assertFalse(sb.stale(fresh))
+        old = re.sub(r'var bol_rev="\w+";\n', "", fresh).replace(
+            "var bol_PAGE = 24;", "var bol_PAGE = 12;")
+        js.write_text(old, encoding="utf-8")
+        self.assertTrue(sb.stale(old))
+        with mock.patch("bol.fixups.hbui_signin_patched",
+                        side_effect=lambda text: text):
+            self.assertTrue(branding.feature_partner_servers(game,
+                                                             browser=on))
+        self.assertEqual(js.read_text(encoding="utf-8"), fresh)
+        # Without the game's own copy, that version's page stays as it is.
+        js.write_text(old, encoding="utf-8")
+        js.with_name(js.name + ".bol-orig").unlink()
+        self.assertTrue(branding.feature_partner_servers(game, browser=on))
+        self.assertEqual(js.read_text(encoding="utf-8"), old)
+
     def test_a_tab_the_browser_cannot_read_keeps_the_partners(self):
         game, js = self._game(_DIRECT.replace(".serverNameLabel", ".x"))
         on = sb.build_payload(sb._valid_entries(_entries()))
@@ -730,8 +753,10 @@ class Branding(unittest.TestCase):
 class TabLogic(unittest.TestCase):
     """The page's cards, rows and search, run in Node on the real template."""
 
-    def _run(self, payload, expr):
+    def _run(self, payload, expr, shown=False):
         names = {k: "S_" + k for k in sb._PLACEHOLDERS}
+        if shown:
+            names["SHOWN"] = "S_SHOWN"
         code = sb._render(sb._template(), names)
         script = ("var S_KD={External:1,ThirdParty:2};"
                   "var S_JU=function(k){return k===1?'external'"
@@ -853,18 +878,94 @@ class TabLogic(unittest.TestCase):
             '(function(){var asked=[];bol_ctx.load=function(i,k){'
             'asked.push([i,k])};var ids=["h","g"],t=0,steps=[];'
             'steps.push(bol_featStep({ok:false},ids,t));'
-            'steps.push(bol_featStep({ok:true,id:"h",img:"b.png",on:12,'
+            'steps.push(bol_featStep({ok:true,id:"h",kd:2,img:"b.png",on:12,'
             'mx:99,ping:0},ids,t+=100));'
-            'steps.push(bol_featStep({ok:true,id:"h",img:"b.png",on:12,'
+            'steps.push(bol_featStep({ok:true,id:"h",kd:2,img:"b.png",on:12,'
             'mx:99,ping:2},ids,t+=300));'
-            'steps.push(bol_featStep({ok:true,id:"h"},ids,t+=7000));'
-            'steps.push(bol_featStep({ok:true,id:"h"},ids,t+=100));'
+            'steps.push(bol_featStep({ok:true,id:"h",kd:2},ids,t+=7000));'
+            'steps.push(bol_featStep({ok:true,id:"h",kd:2},ids,t+=100));'
             'var c=bol_withDetails(bol_cards(%s).featured[0]);'
             'return [asked,steps,c.wide,c.wh,c.on]})()' % self.snap))
         asked, steps, wide, wh, on = got
         self.assertEqual(asked, [["h", 2], ["g", 2]])
         self.assertEqual(steps, [400, 400, 400, 0, 0])
         self.assertEqual((wide, wh, on), ("b.png", 30, 12))
+
+    # The page mounted, with the game's shared details slot, what it loads
+    # into it and the timers run by hand.
+    _PAGE = (
+        '(function(){var log=[],timers=[],net=[],fx=[],now=0,'
+        'shown=bol_facet(true),'
+        'slot=bol_facet({hasLoadedDetails:false,networkDetails:{}});'
+        'setTimeout=function(f){timers.push(f);return timers.length};'
+        'clearTimeout=function(n){if(n)timers[n-1]=null};'
+        'Date.now=function(){return now};'
+        # A turn: what was asked last arrives, then the timers run.
+        'function tick(){var a=net.pop(),n=timers;net=[];timers=[];now+=400;'
+        'n.forEach(function(f){if(f)f()});if(a)slot.set(a)}'
+        'function load(id,kind){log.push(kind+":"+id);'
+        'net.push({hasLoadedDetails:true,networkDetails:{id:id,type:kind,'
+        'pingStatus:1,playerCount:3,capacity:9,name:"N"+id}})}'
+        'S_R.useRef=function(v){return {current:v}};'
+        'S_R.useEffect=function(f){fx.push(f)};'
+        'S_USF=function(f){return f};'
+        'S_EXT=bol_facet({externalServerWorlds:[{id:"5",name:"My third"}]});'
+        'S_TP=bol_facet({featuredExperiences:[{id:"5",name:"Hive"},'
+        '{id:"g",name:"Galaxite"},{id:"m",name:"Mineville"}],'
+        'creatorExperiences:[]});'
+        'slot.get().loadNetworkWorldDetails=load;S_DET={observe:slot.observe,'
+        'get:function(){return {loadNetworkWorldDetails:load,'
+        'networkDetails:slot.get().networkDetails}}};'
+        'S_JOINER=bol_facet({joinExternalServer:function(id){'
+        'log.push("join:"+id)},joinThirdPartyServer:function(id){'
+        'log.push("join3:"+id)}});'
+        'S_NOTIF=bol_facet({doNotShowMultiplayerIpSafetyWarning:true,'
+        'doNotShowMultiplayerOnlineSafetyWarning:true});'
+        'S_UFM=function(f,d,fs){return {observe:function(cb){'
+        'fs.forEach(function(x){x.observe(function(){'
+        'if(fs.every(function(y){return y.get()!=null}))'
+        'cb(f.apply(null,fs.map(function(y){return y===S_DET?slot.get()'
+        ':y.get()})))})})}}};'
+        'S_UFC=function(f,d,fs){return function(){return f.apply(null,'
+        'fs.map(function(x){return x.get()})).apply(null,arguments)}};'
+        'S_ROUTER=function(){return {push:function(p){log.push(p)}}};'
+        'S_SHOWN=function(){return shown};'
+        'bol_layout("bol.hub");fx.forEach(function(f){f()});')
+
+    def _page(self, steps):
+        return self._run(self.payload, self._PAGE + steps + "return log})()",
+                         shown=True)
+
+    def test_a_page_behind_another_leaves_the_details_alone(self):
+        # The game's "My servers" page opens over this one, which stays
+        # alive: it shows, joins and edits the server the details name.
+        log = self._page('tick();shown.set(false);load("5",1);'
+                         'for(var i=0;i<40;i++)tick();'
+                         'log.push(slot.get().networkDetails.type+":"'
+                         '+slot.get().networkDetails.id);')
+        after = log[log.index("1:5") + 1:]
+        self.assertEqual(after, ["1:5"], log)
+
+    def test_the_walk_goes_on_once_the_page_is_back(self):
+        log = self._page('tick();shown.set(false);load("5",1);tick();'
+                         'shown.set(true);for(var i=0;i<40;i++)tick();')
+        self.assertEqual(sorted(set(log[log.index("1:5") + 1:])
+                                | set(log[:log.index("1:5")])),
+                         ["2:5", "2:g", "2:m"], log)
+
+    def test_joining_ends_the_walk(self):
+        log = self._page('tick();bol_play(bol_sb.all.mine[0]);'
+                         'for(var i=0;i<40;i++)tick();')
+        self.assertEqual(log[log.index("join:5") - 1:], ["1:5", "join:5"],
+                         log)
+
+    def test_a_server_page_shows_its_own_details_only(self):
+        # The player's servers and the featured ones are numbered apart.
+        got = self._run(self.payload, (
+            '(function(){bol_sb.det={ok:true,id:"5",kd:2,name:"Hive",'
+            'desc:"A featured server"};return [bol_detOf({kind:"mine",id:5})'
+            ',(bol_detOf({kind:"tp",id:"5"})||{}).name]})()'))
+        self.assertEqual(got, [None, "Hive"])
 
     def test_catalogue_cards_carry_their_art(self):
         entries = [{"id": k, "name": k.upper(), "ip": k + ".example.org",

@@ -63,6 +63,12 @@
   registers, the code around the crash and the names of the engine functions
   involved, and minecraft.log names what Minecraft Dungeons or Legends asked
   of the Gaming Runtime and did not get, without diagnostics on.
+- **Servers: the server you picked stays the one you join.** The Servers page
+  went on reading the featured servers' details behind the game's "My
+  servers" page, and the game keeps one server's details at a time: a
+  featured server took the place of yours, and Play joined it. The page now
+  stops while it is not the one on screen, and once you join. Games already
+  patched get the new page at the next PLAY.
 - **Intel Gen9 to Gen11 graphics are back on Direct3D 11 (#548).** 3.0.3
   kept Minecraft on Direct3D 12 there, which the game itself does not do on
   Windows for these chips, and a player's picture went black in Settings
