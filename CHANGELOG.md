@@ -10,6 +10,61 @@
   read gets a dummy page and the GPU goes on, yet PLAY refused until the
   next reboot. Only a ring that then timed out and never came back still
   stops it, as on newer cards, which log the same read as a page fault.
+- **Lists open beside the field they belong to on Wayland, and follow it
+  (#544, thanks xiaoyueyoqwq).** The launcher's drop-down lists could open
+  away from their field, and stayed where they were when the window moved
+  or changed size.
+- **Worlds can no longer go back to an older copy by themselves.** When a
+  world folder was read-only, the copy a restore had replaced could not be
+  deleted. The next restore failed on it, and the PLAY after that put those
+  remains back over the worlds made since, which were then only in a
+  backup. Old backups with such a world are deleted again too, moving the
+  launcher's data to another drive no longer stops half-way on one, and
+  Repair no longer reads as failed for one.
+- **Behaviour packs and world templates are told apart however their
+  manifest is written.** One with a byte order mark, comments or a comma
+  after its last item is read by the game, but was imported as a resource
+  pack, or a world, that the game never listed.
+- **DLL injection finds the game behind a linked folder again (#540).**
+  Since 3.0.3, where a symbolic link leads to the launcher's data -- /home
+  on Fedora Atomic and Bazzite, a folder linked to another drive -- a
+  running Minecraft was not seen, so injection answered "Start Minecraft
+  first". Automatic injection also gave up on a start longer than 30
+  seconds; it now waits as long as the launch runs. injector.log says which
+  step failed.
+- **Injection from an AppImage no longer needs its mount to stay**, and a DLL
+  the game already has loaded is said to be, instead of "injected" again.
+- **An Xbox Live outage is no longer blamed on your connection (#543,
+  #545).** When a sign-in step fails, the launcher asks Microsoft's public
+  Xbox status page. If it reports an outage, the launcher says so, says that
+  your account stays linked, and signs nothing out. An Xbox Live that answers
+  "busy" is asked again instead of losing the session's Realms and servers,
+  and the log says why a connection failed.
+- **A Minecraft download on a network that stalls its connections goes on by
+  itself (#542).** One connection that kept timing out ended the fast
+  download, and the one that took over started from zero and waited ten
+  minutes on each server. The download now keeps every byte it receives, uses
+  fewer connections, other addresses and two more Microsoft servers when
+  nothing arrives, and returns to what it had when the other way brings
+  nothing.
+- **Downloads from GitHub get through some networks that block github.com
+  (#525).** When something else answers in its place, the game engine and the
+  launcher's other files are fetched through GitHub's API. A proxy the
+  launcher found by itself is left out when it leads nowhere; one you set is
+  always used.
+- **PLAY says when KDE keeps the middle mouse button from the game (#497).**
+  Plasma's *Scroll when moving the pointer* (*Hold down middle button and
+  move mouse to scroll* before 6.8) passes a middle click on only once the
+  button is let go, too late for Minecraft to see it, so Pick Block does
+  nothing. PLAY, `doctor` and problem reports now name the option and say to
+  turn it off or give Pick Block another key; BOL_SKIP_MIDDLE_BUTTON_CHECK=1
+  silences the notice.
+- **A crash or a refusal at start says more (#537, #541).** crash.txt has the
+  registers, the code around the crash and the names of the engine functions
+  involved, and minecraft.log names what Minecraft Dungeons or Legends asked
+  of the Gaming Runtime and did not get, without diagnostics on.
+- **A connection lost while Add-ons & Maps downloads a file is said in
+  plain words**, and the part that had come is no longer imported.
 
 ## 3.0.3 — 2026-12-21
 
