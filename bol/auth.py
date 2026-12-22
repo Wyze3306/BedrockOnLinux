@@ -992,7 +992,21 @@ def _xbox_signature(priv, method, path, body_bytes, now=None):
                             + s.to_bytes(32, "big")).decode()
 
 
-def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
+def _mint_failure(exc):
+    """Why Xbox Live gave no token, in a few words that hold no secret."""
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            xerr = json.loads(exc.read()).get("XErr")
+        except (OSError, ValueError, AttributeError):
+            xerr = None
+        return f"HTTP {exc.code}" + _xerr_suffix(
+            xerr if isinstance(xerr, int) else None)
+    cause = getattr(exc, "reason", None)
+    return type(cause if isinstance(cause, BaseException) else exc).__name__
+
+
+def mint_xsts_from_preauth(relying_party, path=None, timeout=15,
+                           title_bound=True, errors=None):
     """One device-bound user XSTS token for ``relying_party``, or None.
 
     Built from what ``xbl_preauth`` already cached -- the device key, the
@@ -1001,6 +1015,9 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
     every other one this module makes. It serves audiences only a side
     feature needs (the event tickets of ``bol.gameevents``), which must not
     make the pre-auth chain itself any longer or any more fragile.
+
+    ``title_bound`` adds Minecraft's own title claim when the pre-auth holds
+    one. ``errors``, a list, is given the reason when there is no token.
 
     Returns ``{"token", "uhs", "expiry_epoch"}``, or None when the cache
     cannot serve the request or Xbox Live refused it. Never raises.
@@ -1031,7 +1048,7 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
             "DeviceToken": device_token,
             "ProofKey": proof_key,
         }
-        if isinstance(title_token, str) and title_token:
+        if title_bound and isinstance(title_token, str) and title_token:
             props["TitleToken"] = title_token
         body = json.dumps({
             "RelyingParty": relying_party,
@@ -1060,7 +1077,9 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
         except (TypeError, ValueError):
             pass
         return {"token": token, "uhs": str(uhs), "expiry_epoch": expiry}
-    except Exception:  # a side feature: every failure means "no token"
+    except Exception as exc:  # a side feature: a failure means "no token"
+        if errors is not None:
+            errors.append(_mint_failure(exc))
         return None
 
 

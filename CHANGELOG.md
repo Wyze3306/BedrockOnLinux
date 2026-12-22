@@ -63,6 +63,15 @@
   registers, the code around the crash and the names of the engine functions
   involved, and minecraft.log names what Minecraft Dungeons or Legends asked
   of the Gaming Runtime and did not get, without diagnostics on.
+- **Achievements (#225).** Xbox Live unlocks them from the events the game
+  writes, which the launcher sends. Since 3.0.0's new sign-in those events
+  went out under another kind of ticket than the one achievements were seen
+  unlocking with: that one is back. Events that could not be sent, because
+  the network or Xbox Live failed or the launcher was closed with the game,
+  were lost with the session; they now go out at the next one. The launcher
+  also asks Xbox Live what was unlocked, and a desktop notification says so:
+  nothing did, as on Windows that is the Game Bar's work. The log tells a
+  session Xbox Live unlocked nothing for.
 - **Servers: the server you picked stays the one you join.** The Servers page
   went on reading the featured servers' details behind the game's "My
   servers" page, and the game keeps one server's details at a time: a

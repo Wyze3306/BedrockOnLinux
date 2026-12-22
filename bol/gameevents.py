@@ -28,11 +28,21 @@ uploads each event the way Xbox Live's own SDK does outside Gaming Services
 Nothing here invents an event: what is uploaded is exactly what the game
 wrote, for the account that is playing, which is what the same game does on
 Windows. Nothing here may raise into a launch or hold one up either; the
-upload runs on a thread of its own and gives up quietly.
+upload runs on a thread of its own.
+
+Events Xbox Live did not take -- no network, no ticket, a launcher killed
+with the game -- wait for the next session, as Windows keeps them: a file
+beside the engine's says how far it was sent.
+
+The collector takes an event without a word on what became of it, so the
+account's own list of achievements is read again after a report of one. What
+is new in it is told to the player: on Windows the Xbox Game Bar does that,
+and here nothing did.
 """
 # SPDX-License-Identifier: MIT
 
 import atexit
+import calendar
 import json
 import os
 import random
@@ -44,7 +54,9 @@ import urllib.request
 from pathlib import Path
 
 from .config import LOGS
-from .log import info
+from .i18n import get_language, tr
+from .log import desktop_notify, info, ok
+from .presence import Credentials, _request, load_credentials, preauth_path
 
 COLLECTOR_URL = "https://vortex.data.microsoft.com/collect/v1"
 # Title-endpoint map (title.mgt.xboxlive.com/titles/default/endpoints):
@@ -64,6 +76,17 @@ MAX_PENDING = 2000
 RETRY_SECONDS = 15.0
 TIMEOUT_SECONDS = 20
 STOP_TIMEOUT_SECONDS = 5.0
+# How long an event waits for a session that can send it.
+KEEP_SECONDS = 7 * 86400
+# Batches Xbox Live may refuse in a row before the rest waits: one event it
+# cannot read is found by halving a batch of fifty six times.
+MAX_REFUSED = 8
+ACHIEVEMENTS_URL = ("https://achievements.xboxlive.com/users/xuid(%s)"
+                    "/achievements?titleId=%d&maxItems=1000")
+# When to read the achievements again after a report of one: Xbox Live
+# graded one a second after its event, others within the minute.
+LOOK_AFTER_SECONDS = (5.0, 30.0, 90.0)
+LAST_LOOK_SECONDS = 3.0
 # A ticket this close to its expiry is renewed before it is used.
 TICKET_MARGIN_SECONDS = 300
 _EVENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
@@ -114,8 +137,76 @@ def title_id(game_dir):
     return None
 
 
+def _state_path(path):
+    """The file that says how far ``path`` was sent, and for whom."""
+    return Path(path).with_name(Path(path).name + ".sent")
+
+
+def _write_private(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    os.chmod(path, 0o600)
+
+
+def _store_state(path, title, xuid, sent):
+    try:
+        state = _state_path(path)
+        fresh = state.with_name(state.name + ".tmp")
+        _write_private(fresh, json.dumps(
+            {"title": title, "xuid": xuid, "sent": sent}).encode())
+        os.replace(fresh, state)
+    except OSError:
+        pass
+
+
+def _account_xuid():
+    credentials = load_credentials()
+    return credentials.xuid if credentials else None
+
+
+def _written_at(record):
+    try:
+        return calendar.timegm(time.strptime(record["time"][:19],
+                                             "%Y-%m-%dT%H:%M:%S"))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def _unsent(path, xuid):
+    """The events of earlier sessions Xbox Live never took, one a line.
+
+    Only those of the account that plays now: a ticket vouches for no one
+    else. A file without its state is from a launcher that kept none, and
+    what it holds may have been sent.
+    """
+    try:
+        state = json.loads(_state_path(path).read_text())
+        with open(path, "rb") as handle:
+            handle.seek(int(state["sent"]))
+            lines = handle.read().split(b"\n")[:-1]
+    except (OSError, ValueError, TypeError, KeyError):
+        return b""
+    kept = []
+    for line in lines[-MAX_PENDING:]:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        if str(record.get("xuid") or "0") == "0":
+            record["xuid"] = state.get("xuid")
+        record.setdefault("title", state.get("title"))
+        if (xuid and record["xuid"] == xuid
+                and time.time() - _written_at(record) < KEEP_SECONDS):
+            kept.append(json.dumps(record).encode() + b"\n")
+    return b"".join(kept)
+
+
 def prepare(env, settings, game_dir, online, environ=None):
-    """Point the engine at a fresh event file for this session.
+    """Point the engine at this session's event file, which starts with what
+    earlier sessions could not send.
 
     Returns the title id the session's events will be filed under, or None
     when nothing is to be forwarded (no account, switched off, unknown
@@ -127,13 +218,15 @@ def prepare(env, settings, game_dir, online, environ=None):
     if title is None:
         return None
     path = log_path()
+    xuid = _account_xuid()
+    # The session that just ended may still be sending its last events. Those
+    # are its own until it is done, or they would count twice.
+    last = _LAST[0]
+    settled = last is None or last.settled.wait(STOP_TIMEOUT_SECONDS)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Truncated, not appended: a previous session's events were either
-        # sent then or belong to a session that is over.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.close(fd)
-        os.chmod(path, 0o600)
+        _write_private(path, _unsent(path, xuid) if settled else b"")
+        _store_state(path, title, xuid, 0)
     except OSError:
         return None
     env["BOL_GAME_EVENT_LOG"] = wine_path(path)
@@ -144,10 +237,13 @@ def envelope(record, title, sequence, epoch, ticket_id):
     """The CLL Common Schema 2.1 line for one recorded event, or None.
 
     ``record`` is one line the engine wrote: time, xuid, scid, session, event
-    and the title's two property bags.
+    and the title's two property bags. One kept from an earlier session also
+    names the title that wrote it.
     """
     if not isinstance(record, dict):
         return None
+    if isinstance(record.get("title"), int):
+        title = record["title"]
     name = record.get("event")
     scid = record.get("scid")
     xuid = str(record.get("xuid") or "")
@@ -210,10 +306,71 @@ def _post(url, body, headers, timeout=TIMEOUT_SECONDS):
         return None, type(error).__name__
 
 
+class NoTicket(Exception):
+    """Xbox Live gave no ticket; the text says why."""
+
+
 def _mint(relying_party):
+    """A ticket bound to the player and the device, as the ones achievements
+    were seen unlocking with (2026-11-12). Minecraft's title claim, which the
+    game's other tokens carry, only if Xbox Live asks for it."""
     from .auth import mint_xsts_from_preauth
 
-    return mint_xsts_from_preauth(relying_party)
+    errors = []
+    for title_bound in (False, True):
+        ticket = mint_xsts_from_preauth(relying_party,
+                                        title_bound=title_bound,
+                                        errors=errors)
+        if ticket:
+            return ticket
+    raise NoTicket(errors[0] if errors else "no account")
+
+
+def unlocked_achievements(title):
+    """``{id: (name, gamerscore)}`` of what the account has unlocked in
+    ``title``, or None when Xbox Live cannot be asked."""
+    from .auth import _validated_achievements_fields
+
+    try:
+        payload = json.loads(preauth_path().read_text())
+        fields = _validated_achievements_fields(payload)
+        if not fields:
+            return None
+        credentials = Credentials(fields["achievements_token"],
+                                  fields["achievements_uhs"],
+                                  str(payload["xbl_xuid"]))
+        spoken = get_language().replace("_", "-")
+        for language in dict.fromkeys((
+                "en-US" if spoken == "en" else spoken, "en-US")):
+            status, text = _request(
+                credentials, "GET",
+                ACHIEVEMENTS_URL % (credentials.xuid, title), contract="2",
+                language=language)
+            if status == 200:
+                break
+        else:
+            return None
+        found = {}
+        for entry in json.loads(text)["achievements"]:
+            if entry.get("progressState") != "Achieved":
+                continue
+            score = next((str(reward.get("value"))
+                          for reward in entry.get("rewards") or ()
+                          if reward.get("type") == "Gamerscore"), None)
+            found[str(entry["id"])] = (str(entry.get("name") or ""), score)
+        return found
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def announce(achievements):
+    """Tell the player, over the game, what they have just unlocked."""
+    lines = [name + (" (%s G)" % score if score else "")
+             for name, score in achievements if name]
+    for line in lines:
+        ok("Achievement unlocked: " + line)
+    if lines:
+        desktop_notify("\n".join(lines), tr("Achievement unlocked"))
 
 
 # Sessions sending their last events in the background: (thread, deadline).
@@ -246,6 +403,8 @@ def _finish_at_exit(until=None):
 
 
 atexit.register(_finish_at_exit)
+# The forwarder of this process's last session.
+_LAST = [None]
 
 
 class Forwarder:
@@ -256,12 +415,23 @@ class Forwarder:
     """
 
     def __init__(self, path=None, title=None, mint=None, post=None,
-                 clock=None):
+                 clock=None, xuid=None, unlocked=None, tell=None):
         self.path = Path(path) if path is not None else log_path()
         self.title = title
         self._mint = mint or _mint
         self._post = post or _post
         self._clock = clock or time.time
+        # The account that plays, for an event the engine could not name.
+        self.xuid = xuid
+        self._unlocked = unlocked or (lambda _title: None)
+        self._tell = tell or announce
+        self._known = None
+        self._looks = []
+        self.new_achievements = 0
+        # Why the last upload failed, if it did.
+        self.problem = None
+        # Set once nothing more goes out.
+        self.settled = threading.Event()
         self._stopped = threading.Event()
         self._thread = None
         # What to do once the thread is over, and whether it is: a stop in
@@ -315,7 +485,7 @@ class Forwarder:
         else:
             self._stopped.set()
             if thread is not None:
-                thread.join(timeout)
+                self.settled.wait(timeout)
         if then is not None:
             then()
 
@@ -331,12 +501,14 @@ class Forwarder:
             return 0
         if not chunk:
             return 0
+        end = self._offset - len(self._partial)
         self._offset += len(chunk)
         data = self._partial + chunk
         lines = data.split(b"\n")
         self._partial = lines.pop()
         added = 0
         for line in lines:
+            end += len(line) + 1
             if not line.strip():
                 continue
             try:
@@ -344,7 +516,7 @@ class Forwarder:
             except ValueError:
                 self.dropped += 1
                 continue
-            self._pending.append(record)
+            self._pending.append((record, end))
             added += 1
         overflow = len(self._pending) - MAX_PENDING
         if overflow > 0:
@@ -360,34 +532,49 @@ class Forwarder:
         if cached and (cached.get("expiry_epoch") is None
                        or cached["expiry_epoch"] - TICKET_MARGIN_SECONDS > now):
             return cached
-        fresh = self._mint(relying_party)
+        try:
+            fresh = self._mint(relying_party)
+        except NoTicket as error:
+            fresh = None
+            self.problem = "no Xbox Live ticket: %s" % error
         if fresh:
             self._tickets[relying_party] = fresh
         return fresh
 
+    def _done_with(self, count):
+        """Forget the first ``count`` events, here and for later sessions."""
+        end = self._pending[count - 1][1]
+        del self._pending[:count]
+        _store_state(self.path, self.title, self.xuid, end)
+
     def flush(self):
         """Upload pending events in batches. Returns False to retry later."""
+        size, refusals = MAX_BATCH, 0
         while self._pending:
-            batch = self._pending[:MAX_BATCH]
+            batch = [record for record, _end in self._pending[:size]]
             uploader = self._ticket(UPLOADER_RELYING_PARTY)
             player = self._ticket(PLAYER_RELYING_PARTY)
             if not uploader or not player:
+                self.problem = self.problem or "no Xbox Live ticket"
                 return False
-            lines, by_xuid, used = [], set(), 0
+            lines, by_xuid, dropped = [], set(), 0
             for record in batch:
-                used += 1
+                if (self.xuid and isinstance(record, dict)
+                        and str(record.get("xuid") or "0") == "0"):
+                    record["xuid"] = self.xuid
                 xuid = str(record.get("xuid") or "") \
                     if isinstance(record, dict) else ""
                 line = envelope(record, self.title, self._sequence + 1,
                                 self._epoch, xuid)
                 if line is None:
-                    self.dropped += 1
+                    dropped += 1
                     continue
                 self._sequence += 1
                 by_xuid.add(xuid)
                 lines.append(json.dumps(line, separators=(",", ":")))
             if not lines:
-                del self._pending[:used]
+                self.dropped += dropped
+                self._done_with(len(batch))
                 continue
             # One player is signed in; a ticket is only valid for its own
             # user, so the events of anyone else are not ours to vouch for.
@@ -405,13 +592,28 @@ class Forwarder:
                                                     uploader["token"]),
                 "X-Tickets": tickets,
             })
+            if status != 200:
+                self.problem = ("HTTP %d" % status if status
+                                else "network error: %s" % text)
             if status in (401, 403):
                 # A ticket the collector no longer takes: mint new ones next
                 # time round instead of resending into the same refusal.
                 self._tickets.clear()
                 return False
+            if status in (400, 413, 415, 422) and refusals < MAX_REFUSED:
+                # Something in this batch, and it must not hold back the
+                # rest: look for it in smaller ones, and leave it out alone.
+                refusals += 1
+                if len(batch) > 1:
+                    size = len(batch) // 2
+                else:
+                    self.refused += 1
+                    self._done_with(1)
+                    size = MAX_BATCH
+                continue
             if status != 200:
                 return False
+            self.problem = None
             accepted, refused = len(lines), 0
             try:
                 answer = json.loads(text)
@@ -419,19 +621,50 @@ class Forwarder:
                 refused = int(answer.get("rej", 0))
             except (ValueError, TypeError, AttributeError):
                 pass
+            self.dropped += dropped
             self.sent += accepted
             self.refused += refused
-            self.awarded += sum(
-                1 for record in batch[:used]
+            awarded = sum(
+                1 for record in batch
                 if isinstance(record, dict)
                 and record.get("event") == "AwardAchievement")
-            del self._pending[:used]
+            if awarded:
+                self.awarded += awarded
+                now = self._clock()
+                self._looks = [now + after for after in LOOK_AFTER_SECONDS]
+            self._done_with(len(batch))
         return True
+
+    # -- what became of them
+
+    def _look(self):
+        """Tell the player what Xbox Live unlocked since the last look."""
+        current = self._unlocked(self.title)
+        if current is None:
+            return
+        known, self._known = self._known, current
+        if known is None:
+            return
+        new = [achievement for key, achievement in current.items()
+               if key not in known]
+        if new:
+            self.new_achievements += len(new)
+            self._tell(new)
+
+    def _settle(self):
+        """Nothing more goes out: say so to who waits for it, once."""
+        with self._lock:
+            self._finished = True
+            then, self._then = self._then, None
+        self.settled.set()
+        if then is not None:
+            then()
 
     def _run(self):
         last_flush = 0.0
         delay = FLUSH_SECONDS
         try:
+            self._look()  # what the account had before this session
             while True:
                 stopping = self._stopped.wait(1.0)
                 self.read_new()
@@ -439,6 +672,8 @@ class Forwarder:
                 due = (len(self._pending) >= MAX_BATCH
                        or now - last_flush >= delay or stopping)
                 if self._pending and due:
+                    if self._known is None and not stopping:
+                        self._look()
                     if self.flush():
                         delay = FLUSH_SECONDS
                     else:
@@ -446,15 +681,23 @@ class Forwarder:
                     last_flush = now
                 if stopping:
                     break
+                if self._looks and now >= self._looks[0]:
+                    del self._looks[0]
+                    self._look()
+            self._settle()
+            if self.awarded and self._known is not None:
+                if self._looks:
+                    time.sleep(LAST_LOOK_SECONDS)
+                    self._look()
+                if not self.new_achievements:
+                    info("Xbox Live lists no new achievement after this "
+                         "session.")
         except Exception:
             # What other people see is never worth a traceback in a launch.
             pass
         finally:
-            with self._lock:
-                self._finished = True
-                then, self._then = self._then, None
-            if then is not None:
-                then()
+            if not self.settled.is_set():
+                self._settle()
 
     def summary(self):
         """One line for the launch log, or None when nothing happened."""
@@ -467,17 +710,22 @@ class Forwarder:
                          % (self.awarded, "" if self.awarded == 1 else "s"))
         if self.refused:
             parts.append("%d refused" % self.refused)
-        unsent = len(self._pending) + self.dropped
-        if unsent:
-            parts.append("%d not sent" % unsent)
+        if self.dropped:
+            parts.append("%d unusable" % self.dropped)
+        if self._pending:
+            parts.append("%d not sent%s, kept for the next session"
+                         % (len(self._pending),
+                            " (%s)" % self.problem if self.problem else ""))
         return ", ".join(parts) + "."
 
 
 def start_session(title, path=None):
     """Forward this session's events; always returns a :class:`Forwarder`."""
     try:
-        forwarder = Forwarder(path=path, title=title)
+        forwarder = Forwarder(path=path, title=title, xuid=_account_xuid(),
+                              unlocked=unlocked_achievements)
         if forwarder.active:
+            _LAST[0] = forwarder
             forwarder.start()
         return forwarder
     except Exception:

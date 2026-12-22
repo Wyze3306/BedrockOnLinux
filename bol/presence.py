@@ -174,7 +174,7 @@ def load_credentials(path=None):
 
 
 def _request_raw(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
-                 contract="3"):
+                 contract="3", language="en-US"):
     """One authenticated call; returns (status, text, headers) or (None, reason, {})."""
 
     headers = {
@@ -182,7 +182,7 @@ def _request_raw(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
                                              credentials.token),
         "x-xbl-contract-version": contract,
         "Accept": "application/json",
-        "Accept-Language": "en-US",
+        "Accept-Language": language,
     }
     data = None
     if body is not None:
@@ -209,11 +209,11 @@ def _request_raw(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
 
 
 def _request(credentials, method, url, body=None, timeout=TIMEOUT_SECONDS,
-             contract="3"):
+             contract="3", language="en-US"):
     """One authenticated call; returns (status, text) or (None, reason)."""
     status, text, _headers = _request_raw(
         credentials, method, url, body=body, timeout=timeout,
-        contract=contract)
+        contract=contract, language=language)
     return status, text
 
 

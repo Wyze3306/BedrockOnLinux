@@ -43,7 +43,7 @@ launcher's name, like any download.
 |---|---|---|
 | `login.live.com`, `account.microsoft.com`, `*.auth.xboxlive.com`, `sisu.xboxlive.com` | Signing in to your Microsoft account for the Store and Xbox Live. | Your Microsoft credentials, typed into Microsoft's own page, and the tokens it returns. |
 | `xnotify.xboxlive.com` | Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
-| `userpresence.xboxlive.com`, `peoplehub.xboxlive.com`, `profile.xboxlive.com`, `images-eds-ssl.xboxlive.com`, `events.xboxlive.com`, `vortex.data.microsoft.com`, `*.playfabapi.com`, `multiplayer.minecraft.net`, `pocket.realms.minecraft.net` | Online play and launcher account avatar: presence, friends, achievements, gamerpic, Realms and multiplayer. | Your Xbox Live tokens and what the game itself would send: presence, profile gamerpic, achievements. |
+| `userpresence.xboxlive.com`, `peoplehub.xboxlive.com`, `profile.xboxlive.com`, `achievements.xboxlive.com`, `images-eds-ssl.xboxlive.com`, `events.xboxlive.com`, `vortex.data.microsoft.com`, `*.playfabapi.com`, `multiplayer.minecraft.net`, `pocket.realms.minecraft.net` | Online play and launcher account avatar: presence, friends, achievements, gamerpic, Realms and multiplayer. | Your Xbox Live tokens and what the game itself would send: presence, profile gamerpic, achievements. |
 
 **Browsing add-ons, mods and changelogs**
 

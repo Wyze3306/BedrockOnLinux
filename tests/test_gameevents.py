@@ -85,6 +85,69 @@ class TitleAndPathTests(unittest.TestCase):
         self.assertEqual((logs / gameevents.LOG_NAME).stat().st_mode & 0o777,
                          0o600)
 
+    def _next_session(self, logs, xuid, title="35760C07"):
+        """What the next PLAY's event file starts with."""
+        (self.game / "MicrosoftGame.Config").write_text(
+            f"<Game><TitleId>{title}</TitleId></Game>")
+        with mock.patch.object(gameevents, "LOGS", logs), \
+                mock.patch.object(gameevents, "_account_xuid",
+                                  return_value=xuid):
+            gameevents.prepare({}, {}, self.game, True, {})
+        return [json.loads(line) for line in
+                (logs / gameevents.LOG_NAME).read_text().splitlines()]
+
+    def _session(self, logs, answers, *records):
+        """A session of ``records``, one upload each, answered in turn."""
+        path = logs / gameevents.LOG_NAME
+        answers = iter(answers)
+        forwarder = gameevents.Forwarder(
+            path, TITLE, mint=_tickets().get, xuid=RECORD["xuid"],
+            post=lambda *_a: next(answers))
+        for record in records:
+            with open(path, "a") as handle:
+                handle.write(json.dumps(record) + "\n")
+            forwarder.read_new()
+            forwarder.flush()
+        return forwarder
+
+    def test_what_was_not_sent_waits_for_the_next_session(self):
+        # #225: one failed upload at the end of a session, and every
+        # achievement of it was gone.
+        logs = Path(tempfile.mkdtemp())
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        old = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(
+            time.time() - gameevents.KEEP_SECONDS - 60))
+        first, second, unnamed, stale = (
+            {**RECORD, "time": now, "event": "First"},
+            {**RECORD, "time": now, "event": "Second"},
+            {**RECORD, "time": now, "event": "Unnamed", "xuid": "0"},
+            {**RECORD, "time": old, "event": "Stale"})
+        self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+        forwarder = self._session(
+            logs, [(200, '{"acc":1}')] + [(None, "URLError")] * 3,
+            first, second, unnamed, stale)
+        self.assertIn("3 not sent (network error: URLError), kept for the "
+                      "next session", forwarder.summary())
+        kept = self._next_session(logs, RECORD["xuid"], title="1234")
+        self.assertEqual([(r["event"], r["xuid"], r["title"]) for r in kept],
+                         [("Second", RECORD["xuid"], TITLE),
+                          ("Unnamed", RECORD["xuid"], TITLE)])
+        # They stay another game's events, and still wait if that fails too.
+        line = gameevents.envelope(kept[0], 0x1234, 1, 1, "x")
+        self.assertEqual(line["iKey"], "P-XBL-T896928775")
+        self.assertEqual(len(self._next_session(logs, RECORD["xuid"])), 2)
+        self.assertEqual(self._next_session(logs, "42"), [])
+
+    def test_a_session_still_sending_keeps_its_events(self):
+        logs = Path(tempfile.mkdtemp())
+        self._next_session(logs, RECORD["xuid"])
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        ended = self._session(logs, [(None, "URLError")],
+                              {**RECORD, "time": now})
+        with mock.patch.object(gameevents, "_LAST", [ended]), \
+                mock.patch.object(gameevents, "STOP_TIMEOUT_SECONDS", 0.01):
+            self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+
     def test_prepare_does_nothing_offline_or_switched_off(self):
         (self.game / "MicrosoftGame.Config").write_text(
             "<Game><TitleId>35760C07</TitleId></Game>")
@@ -200,7 +263,8 @@ class ForwarderTests(unittest.TestCase):
         self.status = (None, "URLError")
         self.assertFalse(self.forwarder.flush())
         self.assertEqual(len(self.forwarder._pending), 1)
-        self.assertIn("1 not sent", self.forwarder.summary())
+        self.assertIn("1 not sent (network error: URLError)",
+                      self.forwarder.summary())
 
     def test_no_ticket_means_no_upload(self):
         forwarder = gameevents.Forwarder(self.path, TITLE,
@@ -216,6 +280,143 @@ class ForwarderTests(unittest.TestCase):
         self.assertTrue(self.forwarder.flush())
         self.assertEqual(self.posts, [])
         self.assertEqual(self.forwarder.dropped, 2)
+
+    def test_the_ticket_achievements_unlocked_with_is_asked_for_first(self):
+        asked = []
+
+        def mint(rp, title_bound, errors, served=("plain", "title")):
+            asked.append((rp, title_bound))
+            if (("title" if title_bound else "plain") not in served):
+                errors.append("HTTP 401")
+                return None
+            return {"token": "t"}
+
+        with mock.patch("bol.auth.mint_xsts_from_preauth", mint):
+            gameevents._mint("rp")
+        self.assertEqual(asked, [("rp", False)])
+        with mock.patch("bol.auth.mint_xsts_from_preauth",
+                        lambda *a, **k: mint(*a, **k, served=("title",))):
+            self.assertEqual(gameevents._mint("rp"), {"token": "t"})
+        self.assertEqual(asked[1:], [("rp", False), ("rp", True)])
+        with mock.patch("bol.auth.mint_xsts_from_preauth",
+                        lambda *a, **k: mint(*a, **k, served=())):
+            forwarder = gameevents.Forwarder(self.path, TITLE)
+            self._write(json.dumps(RECORD) + "\n")
+            forwarder.read_new()
+            self.assertFalse(forwarder.flush())
+        self.assertIn("no Xbox Live ticket: HTTP 401", forwarder.summary())
+
+    def test_an_event_the_engine_could_not_name_is_the_accounts(self):
+        self.forwarder.xuid = "77"
+        self._write(json.dumps({**RECORD, "xuid": "0"}) + "\n")
+        self.forwarder.read_new()
+        self.assertTrue(self.forwarder.flush())
+        self.assertIn('"77"="x:XBL3.0', self.posts[0][2]["X-Tickets"])
+
+    def test_one_event_xbox_live_cannot_read_does_not_hold_the_rest(self):
+        taken = []
+
+        def post(_url, body, _headers):
+            names = [json.loads(line)["data"]["baseData"]["name"]
+                     for line in body.splitlines()]
+            if "Bad" in names:
+                return 400, ""
+            taken.extend(names)
+            return 200, json.dumps({"acc": len(names), "rej": 0})
+
+        self.forwarder._post = post
+        names = ["E%d" % i for i in range(60)]
+        names[17] = "Bad"
+        self._write("".join(json.dumps({**RECORD, "event": name}) + "\n"
+                            for name in names))
+        self.forwarder.read_new()
+        self.assertTrue(self.forwarder.flush())
+        self.assertEqual(taken, [name for name in names if name != "Bad"])
+        self.assertEqual((self.forwarder.sent, self.forwarder.refused),
+                         (59, 1))
+
+    def test_a_collector_that_refuses_all_is_not_hammered(self):
+        self.status = (400, "")
+        self._write((json.dumps(RECORD) + "\n") * 200)
+        self.forwarder.read_new()
+        self.assertFalse(self.forwarder.flush())
+        self.assertLess(len(self.posts), 12)
+        self.assertGreater(len(self.forwarder._pending), 190)
+
+    def test_the_player_is_told_what_xbox_live_unlocked(self):
+        told = []
+        account = {"1": ("Taking Inventory", "10")}
+        forwarder = gameevents.Forwarder(
+            self.path, TITLE, mint=_tickets().get, tell=told.extend,
+            unlocked=lambda _title: dict(account))
+
+        def post(*_args):
+            account["42"] = ("Time to Farm!", "10")
+            return 200, '{"acc":1,"rej":0}'
+
+        forwarder._post = post
+        with mock.patch.object(gameevents, "LAST_LOOK_SECONDS", 0.01), \
+                mock.patch.object(gameevents, "info") as said:
+            thread = forwarder.start()._thread
+            self._write(json.dumps(RECORD) + "\n")
+            forwarder.stop(timeout=10)
+            thread.join(10)
+        self.assertEqual(told, [("Time to Farm!", "10")])
+        said.assert_not_called()
+
+    def test_a_report_nothing_came_of_is_in_the_log(self):
+        forwarder = gameevents.Forwarder(
+            self.path, TITLE, mint=_tickets().get,
+            post=lambda *_a: self.status, unlocked=lambda _title: {})
+        with mock.patch.object(gameevents, "LAST_LOOK_SECONDS", 0.01), \
+                mock.patch.object(gameevents, "info") as said:
+            thread = forwarder.start()._thread
+            self._write(json.dumps(RECORD) + "\n")
+            forwarder.stop(timeout=10)
+            thread.join(10)
+        said.assert_called_once()
+        self.assertIn("no new achievement", said.call_args.args[0])
+
+    def test_the_accounts_unlocked_achievements(self):
+        cache = Path(tempfile.mkdtemp()) / "device.json"
+        cache.write_text(json.dumps({
+            "achievements_token": "user-token", "achievements_uhs": "33",
+            "achievements_expiry": "2999-01-01T00:00:00Z", "xbl_xuid": "7"}))
+        asked = []
+
+        def request(credentials, method, url, contract, language):
+            asked.append((credentials.token, credentials.uhs, url, contract,
+                          language))
+            if language != "en-US":
+                return 406, ""
+            return 200, json.dumps({"achievements": [
+                {"id": "42", "name": "Time to Farm!",
+                 "progressState": "Achieved",
+                 "rewards": [{"type": "Art", "value": "x"},
+                             {"type": "Gamerscore", "value": "10"}]},
+                {"id": "43", "name": "Bake Bread",
+                 "progressState": "NotStarted", "rewards": []}]})
+
+        with mock.patch.object(gameevents, "preauth_path",
+                               return_value=cache), \
+                mock.patch.object(gameevents, "_request", request), \
+                mock.patch.object(gameevents, "get_language",
+                                  return_value="pt_BR"):
+            self.assertEqual(gameevents.unlocked_achievements(TITLE),
+                             {"42": ("Time to Farm!", "10")})
+            self.assertEqual([entry[-1] for entry in asked],
+                             ["pt-BR", "en-US"])
+            self.assertEqual(asked[0][:4], (
+                "user-token", "33", "https://achievements.xboxlive.com/users/"
+                "xuid(7)/achievements?titleId=896928775&maxItems=1000", "2"))
+            cache.write_text("{}")
+            self.assertIsNone(gameevents.unlocked_achievements(TITLE))
+        with mock.patch.object(gameevents, "desktop_notify") as shown, \
+                mock.patch.object(gameevents, "ok") as said:
+            gameevents.announce([("Time to Farm!", "10"), ("MOAR Tools", "")])
+        shown.assert_called_once_with("Time to Farm! (10 G)\nMOAR Tools",
+                                      "Achievement unlocked")
+        self.assertEqual(said.call_count, 2)
 
     def test_the_thread_sends_what_is_left_when_stopped(self):
         self.forwarder.start()
