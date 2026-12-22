@@ -31,6 +31,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import html
+import http.client
 import json
 import os
 import re
@@ -452,6 +453,10 @@ def _safe_filename(name):
     return name[:120] or "download"
 
 
+def _dropped():
+    return CatalogError("The download stopped: the connection dropped.")
+
+
 def download(file, progress=None, cancelled=None):
     """Fetch one of ``details()["files"]`` into the cache; its path."""
     url = file["url"]
@@ -481,8 +486,15 @@ def download(file, progress=None, cancelled=None):
                 while True:
                     if cancelled is not None and cancelled():
                         raise CatalogError("Download cancelled.")
-                    chunk = response.read(1 << 16)
+                    try:
+                        chunk = response.read(1 << 16)
+                    except (OSError, http.client.HTTPException) as exc:
+                        # It read "[Errno 104] Connection reset by peer".
+                        raise _dropped() from exc
                     if not chunk:
+                        # A connection closed early ends like a whole file.
+                        if got < total:
+                            raise _dropped()
                         break
                     got += len(chunk)
                     if got > MAX_DOWNLOAD:
@@ -496,8 +508,7 @@ def download(file, progress=None, cancelled=None):
                 f"The download failed (HTTP {exc.code}). The link may have "
                 "expired: open the project again and retry.") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise CatalogError("The download stopped: the connection "
-                               "dropped.") from exc
+            raise _dropped() from exc
         if not ziparchive.looks_like_zip(staged):
             raise CatalogError(f"{file.get('name')} is not a Minecraft "
                                "content file.")
@@ -638,13 +649,11 @@ def _describe_folder(sub, folder: Path):
         icon = folder / "world_icon.jpeg"
         description = ""
     else:
-        try:
-            manifest = json.loads((folder / "manifest.json").read_text(
-                encoding="utf-8-sig", errors="replace"))
-            header = manifest.get("header") or {}
-        except (OSError, ValueError, AttributeError):
+        from .content import pack_text, read_manifest  # noqa: PLC0415
+        manifest = read_manifest(folder / "manifest.json")
+        if manifest is None:
             return None
-        from .content import pack_text  # noqa: PLC0415
+        header = manifest.get("header") or {}
         if not isinstance(header, dict):
             header = {}
         name = pack_text(folder, header.get("name"))

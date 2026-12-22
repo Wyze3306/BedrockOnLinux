@@ -18,7 +18,6 @@ Windows cleanup.
 """
 # SPDX-License-Identifier: MIT
 
-import json
 import os
 import shutil
 import time
@@ -45,9 +44,9 @@ def cache_dirs(prefix):
 
 def _identity(folder):
     """(uuid, version) from a cached pack's manifest, or None."""
+    from .content import read_manifest  # noqa: PLC0415 - the prefix's code
     try:
-        header = json.loads((folder / "manifest.json")
-                            .read_text(encoding="utf-8-sig"))["header"]
+        header = (read_manifest(folder / "manifest.json") or {})["header"]
         version = tuple(int(part) for part in header["version"])
         uuid = str(header["uuid"]).strip().lower()
     except (OSError, ValueError, KeyError, TypeError):

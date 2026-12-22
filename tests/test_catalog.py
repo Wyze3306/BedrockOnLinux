@@ -298,6 +298,24 @@ def test_download_rejects_what_is_not_a_zip(store):
     assert not list((store / "cache" / "downloads").iterdir())
 
 
+def test_a_connection_lost_on_the_way_is_said_as_that(store, tmp_path):
+    """A reset showed the system's own words, and a connection closed early
+    imported what had come of the file, then called the file cut short."""
+    file = {"name": "a.mcpack", "url": "https://edge.mcpedl.com/a.mcpack"}
+    pack = _pack(tmp_path / "src.mcpack", "P").read_bytes()
+    early = _Response(pack[:-20])
+    early.headers = {"Content-Length": str(len(pack))}
+    reset = _Response(pack)
+    reset.read = mock.Mock(side_effect=[pack[:20], ConnectionResetError(
+        104, "Connection reset by peer")])
+    for response in (early, reset):
+        with mock.patch.object(catalog, "_open", return_value=response), \
+                pytest.raises(catalog.CatalogError,
+                              match="the connection dropped"):
+            catalog.download(file)
+    assert not (store / "cache" / "downloads" / "a.mcpack").exists()
+
+
 # ------------------------------------------------------------------ install
 
 def test_a_plain_zip_is_imported_by_what_it_holds(tmp_path):

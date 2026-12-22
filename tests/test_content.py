@@ -230,6 +230,63 @@ def _pack_manifest(name, module_type):
     }
 
 
+_WRITTEN_AS = ("byte order mark", "comments", "last comma",
+               "line break in a text")
+
+
+def _as_authors_write_them(manifest):
+    """The same manifest in the forms the game reads and json refuses."""
+    text = json.dumps(manifest, indent=1)
+    first, rest = text.split("\n", 1)
+    return {
+        "byte order mark": b"\xef\xbb\xbf" + text.encode(),
+        "comments": (first + "\n// see https://example.com/ // twice\n"
+                     + rest.replace('"modules"', '/* what it\nis */ "modules"')
+                     ).encode(),
+        "last comma": (text[:-1].rstrip() + ",\n}").encode(),
+        "line break in a text": text.replace(
+            '"test"', '"two\nlines, }"').encode(),
+    }
+
+
+@pytest.mark.parametrize("form", _WRITTEN_AS)
+def test_a_behaviour_pack_is_told_however_its_manifest_is_written(
+        form, tmp_path):
+    """It was installed as a resource pack, under the archive's name: Python
+    refuses what the game reads, and a pack nothing is known of went there."""
+    prefix = tmp_path / "pfx"
+    source = tmp_path / "download.mcpack"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("manifest.json", _as_authors_write_them(
+            _pack_manifest("http://pack", "data"))[form])
+    with mock.patch.object(content, "_mc_running", return_value=False):
+        assert content.import_content(source, prefix) == [
+            "behavior pack: http_pack"]
+    assert (prefix / content.COM_MOJANG_REL / "behavior_packs" / "http_pack"
+            / "manifest.json").is_file()
+
+
+@pytest.mark.parametrize("form", _WRITTEN_AS)
+def test_a_template_is_told_however_its_manifest_is_written(form, tmp_path):
+    prefix = tmp_path / "pfx"
+    source = tmp_path / "Map.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("level.dat", b"world")
+        archive.writestr("manifest.json", _as_authors_write_them(
+            _pack_manifest("Map", "world_template"))[form])
+    destinations = []
+    with mock.patch.object(content, "_mc_running", return_value=False):
+        content.import_content(source, prefix, destinations)
+    assert [d.parent.name for d in destinations] == ["world_templates"]
+
+
+@pytest.mark.parametrize("text", ["", "[]", "null", "{", '{"a": }'])
+def test_a_manifest_that_is_none_is_none(text, tmp_path):
+    (tmp_path / "manifest.json").write_text(text)
+    assert content.read_manifest(tmp_path / "manifest.json") is None
+    assert content.read_manifest(tmp_path / "absent.json") is None
+
+
 def test_an_addon_made_of_mcpack_files_installs_each_pack(tmp_path):
     """A .mcaddon is a zip of .mcpack files, not of the packs' folders."""
     prefix = tmp_path / "prefix"

@@ -121,6 +121,37 @@ def _unique_path(p: Path):
     return p.with_name(f"{p.name} ({os.getpid()})")
 
 
+# A string, kept as it is, or what the game skips between two of them.
+_JSON_COMMENTS = re.compile(
+    r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.S)
+_JSON_LAST_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', re.S)
+
+
+def read_manifest(path):
+    """A pack's manifest.json as the object it is, or None.
+
+    Read as leniently as the game reads it: a byte order mark, comments, a
+    comma after the last item and a line break inside a text are all in packs
+    players download, and Python's json refuses each of them. Such a
+    behaviour pack was taken for a resource pack and put in the folder the
+    game does not look for it in, and such a template for a world.
+    """
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig", errors="ignore")
+    except OSError:
+        return None
+    try:
+        manifest = json.loads(text, strict=False)
+    except ValueError:
+        text = _JSON_COMMENTS.sub(lambda m: m.group(1) or " ", text)
+        text = _JSON_LAST_COMMA.sub(lambda m: m.group(1) or "", text)
+        try:
+            manifest = json.loads(text, strict=False)
+        except ValueError:
+            return None
+    return manifest if isinstance(manifest, dict) else None
+
+
 def _pack_subfolder(manifest):
     """The com.mojang subfolder a pack belongs in, from its manifest modules."""
     types = set()
@@ -177,13 +208,7 @@ def pack_text(pack_root: Path, value):
 
 def _install_pack_tree(pack_root: Path, prefix, fallback_name: str):
     """Move one extracted pack (dir containing manifest.json) into com.mojang."""
-    manifest = {}
-    mf = pack_root / "manifest.json"
-    if mf.exists():
-        try:
-            manifest = json.loads(mf.read_text(encoding="utf-8", errors="ignore"))
-        except Exception:
-            manifest = {}
+    manifest = read_manifest(pack_root / "manifest.json") or {}
     sub = _pack_subfolder(manifest)
     try:
         nm = pack_text(pack_root, manifest.get("header", {}).get("name")) \
@@ -447,13 +472,8 @@ def _tool_failure(src, kind, tool, *outputs):
 
 def _is_levilamina_mod(manifest_path: Path):
     """A LeviLamina mod's manifest: name, entry and type, no pack header."""
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig",
-                                                      errors="ignore"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(manifest, dict) and "header" not in manifest and \
-        "entry" in manifest
+    manifest = read_manifest(manifest_path) or {}
+    return "header" not in manifest and "entry" in manifest
 
 
 def _shallowest(root: Path, name: str):
@@ -463,12 +483,8 @@ def _shallowest(root: Path, name: str):
 
 
 def _is_template(world: Path):
-    try:
-        manifest = json.loads((world / "manifest.json").read_text(
-            encoding="utf-8", errors="ignore"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(manifest, dict) and \
+    manifest = read_manifest(world / "manifest.json")
+    return manifest is not None and \
         _pack_subfolder(manifest) == "world_templates"
 
 
