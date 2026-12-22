@@ -602,6 +602,17 @@ def current_status() -> Optional[DetectedProxy]:
         return _LAST_RESULT
 
 
+def guessed() -> bool:
+    """Whether the proxy in force is one the launcher found listening on this
+    computer (the port probe) rather than one the player set anywhere.
+
+    Only such a one may be left out when it does not get a download through:
+    a proxy from the shell or the desktop's settings is there because someone
+    wants the connections to go through it."""
+    state = current_status()
+    return state is not None and state.active and state.source == "probe"
+
+
 def _reset_for_tests():
     """Reset module-level snapshot state (for isolated unit tests)."""
     global _INHERITED_ENV, _LAST_RESULT

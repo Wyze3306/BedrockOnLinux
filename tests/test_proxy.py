@@ -179,11 +179,13 @@ class ProxyApplyToggleTests(unittest.TestCase):
                 prober=lambda _h, p: p == 7897,
             )
             self.assertEqual(on_state.source, "probe")
+            self.assertTrue(proxy.guessed())
             self.assertEqual(os.environ.get("http_proxy"), "http://127.0.0.1:7897")
             self.assertEqual(os.environ.get("HTTPS_PROXY"), "http://127.0.0.1:7897")
 
             off_state = proxy.apply(settings={"auto_detect_proxy": False})
             self.assertFalse(off_state.active)
+            self.assertFalse(proxy.guessed())
             self.assertNotIn("http_proxy", os.environ)
             self.assertNotIn("HTTPS_PROXY", os.environ)
 
@@ -198,6 +200,7 @@ class ProxyApplyToggleTests(unittest.TestCase):
                 prober=lambda _h, _p: True,
             )
             self.assertEqual(state.source, "environment")
+            self.assertFalse(proxy.guessed())
             self.assertEqual(os.environ.get("http_proxy"), "http://127.0.0.1:8888")
 
     def test_apply_to_env_drops_injected_proxy_when_disabled(self):
