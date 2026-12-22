@@ -1847,6 +1847,12 @@ class WindowCallBridge(QObject):
     show = Signal(str)
 
 
+def xbox_outage_text() -> str:
+    """What the window says of an Xbox Live outage Microsoft reports."""
+    return tr("Microsoft reports an outage of the Xbox Live sign-in. It is "
+              "not your connection, and your account stays linked.")
+
+
 class AuthBridge(QObject):
     """Marshals ``NativeAuth`` callbacks (raw worker thread) onto the UI
     thread.
@@ -1866,6 +1872,8 @@ class AuthBridge(QObject):
     refreshed = Signal()
     refused = Signal()
     unreachable = Signal(str)
+    # Xbox Live failed the same check, and Microsoft reports it down (#543).
+    outage = Signal()
     window = Signal()
     failed = Signal(str)
     # A sign-in window (either account's) has loaded its first page.
@@ -3725,8 +3733,16 @@ class AccountsMenu(Popup):
         self.divider.setStyleSheet(f"background: {line};")
 
     def fit_height(self):
+        # The rows first: until they are laid out again, the menu goes by the
+        # status they had before.
+        for row in (self.online, self.download):
+            row.layout().activate()
         self.layout().activate()
-        self.setFixedHeight(self.sizeHint().height() + 2)
+        # A status long enough to wrap needs more than sizeHint(), which does
+        # not know the width: the end of the sentence was cut off.
+        self.setFixedHeight(max(
+            self.sizeHint().height(),
+            self.layout().heightForWidth(self.width())) + 2)
 
     def hideEvent(self, event):
         # Withdraw any armed confirmation with the menu that was asking it.
@@ -4023,6 +4039,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._auth_bridge.refreshed.connect(self._on_refreshed)
         self._auth_bridge.refused.connect(self._on_refused)
         self._auth_bridge.unreachable.connect(self._on_auth_unreachable)
+        self._auth_bridge.outage.connect(self._on_xbox_outage)
         self._auth_bridge.window.connect(self._on_auth_window)
         self._auth_bridge.page.connect(self._step_aside_for_sign_in)
         self._auth_bridge.failed.connect(self._on_auth_failed)
@@ -4030,6 +4047,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._auth_bridge.store_progress.connect(self._on_store_progress)
         self._acct_health = "unknown"
         self._acct_health_error = ""
+        # Whether "unreachable" is an outage Microsoft reports.
+        self._acct_outage = False
         self._warm_preauth_running = False
         self._store_not_owned = False
 
@@ -6729,6 +6748,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                         tr("Verifying Xbox Live connection…"),
                         tr("Sign out?") if self._acct_confirm else tr("Sign out"),
                         red if self._acct_confirm else None)
+            if health == "unreachable" and self._acct_outage:
+                return self.theme.red, xbox_outage_text(), tr("Retry"), None
             if health == "unreachable":
                 err_txt = getattr(self, "_acct_health_error", "")
                 detail = (tr("Cannot reach Xbox Live: {error}").format(error=err_txt)
@@ -6818,7 +6839,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         if online_in and health == "unreachable":
             pill_dot = self.theme.red
-            sub_text = tr("Connection error")
+            sub_text = (tr("Xbox outage") if self._acct_outage
+                        else tr("Connection error"))
         elif online_in and health == "checking":
             pill_dot = self.theme.gold
             sub_text = tr("Verifying…")
@@ -6861,6 +6883,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                                     online_danger)
             menu.download.show_state(store_dot, store_status, store_action,
                                       store_danger)
+            if menu.isVisible():
+                menu.fit_height()
         self._sync_store_settings_row(store_ok)
 
     def _apply_xbl_avatar_path(self, path):
@@ -7325,7 +7349,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
                "If you launch now, online servers and Realms may not connect. "
                "Check your network or proxy rules for login.live.com and xboxlive.com.")
         )
-        box = self._box(QMessageBox.Warning, tr("Cannot reach Xbox Live"), detail)
+        title = tr("Cannot reach Xbox Live")
+        if self._acct_outage:
+            title = tr("Xbox Live is down")
+            detail = xbox_outage_text() + "\n\n" + tr(
+                "If you launch now, online servers and Realms may not "
+                "connect until Microsoft has fixed it.")
+        box = self._box(QMessageBox.Warning, title, detail)
         box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         offline_btn = box.addButton(tr("Play offline"), QMessageBox.ActionRole)
         retry_btn = box.addButton(tr("Retry"), QMessageBox.AcceptRole)
@@ -7544,16 +7574,23 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.ui_state.pop("play_after_signin", None)
         self._refresh_account_row("refused")
 
-    def _on_auth_unreachable(self, reason: str = ""):
+    def _on_xbox_outage(self):
+        """The same failure, which Microsoft says is on its side."""
+        self._on_auth_unreachable(outage=True)
+
+    def _on_auth_unreachable(self, reason: str = "", outage: bool = False):
         """Surface Xbox Live / Microsoft connectivity failure instead of
         leaving a misleading green 'Signed in' indicator."""
         if not _alive(self):
             return
         self._acct_health = "unreachable"
         self._acct_health_error = (reason or "").strip()
+        self._acct_outage = outage
         resume = bool(self.ui_state.pop("play_after_signin", False))
         self._refresh_accounts()
-        if resume:
+        if resume and outage:
+            self.error_box(tr("Xbox Live is down"), xbox_outage_text())
+        elif resume:
             msg = (
                 tr("Still unable to connect to Microsoft / Xbox Live:\n{error}").format(
                     error=self._acct_health_error)
@@ -7588,6 +7625,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._warm_preauth_running = True
 
         def work():
+            from . import xboxstatus
             from .auth import (
                 account_epoch_is_current,
                 msa_app_id,
@@ -7598,6 +7636,17 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 xbl_preauth_diagnostic,
             )
             epoch = None
+
+            def failed(reason, outage):
+                # Asked again: the status page may have taken seconds, and
+                # the account may be another one by now.
+                if epoch is not None and not account_epoch_is_current(epoch):
+                    return
+                if outage:
+                    self._auth_bridge.outage.emit()
+                else:
+                    self._auth_bridge.unreachable.emit(reason)
+
             try:
                 token, epoch = msa_session_snapshot()
                 if not token:
@@ -7618,7 +7667,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
                     elif account_epoch_is_current(epoch):
                         warn("Xbox Live check: the saved sign-in could not "
                              f"be refreshed ({error or 'no answer'}).")
-                        self._auth_bridge.unreachable.emit(str(error or ""))
+                        failed(str(error or ""),
+                               error != "missing_xodus_cli"
+                               and xboxstatus.outage_message())
                     return
                 saved = {"refresh_token": fresh["refresh_token"],
                          "obtained": int(time.time())}
@@ -7632,8 +7683,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                     self._auth_bridge.refreshed.emit()
                 elif account_epoch_is_current(epoch):
                     diag = xbl_preauth_diagnostic() or {}
-                    self._auth_bridge.unreachable.emit(
-                        str(diag.get("message") or ""))
+                    failed(str(diag.get("message") or ""),
+                           diag.get("category") == "outage")
             except Exception as exc:
                 if epoch is None or account_epoch_is_current(epoch):
                     # Extract concise root cause (avoid dumping huge Rust trace)
@@ -7641,7 +7692,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                     if "tls handshake eof" in raw.lower():
                         raw = "TLS handshake EOF (login.live.com)"
                     warn(f"Xbox Live check failed: {raw[:240] or type(exc).__name__}")
-                    self._auth_bridge.unreachable.emit(raw[:240])
+                    failed(raw[:240], xboxstatus.outage_message())
             finally:
                 self._warm_preauth_running = False
 

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from bol import auth, xodus
+from bol import auth, xboxstatus, xodus
 
 _UPGRADED_SYSTEM_REG = b"""WINE REGISTRY Version 2
 ;; All keys relative to REGISTRY\\Machine
@@ -974,7 +974,9 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
         responses = iter([
             Response(200, {"Token": "device", "NotAfter": expiry}),
             Response(200, {"Token": "user", "NotAfter": expiry}),
-            Response(503, {"error": "temporarily unavailable"}),
+            # Asked again twice, and still down.
+            *[Response(503, {"error": "temporarily unavailable"})
+              for _ in range(3)],
             Response(200, authorization("xbl", {
                 "xid": "1234", "gtg": "Player", "agg": "Adult",
             })),
@@ -993,13 +995,14 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
                     mock.patch("urllib.request.urlopen",
                                side_effect=lambda *_args, **_kwargs:
                                next(responses)) as urlopen, \
+                    mock.patch.object(auth.time, "sleep"), \
                     mock.patch.object(auth, "warn"), \
                     mock.patch.object(auth, "info"), \
                     mock.patch.object(auth, "ok"):
                 self.assertTrue(auth.xbl_preauth(
                     "fresh-access-token", epoch))
 
-            self.assertEqual(urlopen.call_count, 8)
+            self.assertEqual(urlopen.call_count, 10)
             stored = json.loads((cache / "device.json").read_text())
             for field in auth._ACHIEVEMENTS_CACHE_FIELDS:
                 self.assertNotIn(field, stored)
@@ -1443,6 +1446,34 @@ class NativeAuthCancellationTests(unittest.TestCase):
         kwargs = popen.call_args.kwargs
         self.assertEqual(kwargs["umask"], 0o077)
         self.assertTrue(kwargs["start_new_session"])
+
+    def test_tickets_refused_in_an_outage_are_not_the_players_problem(self):
+        # The sign-in window went through, and Xbox Live did not (#543).
+        incident = xboxstatus.Incident(4667, "2026-12-22 10:30 UTC")
+        for tickets in ([(None, "invalid_grant")] * 2,
+                        [RuntimeError("operation timed out")]):
+            for outage in (incident, None):
+                with self.subTest(tickets=tickets, outage=outage), \
+                        tempfile.TemporaryDirectory() as td, \
+                        mock.patch.object(xboxstatus, "_ask",
+                                          return_value=outage):
+                    xboxstatus.forget()
+                    _popen, _window, failed, online, _msa = \
+                        self._closed_window(Path(td), returncode=0,
+                                            output="", tickets=tickets)
+                    online.assert_not_called()
+                    failed.assert_called_once()
+                    said = failed.call_args.args[0]
+                    self.assertEqual("Microsoft reports an outage" in said,
+                                     outage is not None, said)
+
+    def test_a_closed_window_is_never_an_outage(self):
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(xboxstatus, "_ask") as asked:
+            _popen, _window, failed, _online, _msa = \
+                self._closed_window(Path(td))
+        failed.assert_called_once()
+        asked.assert_not_called()
 
     def _never_opened(self, root, lines, ensure_error=None, env_error=None,
                       popen_error=None):

@@ -5,6 +5,7 @@ import base64
 import calendar
 import concurrent.futures
 import fcntl
+import http.client
 import inspect
 import json
 import os
@@ -22,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import crashdump, filelock
+from . import crashdump, filelock, xboxstatus
 from .config import (
     DATA,
     LOGS,
@@ -36,8 +37,10 @@ from .config import (
     XODUS_HOME,
 )
 from .log import BolError, Cancelled, die, err, info, ok, warn
+from .neterrors import BUSY_STATUSES
 from .prefix import active_prefix, prefix_operation_lock
 from .util import (
+    download_failure_reason,
     download_hooks,
     http_post_form,
     load_settings,
@@ -569,6 +572,14 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
         from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
         if _XBL_TICKET_REFUSED.search(detail):
+            # The fault says no more than that, so Microsoft failing reads
+            # like Microsoft refusing, and a refused sign-in is one the
+            # player is asked to replace: the saved account would go for an
+            # outage that ends by itself.
+            incident = xboxstatus.sign_in_incident()
+            if incident is not None:
+                raise RuntimeError("login.live.com returned a fault while "
+                                   + xboxstatus.describe(incident))
             warn("Microsoft refused the Xbox Live session saved on this "
                  f"computer: {cause[:240]}")
             return None, "invalid_grant"
@@ -679,6 +690,10 @@ class NativeAuth:
 
         linked = False
         failure_message = ""
+        # Set while Microsoft is asked for the account's Xbox Live tickets:
+        # the one step here that an Xbox Live outage can fail. What ends the
+        # sign-in before it is the window's own doing.
+        asking_xbox = False
         try:
             if account_epoch is None:
                 account_epoch = _account_cache_epoch(
@@ -767,6 +782,7 @@ class NativeAuth:
                     "Microsoft sign-in did not complete",
                     out or "", tail, log_path=LOGS / XBL_LOGIN_LOG_NAME))
             xodus._protect_keyring(_xbl_keyring())
+            asking_xbox = True
             tickets, error = _xodus_xbl_tickets()
             if error == "invalid_grant":
                 # The sign-in just wrote the account; one more ask is cheaper
@@ -778,6 +794,7 @@ class NativeAuth:
             if error or not tickets:
                 die("Signed in, but Xbox Live did not hand out its tickets "
                     f"({error}). Click 'Sign in' again.")
+            asking_xbox = False
             token = {
                 "refresh_token": XODUS_XBL_TOKEN,
                 "access_token": tickets["user_token"],
@@ -815,6 +832,9 @@ class NativeAuth:
             if not getattr(ex, "reported", False):
                 err(f"Native login error: {ex}")
         finally:
+            if asking_xbox and not stopped():
+                failure_message = (xboxstatus.outage_message()
+                                   or failure_message)
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.
             if not linked and not stopped() and on_failed:
@@ -862,6 +882,85 @@ class _HttpResp:
 
     def json(self):
         return json.loads(self._raw)
+
+
+# The waits before a request to Xbox Live is sent a second and a third time:
+# after an answer that says it is overloaded or briefly down (BUSY_STATUSES),
+# or a connection it cut. Both usually pass within seconds, and a single one
+# cost the whole session its Realms, servers and friends. A request that hung
+# until its timeout is not sent again: the next one would hang too, and PLAY
+# waits for it.
+_XBL_RETRY_PAUSES = (1, 3)
+# No retry once a request has taken this long, nor when Xbox Live asks for a
+# longer wait than PLAY can hold the player for.
+_XBL_RETRY_WINDOW = 10
+_XBL_RETRY_AFTER_MAX = 5
+
+
+def _retry_after(headers):
+    """The seconds a ``Retry-After`` header asks for; 0 without one."""
+    value = str((headers.get("Retry-After") if headers else None) or "")
+    return int(value) if re.fullmatch(r"[0-9]{1,6}", value.strip()) else 0
+
+
+def _xbl_send(build_request, timeout=15):
+    """Send ``build_request()`` to Xbox Live: its answer, whatever the HTTP
+    status, or the error of a connection that failed.
+
+    The request is built anew for every attempt, since its signature carries
+    the time it was made.
+    """
+    started = time.monotonic()
+    pauses = iter(_XBL_RETRY_PAUSES)
+    while True:
+        answer = failure = None
+        wait = 0
+        try:
+            with urllib.request.urlopen(build_request(),
+                                        timeout=timeout) as resp:
+                answer = _HttpResp(resp.status, resp.read())
+        except urllib.error.HTTPError as exc:
+            # The status alone is an answer. A 503 whose error page was cut
+            # short raised from this read, and the caller took that for a
+            # network that never reached Xbox Live.
+            try:
+                raw = exc.read()
+            except (OSError, http.client.HTTPException):
+                raw = b""
+            answer = _HttpResp(exc.code, raw)
+            wait = _retry_after(exc.headers)
+        except OSError as exc:
+            cause = getattr(exc, "reason", exc)
+            if not (isinstance(cause, ConnectionError)
+                    and not isinstance(cause, ConnectionRefusedError)):
+                raise
+            failure = exc
+        if answer is not None and answer.status_code not in BUSY_STATUSES:
+            return answer
+        pause = next(pauses, None)
+        if (pause is None or wait > _XBL_RETRY_AFTER_MAX
+                or time.monotonic() - started > _XBL_RETRY_WINDOW):
+            if failure is not None:
+                raise failure
+            return answer
+        time.sleep(max(pause, wait))
+
+
+def _network_error(exc, host):
+    """``(network error: ...)`` for a log line: what the connection to
+    ``host`` died of, in words of our own.
+
+    The exception's text is never quoted, since a request holds tokens. Only
+    "network error" was logged, the same for a dead resolver, a proxy that
+    refuses and an Xbox Live that hangs, so no report could tell a player's
+    network from Microsoft's (#543, #545).
+    """
+    reason = download_failure_reason(str(exc), host)
+    if reason is None:
+        cause = getattr(exc, "reason", None)
+        reason = type(cause if isinstance(cause, BaseException)
+                      else exc).__name__
+    return f"(network error: {reason})"
 
 
 def _xbox_signature(priv, method, path, body_bytes, now=None):
@@ -968,6 +1067,9 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
 _XBL_PREAUTH_DIAGNOSTIC = None
 _XBL_PREAUTH_DIAGNOSTIC_LOCK = threading.Lock()
 
+# What tells that failure in minecraft.log, where the message ends up.
+XBOX_OUTAGE_MARK = "Xbox Live is down on Microsoft's side"
+
 _XBL_PREAUTH_MESSAGES = {
     "age": (
         "Xbox Live requires age or family-account verification. Review the "
@@ -991,6 +1093,19 @@ _XBL_PREAUTH_MESSAGES = {
     "network": (
         "Xbox Live could not be reached. Check the Internet connection, DNS, "
         "VPN or proxy and firewall, then try again."
+    ),
+    # It was reached: it answered 429 or 5xx, every time it was asked. Said
+    # as "could not be reached", that sent people to check a DNS, a VPN and a
+    # firewall that had just carried Xbox Live's answer.
+    "busy": (
+        "Xbox Live answered, but could not serve the sign-in right now. Try "
+        "again in a few minutes."
+    ),
+    # Microsoft's own status page reports the outage (bol.xboxstatus).
+    "outage": (
+        XBOX_OUTAGE_MARK + ": its status page reports an "
+        "outage of the sign-in. It is not this computer or its connection, "
+        "and the account stays linked. Try again once Microsoft has fixed it."
     ),
     "local": (
         "Xbox Live support is incomplete in this installation. Run Repair, "
@@ -1022,13 +1137,21 @@ _XBL_PREAUTH_DIAGNOSTIC_PRIORITY = {
     "incomplete": 10,
     "service": 20,
     "network": 30,
+    "busy": 30,
     "local": 40,
     "dependency": 40,
     "session": 40,
     "account": 50,
     "signin": 50,
     "age": 60,
+    "outage": 70,
 }
+
+# The failures an outage at Microsoft looks like from here. An account Xbox
+# Live names the problem of (an XErr), a refused sign-in and a missing
+# package have a cause of their own, outage or not.
+_XBL_OUTAGE_CATEGORIES = frozenset({
+    "network", "busy", "service", "incomplete", "account"})
 
 # These Xbox service errors have an explicit age/family-account resolution.
 # Keep the whitelist numeric: response bodies and their free-form messages can
@@ -1121,6 +1244,25 @@ def _record_xbl_preauth_diagnostic(
             _XBL_PREAUTH_DIAGNOSTIC = diagnostic
 
 
+def _put_down_to_outage():
+    """Ask Microsoft's status page whether an outage is behind the failure
+    just recorded, and record that instead when it is.
+
+    Blocks for the page's short timeout: for the thread that ran the
+    pre-auth, which is never the window's.
+    """
+    diagnostic = xbl_preauth_diagnostic()
+    if (diagnostic is None or "error_code" in diagnostic
+            or diagnostic["category"] not in _XBL_OUTAGE_CATEGORIES):
+        return
+    incident = xboxstatus.sign_in_incident()
+    if incident is None:
+        return
+    warn(xboxstatus.describe(incident) + ".")
+    _record_xbl_preauth_diagnostic(
+        diagnostic["stage"], "outage", diagnostic.get("http_status"))
+
+
 def xbl_preauth_diagnostic():
     """Return a copy of the last sanitized pre-auth failure, if any."""
 
@@ -1210,7 +1352,7 @@ def _xbl_response_error(response):
         category = "account"
     elif status in (408, 425, 429) or (
             isinstance(status, int) and status >= 500):
-        category = "network"
+        category = "busy"
     else:
         category = "service"
     return category, status, error_code
@@ -1730,6 +1872,7 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         if cached_ready and current_epoch == account_epoch:
             warn("Xbox Live pre-auth: cached online tokens expired while the "
                  "refresh was in progress; refusing stale credentials.")
+        _put_down_to_outage()
         return False
 
     if not msa_access_token:
@@ -1785,18 +1928,14 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
     def _xbl_post(url, body_dict):
         body_bytes = json.dumps(body_dict, separators=(",", ":")).encode()
         path = urlparse(url).path
-        req = urllib.request.Request(url, data=body_bytes, method="POST",
+        return _xbl_send(lambda: urllib.request.Request(
+            url, data=body_bytes, method="POST",
             headers={
                 "User-Agent": "XAL Xbox Live Game (Windows; SDK; 1.0.0.0)",
                 "Content-Type": "application/json",
                 "x-xbl-contract-version": "1",
                 "Signature": _sign_header("POST", path, body_bytes),
-            })
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return _HttpResp(resp.status, resp.read())
-        except urllib.error.HTTPError as e:
-            return _HttpResp(e.code, e.read())
+            }))
 
     if device_rps is None:
         device_rps = msa_load().get("device_rps")
@@ -1824,9 +1963,10 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
             "TokenType": "JWT",
             "Properties": device_props,
         })
-    except Exception:
+    except Exception as exc:
         return _fallback("xbl_preauth: device.auth POST failed "
-                         "(network error).", "device-auth", "network")
+                         + _network_error(exc, "device.auth.xboxlive.com")
+                         + ".", "device-auth", "network")
     if r.status_code != 200:
         return _fallback(f"xbl_preauth: device.auth HTTP {r.status_code}"
                          + _xerr_suffix(_xbl_response_error(r)[2]),
@@ -1853,9 +1993,10 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
                     "RpsTicket": "t=" + msa_access_token,
                 },
             })
-        except Exception:
+        except Exception as exc:
             _record_xbl_preauth_diagnostic("user-auth", "network")
-            warn("xbl_preauth: user.auth POST failed (network error).")
+            warn("xbl_preauth: user.auth POST failed "
+                 + _network_error(exc, "user.auth.xboxlive.com") + ".")
         else:
             if ru.status_code != 200:
                 category, status, error_code = _xbl_response_error(ru)
@@ -1913,10 +2054,11 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
                 "TokenType": "JWT",
                 "Properties": properties,
             })
-        except Exception:
+        except Exception as exc:
             if record:
                 _note(stage, "network")
-            _say(f"xbl_preauth: {stage} failed (network error).")
+            _say(f"xbl_preauth: {stage} failed "
+                 + _network_error(exc, "xsts.auth.xboxlive.com") + ".")
             return None
         if r.status_code != 200:
             category, status, error_code = _xbl_response_error(r)
@@ -1952,10 +2094,11 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
                 "AcceptOffers": True,
                 "ProofKey": proof_key,
             })
-        except Exception:
+        except Exception as exc:
             if record:
                 _note(stage, "network")
-            _say(f"xbl_preauth: {stage} failed (network error).")
+            _say(f"xbl_preauth: {stage} failed "
+                 + _network_error(exc, "sisu.xboxlive.com") + ".")
             return None
         if r.status_code != 200:
             category, status, error_code = _xbl_response_error(r)

@@ -140,6 +140,12 @@ ENDPOINTS = (
         "the tokens it returns.",
         "Signing in to your Microsoft account for the Store and Xbox Live."),
     Endpoint(
+        "signin", ("xnotify.xboxlive.com",),
+        _PLAIN_GET,
+        "Microsoft's public Xbox status page, asked only after a sign-in "
+        "step failed, to tell an Xbox Live outage from a problem on your "
+        "side."),
+    Endpoint(
         "signin", ("userpresence.xboxlive.com", "peoplehub.xboxlive.com",
                    "profile.xboxlive.com", "images-eds-ssl.xboxlive.com",
                    "events.xboxlive.com", "vortex.data.microsoft.com",

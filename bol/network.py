@@ -20,10 +20,13 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from . import presence
+from . import presence, xboxstatus
 
 NETWORK_ENDPOINTS = (
     ("Xbox Live", "user.auth.xboxlive.com", 443),
+    # The first host a sign-in asks, and one that can be down while the
+    # others answer, as on 2026-12-22 (#543).
+    ("Xbox Live devices", "device.auth.xboxlive.com", 443),
     # PlayFab REST hosts use <titleId>.playfabapi.com.  The distinct
     # b980a380.minecraft... URL used as an Xbox relying-party audience is not
     # a TLS service hostname and correctly fails certificate name validation.
@@ -447,20 +450,38 @@ def _social_lines(social, timeout):
     return _social_checks(answer["snapshot"])
 
 
+def _outage_checks(checks, incident):
+    """What Microsoft's status page says of the sign-in, when a host of Xbox
+    Live did not answer the checks above."""
+
+    if not any(check.ok is False and check.target.endswith(".xboxlive.com")
+               for check in checks):
+        return []
+    reported = incident()
+    if reported is None:
+        return []
+    return [NetworkCheck(
+        "xbox status", "xnotify.xboxlive.com", None,
+        xboxstatus.describe(reported) + ". It is on Microsoft's side, not "
+        "this computer or its connection.")]
+
+
 def diagnose_network(host_ip=None, *, endpoints=NETWORK_ENDPOINTS,
                      timeout=3.0, resolver=None, tls_probe=None, runner=None,
-                     social=None, social_timeout=SOCIAL_TIMEOUT_SECONDS):
+                     social=None, social_timeout=SOCIAL_TIMEOUT_SECONDS,
+                     incident=xboxstatus.sign_in_incident):
     """Return ``(ok, results)`` for read-only network diagnostics.
 
     Endpoint DNS resolution and certificate-verified TLS handshakes run in
     parallel.  ``host_ip`` is optional; when present, it must be a literal IP
     and is passed to ``ip route get`` only after validation.  ``resolver``,
-    ``tls_probe``, ``runner`` and ``social`` are injectable to keep tests
-    offline.  Unavailable RTC/NTP information, VPN-interface observations and
-    the Xbox social lines use ``ok=None``; the latter are waited for no
-    longer than ``social_timeout`` seconds.  A positively reported
-    unsynchronized clock is actionable and fails the report because it can
-    invalidate Xbox/TLS authentication.
+    ``tls_probe``, ``runner``, ``social`` and ``incident`` are injectable to
+    keep tests offline.  Unavailable RTC/NTP information, VPN-interface
+    observations, the Xbox social lines and a reported outage use
+    ``ok=None``; the social lines are waited for no longer than
+    ``social_timeout`` seconds.  A positively reported unsynchronized clock is
+    actionable and fails the report because it can invalidate Xbox/TLS
+    authentication.
     """
 
     resolver = resolver or _resolved_addresses
@@ -511,6 +532,7 @@ def diagnose_network(host_ip=None, *, endpoints=NETWORK_ENDPOINTS,
     checks = []
     for index in range(len(endpoint_list)):
         checks.extend(endpoint_results[index])
+    checks.extend(_outage_checks(checks, incident))
     checks.append(_clock_check(runner, timeout))
     checks.append(_virtual_interface_check(runner, timeout))
     if host_ip is not None:

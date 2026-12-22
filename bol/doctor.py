@@ -227,6 +227,12 @@ def doctor(acknowledge_gpu_crash=False):
     print(f"  {'store acct':12} : "
           + ("linked" if xodus.signed_in() else "not linked")
           + f" ({xodus.XODUS_KEYRING})")
+    # And how the last Xbox Live sign-in went: whose side a failure was on is
+    # what a player asks next (#543).
+    from .gamesetup import last_xbox_signin
+
+    print(f"  {'xbox live':12} : "
+          + (last_xbox_signin() or "no sign-in on record"))
     # And whether the installed build can still be decrypted. A Store package
     # keeps the game executable as ciphertext and the only copy of the plain
     # one is made, at every launch, out of the package file beside it -- so a

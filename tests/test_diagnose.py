@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import crashdump, games, gamesetup
+from bol import auth, crashdump, games, gamesetup
 from tests.test_crashdump import EXE, NTDLL
 from tests.test_crashdump import read as read_crash
 
@@ -973,6 +973,24 @@ class LauncherLinesInTheGameLogTests(unittest.TestCase):
         hits = self._diagnose(self.LINE + "\n")
         self.assertTrue(any("sign-in failed in-game" in hit for hit in hits),
                         hits)
+
+    def test_an_outage_asks_for_no_new_sign_in(self):
+        """The game fails to sign in the same way when Xbox Live is down, and
+        "sign in again" is then the wrong thing to do (#543)."""
+        game = "Authentication failed\n"
+        for message, expected in (
+                (auth._XBL_PREAUTH_MESSAGES["outage"],
+                 [gamesetup.XBOX_OUTAGE]),
+                (auth._XBL_PREAUTH_MESSAGES["network"], None)):
+            line = (f"{gamesetup.GAME_LOG_TAG} {gamesetup.XBOX_LINE} session "
+                    f"NOT prepared (stage: device-auth). {message}\n")
+            hits = self._diagnose(line + game)
+            if expected is None:
+                self.assertIn("sign-in failed in-game", hits[0])
+            else:
+                self.assertEqual(hits, expected)
+            # A launch that failed some other way is not put down to it.
+            self.assertEqual(self._diagnose(line), [])
 
 
 class UwpLaunchDiagnosisTests(unittest.TestCase):

@@ -1085,5 +1085,11 @@
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "'Minecraft 다운로드'에 로그인한 Microsoft 계정이 이 Windows용 Minecraft 에디션을 소유하고 있지 않아 Microsoft가 다운로드를 허용하지 않습니다. 런처나 컴퓨터에는 문제가 없습니다.",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• 다른 Microsoft 계정으로 구매하셨나요? 계정 메뉴를 열고 'Minecraft 다운로드' 옆의 '다른 계정 사용'을 클릭한 다음 해당 계정으로 로그인하세요.",
   "Otherwise buy or redeem it on that account, then click PLAY again.": "그렇지 않다면 해당 계정에서 구매하거나 코드를 사용한 다음 플레이를 다시 클릭하세요.",
-  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "현재 Microsoft 계정은 {game}을(를) 소유하지 않습니다.\n\n'Minecraft 다운로드'에서 {game}을(를) 소유한 Microsoft 계정으로 로그인해 게임을 다운로드하고 확인하세요."
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "현재 Microsoft 계정은 {game}을(를) 소유하지 않습니다.\n\n'Minecraft 다운로드'에서 {game}을(를) 소유한 Microsoft 계정으로 로그인해 게임을 다운로드하고 확인하세요.",
+  "Xbox Live is down": "Xbox Live 장애 발생",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection, and your account stays linked.": "Microsoft에서 Xbox Live 로그인 장애를 알리고 있습니다. 사용자의 연결 문제가 아니며, 계정은 연결된 상태로 유지됩니다.",
+  "If you launch now, online servers and Realms may not connect until Microsoft has fixed it.": "지금 실행하면 Microsoft가 복구할 때까지 온라인 서버와 Realms에 연결되지 않을 수 있습니다.",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection: try again once Microsoft has fixed it.": "Microsoft에서 Xbox Live 로그인 장애를 알리고 있습니다. 사용자의 연결 문제가 아닙니다. Microsoft가 복구한 뒤 다시 시도하세요.",
+  "Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side.": "Microsoft의 공개 Xbox 상태 페이지. 로그인 단계가 실패한 뒤에만 요청하며, Xbox Live 장애인지 사용자 쪽 문제인지 구분합니다.",
+  "Xbox outage": "Xbox 장애"
 }

@@ -7,7 +7,12 @@ from pathlib import Path
 
 from . import crashdump, engine_arch, hostarch, instances, radvguard, selinux, uwp
 from . import prefix as prefix_mod
-from .auth import msa_signed_in
+from .auth import (
+    XBOX_OUTAGE_MARK,
+    msa_signed_in,
+    xbl_preauth_diagnostic,
+    xbl_preauth_error_message,
+)
 from .config import DATA, GAMES, LOGS
 from .deps import ensure_login_deps
 from .fixups import (
@@ -473,6 +478,12 @@ _STORE_SESSION_REFUSED = (
     r"Microsoft session was refused again after signing it in afresh|"
     r"not logged in: [^\n]*(?:in the keyring has expired|"
     r"is missing from the keyring)")
+
+
+XBOX_OUTAGE = (
+    "Xbox Live was down on Microsoft's side, so the game could not sign in. "
+    "Nothing has to be changed or signed in again: play again once Microsoft "
+    "has fixed it.")
 
 
 def store_session_signed_out():
@@ -956,6 +967,41 @@ def game_log_engine(path):
     return match.group(1).strip() if match else None
 
 
+# The launcher's line on what became of the Xbox Live session it prepared.
+XBOX_LINE = "Xbox Live:"
+_XBOX = re.compile(r"(?m)^" + re.escape(GAME_LOG_TAG) + " "
+                   + re.escape(XBOX_LINE) + r" *([^\r\n]*)")
+
+
+def _game_log_xbox_line():
+    """What minecraft.log's launch says of its Xbox Live session, or None."""
+    try:
+        with (LOGS / "minecraft.log").open("rb") as stream:
+            head = stream.read(4096).decode("utf-8", "ignore")
+    except OSError:
+        return None
+    match = _XBOX.search(head)
+    return match.group(1).strip() if match else None
+
+
+def last_xbox_signin():
+    """How the last Xbox Live sign-in went, for doctor and a report: the
+    failure this process last met, else the line the last launch opened its
+    log with. None when there is neither.
+
+    The window's own check and a sign-in fail without a game started, so
+    without any line in minecraft.log.
+    """
+    diagnostic = xbl_preauth_diagnostic()
+    if diagnostic:
+        status = (f", HTTP {diagnostic['http_status']}"
+                  if "http_status" in diagnostic else "")
+        return (f"failed (stage: {diagnostic['stage']}{status}). "
+                + xbl_preauth_error_message())
+    line = _game_log_xbox_line()
+    return "last launch: " + line if line else None
+
+
 # The launcher's line at the end of minecraft.log: the status the game's
 # session ended on, and how long that session lasted. It has been the game's
 # own status since start.exe waits for the game (#486); before, it was
@@ -1103,6 +1149,11 @@ def diagnose(quiet=False, launched=None):
     if LICENCE_UNREACHABLE in hits or STORE_SESSION_REFUSED in hits:
         hits = [h for h in hits if not h.startswith(
             "Microsoft sign-in failed in-game")]
+    # Nor is a new sign-in what an outage at Microsoft needs: during one the
+    # game fails the same way, and the launcher's own line says so (#543).
+    if XBOX_OUTAGE_MARK in (_game_log_xbox_line() or ""):
+        hits = [XBOX_OUTAGE if h.startswith(
+            "Microsoft sign-in failed in-game") else h for h in hits]
     # No answer at all is not a refusal: signing in again needs the network
     # that is missing.
     if LICENCE_UNREACHABLE in hits:

@@ -37,7 +37,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import fastdl, hostarch, proxy, webview
+from . import fastdl, hostarch, proxy, webview, xboxstatus
 from .archive import safe_extract_tar
 from .config import (
     APP,
@@ -2322,6 +2322,13 @@ def _raise_unretryable(text, dest=None, needed=0, title=None):
         raise fixable(XodusError(_DEVICE_LIMIT_MESSAGE))
     if _NOT_OWNED.search(text):
         raise NotOwned(not_owned_message(title))
+    refused = _SESSION_REFUSED.search(text) or _SESSION_FAULT.search(text)
+    if refused and not _NO_NETWORK.search(text):
+        # An empty fault is all login.live.com says when it refuses and when
+        # it fails, and what follows signs the account out.
+        outage = xboxstatus.outage_message()
+        if outage:
+            raise XodusError(outage)
     if _SESSION_REFUSED.search(text) and not _NO_NETWORK.search(text):
         # Signed out here, as the refused exchange just below is (#412): the
         # player was told to sign out from an account menu that has no such

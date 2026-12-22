@@ -857,6 +857,7 @@ def _collect_checks(settings):
         raytracing,
         webview,
     )
+    from .gamesetup import last_xbox_signin
     from .ntsync import inproc_sync_problem, inproc_sync_summary
     from .prefix import active_prefix
     from .proton import proton_path
@@ -886,6 +887,7 @@ def _collect_checks(settings):
          if isinstance(problems, list) else problems),
         ("sign-in webview", _safely(lambda: webview.status()[0])),
         ("accounts", _safely(_accounts_line)),
+        ("xbox sign-in", _safely(last_xbox_signin)),
         ("discord", _safely(discord.presence_summary, settings)),
         ("xbox presence", _safely(presence.presence_summary, settings)),
     ]

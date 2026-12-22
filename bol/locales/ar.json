@@ -1085,5 +1085,11 @@
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "حساب Microsoft الذي سجّلت الدخول به في «تنزيل Minecraft» لا يملك هذا الإصدار من Minecraft لنظام Windows، لذلك لن تسمح Microsoft بتنزيله. لا توجد أي مشكلة في المشغّل أو في جهازك.",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• اشتريتها بحساب Microsoft آخر؟ افتح قائمة الحساب، وانقر «استخدام حساب آخر» بجوار «تنزيل Minecraft»، ثم سجّل الدخول بذلك الحساب.",
   "Otherwise buy or redeem it on that account, then click PLAY again.": "وإلا فاشترِها أو استرد رمزها على ذلك الحساب، ثم انقر «العب» مرة أخرى.",
-  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "حساب Microsoft الحالي لا يملك {game}.\n\nسجّل الدخول في «تنزيل Minecraft» بحساب Microsoft الذي يملك {game} لتنزيل اللعبة والتحقق منها."
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "حساب Microsoft الحالي لا يملك {game}.\n\nسجّل الدخول في «تنزيل Minecraft» بحساب Microsoft الذي يملك {game} لتنزيل اللعبة والتحقق منها.",
+  "Xbox Live is down": "خدمة Xbox Live معطّلة",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection, and your account stays linked.": "تُبلغ Microsoft عن عطل في تسجيل الدخول إلى Xbox Live. المشكلة ليست في اتصالك، ويبقى حسابك مرتبطًا.",
+  "If you launch now, online servers and Realms may not connect until Microsoft has fixed it.": "إن شغّلت الآن، فقد لا تتصل الخوادم عبر الإنترنت وRealms إلى أن تصلح Microsoft العطل.",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection: try again once Microsoft has fixed it.": "تُبلغ Microsoft عن عطل في تسجيل الدخول إلى Xbox Live. المشكلة ليست في اتصالك: أعد المحاولة بعد أن تصلحه Microsoft.",
+  "Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side.": "صفحة حالة Xbox العامة من Microsoft، ولا تُطلب إلا بعد فشل إحدى خطوات تسجيل الدخول، لتمييز عطل Xbox Live من مشكلة لديك.",
+  "Xbox outage": "عطل Xbox"
 }
