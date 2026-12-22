@@ -2033,6 +2033,14 @@ def _environ_uses_prefix(environ, prefix):
     leftover reaper never learnt Minecraft had run and left WebView2's
     updater holding the session open, and force-stop and the "prefix still
     busy" checks missed every Wine process.
+
+    umu also resolves the path before it hands it on (umu_run.py,
+    ``Path(env["WINEPREFIX"]).expanduser().resolve()``). Where a symbolic
+    link leads to the launcher's data -- /home is one to /var/home on Fedora
+    Atomic and Bazzite, and players link the folder to another drive -- the
+    game's spelling is not the launcher's, and only the wrappers matched by
+    text: there, 3.0.3 never found a running game to inject into (#540). So
+    a value that is spelled differently is compared by where it leads.
     """
     base = os.fsencode(str(prefix)).rstrip(b"/")
     wanted = (base, base + b"/pfx")
@@ -2041,6 +2049,11 @@ def _environ_uses_prefix(environ, prefix):
             value = entry[len(b"WINEPREFIX="):].rstrip(b"/")
             if value in wanted:
                 return True
+            if os.path.isabs(value):
+                real = os.path.realpath(base)
+                if os.path.realpath(value) in (
+                        real, os.path.join(real, b"pfx")):
+                    return True
     return False
 
 
@@ -3080,8 +3093,8 @@ def _game_process_names():
     return names
 
 
-def _mc_running(proc=Path("/proc")):
-    """Whether a real game executable is running in a managed prefix.
+def _game_pids(proc=Path("/proc")):
+    """The processes that are the game itself, in a managed prefix.
 
     Match only each process's own executable image (argv[0]), never the whole
     command line: launch wrappers such as umu-run, bwrap/pressure-vessel,
@@ -3098,7 +3111,38 @@ def _mc_running(proc=Path("/proc")):
     pids = prefix_processes(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         pids += prefix_processes(WINE_UWP_PREFIX)
-    for pid in pids:
-        if _process_image(pid, proc) in names:
-            return True
-    return False
+    return [pid for pid in pids if _process_image(pid, proc) in names]
+
+
+def _mc_running(proc=Path("/proc")):
+    """Whether a real game executable is running in a managed prefix, and
+    not only a wrapper that names it (_game_pids)."""
+    return bool(_game_pids(proc))
+
+
+def programs_seen(proc=Path("/proc")):
+    """One line on what runs in the game's prefix, for a log.
+
+    Written where a running Minecraft was expected and none was found: a
+    game that runs and is not recognised then says why. Either its program
+    has another name, or it is in a prefix the launcher does not take for
+    its own (#540).
+    """
+    try:
+        inside = set(prefix_processes(active_prefix()))
+        names = sorted({_process_image(pid, proc) or "?" for pid in inside})
+        said = ("programs in its Wine prefix: "
+                + (", ".join(names) if names else "none"))
+        wanted = {name.decode("utf-8", "replace").lower()
+                  for name in _game_process_names()}
+        for entry in sorted(Path(proc).glob("[0-9]*")):
+            pid = int(entry.name)
+            if pid in inside or _process_image(pid, proc) not in wanted:
+                continue
+            other = _environ_prefix(pid, proc)
+            said += (f"; {_process_image(pid, proc)} runs outside it, "
+                     + (f"in {other}" if other is not None
+                        else "in a prefix that cannot be read"))
+        return said
+    except Exception as error:
+        return f"programs in its Wine prefix: unknown ({error})"

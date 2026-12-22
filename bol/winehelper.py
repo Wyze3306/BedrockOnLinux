@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import hostarch
 from .config import CACHE
+from .log import BolError
 from .prefix import active_prefix
 from .proton import proton_path
 
@@ -50,24 +51,44 @@ def engine_env(engine, env):
     return env
 
 
-def extract(name):
-    """The helper `name` from the package, written to the cache; or None."""
-    blob = pkgutil.get_data("bol", name)
+def extract(name, cache=None):
+    """The helper `name` from the package, written to the cache; or None.
+
+    The package of an AppImage is a mount, and the mount can go while the
+    launcher started from it still runs: automatic injection then failed on
+    "No such file or directory: '/tmp/.mount_…/bol/injector.exe'" (the log
+    of #546). The copy an earlier run wrote is used then.
+    """
+    cache = CACHE if cache is None else Path(cache)
+    target = cache / name
+    try:
+        blob = pkgutil.get_data("bol", name)
+    except (OSError, ImportError) as error:
+        # ImportError is what the portable's archive says once it is gone.
+        try:
+            if target.stat().st_size:
+                return target
+        except OSError:
+            pass
+        raise BolError(
+            f"BedrockOnLinux can no longer read its own files ({error}). "
+            "Close the launcher, open it again, and retry.") from error
     if not blob:
         return None
-    CACHE.mkdir(parents=True, exist_ok=True)
-    target = CACHE / name
+    cache.mkdir(parents=True, exist_ok=True)
     try:
         if target.is_file() and target.read_bytes() == blob:
             return target
     except OSError:
         pass
     fd, staged_name = tempfile.mkstemp(prefix=".helper-", suffix=".tmp",
-                                       dir=CACHE)
+                                       dir=cache)
     staged = Path(staged_name)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(blob)
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(staged, target)
     finally:
         staged.unlink(missing_ok=True)

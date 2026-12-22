@@ -67,7 +67,7 @@ def test_cached_injector_same_size_but_old_content_is_replaced_atomically(
     cached.write_bytes(b"OLD!")
     with mock.patch.object(inject, "CACHE", tmp_path), \
             mock.patch.object(
-                inject.pkgutil, "get_data", return_value=b"NEW!"
+                inject.winehelper.pkgutil, "get_data", return_value=b"NEW!"
             ), \
             mock.patch.object(inject.os, "replace",
                               wraps=inject.os.replace) as replace:
@@ -75,7 +75,27 @@ def test_cached_injector_same_size_but_old_content_is_replaced_atomically(
 
     assert cached.read_bytes() == b"NEW!"
     replace.assert_called_once()
-    assert not list(tmp_path.glob(".injector-*.tmp"))
+    assert not list(tmp_path.glob(".helper-*.tmp"))
+
+
+@pytest.mark.parametrize("gone", [
+    FileNotFoundError(2, "No such file or directory",
+                      "/tmp/.mount_bedrocX/usr/bin/bol/injector.exe"),
+    ImportError("bad local file header"),
+])
+def test_an_unmounted_launcher_injects_with_the_copy_it_wrote(tmp_path, gone):
+    """An AppImage's mount can go while its launcher runs: automatic
+    injection then failed on the path of injector.exe in it (#546)."""
+    with mock.patch.object(inject, "CACHE", tmp_path), \
+            mock.patch.object(inject.winehelper.pkgutil, "get_data",
+                              return_value=b"MZ") as data:
+        cached = inject._extract_injector()
+        data.side_effect = gone
+        assert inject._extract_injector() == cached
+        assert cached.read_bytes() == b"MZ"
+        cached.unlink()
+        with pytest.raises(BolError, match="open it again"):
+            inject._extract_injector()
 
 
 def test_injector_rejects_missing_or_non_dll_file(tmp_path):
@@ -90,9 +110,125 @@ def test_injector_rejects_missing_or_non_dll_file(tmp_path):
 def test_injector_requires_running_minecraft(tmp_path):
     dll = tmp_path / "client.dll"
     dll.write_bytes(b"MZ")
-    with mock.patch.object(inject, "_mc_running", return_value=False):
+    logs = tmp_path / "logs"
+    with mock.patch.object(inject, "_mc_running", return_value=False), \
+            mock.patch.object(inject, "LOGS", logs), \
+            mock.patch.object(inject, "programs_seen",
+                              return_value="programs in its Wine prefix: "
+                                           "services.exe"):
         with pytest.raises(BolError, match="Start Minecraft first"):
             inject.run_injector(dll)
+    # What a report needs to tell a game that is not running from one that
+    # is not recognised (#540).
+    assert ("no running Minecraft was found; programs in its Wine prefix: "
+            "services.exe") in (logs / "injector.log").read_text()
+
+
+@contextmanager
+def _injection(tmp_path, code=0, in_memory=(None, None)):
+    """run_injector with an engine, a game and an exit code of its own."""
+    engine = tmp_path / "engine-x"
+    (engine / "files" / "bin").mkdir(parents=True)
+    (engine / "files" / "bin" / "wine").write_bytes(b"wine")
+    dll = tmp_path / "client.dll"
+    dll.write_bytes(b"MZ")
+    with mock.patch.object(inject, "_mc_running", return_value=True), \
+            mock.patch.object(inject, "_wine_debugger_running",
+                              return_value=False), \
+            mock.patch.object(inject, "_post_injection_failure",
+                              return_value=None), \
+            mock.patch.object(inject, "proton_path", return_value=engine), \
+            mock.patch.object(inject, "_extract_injector",
+                              return_value=tmp_path / "injector.exe"), \
+            mock.patch.object(inject, "_in_game_memory",
+                              side_effect=list(in_memory)), \
+            mock.patch.object(inject, "LOGS", tmp_path / "logs"), \
+            mock.patch.object(
+                inject.subprocess, "run",
+                return_value=subprocess.CompletedProcess([], code)) as run:
+        yield SimpleNamespace(
+            dll=dll, run=run,
+            log=lambda: (tmp_path / "logs" / "injector.log").read_text())
+
+
+@pytest.mark.parametrize("code, step", [
+    (3, "found no Minecraft.Windows.exe"),
+    (4, "open the game's process"),
+    (5, "written into the game's memory"),
+    (6, "could not be started in the game"),
+    (7, "LoadLibrary refused the DLL"),
+    (8, "LoadLibrary did not come back"),
+    (9, "could not be read"),
+    (53, "wine ended before the injector said anything"),
+])
+def test_the_log_names_the_step_that_failed(tmp_path, code, step):
+    with _injection(tmp_path, code) as env:
+        with pytest.raises(BolError):
+            inject.run_injector(env.dll)
+    said = env.log()
+    assert f"exit code {code} after" in said
+    assert step in said
+    assert f"launcher {inject.VERSION}, engine engine-x" in said
+
+
+def test_every_exit_code_of_the_injector_has_its_step():
+    source = (ROOT / "src" / "injector.c").read_text(encoding="utf-8")
+    main = source.split("int wmain", 1)[1]
+    codes = {int(part.split(";", 1)[0])
+             for part in main.split("return ")[1:]}
+    assert codes == set(inject._INJECTOR_STEPS)
+
+
+def test_a_dll_the_game_already_has_is_not_called_injected(tmp_path):
+    """LoadLibrary answers it with the copy it has: the injector prints
+    "OK injected", and nothing in the DLL runs again. The log of #546 has
+    one DLL injected over and over, with nothing to tell which did that."""
+    with _injection(tmp_path, in_memory=(True,)) as env:
+        with pytest.raises(BolError, match="already loaded in this Minecraft"):
+            inject.run_injector(env.dll)
+    env.run.assert_called_once()
+    assert "already: nothing in it was started again" in env.log()
+
+
+@pytest.mark.parametrize("after, said, unsaid", [
+    (True, "is still in the game's memory", "unloaded"),
+    (False, "it unloaded itself", "still"),
+    (None, "Windows loaded the DLL", "memory"),
+])
+def test_the_log_says_whether_the_dll_stayed(tmp_path, after, said, unsaid):
+    with _injection(tmp_path, in_memory=(False, after)) as env:
+        assert inject.run_injector(env.dll) == "client.dll"
+    assert said in env.log()
+    assert unsaid not in env.log()
+
+
+def test_a_loaded_dll_is_found_in_the_games_memory_map(tmp_path):
+    dll = tmp_path / "My Client.dll"
+    dll.write_bytes(b"MZ")
+    inode = dll.stat().st_ino
+    game = tmp_path / "proc" / "42"
+    game.mkdir(parents=True)
+
+    def maps(*lines):
+        (game / "maps").write_bytes(b"\n".join(
+            b"7f00-7f01 r--p 00000000 00:2a " + line for line in lines))
+        with mock.patch.object(inject, "_game_pids", return_value=[42]):
+            return inject._in_game_memory(dll, tmp_path / "proc")
+
+    other = b"99 /usr/lib/x.so"
+    # The container may have the folder under another path.
+    assert maps(other, b"%d   /run/host/c/My Client.dll" % inode) is True
+    assert maps(other, b"%d /c/Other.dll" % inode) is False
+    assert maps(other, b"77 /c/My Client.dll") is False
+    assert maps(b"0 ") is False
+    # Replaced by a newer build after it was loaded.
+    assert maps(b"77 " + os.fsencode(os.path.realpath(dll))
+                + b" (deleted)") is True
+    (game / "maps").unlink()
+    with mock.patch.object(inject, "_game_pids", return_value=[42]):
+        assert inject._in_game_memory(dll, tmp_path / "proc") is None
+    with mock.patch.object(inject, "_game_pids", return_value=[]):
+        assert inject._in_game_memory(dll, tmp_path / "proc") is None
 
 
 def test_injector_uses_game_prefix_and_wine_z_path(tmp_path):
@@ -295,6 +431,7 @@ def _auto_inject_env(tmp_path, window=True, delay=0.0, settle=0.0,
                               return_value=window) as present, \
             mock.patch.object(inject, "run_injector",
                               return_value="client.dll") as run_inj, \
+            mock.patch.object(inject, "_extract_injector"), \
             mock.patch.object(inject, "_AUTO_INJECT_POLL", 0.01), \
             mock.patch.object(inject, "_AUTO_INJECT_WINDOW_SETTLE", settle), \
             mock.patch.object(inject, "_AUTO_INJECT_WINDOW_CEILING", ceiling), \
@@ -502,7 +639,85 @@ def test_start_auto_inject_watches_in_the_background():
         watcher = inject.start_auto_inject(settings)
         assert watcher.daemon
         watcher.join(5)
-    watch.assert_called_once_with(settings)
+    watch.assert_called_once_with(settings, None)
+
+
+def _slow_start(tmp_path, running, alive=None, **limits):
+    """perform_auto_inject where the game is up once ``running()`` is."""
+    dll = tmp_path / "client.dll"
+    dll.write_bytes(b"MZ")
+    settings = {"injector_dll_type": "file", "injector_dll_path": str(dll),
+                "injector_delay": 0}
+    clock = [0.0]
+    with _auto_inject_env(tmp_path) as env, \
+            mock.patch.object(inject, "_mc_running",
+                              side_effect=lambda: running(clock[0])), \
+            mock.patch.object(inject, "programs_seen",
+                              return_value="programs in its Wine prefix: "
+                                           "python3"), \
+            mock.patch.object(
+                inject.time, "sleep",
+                side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+            mock.patch.object(inject.time, "monotonic",
+                              side_effect=lambda: clock[0]):
+        inject.perform_auto_inject(
+            settings, alive and (lambda: alive(clock[0])))
+    try:
+        said = (env.logs / "injector.log").read_text()
+    except OSError:
+        said = ""
+    return env, said, clock[0]
+
+
+def test_a_start_slower_than_30_seconds_is_still_injected(tmp_path):
+    """The launch's wrappers no longer count as the game, so the wait has to
+    outlast what they fetch before it starts (#540)."""
+    env, said, _ = _slow_start(tmp_path, lambda now: now > 400,
+                               alive=lambda now: True)
+    env.run_injector.assert_called_once()
+    assert "no Minecraft process after 60 s, still waiting; programs in " \
+        "its Wine prefix: python3" in said
+    assert said.count("still waiting") == 1
+    assert "process is there after" in said
+
+
+def test_the_wait_ends_with_the_session(tmp_path):
+    env, said, waited = _slow_start(tmp_path, lambda now: False,
+                                    alive=lambda now: now < 10)
+    env.run_injector.assert_not_called()
+    # The launch says why it failed itself.
+    env.notify.assert_not_called()
+    assert "the session ended" in said
+    assert waited < 12
+
+
+def test_a_session_whose_game_was_never_seen_is_reported(tmp_path):
+    env, said, _ = _slow_start(tmp_path, lambda now: False,
+                               alive=lambda now: now < 900)
+    env.run_injector.assert_not_called()
+    env.notify.assert_called_once()
+    assert "Auto-inject failed: no Minecraft process was seen" in said
+
+
+def test_a_caller_without_a_session_does_not_wait_for_ever(tmp_path):
+    env, said, waited = _slow_start(tmp_path, lambda now: False)
+    env.notify.assert_called_once()
+    assert waited < 130
+
+
+def test_the_injector_is_written_out_before_the_wait(tmp_path):
+    """While the AppImage it comes from is still mounted (#546)."""
+    seen = []
+    dll = tmp_path / "client.dll"
+    dll.write_bytes(b"MZ")
+    with _auto_inject_env(tmp_path), \
+            mock.patch.object(inject, "_extract_injector",
+                              side_effect=lambda: seen.append("injector")), \
+            mock.patch.object(
+                inject, "_await_game_process",
+                side_effect=lambda alive: seen.append("wait")):
+        inject.perform_auto_inject({"injector_dll_path": str(dll)})
+    assert seen == ["injector", "wait"]
 
 
 def test_an_early_injection_waits_for_the_delay_only(tmp_path):

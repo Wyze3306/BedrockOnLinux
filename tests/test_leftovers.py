@@ -10,6 +10,7 @@ import os
 import signal
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from bol import leftovers
@@ -155,3 +156,37 @@ def test_wine_processes_are_found_under_protons_own_prefix_path():
         assert not _environ_uses_prefix(environ, prefix), value
     assert not _environ_uses_prefix(
         b"STEAM_COMPAT_DATA_PATH=/data/compatdata/pfx", prefix)
+
+
+def test_a_prefix_behind_a_symbolic_link_is_still_the_prefix(tmp_path):
+    """umu resolves WINEPREFIX before Proton sees it, so where a link leads
+    to the launcher's data (/home on Fedora Atomic, a folder linked to
+    another drive) the game's prefix is not spelled like the launcher's
+    (#540): the wrappers matched, and the game itself never did."""
+    from bol.prefix import _environ_uses_prefix
+    real = tmp_path / "var" / "home" / "u" / "compatdata" / "pfx"
+    real.mkdir(parents=True)
+    (tmp_path / "home").symlink_to(tmp_path / "var" / "home",
+                                   target_is_directory=True)
+    (real / "pfx").symlink_to(".", target_is_directory=True)
+    linked = tmp_path / "home" / "u" / "compatdata" / "pfx"
+
+    def carries(value, prefix):
+        return _environ_uses_prefix(
+            b"A=1\0WINEPREFIX=" + os.fsencode(str(value)) + b"/\0B=2", prefix)
+
+    for value in (real, real / "pfx", linked, linked / "pfx"):
+        assert carries(value, linked), value
+        assert carries(value, real), value
+    # umu's link not there yet, or no longer.
+    (real / "pfx").unlink()
+    assert carries(real / "pfx", linked)
+
+    other = tmp_path / "var" / "home" / "u" / "other" / "pfx"
+    other.mkdir(parents=True)
+    for value in (other, other / "pfx", real.parent, real / "drive_c",
+                  tmp_path / "home" / "u" / "compatdata" / "pfx2"):
+        assert not carries(value, linked), value
+    # An empty or relative one is not the folder the launcher runs from.
+    for value in (b"", b"."):
+        assert not _environ_uses_prefix(b"WINEPREFIX=" + value, Path.cwd())

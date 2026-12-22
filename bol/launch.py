@@ -2389,7 +2389,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         try:
             if bedrock:
                 _warn_injection_on_wined3d(s, env)
-                start_auto_inject(s)
+                start_auto_inject(s, lambda: proc.poll() is None)
         except Exception as inject_error:
             warn("Automatic DLL injection could not be started (%s)."
                  % type(inject_error).__name__)
