@@ -8,7 +8,6 @@ from pathlib import Path
 
 from . import log
 from .config import INSTALL_LOCATION_FILE, set_install_location
-from .util import open_folders_inside
 
 # "xodus-home" holds the Microsoft Store sign-in. It is the one directory here
 # that cannot simply be fetched again: a lost keyring costs one of the
@@ -59,6 +58,8 @@ def _remove(path: Path) -> None:
     sight.
     """
     if path.is_dir() and not path.is_symlink():
+        # Here, not above: the package imports this module before any other.
+        from .util import open_folders_inside  # noqa: PLC0415
         open_folders_inside(path)
         shutil.rmtree(path)
     elif path.exists() or path.is_symlink():
