@@ -5411,6 +5411,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
     def refresh_hero_artwork(self, version_tag: str = "", is_beta: Optional[bool] = None,
                              edition_id: Optional[str] = None, force: bool = False):
         """Load custom cover if configured, otherwise official Mojang/Store hero art."""
+        if not _alive(self):
+            return
         if edition_id is None:
             edition_id = self._checked_edition_id()
         edition_id = str(edition_id or "release").lower()
