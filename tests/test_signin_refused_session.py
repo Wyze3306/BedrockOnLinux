@@ -142,6 +142,33 @@ class StartCheckGuiTests(unittest.TestCase):
                 self.assertEqual(title, "Xbox Live is down")
                 self.assertNotIn("proxy", text)
 
+    def test_the_menu_shows_a_long_status_to_its_end(self):
+        from PySide6.QtCore import QCoreApplication
+
+        from tests.guiharness import headless_window
+        with headless_window() as window:
+            window._refresh_account_row("in")
+            # As in the window, where the menu is its narrowest.
+            window.acct_card.resize(206, 60)
+            window.open_accounts_menu()
+            self.assertEqual(window.accounts_menu.width(), 360)
+            row = window.accounts_menu.online.status
+            for status in (
+                    window._on_xbox_outage,
+                    lambda: window._on_auth_unreachable(
+                        "device token exchange failed: dns error: failed to "
+                        "lookup address information: Name or service not "
+                        "known")):
+                # As after Retry, which leaves the menu open.
+                window._acct_health = "checking"
+                window._refresh_accounts()
+                status()
+                QCoreApplication.processEvents()
+                self.assertGreaterEqual(
+                    row.height(), row.heightForWidth(row.width()),
+                    row.text())
+            window.accounts_menu.hide()
+
     def test_the_pre_auths_own_finding_is_what_the_card_says(self):
         from bol import xboxstatus
         from tests.guiharness import headless_window

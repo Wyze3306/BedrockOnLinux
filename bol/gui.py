@@ -3673,8 +3673,16 @@ class AccountsMenu(Popup):
         self.divider.setStyleSheet(f"background: {line};")
 
     def fit_height(self):
+        # The rows first: until they are laid out again, the menu goes by the
+        # status they had before.
+        for row in (self.online, self.download):
+            row.layout().activate()
         self.layout().activate()
-        self.setFixedHeight(self.sizeHint().height() + 2)
+        # A status long enough to wrap needs more than sizeHint(), which does
+        # not know the width: the end of the sentence was cut off.
+        self.setFixedHeight(max(
+            self.sizeHint().height(),
+            self.layout().heightForWidth(self.width())) + 2)
 
     def hideEvent(self, event):
         # Withdraw any armed confirmation with the menu that was asking it.
@@ -6815,6 +6823,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                                     online_danger)
             menu.download.show_state(store_dot, store_status, store_action,
                                       store_danger)
+            if menu.isVisible():
+                menu.fit_height()
         self._sync_store_settings_row(store_ok)
 
     def _apply_xbl_avatar_path(self, path):
