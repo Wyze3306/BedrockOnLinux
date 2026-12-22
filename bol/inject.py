@@ -6,13 +6,12 @@ Flatpak is unsupported because its sandbox isolates the game's wineserver.
 
 import hashlib
 import os
-import pkgutil
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
 
+from . import winehelper
 from .config import CACHE, LOGS, VERSION
 from .log import BolError, desktop_notify
 from .prefix import (
@@ -71,29 +70,10 @@ def _post_injection_failure(timeout=3.0, interval=0.1):
 
 def _extract_injector():
     """Materialize the bundled injector.exe for Wine."""
-    blob = pkgutil.get_data("bol", "injector.exe")
-    if not blob:
+    injector = winehelper.extract("injector.exe", CACHE)
+    if injector is None:
         raise BolError("Bundled injector.exe is missing from this install.")
-    CACHE.mkdir(parents=True, exist_ok=True)
-    inj = CACHE / "injector.exe"
-    try:
-        current = inj.read_bytes() if inj.is_file() else None
-    except OSError:
-        current = None
-    if current != blob:
-        fd, name = tempfile.mkstemp(
-            prefix=".injector-", suffix=".tmp", dir=CACHE
-        )
-        staged = Path(name)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(blob)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(staged, inj)
-        finally:
-            staged.unlink(missing_ok=True)
-    return inj
+    return injector
 
 
 # What injector.exe's exit code says about how far it got (src/injector.c).
@@ -402,6 +382,11 @@ def perform_auto_inject(settings, alive=None):
 
     ``alive`` says whether the launch this belongs to still runs."""
     settings = settings or {}
+    try:
+        # Now, and not minutes later at the menu: see winehelper.extract.
+        _extract_injector()
+    except Exception as error:
+        _log_line(f"Auto-inject: the injector could not be prepared: {error}")
     dll_path = _auto_inject_dll(settings)
     if dll_path is None:
         return

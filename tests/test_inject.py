@@ -67,7 +67,7 @@ def test_cached_injector_same_size_but_old_content_is_replaced_atomically(
     cached.write_bytes(b"OLD!")
     with mock.patch.object(inject, "CACHE", tmp_path), \
             mock.patch.object(
-                inject.pkgutil, "get_data", return_value=b"NEW!"
+                inject.winehelper.pkgutil, "get_data", return_value=b"NEW!"
             ), \
             mock.patch.object(inject.os, "replace",
                               wraps=inject.os.replace) as replace:
@@ -75,7 +75,27 @@ def test_cached_injector_same_size_but_old_content_is_replaced_atomically(
 
     assert cached.read_bytes() == b"NEW!"
     replace.assert_called_once()
-    assert not list(tmp_path.glob(".injector-*.tmp"))
+    assert not list(tmp_path.glob(".helper-*.tmp"))
+
+
+@pytest.mark.parametrize("gone", [
+    FileNotFoundError(2, "No such file or directory",
+                      "/tmp/.mount_bedrocX/usr/bin/bol/injector.exe"),
+    ImportError("bad local file header"),
+])
+def test_an_unmounted_launcher_injects_with_the_copy_it_wrote(tmp_path, gone):
+    """An AppImage's mount can go while its launcher runs: automatic
+    injection then failed on the path of injector.exe in it (#546)."""
+    with mock.patch.object(inject, "CACHE", tmp_path), \
+            mock.patch.object(inject.winehelper.pkgutil, "get_data",
+                              return_value=b"MZ") as data:
+        cached = inject._extract_injector()
+        data.side_effect = gone
+        assert inject._extract_injector() == cached
+        assert cached.read_bytes() == b"MZ"
+        cached.unlink()
+        with pytest.raises(BolError, match="open it again"):
+            inject._extract_injector()
 
 
 def test_injector_rejects_missing_or_non_dll_file(tmp_path):
@@ -357,6 +377,7 @@ def _auto_inject_env(tmp_path, window=True, delay=0.0, settle=0.0,
                               return_value=window) as present, \
             mock.patch.object(inject, "run_injector",
                               return_value="client.dll") as run_inj, \
+            mock.patch.object(inject, "_extract_injector"), \
             mock.patch.object(inject, "_AUTO_INJECT_POLL", 0.01), \
             mock.patch.object(inject, "_AUTO_INJECT_WINDOW_SETTLE", settle), \
             mock.patch.object(inject, "_AUTO_INJECT_WINDOW_CEILING", ceiling), \
@@ -628,6 +649,21 @@ def test_a_caller_without_a_session_does_not_wait_for_ever(tmp_path):
     env, said, waited = _slow_start(tmp_path, lambda now: False)
     env.notify.assert_called_once()
     assert waited < 130
+
+
+def test_the_injector_is_written_out_before_the_wait(tmp_path):
+    """While the AppImage it comes from is still mounted (#546)."""
+    seen = []
+    dll = tmp_path / "client.dll"
+    dll.write_bytes(b"MZ")
+    with _auto_inject_env(tmp_path), \
+            mock.patch.object(inject, "_extract_injector",
+                              side_effect=lambda: seen.append("injector")), \
+            mock.patch.object(
+                inject, "_await_game_process",
+                side_effect=lambda alive: seen.append("wait")):
+        inject.perform_auto_inject({"injector_dll_path": str(dll)})
+    assert seen == ["injector", "wait"]
 
 
 def test_an_early_injection_waits_for_the_delay_only(tmp_path):
