@@ -39,6 +39,9 @@ finish-args:
   # install's data (worlds, settings) into the sandbox's data directory.
   # The native folder is left as it was.
   - --filesystem=~/.local/share/bedrock-on-linux:ro
+  # Mojang's launcher for Java Edition writes to ~/.minecraft: kept in this
+  # application's own folder, not the host's.
+  - --persist=.minecraft
   # Discord Rich Presence: one socket each for the host and the Flatpak build
   # of Discord, nothing else. No :create, which would put a directory where
   # Discord makes its socket.

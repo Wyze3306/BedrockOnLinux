@@ -49,6 +49,11 @@ finish-args:
   # Read-only access to the pre-XDG location for one-time migration. Using the
   # xdg-data alias here would shadow the private XDG destination read-only.
   - --filesystem=~/.local/share/bedrock-on-linux:ro
+  # Mojang's launcher for Java Edition runs in this sandbox and writes to
+  # ~/.minecraft, some of it whatever folder it is given: kept in this
+  # application's own folder, as Flathub's package of it does. The host's
+  # ~/.minecraft stays out of reach.
+  - --persist=.minecraft
   # Discord Rich Presence: the client listens on a socket in the *host* runtime
   # directory, and the sandbox is given a runtime directory of its own, so
   # without these two paths a play session is simply never announced. One
