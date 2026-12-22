@@ -911,6 +911,18 @@ class OnlineDiagnosisTests(unittest.TestCase):
             {"custom_env": "PROTON_USE_WINED3D=1 MANGOHUD=1"},
         )
         self.assertTrue(any("PROTON_USE_WINED3D" in hit for hit in hits), hits)
+        self.assertTrue(any("legacy renderer" in hit for hit in hits), hits)
+
+    def test_546_another_override_is_not_blamed_on_the_renderer(self):
+        """PROTON_ENABLE_WAYLAND was named, then PROTON_USE_WINED3D, which
+        the player had not set, was explained."""
+        hits = self._diagnose(
+            "clean launch log",
+            {"custom_env": "PROTON_ENABLE_WAYLAND=1"},
+        )
+        said = [hit for hit in hits if "PROTON_ENABLE_WAYLAND" in hit]
+        self.assertEqual(len(said), 1, hits)
+        self.assertNotIn("WINED3D", said[0])
         self.assertTrue(
             any("Advanced custom-environment" in hit for hit in hits), hits)
         # Only launcher-owned variables are second-guessed.

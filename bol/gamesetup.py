@@ -1214,12 +1214,14 @@ def diagnose(quiet=False, launched=None):
     # in three full reinstalls.
     overrides = launcher_owned_overrides(load_settings().get("custom_env"))
     if overrides:
-        hits.append("Custom environment variables override launcher "
-                    "settings: %s. Clear the Advanced custom-environment "
-                    "field and launch again before reinstalling anything — "
-                    "PROTON_USE_WINED3D forces the legacy renderer, which "
-                    "Minecraft's menu can crash on. Use the Renderer setting "
-                    "instead." % ", ".join(overrides))
+        said = ("Custom environment variables override launcher settings: "
+                "%s. Clear the Advanced custom-environment field and launch "
+                "again before reinstalling anything" % ", ".join(overrides))
+        if "PROTON_USE_WINED3D" in overrides:
+            said += (" — PROTON_USE_WINED3D forces the legacy renderer, which "
+                     "Minecraft's menu can crash on. Use the Renderer "
+                     "setting instead")
+        hits.append(said + ".")
     played = selected_edition(load_settings())
     # Minecraft Education signs in with a school or work account of its own:
     # no Xbox account to miss (#351).
