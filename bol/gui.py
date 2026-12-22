@@ -2909,36 +2909,96 @@ class Popup(QFrame):
         self.setObjectName("Popup")
         self.setFixedSize(width, height)
         self.setAttribute(Qt.WA_TranslucentBackground, False)
+        self._anchor: Optional[QWidget] = None
+        self._anchor_mode: Optional[str] = None
+        self._anchor_gap: int = 0
+        self._watched_window: Optional[QWidget] = None
+
+    def _clear_anchor_watch(self):
+        if _alive(self._anchor):
+            self._anchor.removeEventFilter(self)
+        if _alive(self._watched_window) and self._watched_window is not self._anchor:
+            self._watched_window.removeEventFilter(self)
+        self._anchor = None
+        self._anchor_mode = None
+        self._anchor_gap = 0
+        self._watched_window = None
+
+    def _watch_anchor(self, anchor: QWidget, mode: str, gap: int):
+        self._clear_anchor_watch()
+        self._anchor = anchor
+        self._anchor_mode = mode
+        self._anchor_gap = gap
+        anchor.installEventFilter(self)
+        win = anchor.window()
+        if _alive(win) and win is not anchor:
+            win.installEventFilter(self)
+            self._watched_window = win
+
+    def eventFilter(self, obj, event):
+        if (event.type() in (QEvent.Resize, QEvent.Move)
+                and obj in (self._anchor, self._watched_window)
+                and self.isVisible()):
+            self._reposition()
+        return super().eventFilter(obj, event)
 
     def hideEvent(self, event):
+        self._clear_anchor_watch()
         super().hideEvent(event)
         self.closed.emit()
 
+    @staticmethod
+    def _is_wayland() -> bool:
+        app = QApplication.instance()
+        return bool(app is not None and app.platformName().lower().startswith("wayland"))
+
     def _clamp_to_screen(self, anchor: QWidget, pos: QPoint) -> QPoint:
+        # On Wayland, mapToGlobal() returns window-relative coordinates while
+        # availableGeometry() is screen-global (includes left dock / top panel /
+        # multi-monitor offsets). Clamping mixes the two spaces and pushes the
+        # popup away from its anchor; let the compositor constrain xdg_popup.
+        if self._is_wayland():
+            return pos
         screen = anchor.screen().availableGeometry() if anchor.screen() else None
         if screen is not None:
-            x = max(screen.left() + 4, min(pos.x(), screen.right() - self.width() - 4))
-            y = max(screen.top() + 4, min(pos.y(), screen.bottom() - self.height() - 4))
+            x = max(screen.left(), min(pos.x(), screen.right() - self.width() + 1))
+            y = max(screen.top(), min(pos.y(), screen.bottom() - self.height() + 1))
             return QPoint(x, y)
         return pos
 
+    def _anchor_pos(self, anchor: QWidget, mode: str, gap: int) -> QPoint:
+        if mode == "below":
+            pos = anchor.mapToGlobal(QPoint(0, anchor.height() + gap))
+        elif mode == "beside":
+            pos = anchor.mapToGlobal(QPoint(anchor.width() + gap,
+                                            anchor.height() - self.height()))
+        else:
+            pos = anchor.mapToGlobal(QPoint(0, -self.height() - gap))
+        return self._clamp_to_screen(anchor, pos)
+
+    def _reposition(self):
+        if not (_alive(self._anchor) and self._anchor_mode):
+            return
+        target = self._anchor_pos(self._anchor, self._anchor_mode, self._anchor_gap)
+        if self.pos() != target:
+            self.move(target)
+
     def show_below(self, anchor: QWidget, gap=0):
-        pos = anchor.mapToGlobal(QPoint(0, anchor.height() + gap))
-        self.move(self._clamp_to_screen(anchor, pos))
+        self._watch_anchor(anchor, "below", gap)
+        self.move(self._anchor_pos(anchor, "below", gap))
         self.show()
 
     def show_beside(self, anchor: QWidget, gap=8):
         """To the right of ``anchor``, bottom edges level, kept on screen:
         how a menu opens from the foot of the navigation rail."""
         self.adjustSize()
-        top_left = anchor.mapToGlobal(QPoint(anchor.width() + gap,
-                                             anchor.height() - self.height()))
-        self.move(self._clamp_to_screen(anchor, top_left))
+        self._watch_anchor(anchor, "beside", gap)
+        self.move(self._anchor_pos(anchor, "beside", gap))
         self.show()
 
     def show_above(self, anchor: QWidget, gap=0):
-        pos = anchor.mapToGlobal(QPoint(0, -self.height() - gap))
-        self.move(self._clamp_to_screen(anchor, pos))
+        self._watch_anchor(anchor, "above", gap)
+        self.move(self._anchor_pos(anchor, "above", gap))
         self.show()
 
 
