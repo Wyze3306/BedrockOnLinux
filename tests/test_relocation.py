@@ -500,6 +500,46 @@ def test_a_deletion_cut_short_on_another_drive_is_put_back_whole(
     assert not (new_dir / "games").exists()
 
 
+def test_a_read_only_world_does_not_stop_a_move_to_another_drive(
+        tmp_path, monkeypatch):
+    """Linux keeps rmtree from emptying a folder one may not write in. The
+    old location then stayed half deleted, the move was undone, and undoing
+    it stopped on the same folder: the launcher went back to the old
+    location, and the worlds were in the new one."""
+    install_file = tmp_path / ".config" / "bedrock-on-linux" / "install_location"
+    monkeypatch.setattr(config, "INSTALL_LOCATION_FILE", install_file)
+    monkeypatch.setattr(relocation, "INSTALL_LOCATION_FILE", install_file)
+    old_dir = tmp_path / "old_data"
+    old_dir.mkdir()
+    _make_user_data(old_dir)
+    world = old_dir / "compatdata" / "pfx" / "drive_c" / "Survie"
+    world.mkdir(parents=True)
+    (world / "level.dat").write_bytes(b"level")
+    os.chmod(world, 0o555)
+    new_dir = tmp_path / "new_data"
+    _across_filesystems(monkeypatch)
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        # Windows and root empty such a folder: the refusal is made here.
+        for root, _dirs, files in os.walk(path):
+            if files and not os.lstat(root).st_mode & 0o200:
+                raise PermissionError(errno.EACCES, "Permission denied", root)
+        real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(relocation.shutil, "rmtree", rmtree)
+    moved = new_dir / "compatdata" / "pfx" / "drive_c" / "Survie"
+    try:
+        migrate_data(old_dir, new_dir)
+        assert (moved / "level.dat").read_bytes() == b"level"
+        assert not (old_dir / "compatdata").exists()
+        assert install_file.read_text().strip() == str(new_dir)
+    finally:
+        for folder in (world, moved):
+            if folder.is_dir():
+                os.chmod(folder, 0o755)
+
+
 def test_the_world_backups_move_with_the_data(tmp_path, monkeypatch):
     assert "backups" in relocation.DIRS_TO_MOVE
 

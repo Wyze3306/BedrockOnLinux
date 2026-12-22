@@ -43,6 +43,7 @@ from .proton import proton_path
 from .util import (
     NETWORK_FAILURE_REASONS,
     download,
+    open_folders_inside,
     sha256_file,
     steam_app_id,
 )
@@ -2564,6 +2565,7 @@ def _discard_repair_leftovers():
                 continue
         except (OSError, RuntimeError):
             continue
+        open_folders_inside(leftover)
         shutil.rmtree(leftover, ignore_errors=True)
 
 
@@ -2625,6 +2627,9 @@ def _reset_compat_keeping_game_data():
                                                    encoding="utf-8")
         except OSError:
             pass
+    # A read-only folder in it made a repair that was done read as one that
+    # had failed, and left the old prefix on the drive for good.
+    open_folders_inside(old)
     shutil.rmtree(old)
     return keep
 

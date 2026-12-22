@@ -4,6 +4,7 @@
 import ast
 import itertools
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1635,6 +1636,46 @@ class PrefixOperationLockTests(unittest.TestCase):
 
             self.assertFalse(garbage.exists())
             self.assertTrue(stranded.is_dir())
+
+    def test_a_read_only_folder_in_the_old_prefix_does_not_fail_the_repair(
+            self):
+        """The repair was done, and read as failed: rmtree cannot empty such
+        a folder on Linux. Neither it nor what an earlier repair could not
+        delete stays on the drive."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, world, _options = self._played_prefix(compat)
+            locked = [pfx / "drive_c/Program Files/locked",
+                      root / ".compatdata-repair-earlier/pfx/locked"]
+            for folder in locked:
+                folder.mkdir(parents=True)
+                (folder / "file").write_bytes(b"x")
+                os.chmod(folder, 0o555)
+            real_rmtree = shutil.rmtree
+
+            def rmtree(path, ignore_errors=False, **kwargs):
+                # Windows and root empty such a folder: refused here.
+                for folder, _dirs, files in os.walk(path):
+                    if files and not os.lstat(folder).st_mode & 0o200:
+                        if ignore_errors:
+                            return
+                        raise PermissionError(13, "Permission denied", folder)
+                real_rmtree(path, ignore_errors=ignore_errors, **kwargs)
+
+            try:
+                with self._repairing(root, compat) as repaired, \
+                        mock.patch.object(prefix.shutil, "rmtree", rmtree):
+                    prefix.reset_prefix()
+            finally:
+                for folder, _dirs, _files in os.walk(root):
+                    os.chmod(folder, 0o755)
+
+            repaired.assert_called_once()
+            self.assertEqual((pfx / world).read_bytes(), b"my world")
+            self.assertEqual(
+                sorted(path.name for path in root.iterdir()),
+                ["compat", "data"])
 
     def test_repair_unlinks_dangling_compat_symlink_without_following_it(self):
         with tempfile.TemporaryDirectory() as td:

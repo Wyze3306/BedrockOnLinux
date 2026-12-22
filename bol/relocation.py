@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import log
 from .config import INSTALL_LOCATION_FILE, set_install_location
+from .util import open_folders_inside
 
 # "xodus-home" holds the Microsoft Store sign-in. It is the one directory here
 # that cannot simply be fetched again: a lost keyring costs one of the
@@ -49,7 +50,16 @@ def paths_overlap(old_dir: Path, new_dir: Path) -> bool:
 
 
 def _remove(path: Path) -> None:
+    """Delete one side of a move: all of it, its read-only folders too.
+
+    A world folder the player had made read-only stopped rmtree half-way
+    through the old location, once the data was on the other drive, and
+    stopped it again when the move was undone: the launcher went back to
+    what was left there, with the worlds in the new location, out of its
+    sight.
+    """
     if path.is_dir() and not path.is_symlink():
+        open_folders_inside(path)
         shutil.rmtree(path)
     elif path.exists() or path.is_symlink():
         path.unlink()
@@ -93,11 +103,7 @@ def _move_item(src_path: Path, dst_path: Path, moved_items: list) -> None:
     backup = None
     if dst_path.exists() or dst_path.is_symlink():
         backup = dst_path.with_name(dst_path.name + ".old")
-        if backup.exists() or backup.is_symlink():
-            if backup.is_dir() and not backup.is_symlink():
-                shutil.rmtree(backup)
-            else:
-                backup.unlink()
+        _remove(backup)
         shutil.move(str(dst_path), str(backup))
     # Record before moving: cross-filesystem moves may fail after the backup.
     item = {"src": src_path, "dst": dst_path, "backup": backup,
