@@ -3088,8 +3088,8 @@ def _game_process_names():
     return names
 
 
-def _mc_running(proc=Path("/proc")):
-    """Whether a real game executable is running in a managed prefix.
+def _game_pids(proc=Path("/proc")):
+    """The processes that are the game itself, in a managed prefix.
 
     Match only each process's own executable image (argv[0]), never the whole
     command line: launch wrappers such as umu-run, bwrap/pressure-vessel,
@@ -3106,10 +3106,13 @@ def _mc_running(proc=Path("/proc")):
     pids = prefix_processes(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         pids += prefix_processes(WINE_UWP_PREFIX)
-    for pid in pids:
-        if _process_image(pid, proc) in names:
-            return True
-    return False
+    return [pid for pid in pids if _process_image(pid, proc) in names]
+
+
+def _mc_running(proc=Path("/proc")):
+    """Whether a real game executable is running in a managed prefix, and
+    not only a wrapper that names it (_game_pids)."""
+    return bool(_game_pids(proc))
 
 
 def programs_seen(proc=Path("/proc")):

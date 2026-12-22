@@ -15,6 +15,7 @@ from . import winehelper
 from .config import CACHE, LOGS, VERSION
 from .log import BolError, desktop_notify
 from .prefix import (
+    _game_pids,
     _mc_running,
     active_prefix,
     prefix_processes,
@@ -108,6 +109,39 @@ def log_game_not_found():
               + programs_seen())
 
 
+def _in_game_memory(dll, proc=Path("/proc")):
+    """Whether the running game has ``dll`` loaded, or None if unknown.
+
+    Wine maps the header of a DLL from its file, so a loaded one is in the
+    process's /proc/<pid>/maps. It is found there by inode and file name:
+    the game runs in a container, where the folder may have another path,
+    and a Btrfs subvolume another device number than stat() gives. A file
+    replaced since is still loaded from its old copy, under the same path.
+    """
+    try:
+        wanted = str(os.stat(dll).st_ino).encode()
+        path = os.fsencode(os.path.realpath(dll))
+        name = b"/" + os.path.basename(path)
+        pids = _game_pids(proc)
+    except OSError:
+        return None
+    known = None
+    for pid in pids:
+        try:
+            maps = (Path(proc) / str(pid) / "maps").read_bytes()
+        except OSError:
+            continue
+        known = False
+        for line in maps.splitlines():
+            # address perms offset dev inode path
+            fields = line.split(None, 5)
+            if len(fields) == 6 and (
+                    fields[4] == wanted and fields[5].endswith(name)
+                    or fields[5] == path + b" (deleted)"):
+                return True
+    return known
+
+
 def run_injector(dll_path):
     """Inject the given client .dll into the running Minecraft and wait for the
     outcome. The game must already be running (main menu reached). Returns the
@@ -140,6 +174,7 @@ def run_injector(dll_path):
                 "WINEPREFIX": str(active_prefix()),
                 "WINEDEBUG": os.environ.get("WINEDEBUG", "-all")})
     engine_env(pp, env)
+    already = _in_game_memory(dll)
     LOGS.mkdir(parents=True, exist_ok=True)
     began = time.monotonic()
     with open(LOGS / "injector.log", "a", encoding="utf-8",
@@ -188,6 +223,21 @@ def run_injector(dll_path):
             "client's GitHub 'latest' release may target an older game line. "
             f"Details: {LOGS / 'injector.log'}."
         )
+    if already:
+        # LoadLibrary answers a DLL the process has with the copy it has: the
+        # DLL's own start-up code is not run a second time.
+        _log_line(f"{dll.name} was in the game's memory already: nothing in "
+                  "it was started again")
+        raise BolError(
+            f"{dll.name} was already loaded in this Minecraft session, and "
+            "Windows does not start a DLL twice. Close Minecraft and start "
+            "it again to inject it anew."
+        )
+    loaded = _in_game_memory(dll)
+    if loaded is not None:
+        _log_line(f"{dll.name} is still in the game's memory" if loaded else
+                  f"{dll.name} is not in the game's memory any more: it "
+                  "unloaded itself")
     return dll.name
 
 

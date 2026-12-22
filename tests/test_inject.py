@@ -125,7 +125,7 @@ def test_injector_requires_running_minecraft(tmp_path):
 
 
 @contextmanager
-def _injection(tmp_path, code=0):
+def _injection(tmp_path, code=0, in_memory=(None, None)):
     """run_injector with an engine, a game and an exit code of its own."""
     engine = tmp_path / "engine-x"
     (engine / "files" / "bin").mkdir(parents=True)
@@ -140,6 +140,8 @@ def _injection(tmp_path, code=0):
             mock.patch.object(inject, "proton_path", return_value=engine), \
             mock.patch.object(inject, "_extract_injector",
                               return_value=tmp_path / "injector.exe"), \
+            mock.patch.object(inject, "_in_game_memory",
+                              side_effect=list(in_memory)), \
             mock.patch.object(inject, "LOGS", tmp_path / "logs"), \
             mock.patch.object(
                 inject.subprocess, "run",
@@ -175,6 +177,58 @@ def test_every_exit_code_of_the_injector_has_its_step():
     codes = {int(part.split(";", 1)[0])
              for part in main.split("return ")[1:]}
     assert codes == set(inject._INJECTOR_STEPS)
+
+
+def test_a_dll_the_game_already_has_is_not_called_injected(tmp_path):
+    """LoadLibrary answers it with the copy it has: the injector prints
+    "OK injected", and nothing in the DLL runs again. The log of #546 has
+    one DLL injected over and over, with nothing to tell which did that."""
+    with _injection(tmp_path, in_memory=(True,)) as env:
+        with pytest.raises(BolError, match="already loaded in this Minecraft"):
+            inject.run_injector(env.dll)
+    env.run.assert_called_once()
+    assert "already: nothing in it was started again" in env.log()
+
+
+@pytest.mark.parametrize("after, said, unsaid", [
+    (True, "is still in the game's memory", "unloaded"),
+    (False, "it unloaded itself", "still"),
+    (None, "Windows loaded the DLL", "memory"),
+])
+def test_the_log_says_whether_the_dll_stayed(tmp_path, after, said, unsaid):
+    with _injection(tmp_path, in_memory=(False, after)) as env:
+        assert inject.run_injector(env.dll) == "client.dll"
+    assert said in env.log()
+    assert unsaid not in env.log()
+
+
+def test_a_loaded_dll_is_found_in_the_games_memory_map(tmp_path):
+    dll = tmp_path / "My Client.dll"
+    dll.write_bytes(b"MZ")
+    inode = dll.stat().st_ino
+    game = tmp_path / "proc" / "42"
+    game.mkdir(parents=True)
+
+    def maps(*lines):
+        (game / "maps").write_bytes(b"\n".join(
+            b"7f00-7f01 r--p 00000000 00:2a " + line for line in lines))
+        with mock.patch.object(inject, "_game_pids", return_value=[42]):
+            return inject._in_game_memory(dll, tmp_path / "proc")
+
+    other = b"99 /usr/lib/x.so"
+    # The container may have the folder under another path.
+    assert maps(other, b"%d   /run/host/c/My Client.dll" % inode) is True
+    assert maps(other, b"%d /c/Other.dll" % inode) is False
+    assert maps(other, b"77 /c/My Client.dll") is False
+    assert maps(b"0 ") is False
+    # Replaced by a newer build after it was loaded.
+    assert maps(b"77 " + os.fsencode(os.path.realpath(dll))
+                + b" (deleted)") is True
+    (game / "maps").unlink()
+    with mock.patch.object(inject, "_game_pids", return_value=[42]):
+        assert inject._in_game_memory(dll, tmp_path / "proc") is None
+    with mock.patch.object(inject, "_game_pids", return_value=[]):
+        assert inject._in_game_memory(dll, tmp_path / "proc") is None
 
 
 def test_injector_uses_game_prefix_and_wine_z_path(tmp_path):
