@@ -1206,6 +1206,11 @@ _UNHANDLED_EXCEPTION_CHANNEL = "err+seh"
 # forwards to cryptbase.SystemFunction001 and 002, and nothing once the
 # game runs.
 _LOADER_ERROR_CHANNEL = "err+module"
+# The Gaming Runtime classes the engine does not have, one line for each: a
+# title that quits over a refused one says nothing else (#541), and no report
+# showed it until diagnostics were on. Three messages use this channel, and a
+# class is named once.
+_GAMING_RUNTIME_CHANNEL = "err+xgameruntime"
 
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
@@ -2202,6 +2207,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         env, s, backend, bool(wl), diagnostics=diag,
         automatic_legacy=_automatic_legacy(s),
     )
+    if not bedrock and not diag and not custom_proton():
+        env["WINEDEBUG"] += "," + _GAMING_RUNTIME_CHANNEL
     # The Advanced custom-environment field is applied at the end of this
     # function, far too late to be read here, so overlay it explicitly: it is
     # where BOL_FRAME_RATE is documented, and the supported way to set it.

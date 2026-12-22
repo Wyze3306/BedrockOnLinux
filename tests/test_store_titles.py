@@ -705,8 +705,9 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         write(content)
         started = []
 
-        def popen(cmd, **_options):
+        def popen(cmd, **options):
             started.append(cmd)
+            self.game_env = options["env"]
             process = mock.Mock()
             process.wait.return_value = 0
             return process
@@ -773,6 +774,21 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                              root, exe="Legends.exe"))
             self.assertNotIn("WINEGDK_TITLE_APARTMENT",
                              self.wrap.call_args.kwargs["env"])
+
+    def test_a_refused_runtime_class_is_logged_without_diagnostics(self):
+        # #541: Dungeons quits with 1 when the runtime lacks a class, and
+        # the line naming it was only written with diagnostics on.
+        for edition in (DUNGEONS, LEGENDS):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self._launch(Path(tmp), edition=edition)
+                self.assertIn("err+xgameruntime",
+                              self.game_env["WINEDEBUG"].split(","))
+
+    def test_minecraft_s_own_log_stays_as_it_was(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._launch(Path(tmp), edition=None, write=lambda root: None)
+            self.assertNotIn("xgameruntime", self.game_env["WINEDEBUG"])
 
     def test_dungeons_starts_from_the_executable_the_store_made(self):
         # #383: Dungeons checks its own file and stopped on "File corrupted!"
