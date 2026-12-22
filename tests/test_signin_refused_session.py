@@ -89,6 +89,91 @@ class StartCheckGuiTests(unittest.TestCase):
         self.assertTrue(any("no longer accepts" in line for line in said),
                         said)
 
+    def _dialog(self, window, ask):
+        """(title, text) of the one dialog ``ask`` opens."""
+        from bol import gui
+        shown = []
+
+        def answer(box):
+            shown.append((box.windowTitle(), "\n".join(
+                label.text() for label in box.findChildren(gui.QLabel))))
+            return 0
+        with mock.patch.object(gui.OreMessageBox, "exec", answer), \
+                mock.patch.object(
+                    window, "error_box",
+                    side_effect=lambda *said: shown.append(said)):
+            ask()
+        self.assertEqual(len(shown), 1)
+        return shown[0]
+
+    def test_an_outage_is_not_said_as_the_players_connection(self):
+        """#543, #545: "Cannot reach Xbox Live -- check network or proxy"
+        while Microsoft's own page had Xbox Live down."""
+        from bol import xboxstatus
+        from tests.guiharness import headless_window
+        incident = xboxstatus.Incident(4667, "2026-12-22 10:30 UTC")
+        failures = (
+            dict(side_effect=RuntimeError("operation timed out")),
+            dict(return_value=(None, "server_error")))
+        for refresh in failures:
+            with self.subTest(refresh=refresh), \
+                    mock.patch.object(xboxstatus, "_ask",
+                                      return_value=incident), \
+                    headless_window() as window:
+                xboxstatus.forget()
+                self._warm(window, **refresh)
+                self.assertEqual(window._acct_mode, "out", "still linked")
+                _dot, status, action, _danger = window._online_state()
+                self.assertIn("Microsoft reports an outage", status)
+                self.assertIn("stays linked", status)
+                self.assertEqual(action, "Retry")
+                self.assertEqual(window.acct_sub_label.text(),
+                                 "Xbox outage")
+                title, text = self._dialog(
+                    window, window._offer_unreachable_xbox_action)
+                self.assertEqual(title, "Xbox Live is down")
+                self.assertIn("not your connection", text)
+                self.assertIn("If you launch now", text)
+                self.assertNotIn("proxy", text)
+                # PLAY's Retry, and Xbox Live still down.
+                window.ui_state["play_after_signin"] = True
+                title, text = self._dialog(
+                    window, lambda: self._warm(window, **refresh))
+                self.assertEqual(title, "Xbox Live is down")
+                self.assertNotIn("proxy", text)
+
+    def test_the_pre_auths_own_finding_is_what_the_card_says(self):
+        from bol import xboxstatus
+        from tests.guiharness import headless_window
+        fresh = ({"refresh_token": "xodus-xbl", "access_token": "a"}, None)
+        for category, outage in (("outage", True), ("network", False)):
+            # Asked by the pre-auth, which knows what an outage explains.
+            with self.subTest(category), \
+                    mock.patch.object(xboxstatus, "_ask") as asked, \
+                    mock.patch("bol.auth.msa_save_for_account_epoch",
+                               return_value=True), \
+                    mock.patch("bol.auth.xbl_preauth", return_value=False), \
+                    mock.patch("bol.auth.xbl_preauth_diagnostic",
+                               return_value={"category": category,
+                                             "message": "the reason"}), \
+                    headless_window() as window:
+                self._warm(window, return_value=fresh)
+                self.assertEqual(window._acct_health, "unreachable")
+                self.assertEqual(window._acct_outage, outage)
+                self.assertEqual("the reason" in window._online_state()[1],
+                                 not outage)
+                asked.assert_not_called()
+
+    def test_after_the_outage_the_card_says_what_fails_then(self):
+        from tests.guiharness import headless_window
+        with headless_window() as window:
+            window._refresh_account_row("in")
+            window._on_xbox_outage()
+            window._on_auth_unreachable("dns error")
+            self.assertIn("dns error", window._online_state()[1])
+            self.assertEqual(window.acct_sub_label.text(),
+                             "Connection error")
+
     def _play(self, choice, **settings):
         from bol import gui
         from tests.guiharness import headless_window

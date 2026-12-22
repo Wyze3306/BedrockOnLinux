@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import crashdump, filelock
+from . import crashdump, filelock, xboxstatus
 from .config import (
     DATA,
     LOGS,
@@ -572,6 +572,14 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
         from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
         if _XBL_TICKET_REFUSED.search(detail):
+            # The fault says no more than that, so Microsoft failing reads
+            # like Microsoft refusing, and a refused sign-in is one the
+            # player is asked to replace: the saved account would go for an
+            # outage that ends by itself.
+            incident = xboxstatus.sign_in_incident()
+            if incident is not None:
+                raise RuntimeError("login.live.com returned a fault while "
+                                   + xboxstatus.describe(incident))
             warn("Microsoft refused the Xbox Live session saved on this "
                  f"computer: {cause[:240]}")
             return None, "invalid_grant"
@@ -682,6 +690,10 @@ class NativeAuth:
 
         linked = False
         failure_message = ""
+        # Set while Microsoft is asked for the account's Xbox Live tickets:
+        # the one step here that an Xbox Live outage can fail. What ends the
+        # sign-in before it is the window's own doing.
+        asking_xbox = False
         try:
             if account_epoch is None:
                 account_epoch = _account_cache_epoch(
@@ -770,6 +782,7 @@ class NativeAuth:
                     "Microsoft sign-in did not complete",
                     out or "", tail, log_path=LOGS / XBL_LOGIN_LOG_NAME))
             xodus._protect_keyring(_xbl_keyring())
+            asking_xbox = True
             tickets, error = _xodus_xbl_tickets()
             if error == "invalid_grant":
                 # The sign-in just wrote the account; one more ask is cheaper
@@ -781,6 +794,7 @@ class NativeAuth:
             if error or not tickets:
                 die("Signed in, but Xbox Live did not hand out its tickets "
                     f"({error}). Click 'Sign in' again.")
+            asking_xbox = False
             token = {
                 "refresh_token": XODUS_XBL_TOKEN,
                 "access_token": tickets["user_token"],
@@ -818,6 +832,9 @@ class NativeAuth:
             if not getattr(ex, "reported", False):
                 err(f"Native login error: {ex}")
         finally:
+            if asking_xbox and not stopped():
+                failure_message = (xboxstatus.outage_message()
+                                   or failure_message)
             # A window closed, a refusal or a crash: whoever is showing
             # "Signing in…" has to hear the sign-in is over.
             if not linked and not stopped() and on_failed:
@@ -1050,6 +1067,9 @@ def mint_xsts_from_preauth(relying_party, path=None, timeout=15):
 _XBL_PREAUTH_DIAGNOSTIC = None
 _XBL_PREAUTH_DIAGNOSTIC_LOCK = threading.Lock()
 
+# What tells that failure in minecraft.log, where the message ends up.
+XBOX_OUTAGE_MARK = "Xbox Live is down on Microsoft's side"
+
 _XBL_PREAUTH_MESSAGES = {
     "age": (
         "Xbox Live requires age or family-account verification. Review the "
@@ -1080,6 +1100,12 @@ _XBL_PREAUTH_MESSAGES = {
     "busy": (
         "Xbox Live answered, but could not serve the sign-in right now. Try "
         "again in a few minutes."
+    ),
+    # Microsoft's own status page reports the outage (bol.xboxstatus).
+    "outage": (
+        XBOX_OUTAGE_MARK + ": its status page reports an "
+        "outage of the sign-in. It is not this computer or its connection, "
+        "and the account stays linked. Try again once Microsoft has fixed it."
     ),
     "local": (
         "Xbox Live support is incomplete in this installation. Run Repair, "
@@ -1118,7 +1144,14 @@ _XBL_PREAUTH_DIAGNOSTIC_PRIORITY = {
     "account": 50,
     "signin": 50,
     "age": 60,
+    "outage": 70,
 }
+
+# The failures an outage at Microsoft looks like from here. An account Xbox
+# Live names the problem of (an XErr), a refused sign-in and a missing
+# package have a cause of their own, outage or not.
+_XBL_OUTAGE_CATEGORIES = frozenset({
+    "network", "busy", "service", "incomplete", "account"})
 
 # These Xbox service errors have an explicit age/family-account resolution.
 # Keep the whitelist numeric: response bodies and their free-form messages can
@@ -1209,6 +1242,25 @@ def _record_xbl_preauth_diagnostic(
                 > _XBL_PREAUTH_DIAGNOSTIC_PRIORITY[
                     previous.get("category", "service")]):
             _XBL_PREAUTH_DIAGNOSTIC = diagnostic
+
+
+def _put_down_to_outage():
+    """Ask Microsoft's status page whether an outage is behind the failure
+    just recorded, and record that instead when it is.
+
+    Blocks for the page's short timeout: for the thread that ran the
+    pre-auth, which is never the window's.
+    """
+    diagnostic = xbl_preauth_diagnostic()
+    if (diagnostic is None or "error_code" in diagnostic
+            or diagnostic["category"] not in _XBL_OUTAGE_CATEGORIES):
+        return
+    incident = xboxstatus.sign_in_incident()
+    if incident is None:
+        return
+    warn(xboxstatus.describe(incident) + ".")
+    _record_xbl_preauth_diagnostic(
+        diagnostic["stage"], "outage", diagnostic.get("http_status"))
 
 
 def xbl_preauth_diagnostic():
@@ -1820,6 +1872,7 @@ def xbl_preauth(msa_access_token, expected_account_epoch=None,
         if cached_ready and current_epoch == account_epoch:
             warn("Xbox Live pre-auth: cached online tokens expired while the "
                  "refresh was in progress; refusing stale credentials.")
+        _put_down_to_outage()
         return False
 
     if not msa_access_token:

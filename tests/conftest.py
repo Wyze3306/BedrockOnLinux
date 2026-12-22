@@ -16,6 +16,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 # Ensure bol (and tests.*) can be imported however pytest was invoked.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -65,6 +67,16 @@ if _lazy is not None:
                     getattr(_module, _name)
                 except Exception:
                     pass
+
+
+@pytest.fixture(autouse=True)
+def _xbox_status_page_unread(monkeypatch):
+    """No test asks Microsoft whether Xbox Live is down: the ones about a
+    failed sign-in would read differently on the day it is. Here the page
+    says nothing, and a test that wants an outage patches it in."""
+    from bol import xboxstatus
+    monkeypatch.setattr(xboxstatus, "_ask", lambda _timeout: None)
+    xboxstatus.forget()
 
 
 def pytest_configure(config):

@@ -1085,5 +1085,11 @@
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "你在「下載 Minecraft」中登入的 Microsoft 帳戶並未擁有此版本的 Windows 版 Minecraft，因此 Microsoft 不允許下載。啟動器和你的電腦都沒有問題。",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• 用另一個 Microsoft 帳戶購買的？開啟帳戶選單，點擊「下載 Minecraft」旁的「使用其他帳號」，然後用那個帳戶登入。",
   "Otherwise buy or redeem it on that account, then click PLAY again.": "否則，請在該帳戶上購買或兌換，然後再次點擊「開始遊戲」。",
-  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "你目前登入的微軟帳號未擁有 {game}。\n\n請在「下載 Minecraft」中登入已購買 {game} 的微軟帳號，以下載並驗證遊戲。"
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "你目前登入的微軟帳號未擁有 {game}。\n\n請在「下載 Minecraft」中登入已購買 {game} 的微軟帳號，以下載並驗證遊戲。",
+  "Xbox Live is down": "Xbox Live 服務中斷",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection, and your account stays linked.": "微軟回報 Xbox Live 登入服務中斷。這不是你的網路問題，你的帳戶仍保持連結。",
+  "If you launch now, online servers and Realms may not connect until Microsoft has fixed it.": "如果現在直接啟動遊戲，在微軟修復之前，多人伺服器與 Realms 可能無法連線。",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection: try again once Microsoft has fixed it.": "微軟回報 Xbox Live 登入服務中斷。這不是你的網路問題，請在微軟修復後重試。",
+  "Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side.": "微軟公開的 Xbox 服務狀態頁面，僅在某個登入步驟失敗後查詢，用於區分 Xbox Live 服務中斷與你這邊的問題。",
+  "Xbox outage": "Xbox 服務中斷"
 }

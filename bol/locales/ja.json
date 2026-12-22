@@ -1085,5 +1085,11 @@
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "「Minecraft をダウンロード」でサインインした Microsoft アカウントは、この Windows 版 Minecraft のエディションを所有していないため、Microsoft はダウンロードを許可しません。ランチャーやお使いのコンピューターに問題はありません。",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• 別の Microsoft アカウントで購入しましたか? アカウント メニューを開き、「Minecraft をダウンロード」の横にある「別のアカウントを使用」をクリックして、そのアカウントでサインインしてください。",
   "Otherwise buy or redeem it on that account, then click PLAY again.": "それ以外の場合は、そのアカウントで購入するかコードを引き換えてから、もう一度「プレイ」をクリックしてください。",
-  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "現在の Microsoft アカウントは {game} を所有していません。\n\n「Minecraft をダウンロード」で、{game} を所有している Microsoft アカウントでサインインして、ダウンロードと所有権確認を行ってください。"
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "現在の Microsoft アカウントは {game} を所有していません。\n\n「Minecraft をダウンロード」で、{game} を所有している Microsoft アカウントでサインインして、ダウンロードと所有権確認を行ってください。",
+  "Xbox Live is down": "Xbox Live に障害が発生しています",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection, and your account stays linked.": "Microsoft が Xbox Live のサインインの障害を報告しています。お使いの接続の問題ではなく、アカウントのリンクはそのまま残ります。",
+  "If you launch now, online servers and Realms may not connect until Microsoft has fixed it.": "このまま起動すると、Microsoft が復旧するまでマルチプレイサーバーや Realms に接続できない場合があります。",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection: try again once Microsoft has fixed it.": "Microsoft が Xbox Live のサインインの障害を報告しています。お使いの接続の問題ではありません。Microsoft が復旧した後でもう一度お試しください。",
+  "Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side.": "Microsoft が公開している Xbox の状態ページ。サインインの途中で失敗した後にだけ問い合わせ、Xbox Live の障害かお使いの環境の問題かを見分けます。",
+  "Xbox outage": "Xbox 障害"
 }

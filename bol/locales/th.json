@@ -1085,5 +1085,11 @@
   "The Microsoft account you signed in with under Download Minecraft does not own this edition of Minecraft for Windows, so Microsoft will not let it be downloaded. Nothing is wrong with the launcher or your computer.": "บัญชี Microsoft ที่คุณใช้ลงชื่อเข้าใช้ในส่วนดาวน์โหลด Minecraft ไม่ได้เป็นเจ้าของ Minecraft รุ่นนี้สำหรับ Windows Microsoft จึงไม่อนุญาตให้ดาวน์โหลด ตัวเปิดเกมและคอมพิวเตอร์ของคุณไม่มีปัญหาใด ๆ",
   "• Bought it with another Microsoft account? Open the account menu, click \"Use another account\" next to Download Minecraft, and sign in with that one.": "• ซื้อด้วยบัญชี Microsoft อื่นใช่ไหม? เปิดเมนูบัญชี คลิก \"ใช้บัญชีอื่น\" ข้างดาวน์โหลด Minecraft แล้วลงชื่อเข้าใช้ด้วยบัญชีนั้น",
   "Otherwise buy or redeem it on that account, then click PLAY again.": "มิฉะนั้น ให้ซื้อหรือแลกรหัสในบัญชีนั้น แล้วคลิก เล่น อีกครั้ง",
-  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "บัญชี Microsoft ปัจจุบันของคุณไม่ได้เป็นเจ้าของ {game}\n\nลงชื่อเข้าใช้ในส่วนดาวน์โหลด Minecraft ด้วยบัญชี Microsoft ที่เป็นเจ้าของ {game} เพื่อดาวน์โหลดและยืนยันเกม"
+  "Your current Microsoft account does not own {game}.\n\nSign in under Download Minecraft with the Microsoft account that owns {game} to download and verify the game.": "บัญชี Microsoft ปัจจุบันของคุณไม่ได้เป็นเจ้าของ {game}\n\nลงชื่อเข้าใช้ในส่วนดาวน์โหลด Minecraft ด้วยบัญชี Microsoft ที่เป็นเจ้าของ {game} เพื่อดาวน์โหลดและยืนยันเกม",
+  "Xbox Live is down": "Xbox Live ขัดข้อง",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection, and your account stays linked.": "Microsoft แจ้งว่าการลงชื่อเข้าใช้ Xbox Live ขัดข้อง ไม่ได้เกิดจากการเชื่อมต่อของคุณ และบัญชีของคุณยังเชื่อมโยงอยู่",
+  "If you launch now, online servers and Realms may not connect until Microsoft has fixed it.": "หากเปิดเกมตอนนี้ เซิร์ฟเวอร์ออนไลน์และ Realms อาจเชื่อมต่อไม่ได้จนกว่า Microsoft จะแก้ไขเสร็จ",
+  "Microsoft reports an outage of the Xbox Live sign-in. It is not your connection: try again once Microsoft has fixed it.": "Microsoft แจ้งว่าการลงชื่อเข้าใช้ Xbox Live ขัดข้อง ไม่ได้เกิดจากการเชื่อมต่อของคุณ ลองอีกครั้งเมื่อ Microsoft แก้ไขเสร็จแล้ว",
+  "Microsoft's public Xbox status page, asked only after a sign-in step failed, to tell an Xbox Live outage from a problem on your side.": "หน้าสถานะ Xbox สาธารณะของ Microsoft ซึ่งจะสอบถามเฉพาะหลังจากขั้นตอนการลงชื่อเข้าใช้ล้มเหลว เพื่อแยกว่า Xbox Live ขัดข้องหรือเป็นปัญหาฝั่งคุณ",
+  "Xbox outage": "Xbox ขัดข้อง"
 }

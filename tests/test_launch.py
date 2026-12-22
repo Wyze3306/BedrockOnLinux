@@ -1556,6 +1556,20 @@ class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertIn("signed it out", str(raised.exception))
         self.assertNotIn("account menu", str(raised.exception))
 
+    def test_an_outage_signs_no_store_session_out(self):
+        # Microsoft failing reads like Microsoft refusing (#543).
+        from bol.gamesetup import STORE_SESSION_REFUSED
+        with mock.patch.object(launch.xboxstatus, "_ask",
+                               return_value=launch.xboxstatus.Incident(
+                                   4667, "2026-12-22 10:30 UTC")), \
+                mock.patch.object(launch.xodus,
+                                  "_drop_refused_session") as drop, \
+                self.assertRaisesRegex(launch.BolError,
+                                       "reports an outage") as raised:
+            self._play([STORE_SESSION_REFUSED])
+        drop.assert_not_called()
+        self.assertNotIsInstance(raised.exception, launch.xodus.NotSignedIn)
+
     def test_a_licence_the_service_refused_ends_the_launch(self):
         from bol.gamesetup import LICENCE_SERVICE_REFUSED
         hit = LICENCE_SERVICE_REFUSED + " (HTTP 401). Link it again."

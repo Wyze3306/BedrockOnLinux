@@ -28,6 +28,7 @@ from . import (
     uwp,
     virtual_desktop,
     vklayers,
+    xboxstatus,
     xodus,
 )
 from . import (
@@ -83,6 +84,7 @@ from .gamesetup import (
     LICENCE_UNREACHABLE,
     STORE_SESSION_REFUSED,
     UWP_ENGINE_LINE,
+    XBOX_LINE,
     boot_prefix_or_x86,
     diagnose,
     licence_blocked_message,
@@ -278,7 +280,7 @@ def _game_log_preamble(xbox_signin=None, engine=None):
     if engine:
         lines.append(engine)
     if xbox_signin:
-        lines.append("Xbox Live: " + xbox_signin)
+        lines.append(f"{XBOX_LINE} {xbox_signin}")
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
 
 
@@ -2640,6 +2642,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     if LICENCE_UNREACHABLE in hits:
         raise BolError(LICENCE_UNREACHABLE)
     if STORE_SESSION_REFUSED in hits:
+        # Microsoft failing reads like Microsoft refusing: an outage it
+        # reports must not cost the player the sign-in (#543).
+        outage = xboxstatus.outage_message()
+        if outage:
+            raise BolError(outage)
         # Signed out here, as the download does (xodus._raise_unretryable):
         # the player was told to sign out from an account menu that has no
         # such button for this account (#512). The sign-in PLAY offers for
