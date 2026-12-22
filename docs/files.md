@@ -2,8 +2,12 @@
 
 Everything BedrockOnLinux keeps is in one folder, the data folder: its
 settings, its logs, the engine, the Minecraft versions it downloaded, and the
-game's own data with your worlds. The one thing outside it is a download cache
-of the old UWP versions (see [Uninstall](#uninstall)).
+game's own data with your worlds. Two things are outside it: a download cache
+of the old UWP versions (see [Uninstall](#uninstall)), and what Java Edition
+keeps, its worlds included, which is Mojang's launcher's own folder,
+`~/.minecraft` (in the Flatpak,
+`~/.var/app/io.github.wyze3306.BedrockOnLinux/.minecraft`). Every profile of
+this launcher opens the same one.
 
 | Installed as | Data folder |
 |---|---|
@@ -37,6 +41,7 @@ launcher then uses that folder, and Storage cannot move it.
 | `backups/` | Copies of your worlds and game settings, made before the launcher changes them (a restore, the first copy into Preview) |
 | `games/` | The Minecraft versions it downloaded |
 | `proton/` | The engine that runs the game |
+| `java-launcher/` | Mojang's launcher for Java Edition, where the computer has none of its own |
 | `profiles/` | The isolated profiles, each a data folder of its own |
 | `wine-uwp-prefix/` | The Windows environment of the old UWP versions |
 | `msa/`, `xodus-home/`, `xbl-xodus-home/`, `winegdk-preauth/` | Your Microsoft and Xbox sign-ins. Never share these folders |
@@ -51,6 +56,9 @@ left behind are `bedrock-on-linux-shortcut-*.desktop`, in
 `~/.local/share/applications` and on your desktop. If you played the old UWP
 versions, `~/.cache/wine-uwp` holds the Windows symbol files their setup
 downloaded (`$XDG_CACHE_HOME/wine-uwp` when it is set): delete it too.
+`~/.minecraft` holds your Java Edition worlds, and any other launcher of Java
+Edition uses it as well: leave it if you still play.
 
 For the Flatpak, `flatpak uninstall --delete-data
-io.github.wyze3306.BedrockOnLinux` removes the app with its data folder.
+io.github.wyze3306.BedrockOnLinux` removes the app with its data folder, and
+the Java Edition worlds played in it.
