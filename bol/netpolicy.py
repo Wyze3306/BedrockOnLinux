@@ -91,7 +91,8 @@ ENDPOINTS = (
         "The game engine, the Minecraft downloader, the online-login "
         "libraries, the sign-in web runtime, umu-launcher and GE-Proton -- "
         "and for the UWP builds wine-uwp, DXVK and vkd3d-proton -- each "
-        "checked against a pinned SHA-256."),
+        "checked against a SHA-256, pinned in the launcher or published "
+        "with it."),
     Endpoint(
         "install", ("raw.githubusercontent.com",),
         _PLAIN_GET,

@@ -41,6 +41,10 @@ revision is any engine this repository published, newer or older: it is
 downloaded beside its published SHA-256 and checked against its own
 manifest, but not against the reviewed hashes this launcher pins, which
 belong to one revision only (``Engine.reviewed``).
+
+The same setting can name an engine that is not this project's:
+``cachyos`` is GDK-Proton-CachyOS, a community build with releases, a folder
+and a runtime of its own (``Engine.community``, bol.cachyos, #532).
 """
 # SPDX-License-Identifier: MIT
 
@@ -63,6 +67,10 @@ ENV = "BOL_ENGINE_ARCH"
 # The x86-64 engine revision the player chose instead of the launcher's pin.
 REV_SETTING = "engine_rev"
 REV_ENV = "BOL_ENGINE_REV"
+# What that setting holds for GDK-Proton-CachyOS (bol.cachyos). A launcher
+# from before it takes the name for a revision nobody published, says so and
+# plays with its own engine.
+COMMUNITY = "cachyos"
 # A revision names a release tag (engine-<rev>) and a file
 # (GDK-Proton-xuser-<rev>.tar.gz): nothing that could leave either.
 _REV_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -76,6 +84,19 @@ UMU = "umu"
 # Steam Linux Runtime 4 (arm64), the runtime GE-Proton11-aarch64's
 # toolmanifest.vdf names.
 SLR4_ARM64_APPID = "4185400"
+# The Steam Linux Runtimes umu-launcher sets up, by the appid an engine's
+# toolmanifest.vdf asks for: the folder umu keeps each in, and what is in it
+# once it is unpacked. Runtime 3 is this project's x86-64 engine's, runtime 4
+# GDK-Proton-CachyOS's.
+SLR3_APPID = "1628350"
+SLR4_APPID = "4183110"
+STEAM_RUNTIMES = {
+    SLR3_APPID: ("steamrt3", "sniper_platform_*"),
+    SLR4_APPID: ("steamrt4", "steamrt4_platform_*"),
+    SLR4_ARM64_APPID: ("steamrt4-arm64", "steamrt4_platform_*"),
+}
+X86_RUNTIMES = (SLR3_APPID, SLR4_APPID)
+_TOOL_APPID_RE = re.compile(r'"require_tool_appid"\s+"(\d{1,12})"')
 # The ARM64EC engine's Unix side is built in Steam Linux Runtime 4 (Debian 13),
 # so outside that container it needs this system's C library to be at least
 # as new: Debian 13, Ubuntu 25.04, Fedora 42 (and its Asahi Remix) have it.
@@ -198,6 +219,18 @@ def runner(environ=None):
     return UMU if value == UMU else DIRECT
 
 
+def steam_runtime(root):
+    """The appid of the Steam Linux Runtime the engine at ``root`` runs in,
+    as its toolmanifest.vdf says; None when it does not."""
+    try:
+        text = (Path(root) / "toolmanifest.vdf").read_text(
+            encoding="utf-8", errors="replace")
+    except (OSError, TypeError):
+        return None
+    match = _TOOL_APPID_RE.search(text)
+    return match.group(1) if match else None
+
+
 def _glibc_text(version):
     return ".".join(str(part) for part in version)
 
@@ -312,6 +345,9 @@ class Engine:
     # own manifest, and the pins this launcher carries for its own revision
     # do not apply to it.
     reviewed: bool = True
+    # True for GDK-Proton-CachyOS (bol.cachyos): another project's Proton,
+    # with none of this one's Wine patches, manifest or vkd3d payloads.
+    community: bool = False
 
     @property
     def manifest_arch(self):
@@ -338,12 +374,15 @@ def valid_rev(value):
     if not isinstance(value, str):
         return None
     value = value.strip()
+    if value.lower() == COMMUNITY:
+        return COMMUNITY
     return value if _REV_RE.fullmatch(value) else None
 
 
 def chosen_rev(settings=None, environ=None, pinned=None):
     """The x86-64 engine revision the player chose instead of the pinned
-    one, or None for Automatic. Choosing the pinned revision is Automatic."""
+    one, COMMUNITY for GDK-Proton-CachyOS, or None for Automatic. Choosing
+    the pinned revision is Automatic."""
     environ = os.environ if environ is None else environ
     value = valid_rev(environ.get(REV_ENV, ""))
     if value is None:
@@ -371,10 +410,11 @@ def predates_xbox_signin(rev):
 
 
 def x86_engine(pinned_rev, archive_sha256, out, settings=None, environ=None):
-    """The x86-64 engine at ``out``: the pinned revision, or the one the
-    player chose instead (chosen_rev)."""
+    """This project's x86-64 engine at ``out``: the pinned revision, or the
+    one the player chose instead (chosen_rev). With the community engine
+    chosen it is the pinned one, which plays when that one cannot be had."""
     chosen = chosen_rev(settings, environ, pinned=pinned_rev)
-    if chosen:
+    if chosen and chosen != COMMUNITY:
         return Engine(X86_64, chosen, "", out, reviewed=False)
     return Engine(X86_64, pinned_rev, archive_sha256, out)
 
@@ -435,7 +475,8 @@ def engine_for_path(path, x86_out=None, arm_out=None):
                              config.WINEGDK_ARCHIVE_SHA256)
     if build_available() and _same_path(path, arm_out or config.WINEGDK_ARM64_OUT):
         return engine(ARM64EC)
-    return None
+    from . import cachyos
+    return cachyos.engine_at(path)
 
 
 def summary(settings=None, environ=None):
@@ -447,9 +488,16 @@ def summary(settings=None, environ=None):
         return (f"ARM64EC {config.WINEGDK_ARM64_BUILD_REV} (experimental): "
                 f"native Wine, FEX-Emu inside the prefix; started through {how}")
     rev = chosen_rev(settings, environ)
-    text = (f"x86-64 {rev}, chosen in Settings instead of "
-            f"{config.WINEGDK_BUILD_REV}" if rev
-            else f"x86-64 {config.WINEGDK_BUILD_REV}")
+    if rev == COMMUNITY:
+        from . import cachyos
+        if cachyos.problem() is None:
+            return cachyos.summary(settings)
+        text = (f"x86-64 {config.WINEGDK_BUILD_REV} ({cachyos.NAME}, chosen "
+                "in Settings, is for x86-64 computers)")
+    else:
+        text = (f"x86-64 {rev}, chosen in Settings instead of "
+                f"{config.WINEGDK_BUILD_REV}" if rev
+                else f"x86-64 {config.WINEGDK_BUILD_REV}")
     if hostarch.machine() in _ARM_MACHINES:
         text += ", all of it through the x86-64 emulator"
         if offered():

@@ -28,6 +28,13 @@ against an allow-list of file hashes compiled into `bol/vkd3d.py`, and a pin
 cannot carry that list. A new engine still takes a launcher release, as
 before.
 
+GDK-Proton-CachyOS, the community engine a player can choose in Settings ▸
+Advanced ▸ Game engine, is not in the feed either and needs no launcher
+release: its newest stable release is read from
+[its own repository](https://github.com/AsakiYuki/GDK-Proton-CachyOS), and
+its archive is checked against the SHA-256 published there
+([`bol/cachyos.py`](../bol/cachyos.py)).
+
 ## How a launcher trusts it
 
 The file is an envelope: the payload bytes, base64, and Ed25519 signatures

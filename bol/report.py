@@ -624,12 +624,17 @@ def _collect_graphics(settings, logs_dir=None):
 
 
 def installed_engine(engine=None):
-    """(revision, components) the installed engine's manifest declares."""
+    """(revision, components) the installed engine's manifest declares;
+    GDK-Proton-CachyOS's release and what its own files say (bol.cachyos)."""
+    from . import cachyos
     if engine is None:
         from .proton import proton_path
         engine = proton_path()
     if not engine:
         return None, {}
+    if cachyos.engine_at(engine):
+        have = cachyos.installed(engine)
+        return (have.rev if have else None), cachyos.components(engine)
     try:
         manifest = json.loads(_read(Path(engine) / "engine-manifest.json"))
     except ValueError:
@@ -662,8 +667,11 @@ def _not_installed(*patterns):
 
 
 def _collect_components(settings):
-    from . import vkd3d, xodus
+    from . import cachyos, vkd3d, xodus
     rev, components = installed_engine()
+    source = settings.get("proton_source") or "?"
+    if cachyos.in_use(settings):
+        source = f"{cachyos.REPO}, a community build"
     engine_name = "none installed"
     if settings.get("proton"):
         engine_name = Path(settings["proton"]).name
@@ -676,7 +684,7 @@ def _collect_components(settings):
             lambda: engine_arch.chosen_rev(settings) or "automatic")),
         ("engine arch", _safely(lambda: engine_arch.summary(settings))),
         ("engine installed", f"{rev or 'no manifest'} ({engine_name}, "
-                             f"source {settings.get('proton_source') or '?'})"),
+                             f"source {source})"),
         ("graphics payload", ", ".join(
             f"{name} {version}" for name, version in sorted(components.items())
             if isinstance(version, _SCALAR)) or "unknown"),

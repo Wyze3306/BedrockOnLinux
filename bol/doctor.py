@@ -6,6 +6,7 @@ import shutil
 import sys
 
 from . import (
+    cachyos,
     deps,
     discord,
     engine_arch,
@@ -148,6 +149,14 @@ def data_folder_summary(environ=None, data=None, default=None,
     return f"{data} (moved there; {pointer} records where)"
 
 
+def _warn_about_community_engine():
+    """With GDK-Proton-CachyOS in use, the game runs in its container; what
+    the launcher starts beside the game with the same Wine does not (#532)."""
+    problem = cachyos.host_problem() if cachyos.in_use() else None
+    if problem:
+        warn(problem)
+
+
 def doctor(acknowledge_gpu_crash=False):
     if acknowledge_gpu_crash and not _acknowledge_gpu_crash():
         return False
@@ -170,6 +179,7 @@ def doctor(acknowledge_gpu_crash=False):
     engine_notice = engine_arch.fallback_notice()
     if engine_notice:
         warn(engine_notice)
+    _warn_about_community_engine()
     # A stock openSUSE refuses Wine execmod (#380).
     print(f"  {'selinux':12} : {selinux.summary()}")
     selinux_problem = selinux.problem()

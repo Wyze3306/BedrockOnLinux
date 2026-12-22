@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from . import (
+    cachyos,
     crashdump,
     discord,
     engine_arch,
@@ -324,9 +325,19 @@ def _engine_line(eng):
     """
     if eng is None or not getattr(eng, "build_rev", ""):
         return None
-    return (f"{ENGINE_LINE} {eng.build_rev}"
-            + ("" if getattr(eng, "reviewed", True)
-               else ", chosen in Settings"))
+    if getattr(eng, "community", False):
+        how = ", a community build chosen in Settings"
+    elif getattr(eng, "reviewed", True):
+        how = ""
+    else:
+        how = ", chosen in Settings"
+    return f"{ENGINE_LINE} {eng.build_rev}{how}"
+
+
+def _community_engine_in_use():
+    """Whether this launch runs on GDK-Proton-CachyOS (bol.cachyos)."""
+    eng = managed_engine(proton_path())
+    return bool(getattr(eng, "community", False))
 
 
 def _open_game_log():
@@ -379,6 +390,14 @@ def _prepare_graphics_engine():
     # The engine the prefix is wired to, x86-64 or ARM64EC: each has its own
     # revision and its own vkd3d slots (bol.engine_arch).
     eng = managed_engine(engine)
+    if eng is not None and eng.community:
+        # Its own vkd3d-proton and DXVK, which its proton script installs:
+        # it has neither this project's vkd3d slots nor a manifest of them.
+        parts = ", ".join(f"{name} {version}" for name, version
+                          in sorted(cachyos.components(engine).items()))
+        info(f"Graphics command path: {cachyos.NAME}'s own"
+             + (f" ({parts})." if parts else "."))
+        return None
     try:
         if eng is not None and eng.arch == engine_arch.ARM64EC:
             variant, changed = prepare_universal_vkd3d(
@@ -1399,11 +1418,17 @@ def _drop_missing_driver_files(env):
         warn(missing_driver_files_problem(dropped, flatpak=is_flatpak()))
 
 
-def _configure_graphics_cache(env, managed_engine):
-    """Keep managed-engine shader caches across Minecraft version changes."""
+def _configure_graphics_cache(env, managed_engine, community=False):
+    """Keep managed-engine shader caches across Minecraft version changes.
+
+    vkd3d-proton empties a cache another build of it wrote, so the community
+    engine has one of its own: trying it costs the other one nothing.
+    """
     if not managed_engine:
         return
     cache = DATA / "graphics-cache"
+    if community:
+        cache = cache / engine_arch.COMMUNITY
     cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     env["VKD3D_SHADER_CACHE_PATH"] = str(cache)
     env["DXVK_SHADER_CACHE_PATH"] = str(cache)
@@ -2126,10 +2151,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     gameinput_override = builtin_gameinput_override(active_prefix())
     if gameinput_override:
         overrides.append(gameinput_override)
-    if not custom_proton():
+    if not custom_proton() and not _community_engine_in_use():
         # The managed engine ships no Wine Mono (native24): nothing it runs
         # is .NET, and a stray load of the CLR would otherwise open Wine's
         # "install Mono" dialog in front of the game instead of failing.
+        # GDK-Proton-CachyOS ships it.
         overrides.append("mscoree=")
     cur = os.environ.get("WINEDLLOVERRIDES", "")
     if cur:
@@ -2212,7 +2238,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                      **custom_env_map(s.get("custom_env") or "")},
             xwayland=_draws_through_xwayland(backend, wl, use_gamescope),
             winewayland=backend == "wayland" and bool(wl))
-    _configure_graphics_cache(env, managed_engine=not custom_proton())
+    _configure_graphics_cache(env, managed_engine=not custom_proton(),
+                              community=_community_engine_in_use())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
     # Before the custom environment, which keeps the last word on RADV_DEBUG.
@@ -2293,9 +2320,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # instead of 3 to 6 seconds of locale generation at every one.
     # The kept copy is built in Steam Linux Runtime 3, which the ARM64EC
     # engine does not run in: started directly it has no pressure-vessel,
-    # and through umu its runtime is SLR 4 arm64, whose glibc differs.
+    # and through umu its runtime is SLR 4 arm64, whose glibc differs. The
+    # same goes for GDK-Proton-CachyOS, which runs in SLR 4.
     launch_engine = managed_engine(proton_path())
-    if launch_engine is None or launch_engine.arch != engine_arch.ARM64EC:
+    if launch_engine is None or not (launch_engine.arch == engine_arch.ARM64EC
+                                     or launch_engine.community):
         slr_locales.configure(env)
     # Outermost of all, so the scope holds everything above it, gamescope
     # included; and after the custom environment, where its opt-out lives.

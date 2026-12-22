@@ -12,7 +12,7 @@ from unittest import mock
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QLineEdit
 
-from bol import config, engine_arch, gpus, gui, i18n, update
+from bol import cachyos, config, engine_arch, gpus, gui, i18n, update
 from tests.guiharness import headless_window, qt_app, shown_texts
 
 NB = " "
@@ -67,6 +67,7 @@ class AdvancedTabTests(_French):
     ENGLISH = re.compile(
         r"runs the display|Card not found|Automatic —|\(recommended\)|"
         r"newer than|— older|— chosen|ARM engine|x86-64 engine|"
+        r"community build|"
         r"Takes effect at the next|With the ARM engine|e\.g\.|1 for auto")
 
     def setUp(self):
@@ -79,6 +80,7 @@ class AdvancedTabTests(_French):
                                   return_value=None),
                 mock.patch.object(engine_arch, "offered", return_value=True),
                 mock.patch.object(engine_arch, "problem", return_value=None),
+                mock.patch.object(cachyos, "problem", return_value=None),
                 mock.patch.object(gpus, "list_gpus", return_value=_CARDS)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -95,6 +97,8 @@ class AdvancedTabTests(_French):
             hints = [edit.placeholderText()
                      for edit in page.findChildren(QLineEdit)]
             window.engine_rev_combo.setCurrentIndex(1)
+            community = window.engine_rev_note.text()
+            window.engine_rev_combo.setCurrentIndex(2)
             note = window.engine_rev_note.text()
         self.assertEqual([t for t in texts + gpu + engines + arm
                           if self.ENGLISH.search(t)], [])
@@ -102,9 +106,14 @@ class AdvancedTabTests(_French):
                                  "gère l'affichage")
         self.assertRegex(engines[0], r"^Automatique — \S+ \(recommandé\)$")
         self.assertEqual(engines[1:], [
+            "GDK-Proton-CachyOS — version de la communauté",
             "native99 — plus récent que celui de cette version, publié le "
             "2026-12-02",
             "native5 — plus ancien, publié le 2026-07-22"])
+        self.assertTrue(community.startswith(
+            "⚠ GDK-Proton-CachyOS est un moteur de la communauté, sans les "
+            "correctifs Wine propres à BedrockOnLinux. Il prend effet au "
+            "prochain JOUER."), community)
         self.assertTrue(note.startswith(
             "⚠ native99 n'est pas le moteur avec lequel cette version a été "
             "faite. Il prend effet au prochain JOUER."), note)

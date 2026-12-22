@@ -640,9 +640,9 @@ def _cmd_network(a):
 
 
 def _cmd_engine(a):
-    """Show, list or choose the x86-64 game engine revision (Settings ▸
-    Advanced ▸ Game engine)."""
-    from . import engine_arch
+    """Show, list or choose the x86-64 game engine revision, or the
+    community engine (Settings ▸ Advanced ▸ Game engine)."""
+    from . import cachyos, engine_arch
     from .config import WINEGDK_BUILD_REV
     from .util import load_settings, save_settings
     if a.action == "list":
@@ -666,6 +666,21 @@ def _cmd_engine(a):
             if item["rev"] == chosen:
                 notes.append("chosen")
             print(f"  {item['rev']:<28} {item['date']}  ({', '.join(notes)})")
+        if cachyos.problem() is None:
+            notes = [f"{cachyos.NAME}, a community build without {PRETTY}'s "
+                     "own Wine patches"]
+            try:
+                release = cachyos.lookup(ignore_cache=True)
+            except (OSError, ValueError) as exc:
+                release = None
+                notes.append(f"release unknown: {unreachable(exc) or exc}")
+            if release:
+                notes.append(f"newest: {release.rev}")
+            if chosen == engine_arch.COMMUNITY:
+                notes.append("chosen")
+            print(f"  {engine_arch.COMMUNITY:<28} "
+                  f"{release.date if release else '':<10}  "
+                  f"({', '.join(notes)})")
         return
     if a.action == "use":
         if not a.rev:
@@ -676,6 +691,27 @@ def _cmd_engine(a):
             s.pop(engine_arch.REV_SETTING, None)
             save_settings(s)
             ok(f"Game engine: Automatic ({WINEGDK_BUILD_REV}).")
+            return
+        if cachyos.is_name(a.rev):
+            reason = cachyos.problem()
+            if reason:
+                die(f"{reason} Nothing was changed.")
+            try:
+                release = cachyos.lookup(ignore_cache=True)
+            except (OSError, ValueError) as exc:   # offline, or GitHub down
+                why = unreachable(exc) or str(exc) or type(exc).__name__
+                warn(f"Could not look for its newest release. {why} The next "
+                     "PLAY looks again.")
+            else:
+                if release is None:
+                    die(f"{cachyos.REPO} has no release this launcher can "
+                        "check, so nothing was changed.")
+            s[engine_arch.REV_SETTING] = engine_arch.COMMUNITY
+            save_settings(s)
+            ok(f"Game engine: {cachyos.NAME}, at the next PLAY instead of "
+               f"{WINEGDK_BUILD_REV}. It is a community build, without "
+               f"{PRETTY}'s own Wine patches. {APP} engine use auto goes "
+               "back.")
             return
         rev = engine_arch.valid_rev(a.rev)
         if not rev:
@@ -700,6 +736,10 @@ def _cmd_engine(a):
            f"{WINEGDK_BUILD_REV}. {APP} engine use auto goes back.")
         return
     chosen = engine_arch.chosen_rev()
+    if chosen == engine_arch.COMMUNITY:
+        have = cachyos.installed()
+        chosen = (f"{cachyos.NAME}, a community build, "
+                  + (have.rev if have else "not installed yet"))
     print("Game engine: " + (f"{chosen} (chosen; Automatic would be "
                              f"{WINEGDK_BUILD_REV})" if chosen
                              else f"Automatic ({WINEGDK_BUILD_REV})"))
@@ -1072,7 +1112,8 @@ def main():
     ep.add_argument("action", nargs="?", choices=("list", "use"),
                     help="list: published engines; use: choose one")
     ep.add_argument("rev", nargs="?",
-                    help="with use: a revision from the list, or auto")
+                    help="with use: a revision from the list, cachyos for "
+                         "the community build GDK-Proton-CachyOS, or auto")
 
     rp = sub.add_parser(
         "report",

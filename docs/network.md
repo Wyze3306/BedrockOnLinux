@@ -29,7 +29,7 @@ launcher's name, like any download.
 
 | Hosts | Why | What is sent |
 |---|---|---|
-| `api.github.com`, `github.com`, `*.githubusercontent.com`, `codeload.github.com` | The game engine, the Minecraft downloader, the online-login libraries, the sign-in web runtime, umu-launcher and GE-Proton -- and for the UWP builds wine-uwp, DXVK and vkd3d-proton -- each checked against a pinned SHA-256. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
+| `api.github.com`, `github.com`, `*.githubusercontent.com`, `codeload.github.com` | The game engine, the Minecraft downloader, the online-login libraries, the sign-in web runtime, umu-launcher and GE-Proton -- and for the UWP builds wine-uwp, DXVK and vkd3d-proton -- each checked against a SHA-256, pinned in the launcher or published with it. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
 | `raw.githubusercontent.com` | The index of Minecraft builds (MinecraftBedrockArchiver/GdkLinks, and MCMrARM/mc-w10-versiondb with ddf8196's fork of it for the UWP builds) the version picker lists. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
 | `mirror.msys2.org`, `curl.se` | libcurl and the CA certificate bundle the game's network stack uses. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |
 | `files.pythonhosted.org` | The Qt interface (PySide6), only where the system has none and the launcher installs its own copy. | A plain download request: your IP address and the launcher's name as User-Agent. No account, no identifier. |

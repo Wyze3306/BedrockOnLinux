@@ -107,7 +107,10 @@ def managed_engine(engine):
     if WINEGDK_ARM64_BUILD_REV and _same_path(engine, WINEGDK_ARM64_OUT):
         return engine_arch.Engine(engine_arch.ARM64EC, WINEGDK_ARM64_BUILD_REV,
                                   "", WINEGDK_ARM64_OUT)
-    return None
+    # GDK-Proton-CachyOS, or None. Its revision is its release, so the
+    # prefix is refreshed when it is switched to, updated and left.
+    from . import cachyos
+    return cachyos.engine_at(engine)
 
 
 def _runtime_arch_dirs(eng):
@@ -1193,10 +1196,12 @@ def proton_umu_cmd(exe, prefix=None):
     # A value the player set is theirs.
     env.setdefault("UMU_HTTP_TIMEOUT", UMU_HTTP_TIMEOUT)
     eng = managed_engine(env["PROTONPATH"])
-    if eng is not None:
+    if eng is not None and not eng.community:
         # The ARM64EC engine's proton script picks bin-arm64 before it reads
         # this, so it means pure WoW64 for the x86-64 engine and nothing
         # for the other; set for both, as the managed engine always had it.
+        # GDK-Proton-CachyOS ships the 32-bit Unix side and runs without it
+        # by default, which is how its author tests it.
         env["PROTON_USE_WOW64"] = "1"
     # GAMEID selects protonfixes, but UMU also rebuilds the Steam session
     # identity from it: SteamAppId and SteamGameId inside the container become
@@ -1581,19 +1586,23 @@ RUNTIME_SETUP_TIMEOUT = 1500
 def runtime_setup_pending():
     """Whether the next umu run still has to install the Steam Linux Runtime.
 
-    Mirrors umu-launcher's own check: it looks for an unpacked
-    ``sniper_platform_*`` under the runtime directory and rebuilds the whole
+    Mirrors umu-launcher's own check: it looks for an unpacked platform
+    (``sniper_platform_*`` for Steam Linux Runtime 3) under the directory of
+    the runtime the engine's toolmanifest asks for, and rebuilds the whole
     runtime when none is there. The ARM64EC engine started directly has no
     runtime to install; through umu, its runtime is Steam Linux Runtime 4
     arm64, unpacked as ``steamrt4_platform_*``.
     """
-    eng = managed_engine(proton_path())
+    engine = proton_path()
+    eng = managed_engine(engine)
     if eng is not None and eng.arch == engine_arch.ARM64EC:
         if engine_arch.runner() == engine_arch.DIRECT:
             return False
-        runtime, platform_glob = "steamrt4-arm64", "steamrt4_platform_*"
+        appid = engine_arch.SLR4_ARM64_APPID
     else:
-        runtime, platform_glob = "steamrt3", "sniper_platform_*"
+        appid = engine_arch.steam_runtime(engine)
+    runtime, platform_glob = engine_arch.STEAM_RUNTIMES.get(
+        appid, engine_arch.STEAM_RUNTIMES[engine_arch.SLR3_APPID])
     try:
         return not any((UMU_DIR / runtime).glob(platform_glob))
     except OSError:
@@ -1870,6 +1879,14 @@ def boot_failure_message(what):
     return "\n\n".join(parts)
 
 
+def _community_runtime_pending():
+    """Whether GDK-Proton-CachyOS is about to run on a runtime that is not
+    here yet: Steam Linux Runtime 4, where this launcher's own engine uses
+    3, so a player who switches to it has everything but that."""
+    eng = managed_engine(proton_path())
+    return eng is not None and eng.community and runtime_setup_pending()
+
+
 def boot_prefix(prefix=None):
     """Ensure Wine created system32 and its persistent registry hives."""
     global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
@@ -1890,6 +1907,10 @@ def boot_prefix(prefix=None):
         # Also for a prefix refreshed by an earlier release, which kept them.
         prune_engine_dll_backups(pfx)
         repair_managed_prefix_user32(pfx)
+        ready = not _community_runtime_pending()
+    else:
+        ready = False
+    if ready:
         # Only a rule known to apply: inside the Flatpak the boolean cannot
         # be read, and a warning at every PLAY of a working game is noise.
         if selinux.execmod_state() == selinux.DENIED:
@@ -1898,7 +1919,14 @@ def boot_prefix(prefix=None):
     # Refuse a known-bad graphics session before Wine can open a device.
     from .gpu_safety import require_safe_graphics_session
     require_safe_graphics_session()
-    info("Initialising the Wine prefix (first run) …")
+    if prefix_ready(pfx):
+        # The prefix is fine, and only the container is missing. Left to the
+        # game's own start, its download would have none of the retries and
+        # time below, and no way back to the other engine.
+        info("Setting up the Steam Linux Runtime this game engine runs in "
+             "(first run) …")
+    else:
+        info("Initialising the Wine prefix (first run) …")
     selinux_problem = selinux.problem()
     if selinux_problem:
         warn(selinux_problem)

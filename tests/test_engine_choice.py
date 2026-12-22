@@ -244,6 +244,8 @@ class EngineCommandTests(unittest.TestCase):
             mock.patch("bol.util.save_settings",
                        side_effect=self._save),
             mock.patch.dict("os.environ", {"BOL_ENGINE_REV": ""}),
+            # The community engine's releases are tests/test_cachyos.py's.
+            mock.patch("bol.cachyos.lookup", return_value=None),
         ]
         for patch in patches:
             patch.start()

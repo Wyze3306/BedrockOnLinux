@@ -90,6 +90,7 @@ from PySide6.QtWidgets import (
 from . import (
     artwork,
     betterrtx,
+    cachyos,
     discord,
     engine_arch,
     feed,
@@ -9481,13 +9482,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
     @staticmethod
     def _engine_name(rev):
         """``native29`` for ``wow64-archs-native29``: the part that moves."""
+        if rev == engine_arch.COMMUNITY:
+            return cachyos.NAME
         prefix = "wow64-archs-"
         return rev[len(prefix):] if rev.startswith(prefix) else rev
 
     def _fill_engine_choices(self, engines):
-        """Automatic, then each published engine but the pinned one (it is
-        Automatic), newest first; the chosen one stays listed when GitHub
-        has not been asked or no longer has it."""
+        """Automatic, the community engine where it can run (#532), then
+        each published engine but the pinned one (it is Automatic), newest
+        first; the chosen one stays listed when GitHub has not been asked or
+        no longer has it."""
         combo = self.engine_rev_combo
         chosen = engine_arch.chosen_rev(self.settings, environ={})
         combo.blockSignals(True)
@@ -9497,6 +9501,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 tr("Automatic — {engine} (recommended)",
                    engine=self._engine_name(WINEGDK_BUILD_REV)), "")
             listed = set()
+            if cachyos.problem() is None:
+                combo.addItem(tr("{engine} — community build",
+                                 engine=cachyos.NAME), engine_arch.COMMUNITY)
+                combo.setItemData(combo.count() - 1,
+                                  "https://github.com/" + cachyos.REPO,
+                                  Qt.ItemDataRole.ToolTipRole)
+                listed.add(engine_arch.COMMUNITY)
             for item in engines or ():
                 if item["pinned"]:
                     continue
@@ -9521,7 +9532,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 combo.addItem(
                     tr("{engine} — chosen, not published any more",
                        engine=self._engine_name(chosen))
-                    if engines is not None else
+                    if engines is not None
+                    and chosen != engine_arch.COMMUNITY else
                     tr("{engine} — chosen", engine=self._engine_name(chosen)),
                     chosen)
             index = combo.findData(chosen or "")
@@ -9544,6 +9556,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if not _alive(note):
             return
         chosen = engine_arch.chosen_rev(self.settings, environ={})
+        if chosen == engine_arch.COMMUNITY:
+            note.setText(
+                "⚠ " + tr("{engine} is a community build, without "
+                          "BedrockOnLinux's own Wine patches. It takes "
+                          "effect at the next {play}. If Minecraft does not "
+                          "start or does not sign in, choose Automatic "
+                          "again.",
+                          engine=self._engine_name(chosen), play=tr("PLAY")))
+            note.setVisible(True)
+            return
         note.setText(
             "⚠ " + tr("{engine} is not the engine this version was made "
                       "with. It takes effect at the next {play}. If "
@@ -9565,6 +9587,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _find_engines(self):
         from .winegdk import published_engines
+        community = (engine_arch.chosen_rev(self.settings, environ={})
+                     == engine_arch.COMMUNITY)
+
+        def look(ignore_cache=False):
+            engines = published_engines(ignore_cache=ignore_cache)
+            if community:
+                # PLAY then has its newest release, also for a player who
+                # turned the update checks off (bol.netpolicy).
+                cachyos.lookup(ignore_cache=ignore_cache)
+            return engines
         find = self.engine_find_btn
         find.setEnabled(False)
         find.setText(tr("Looking…"))
@@ -9601,7 +9633,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                    message=message),
                 self.theme.red)
 
-        w = Worker(said_plainly(published_engines), ignore_cache=True)
+        w = Worker(said_plainly(look), ignore_cache=True)
         w.done.connect(done)
         w.failed.connect(failed)
         self._start_worker("engine-list", w)

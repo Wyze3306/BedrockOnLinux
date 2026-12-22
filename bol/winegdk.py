@@ -274,6 +274,12 @@ def _validate_engine_candidate(root: Path, eng=None):
     """Reject an incomplete or mislabeled engine before touching the active one."""
     if not (root / "proton").is_file() or not (root / "files").is_dir():
         raise ValueError("archive has no complete Proton tree")
+    if eng is not None and eng.community:
+        # Another project's: no engine-manifest.json to read, and a stamp of
+        # its own to hold it to.
+        from . import cachyos
+        cachyos.validate(root)
+        return
     # Imported lazily so source-only development remains usable while the
     # validator is built alongside this installer.  Managed archives carry a
     # hash-pinned content manifest; it rejects revision, component or DLL-byte
@@ -712,7 +718,8 @@ def ensure_winegdk(force=False, progress=None):
     that one cannot be had -- not published yet, refused, offline on first
     use -- the x86-64 engine is installed or kept instead, never nothing.
     A chosen x86-64 revision that cannot be had gives way to the pinned one
-    the same way, and says so.
+    the same way, and says so; so does GDK-Proton-CachyOS (bol.cachyos), the
+    community engine that can be chosen beside them.
     """
     settings = load_settings()
     notice = engine_arch.fallback_notice(settings)
@@ -726,6 +733,17 @@ def ensure_winegdk(force=False, progress=None):
         warn("The ARM game engine could not be installed; using the x86-64 "
              "engine this time.")
         eng = engine_for(engine_arch.X86_64, settings=settings)
+    from . import cachyos
+    if engine_arch.chosen_rev(settings) == engine_arch.COMMUNITY:
+        wired, why = cachyos.ensure(settings, force, progress)
+        if wired is not None:
+            return wired
+        warn(f"{cachyos.NAME}, the game engine chosen in Settings, is not "
+             f"used: {why} Playing with the recommended one "
+             f"({WINEGDK_BUILD_REV}) this time; choose Automatic in Settings "
+             "▸ Advanced ▸ Game engine to stop this message.")
+    else:
+        cachyos.drop_old_downloads()
     if not eng.reviewed:
         info(f"Game engine chosen in Settings: {eng.build_rev} (instead of "
              f"{WINEGDK_BUILD_REV}).")

@@ -11,9 +11,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import winehelper
+from . import cachyos, winehelper
 from .config import CACHE, LOGS, VERSION
-from .log import BolError, desktop_notify
+from .log import BolError, desktop_notify, fixable
 from .prefix import (
     _game_pids,
     _mc_running,
@@ -166,6 +166,9 @@ def run_injector(dll_path):
     wine = engine_wine(pp)
     if not wine.exists():
         raise BolError(f"Engine wine binary not found ({wine}).")
+    reason = cachyos.host_problem(pp)
+    if reason:
+        raise fixable(BolError(reason))
     inj = _extract_injector()
     # The DLL path as Wine sees it: a host /a/b.dll maps to Z:\a\b.dll.
     wpath = "Z:" + str(dll.resolve()).replace("/", "\\")

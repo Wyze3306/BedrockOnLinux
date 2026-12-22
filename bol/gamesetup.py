@@ -5,7 +5,16 @@ import os
 import re
 from pathlib import Path
 
-from . import crashdump, engine_arch, hostarch, instances, radvguard, selinux, uwp
+from . import (
+    cachyos,
+    crashdump,
+    engine_arch,
+    hostarch,
+    instances,
+    radvguard,
+    selinux,
+    uwp,
+)
 from . import prefix as prefix_mod
 from .auth import (
     XBOX_OUTAGE_MARK,
@@ -63,7 +72,8 @@ from .winegdk import ensure_winegdk
 
 def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
     """boot_prefix(), then once more on the x86-64 engine when the ARM one
-    could not create the Wine prefix (#455).
+    could not create the Wine prefix (#455), or on this launcher's own when
+    GDK-Proton-CachyOS could not (#532).
 
     The ARM64EC engine has been tried on few ARM computers: on a Raspberry
     Pi's Debian 13, arm64ec-native1 stopped in wineboot on a function its
@@ -76,6 +86,11 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
 
     The x86-64 engine failing where the ARM one could run instead -- box64
     could not run its wineserver in #455 -- says so with the error.
+
+    GDK-Proton-CachyOS is not recorded as failing: what stops it may be the
+    network, which its container is downloaded over, so the next launch
+    tries it again.
+
     ``boot`` and ``engine`` are the caller's boot_prefix and a function
     naming the managed engine in use, for its tests.
     """
@@ -84,6 +99,19 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
     eng = engine()
     if boot():
         return True
+    if eng is not None and eng.community:
+        reason = prefix_mod.LAST_BOOT_PROBLEM or "wineboot failed."
+        cachyos.pass_over(f"Wine could not be prepared with it. {reason}")
+        try:
+            prepare_engine()
+        finally:
+            # Nothing took it: the engine another profile's game runs on is
+            # not prepared again.
+            cachyos.pass_over(None)
+        again = engine()
+        if again is None or again.community:
+            return False
+        return boot()
     if eng is None or eng.arch != engine_arch.ARM64EC:
         hint = engine_arch.arm_engine_hint()
         if eng is not None and hint:

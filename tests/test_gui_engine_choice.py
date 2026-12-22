@@ -4,7 +4,7 @@
 import unittest
 from unittest import mock
 
-from bol import config, gui, winegdk
+from bol import cachyos, config, gui, winegdk
 from tests.guiharness import headless_window, qt_app
 
 PINNED = config.WINEGDK_BUILD_REV
@@ -21,6 +21,12 @@ class EngineChoiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = qt_app()
+
+    def setUp(self):
+        # Offered on any x86-64 computer; the tests may run on another.
+        patch = mock.patch.object(cachyos, "problem", return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def _items(self, combo):
         return [(combo.itemText(i), combo.itemData(i))
@@ -43,10 +49,11 @@ class EngineChoiceTests(unittest.TestCase):
             window._fill_engine_choices(ENGINES)
             items = self._items(window.engine_rev_combo)
         self.assertEqual([data for _text, data in items],
-                         ["", "wow64-archs-native99", "wow64-archs-native5"])
-        self.assertIn("newer", items[1][0])
-        self.assertIn("older", items[2][0])
-        self.assertTrue(items[1][0].startswith("native99"))
+                         ["", "cachyos", "wow64-archs-native99",
+                          "wow64-archs-native5"])
+        self.assertIn("newer", items[2][0])
+        self.assertIn("older", items[3][0])
+        self.assertTrue(items[2][0].startswith("native99"))
 
     def test_choosing_saves_and_warns_and_automatic_undoes_it(self):
         with headless_window() as window, \
@@ -80,6 +87,42 @@ class EngineChoiceTests(unittest.TestCase):
             self.assertEqual(combo.currentData(), "wow64-archs-native77")
             self.assertIn("not published any more", combo.currentText())
 
+    def test_the_community_engine_says_what_it_is(self):
+        with headless_window() as window, \
+                mock.patch.object(gui, "save_settings") as save:
+            _ = window.settings_page   # the settings tabs build lazily
+            combo = window.engine_rev_combo
+            index = combo.findData("cachyos")
+            self.assertEqual(combo.itemText(index),
+                             "GDK-Proton-CachyOS — community build")
+            combo.setCurrentIndex(index)
+            self.assertEqual(save.call_args.args[0]["engine_rev"], "cachyos")
+            self.assertFalse(window.engine_rev_note.isHidden())
+            self.assertIn("GDK-Proton-CachyOS is a community build, without "
+                          "BedrockOnLinux's own Wine patches.",
+                          window.engine_rev_note.text())
+            combo.setCurrentIndex(0)
+            self.assertNotIn("engine_rev", save.call_args.args[0])
+            self.assertTrue(window.engine_rev_note.isHidden())
+
+    def test_the_community_engine_is_offered_where_it_can_run(self):
+        with mock.patch.object(cachyos, "problem", return_value="not here"), \
+                headless_window() as window:
+            _ = window.settings_page   # the settings tabs build lazily
+            self.assertEqual(window.engine_rev_combo.findData("cachyos"), -1)
+
+    def test_find_engines_looks_for_its_release_once_it_is_chosen(self):
+        for chosen, asked in (("cachyos", [True]), ("", [])):
+            with self.subTest(chosen), \
+                    mock.patch.object(cachyos, "lookup") as lookup, \
+                    headless_window(engine_rev=chosen) as window:
+                _ = window.settings_page   # the settings tabs build lazily
+                self._search(window, lambda ignore_cache=False: ENGINES)
+                self.assertEqual([call.kwargs["ignore_cache"]
+                                  for call in lookup.call_args_list], asked)
+                self.assertEqual(window.engine_rev_combo.currentData(),
+                                 chosen)
+
     def test_find_engines_asks_github_once_clicked(self):
         asked = []
 
@@ -97,7 +140,7 @@ class EngineChoiceTests(unittest.TestCase):
             for _ in range(20):
                 self.app.processEvents()
             self.assertEqual(asked, [True])
-            self.assertEqual(window.engine_rev_combo.count(), 3)
+            self.assertEqual(window.engine_rev_combo.count(), 4)
             self.assertTrue(window.engine_find_btn.isEnabled())
 
     def _search(self, window, published_engines):

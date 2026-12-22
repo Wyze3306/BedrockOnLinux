@@ -1126,9 +1126,25 @@ def gh_latest(repo):
     return _fetch_with_fallback(cache_file, f"https://api.github.com/repos/{repo}/releases/latest")
 
 
+def _releases_cache(repo, per_page=100, fetch_all=False):
+    """Where gh_releases() keeps its answer."""
+    return CACHE / (f"releases_{repo.replace('/', '_')}_"
+                    f"{'all' if fetch_all else per_page}.json")
+
+
+def cached_releases(repo, per_page=100):
+    """The releases of ``repo`` gh_releases() saved last, however old they
+    are, without asking GitHub; [] when none are saved."""
+    try:
+        data = json.loads(_releases_cache(repo, per_page)
+                          .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
 def gh_releases(repo, per_page=100, fetch_all=False, ignore_cache=False):
-    cache_file = f"releases_{repo.replace('/', '_')}_{'all' if fetch_all else per_page}.json"
-    cache_path = CACHE / cache_file
+    cache_path = _releases_cache(repo, per_page, fetch_all)
     
     if cache_path.exists() and not ignore_cache:
         try:

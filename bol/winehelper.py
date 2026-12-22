@@ -12,9 +12,9 @@ import pkgutil
 import tempfile
 from pathlib import Path
 
-from . import hostarch
+from . import cachyos, hostarch
 from .config import CACHE
-from .log import BolError
+from .log import BolError, warn
 from .prefix import active_prefix
 from .proton import proton_path
 
@@ -95,6 +95,11 @@ def extract(name, cache=None):
     return target
 
 
+# Whether the reason no helper can run here was said already: the callers ask
+# again every few seconds.
+_SAID = set()
+
+
 def command(name):
     """(argv, env) that run helper `name` in the game's prefix, or None."""
     engine = proton_path()
@@ -102,6 +107,12 @@ def command(name):
         return None
     wine = engine_wine(engine)
     if not wine.exists():
+        return None
+    reason = cachyos.host_problem(engine)
+    if reason:
+        if reason not in _SAID:
+            _SAID.add(reason)
+            warn(reason)
         return None
     helper = extract(name)
     if helper is None:

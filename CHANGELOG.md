@@ -15,6 +15,18 @@
   the Flatpak it runs in the sandbox, with worlds and settings in
   ~/.var/app/io.github.wyze3306.BedrockOnLinux/.minecraft. Mojang makes it
   for x86-64 only: on ARM the page says so.
+- **GDK-Proton-CachyOS can be chosen as the game engine (#532).** Settings ▸
+  Advanced ▸ Game engine lists AsakiYuki's community build beside this
+  project's engines, and `engine use cachyos` chooses it from a terminal;
+  Automatic stays the default. It is Proton-CachyOS with this project's GDK
+  runtime, without its patches to Wine itself. The launcher finds the newest
+  stable release, takes the x86-64-v3 build only on a processor that runs
+  it, checks the archive against the SHA-256 published for it, and follows
+  updates as your network choice allows. Its first PLAY also downloads the
+  Steam Linux Runtime 4 it runs in. It has a folder and a shader cache of
+  its own; when it cannot be had, or cannot prepare Wine, PLAY goes on with
+  the recommended engine and says why. `doctor`, problem reports and the
+  game log name the release in use.
 
 ### Fixed
 
