@@ -1,9 +1,12 @@
 """Regression tests for actionable, credential-free Xbox auth failures."""
 # SPDX-License-Identifier: MIT
 
+import http.client
 import json
+import socket
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +26,16 @@ class _Response:
 
     def read(self):
         return self._payload
+
+
+def _http_error(status, headers=None, body=b""):
+    """What urlopen raises for ``status``; a ``body`` that is an exception is
+    what reading the error page raises."""
+    error = urllib.error.HTTPError("https://device.auth.xboxlive.com/",
+                                   status, "", headers or {}, None)
+    error.read = mock.Mock(
+        side_effect=body if isinstance(body, BaseException) else [body] * 3)
+    return error
 
 
 class MsaRefreshResultTests(unittest.TestCase):
@@ -84,6 +97,31 @@ class PreauthFailureDiagnosticTests(unittest.TestCase):
         self.assertEqual(diagnostic["category"], "network")
         self.assertNotIn("http_status", diagnostic)
         self.assertIn("DNS", auth.xbl_preauth_error_message())
+
+    def test_the_log_says_what_the_connection_died_of(self):
+        """"network error" was all #543 and #545 had: the same words for a
+        resolver that is down and an Xbox Live that hangs."""
+        for error, said in (
+                (TimeoutError("The read operation timed out"), "timed out"),
+                (urllib.error.URLError(ConnectionRefusedError(
+                    111, "Connection refused")), "refused"),
+                (ValueError(self.response_secret), "ValueError")):
+            with self.subTest(said):
+                line = auth._network_error(error, "device.auth.xboxlive.com")
+                self.assertTrue(line.startswith("(network error: "), line)
+                self.assertIn(said, line)
+                self.assertNotIn(self.response_secret, line)
+
+    def test_a_busy_xbox_live_is_not_an_unreachable_one(self):
+        """#545: HTTP 503 read as "could not be reached. Check DNS, VPN"."""
+        with mock.patch.object(auth.time, "sleep"):
+            diagnostic = self.run_failure(
+                [_http_error(503) for _ in range(3)])
+        self.assertEqual(diagnostic["category"], "busy")
+        self.assertEqual(diagnostic["http_status"], 503)
+        message = auth.xbl_preauth_error_message()
+        self.assertIn("answered", message)
+        self.assertNotIn("DNS", message)
 
     def test_missing_xbox_profile_is_an_account_failure(self):
         expiry = "2999-01-01T00:00:00Z"
@@ -229,6 +267,104 @@ class PreauthFailureDiagnosticTests(unittest.TestCase):
 
         self.assertNotEqual(
             auth.xbl_preauth_diagnostic()["message"], self.response_secret)
+
+
+class SendTests(unittest.TestCase):
+    """One request to Xbox Live, sent again when that can help."""
+
+    def _send(self, outcomes, seconds=0.0):
+        """(answer or error, waits, requests built) over urlopen's
+        ``outcomes``, each taking ``seconds``."""
+        clock = [0.0]
+        waits, built = [], []
+
+        def urlopen(_request, timeout):
+            clock[0] += seconds
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        def build():
+            built.append(1)
+            return "request"
+
+        with mock.patch("urllib.request.urlopen", side_effect=urlopen), \
+                mock.patch.object(auth.time, "sleep",
+                                  side_effect=waits.append), \
+                mock.patch.object(auth.time, "monotonic",
+                                  side_effect=lambda: clock[0]):
+            try:
+                result = auth._xbl_send(build)
+            except OSError as exc:
+                result = exc
+        return result, waits, len(built)
+
+    def test_a_status_survives_an_error_page_that_was_cut_short(self):
+        for broken in (http.client.IncompleteRead(b""),
+                       ConnectionResetError(104, "reset"),
+                       TimeoutError("timed out")):
+            with self.subTest(type(broken).__name__):
+                answer, _waits, _built = self._send(
+                    [_http_error(503, body=broken) for _ in range(3)])
+                self.assertEqual(answer.status_code, 503)
+
+    def test_a_busy_answer_is_asked_again(self):
+        for status in (429, 500, 502, 503, 504):
+            answer, waits, built = self._send(
+                [_http_error(status), _Response(200, {"Token": "t"})])
+            self.assertEqual(answer.status_code, 200, status)
+            self.assertEqual(waits, [1])
+            self.assertEqual(built, 2, "signed anew, for its own time")
+
+    def test_it_gives_up_after_two_retries(self):
+        answer, waits, built = self._send([_http_error(503)] * 4)
+        self.assertEqual(answer.status_code, 503)
+        self.assertEqual((waits, built), ([1, 3], 3))
+
+    def test_a_refusal_is_an_answer(self):
+        for status in (400, 401, 403, 404):
+            answer, waits, built = self._send([_http_error(status)])
+            self.assertEqual(answer.status_code, status)
+            self.assertEqual((waits, built), ([], 1))
+
+    def test_the_wait_xbox_live_asks_for_is_kept(self):
+        _answer, waits, _built = self._send(
+            [_http_error(429, {"Retry-After": "4"}),
+             _Response(200, {})])
+        self.assertEqual(waits, [4])
+        # Longer than PLAY can hold the player for: told now.
+        answer, waits, built = self._send(
+            [_http_error(429, {"Retry-After": "120"})])
+        self.assertEqual(answer.status_code, 429)
+        self.assertEqual((waits, built), ([], 1))
+        # Its other form, a date, is no number of seconds.
+        _answer, waits, _built = self._send(
+            [_http_error(503, {"Retry-After":
+                               "Tue, 22 Dec 2026 11:00:00 GMT"}),
+             _Response(200, {})])
+        self.assertEqual(waits, [1])
+
+    def test_a_cut_connection_is_tried_again(self):
+        for error in (http.client.RemoteDisconnected("closed"),
+                      urllib.error.URLError(
+                          ConnectionResetError(104, "reset"))):
+            answer, waits, _built = self._send([error, _Response(200, {})])
+            self.assertEqual(answer.status_code, 200)
+            self.assertEqual(waits, [1])
+
+    def test_what_another_try_cannot_help_is_not_tried_again(self):
+        for error in (TimeoutError("timed out"),
+                      urllib.error.URLError(ConnectionRefusedError()),
+                      urllib.error.URLError(socket.gaierror(-3, "dns"))):
+            result, waits, built = self._send([error])
+            self.assertIs(result, error)
+            self.assertEqual((waits, built), ([], 1))
+
+    def test_a_slow_failure_does_not_hold_play_up(self):
+        answer, waits, built = self._send([_http_error(503)], seconds=14)
+        self.assertEqual(answer.status_code, 503)
+        self.assertEqual((waits, built), ([], 1))
 
 
 class ClockSkewGuidanceTests(unittest.TestCase):

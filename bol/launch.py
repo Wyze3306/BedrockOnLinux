@@ -262,7 +262,7 @@ class XboxSigninFailure:
         and a dialog after every offline session would say what the player
         already knows -- unless the session also hid their worlds.
         """
-        return signed_out or self.category != "network"
+        return signed_out or self.category not in ("network", "busy")
 
 
 def _game_log_preamble(xbox_signin=None, engine=None):

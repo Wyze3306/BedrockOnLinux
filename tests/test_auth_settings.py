@@ -974,7 +974,9 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
         responses = iter([
             Response(200, {"Token": "device", "NotAfter": expiry}),
             Response(200, {"Token": "user", "NotAfter": expiry}),
-            Response(503, {"error": "temporarily unavailable"}),
+            # Asked again twice, and still down.
+            *[Response(503, {"error": "temporarily unavailable"})
+              for _ in range(3)],
             Response(200, authorization("xbl", {
                 "xid": "1234", "gtg": "Player", "agg": "Adult",
             })),
@@ -993,13 +995,14 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
                     mock.patch("urllib.request.urlopen",
                                side_effect=lambda *_args, **_kwargs:
                                next(responses)) as urlopen, \
+                    mock.patch.object(auth.time, "sleep"), \
                     mock.patch.object(auth, "warn"), \
                     mock.patch.object(auth, "info"), \
                     mock.patch.object(auth, "ok"):
                 self.assertTrue(auth.xbl_preauth(
                     "fresh-access-token", epoch))
 
-            self.assertEqual(urlopen.call_count, 8)
+            self.assertEqual(urlopen.call_count, 10)
             stored = json.loads((cache / "device.json").read_text())
             for field in auth._ACHIEVEMENTS_CACHE_FIELDS:
                 self.assertNotIn(field, stored)
