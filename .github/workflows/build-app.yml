@@ -193,6 +193,9 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      tag: ${{ steps.metadata.outputs.tag }}
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -219,6 +222,7 @@ jobs:
             dist/BedrockOnLinux-*-inputs.sha256
 
       - name: Compute release metadata + bill of materials
+        id: metadata
         env:
           CHANNEL_INPUT: ${{ inputs.channel }}
         run: |
@@ -266,6 +270,10 @@ jobs:
             echo "BOM_VKD3D=3.0.1-nv-dgc (output-hashes sha256 ${vkd3d_hashes})"
             echo "BOM_XCURL=${xcurl_rev}"
           } >> "$GITHUB_ENV"
+          {
+            echo "tag=$tag"
+            echo "prerelease=$pre"
+          } >> "$GITHUB_OUTPUT"
 
           # Release notes = the curated CHANGELOG.md section for this version,
           # then the bill of materials. GitHub's own "What's Changed" (merged
@@ -359,3 +367,22 @@ jobs:
             dist/BedrockOnLinux-*-SHA256SUMS
             dist/BedrockOnLinux-*-inputs.sha256
           fail_on_unmatched_files: false
+
+  # FlatPark packages the released AppImage and looks for a new one twice a
+  # day: until then its players read about an update they cannot install yet
+  # (#535). This tells it the version is out. It gets the app's id, the tag
+  # and the repository's name, nothing else; a release this workflow's own
+  # token publishes starts no "on: release" workflow, so it has to run here.
+  flatpark:
+    needs: publish
+    if: ${{ needs.publish.outputs.prerelease == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The release is out whatever FlatPark answers; its sweep catches up.
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - uses: flatpark/publish-action@b67fca1b80b095541bc011967e0a35292bed14d8 # v1.0.2
+        with:
+          app-id: io.github.wyze3306.BedrockOnLinux
+          tag: ${{ needs.publish.outputs.tag }}

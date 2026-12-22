@@ -441,6 +441,27 @@ class BuildReleaseHygieneTests(unittest.TestCase):
         # An unknown channel fails instead of publishing a stable release.
         self.assertIn("unknown channel", workflow)
 
+    def test_flatpark_hears_about_stable_releases_only(self):
+        # FlatPark looks for a new release twice a day on its own (#535). A
+        # nightly or a pre-release is not one of its versions, and its answer
+        # must never fail a release that is already out.
+        workflow = (ROOT / ".github/workflows/build-app.yml").read_text(
+            encoding="utf-8")
+        job = workflow[workflow.index("\n  flatpark:\n"):]
+        self.assertIn("needs: publish", job)
+        self.assertIn("if: ${{ needs.publish.outputs.prerelease == 'false' }}",
+                      job)
+        self.assertIn("continue-on-error: true", job)
+        self.assertIn("permissions: {}", job)
+        self.assertRegex(
+            job, r"uses: flatpark/publish-action@[0-9a-f]{40} # v")
+        self.assertIn("tag: ${{ needs.publish.outputs.tag }}", job)
+        publish = workflow[workflow.index("\n  publish:\n"):
+                           workflow.index("\n  flatpark:\n")]
+        self.assertIn("prerelease: ${{ steps.metadata.outputs.prerelease }}",
+                      publish)
+        self.assertIn('echo "prerelease=$pre"', publish)
+
     def test_nightly_builds_the_flatpak_from_the_checkout(self):
         # The manifest's pinned tag is behind the default branch between
         # releases, so a nightly that built it would ship a Flatpak unrelated
