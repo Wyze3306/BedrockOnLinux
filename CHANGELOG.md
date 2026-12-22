@@ -63,6 +63,10 @@
   registers, the code around the crash and the names of the engine functions
   involved, and minecraft.log names what Minecraft Dungeons or Legends asked
   of the Gaming Runtime and did not get, without diagnostics on.
+- **PLAY says that the connection is gone in plain words.** For umu-launcher,
+  libcurl and the other files it fetches before the game, it showed a web
+  address and "[Errno -3] Temporary failure in name resolution", with a
+  button to report it (#549).
 - **A mod that is switched off stays off, and one replaced by hand keeps its
   settings.** Updating mods turned back on those switched off, and removing
   one left it in the list as an imported mod. Importing a newer version of a

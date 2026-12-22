@@ -41,7 +41,7 @@ from .config import (
     UMU_DIR,
     WINEGDK_PREBUILT_REPO,
 )
-from .log import IS_TTY, BolError, Cancelled, die, warn
+from .log import IS_TTY, BolError, Cancelled, die, fixable, warn
 from .neterrors import note_host
 
 _XDG_MIGRATION_CHECKED = False
@@ -806,6 +806,33 @@ class DownloadFailed(BolError):
         self.dropped, self.answer = dropped, answer
         self.reported = True
         self.player_fixable = False
+
+
+@contextlib.contextmanager
+def download_said_plainly(what, url):
+    """Say in plain words why ``what`` could not be fetched from ``url``.
+
+    A connection that failed while PLAY fetched umu-launcher ended on
+    download()'s own message, a ".tar" address and "<urlopen error [Errno -3]
+    Temporary failure in name resolution>", with a button to report it: the
+    player was offline for half a minute (#549). That text is in the activity
+    log by then. A failure with no cause known here is raised as it is, and
+    so is a file the server refused, which is worth a report.
+    """
+    try:
+        yield
+    except DownloadFailed as exc:
+        reason = download_failure_reason(
+            exc.answer, urllib.parse.urlsplit(url).hostname or url)
+        if not exc.dropped or not reason:
+            raise
+        proxy = (" This session sends its connections through a proxy "
+                 "(https_proxy): check that it is running."
+                 if https_proxy_in_use() else "")
+        advice = ("" if "HTTP error" in reason else
+                  " Check the internet connection, then try again.")
+        raise fixable(BolError(f"{what} could not be downloaded: {reason}."
+                               f"{proxy}{advice}")) from exc
 
 
 def _download_failed(message, dropped, answer):

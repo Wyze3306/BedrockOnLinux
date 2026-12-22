@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from bol import util
-from bol.log import BolError
+from bol.log import BolError, is_fixable
 
 
 class HttpJsonNoCredentialTests(unittest.TestCase):
@@ -376,6 +376,69 @@ class DownloadOtherWaysTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaidPlainlyTests(unittest.TestCase):
+    """What PLAY fetches first said "Download failed after 5 attempts:
+    https://...tar <urlopen error [Errno -3] ...>" to a player whose
+    connection was gone for half a minute, and offered to report it (#549)."""
+
+    OFFLINE = urllib.error.URLError(
+        OSError("[Errno -3] Temporary failure in name resolution"))
+
+    def _failure(self, answer, fetch):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        for patch in (mock.patch("urllib.request.urlopen",
+                                 side_effect=answer),
+                      mock.patch.object(util, "_pause"),
+                      mock.patch.object(util, "https_proxy_in_use",
+                                        return_value=False),
+                      mock.patch.object(util.proxy, "guessed",
+                                        return_value=False)):
+            stack.enter_context(patch)
+        with self.assertRaises(BolError) as raised:
+            fetch(base)
+        return raised.exception
+
+    @staticmethod
+    def _umu(base):
+        from bol import prefix
+        with mock.patch.object(prefix, "CACHE", base), \
+                mock.patch.object(prefix, "UMU_DIR", base / "umu"):
+            prefix.ensure_umu()
+
+    def test_a_player_who_is_offline_is_told_so(self):
+        failure = self._failure(self.OFFLINE, self._umu)
+        self.assertEqual(str(failure), (
+            "umu-launcher, which starts the game, could not be downloaded: "
+            "github.com could not be found, so this computer looks offline. "
+            "Check the internet connection, then try again."))
+        self.assertTrue(is_fixable(failure))
+
+    def test_a_file_the_server_refuses_is_still_reported(self):
+        failure = self._failure(
+            lambda request, timeout=None: (_ for _ in ()).throw(
+                urllib.error.HTTPError(request.full_url, 404, "Not Found",
+                                       {}, None)), self._umu)
+        self.assertIn("404", str(failure))
+        self.assertFalse(is_fixable(failure))
+
+    def test_a_cause_unknown_here_is_not_guessed(self):
+        failure = self._failure(urllib.error.URLError("something else"),
+                                self._umu)
+        self.assertIn("something else", str(failure))
+        self.assertFalse(is_fixable(failure))
+
+    def test_the_game_folders_dlls_say_it_too(self):
+        from bol import fixups
+
+        def fetch(base):
+            with mock.patch.object(fixups, "CACHE", base):
+                fixups.install_gdk_xbox_dlls(base / "game")
+        self.assertIn("this computer looks offline",
+                      str(self._failure(self.OFFLINE, fetch)))
 
 
 class _Answer(io.BytesIO):

@@ -52,7 +52,7 @@ from .archive import leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, ok
 from .neterrors import note_host
-from .util import download
+from .util import download, download_said_plainly
 
 FE3 = "https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx"
 FE3_SECURED = FE3 + "/secured"
@@ -772,8 +772,9 @@ def install(edition, entry, dest, progress=None, opener=None):
     staging = dest.parent / f".{dest.name}.unpacking"
     retired = dest.parent / f".{dest.name}.old"
     try:
-        download(url, download_path, f"{edition['name']} {entry['version']}",
-                 progress)
+        label = f"{edition['name']} {entry['version']}"
+        with download_said_plainly(label, url):
+            download(url, download_path, label, progress)
         expected = package.get("sha256")
         if expected and _sha256_b64(download_path) != expected:
             raise WindowsUpdateError(

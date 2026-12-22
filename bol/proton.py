@@ -26,6 +26,7 @@ from .pe import PE, _backup_once, apply_patch, code_machine
 from .util import (
     asset_url,
     download,
+    download_said_plainly,
     gh_latest,
     gh_releases,
     load_settings,
@@ -324,7 +325,8 @@ def ensure_proton(tag=None, force=False, progress=None):
         tar = CACHE / ("custom-" + fname)
         if not tar.exists() or force:
             info("Downloading custom GDK-Proton …")
-            download(purl, tar, "GDK-Proton (custom)", progress)
+            with download_said_plainly("The custom GDK-Proton", purl):
+                download(purl, tar, "GDK-Proton (custom)", progress)
         info("Extracting and validating custom GDK-Proton …")
         staging = held = None
         try:
@@ -373,7 +375,8 @@ def ensure_proton(tag=None, force=False, progress=None):
     tar = CACHE / fname
     if not tar.exists():
         info(f"Downloading GDK-Proton {tag} …")
-        download(url, tar, f"GDK-Proton {tag}", progress)
+        with download_said_plainly(f"GDK-Proton {tag}", url):
+            download(url, tar, f"GDK-Proton {tag}", progress)
     info("Extracting and validating GDK-Proton (~1.5 GiB) …")
     staging = held = None
     try:

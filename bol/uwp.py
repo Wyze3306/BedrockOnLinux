@@ -68,6 +68,7 @@ from .log import BolError, info, ok, warn
 from .util import (
     _fetch_with_fallback,
     download,
+    download_said_plainly,
     progress_step,
     sha256_file,
 )
@@ -258,7 +259,8 @@ def _fetch_pinned(url, path, sha256, label, progress=None):
     pinned; a download that is not is deleted and refused."""
     if _sha256_matches(path, sha256):
         return path
-    download(url, path, label, progress)
+    with download_said_plainly(label, url):
+        download(url, path, label, progress)
     if not _sha256_matches(path, sha256):
         path.unlink(missing_ok=True)
         raise UwpError(f"The downloaded {label} is not the file this "
@@ -808,7 +810,8 @@ def install(edition, entry, dest, progress=None):
         digest, url = _package_url(update_id)
         info(f"Downloading Minecraft {version} from Microsoft's Windows "
              "Update servers …")
-        download(url, package, f"Minecraft {version}", progress)
+        with download_said_plainly(f"Minecraft {version}", url):
+            download(url, package, f"Minecraft {version}", progress)
         if _sha1_b64(package) != digest:
             raise UwpError(
                 f"The downloaded Minecraft {version} does not match the "

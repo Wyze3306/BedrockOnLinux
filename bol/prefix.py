@@ -43,6 +43,7 @@ from .proton import proton_path
 from .util import (
     NETWORK_FAILURE_REASONS,
     download,
+    download_said_plainly,
     open_folders_inside,
     sha256_file,
     steam_app_id,
@@ -146,7 +147,9 @@ def ensure_umu(force=False):
     if actual_archive_hash != expected_archive_hash:
         pkg.unlink(missing_ok=True)
         info("Downloading umu-launcher …")
-        download(url, pkg, "umu-launcher")
+        with download_said_plainly("umu-launcher, which starts the game,",
+                                   url):
+            download(url, pkg, "umu-launcher")
         actual_archive_hash = hashlib.sha256(pkg.read_bytes()).hexdigest()
     if actual_archive_hash != expected_archive_hash:
         pkg.unlink(missing_ok=True)

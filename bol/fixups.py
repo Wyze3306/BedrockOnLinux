@@ -33,6 +33,7 @@ from .util import (
     DownloadNotSaved,
     download,
     download_first,
+    download_said_plainly,
     files_url,
     release_asset_url,
     run,
@@ -159,7 +160,9 @@ def fix_curl_ssl(game_dir: Path):
     pkg = CACHE / "mingw-curl.pkg.tar.zst"
     if not _sha256_matches(pkg, MINGW_CURL_SHA256):
         pkg.unlink(missing_ok=True)
-        download(MINGW_CURL, pkg, "libcurl")
+        with download_said_plainly("libcurl, which the game goes online "
+                                   "with,", MINGW_CURL):
+            download(MINGW_CURL, pkg, "libcurl")
         if not _sha256_matches(pkg, MINGW_CURL_SHA256):
             pkg.unlink(missing_ok=True)
             raise BolError(
@@ -201,7 +204,10 @@ def install_gdk_xbox_dlls(game_dir: Path):
         cached = CACHE / ("gdkdeps-" + nm)
         if not _sha256_matches(cached, GDK_DEPS_SHA256[nm]):
             cached.unlink(missing_ok=True)
-            download(f"{GDK_DEPS_URL}/{nm}", cached, nm)
+            url = f"{GDK_DEPS_URL}/{nm}"
+            with download_said_plainly(f"{nm}, which the game goes online "
+                                       "with,", url):
+                download(url, cached, nm)
             if not _sha256_matches(cached, GDK_DEPS_SHA256[nm]):
                 cached.unlink(missing_ok=True)
                 raise BolError(
