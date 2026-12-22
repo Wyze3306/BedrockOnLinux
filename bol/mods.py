@@ -1432,13 +1432,6 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             raise ModError(f"{label} would overwrite {relative}, which "
                            f"belongs to {owner}.")
         planned.append((target, relative, archive, member))
-    # An upgrade: drop the files the old version had and the new one lacks.
-    if previous:
-        keep = {rel.lower() for _, rel, _, _ in planned}
-        for old in previous.get("files", []):
-            if old.lower() not in keep and not _matches(
-                    entry.get("preserve"), old):
-                _remove_packaged(game_dir, state, old)
     try:
         ziparchive.require_room(
             game_dir, sum(archive.size(member)
@@ -1446,6 +1439,14 @@ def _install_package(game_dir, state, package, progress=None, log=None):
             label, again="install it again")
     except ziparchive.ZipProblem as problem:
         raise ModError(str(problem)) from None
+    # An upgrade: drop the files the old version had and the new one lacks,
+    # once nothing refuses the new one.
+    if previous:
+        keep = {rel.lower() for _, rel, _, _ in planned}
+        for old in previous.get("files", []):
+            if old.lower() not in keep and not _matches(
+                    entry.get("preserve"), old):
+                _remove_packaged(game_dir, state, old)
     backups = list((previous or {}).get("backups", []))
     files = []
     created = []

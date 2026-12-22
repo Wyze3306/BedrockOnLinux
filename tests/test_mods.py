@@ -620,6 +620,31 @@ def test_a_mod_switched_off_stays_off_through_an_update(tmp_path, registry):
     assert item["enabled"] is False and item["source"] == "catalogue"
 
 
+def test_an_update_the_drive_has_no_room_for_leaves_the_old_version_whole(
+        tmp_path, registry):
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    # A file 0.3.0 no longer comes with.
+    state = mods.load_state(game)
+    key = next(k for k in state["packages"] if "Example/Mod" in k)
+    state["packages"][key]["files"].append("mods/Mod/helper.dll")
+    mods.save_state(game, state)
+    helper = game / "mods/Mod/helper.dll"
+    helper.write_bytes(b"MZ")
+    _next_mod_version(registry)
+    usage = shutil.disk_usage(tmp_path)
+    with mock.patch.object(ziparchive.shutil, "disk_usage",
+                           lambda _p: usage._replace(free=0)), \
+            pytest.raises(mods.ModError, match="Free some space"):
+        mods.update_all(game, log=lambda m: 0)
+    assert helper.exists()
+    assert mods.packages(game)[key]["version"] == "0.2.0"
+
+    mods.update_all(game, log=lambda m: 0)
+    assert not helper.exists()
+    assert mods.packages(game)[key]["version"] == "0.3.0"
+
+
 def test_a_mod_play_switched_off_is_tried_again_once_updated(
         tmp_path, registry):
     game = _game(tmp_path)

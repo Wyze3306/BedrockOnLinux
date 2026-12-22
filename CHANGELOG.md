@@ -68,7 +68,8 @@
   one left it in the list as an imported mod. Importing a newer version of a
   mod over the old one deleted its config and data folders. A mod PLAY
   switched off because it could not load is tried again once it is updated,
-  and a mod folder that is read-only can be imported and removed.
+  and a mod folder that is read-only can be imported and removed. An update
+  the drive has no room for leaves the installed version whole.
 - **A connection lost while Add-ons & Maps downloads a file is said in
   plain words**, and the part that had come is no longer imported.
 
