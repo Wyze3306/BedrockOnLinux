@@ -68,6 +68,7 @@ from .games import (
     edition_title,
     game_executable,
     is_bedrock,
+    is_unreal_game,
     mc_version_str,
     selected_edition,
     unreal_game,
@@ -2114,6 +2115,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Achievements are graded by Xbox Live from the events the game writes;
     # the engine records them and the session forwards them (#152).
     event_title = gameevents.prepare(env, s, gd, online)
+    if is_unreal_game(gd, game_exe):
+        # The runtime otherwise takes the game's main thread into COM's
+        # multithreaded apartment before Unreal makes it single-threaded,
+        # and Unreal's text input then has no Text Services: #541's log has
+        # that for Minecraft Dungeons, and Dungeons II quits over it. Read by
+        # engines built with xgameruntime patch 0033; the others ignore it.
+        env["WINEGDK_TITLE_APARTMENT"] = "keep"
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]

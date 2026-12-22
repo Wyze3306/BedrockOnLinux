@@ -24,6 +24,8 @@ RELEASE_WORKFLOW = ROOT / ".github/workflows/release.yml"
 BASE_PATCH = (ROOT / "third_party/winegdk-r12" /
               "online-patches-after-user-ready.patch")
 DELTA = ROOT / "third_party/winegdk-native5"
+# Patches written since the pinned engine, which no build applies yet.
+PENDING = DELTA / "pending"
 PATCH = DELTA / "0001-winegdk-native5-Xbox-and-file-picker-runtime.patch"
 FOLLOWUP_PATCH = (
     DELTA / "0002-windows.storage-use-legacy-single-file-dialog.patch"
@@ -1710,6 +1712,49 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                 if not path.name.startswith("0001-"):
                     self.assertIn(path.name, container)
                     self.assertIn(digest, container)
+
+    def test_a_pending_patch_is_numbered_described_and_not_built(self):
+        """pending/ holds what waits for the next engine: a patch there is
+        in no build, so nothing may name it as if it were, and its number
+        follows the last patch the builds do apply."""
+        wired = [int(path.name[:4]) for path in DELTA.glob("*.patch")]
+        pending = sorted(PENDING.glob("*.patch"))
+        self.assertEqual(
+            [int(path.name[:4]) for path in pending],
+            list(range(max(wired) + 1, max(wired) + 1 + len(pending))))
+        built = "".join(script.read_text() for script in
+                        (SCRIPT, CONTAINER_SCRIPT, PACKAGER))
+        readme = (PENDING / "README.md").read_text() if pending else ""
+        for path in pending:
+            with self.subTest(patch=path.name):
+                self.assertNotIn(path.name, built)
+                self.assertIn(f"## {path.name[:4]}: ", readme)
+                self.assertNotIn(b"\r", path.read_bytes())
+
+    def test_dungeons_finds_the_game_invite_class(self):
+        # #541: Minecraft Dungeons quits when the runtime refuses this class.
+        # One of the two folders holds the patch, before and after an engine
+        # is built with it.
+        found = list(DELTA.glob("**/*-serve-the-XGameInvite-class.patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn(
+            "DEFINE_GUID(CLSID_XGameInviteImpl, 0x0651aae2, 0x4012, 0x4077, "
+            "0xbf, 0x84, 0x8b, 0x90, 0x97, 0x09, 0x0e, 0x2c);", added)
+        self.assertIn("IsEqualGUID( runtimeClassId, &CLSID_XGameInviteImpl )",
+                      added)
+        self.assertIn("GDKComponent/System/XGameInvite.c", added)
+
+    def test_the_apartment_is_the_title_s_only_when_asked(self):
+        # The launcher asks for Unreal games alone (bol/launch.py).
+        found = list(DELTA.glob("**/*-its-COM-apartment-when-asked.patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn('L"WINEGDK_TITLE_APARTMENT"', added)
+        self.assertIn("return CoInitializeEx( NULL, COINIT_MULTITHREADED );",
+                      added)
+        self.assertIn('env["WINEGDK_TITLE_APARTMENT"] = "keep"',
+                      (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

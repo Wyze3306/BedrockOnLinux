@@ -263,6 +263,21 @@ def unreal_game(game_dir, exe):
     return target, [project.name]
 
 
+def is_unreal_game(game_dir, exe):
+    """Whether ``exe`` is the game of an Unreal Engine package.
+
+    Unreal's packaging puts it in <Project>/Binaries/<Platform>/: both
+    Minecraft Dungeons (Dungeons/Binaries/Win64/Dungeons.exe) and Minecraft
+    Dungeons II (see unreal_game) are laid out so, Minecraft and Legends are
+    not.
+    """
+    try:
+        folders = Path(exe).relative_to(game_dir).parts[:-1]
+    except (TypeError, ValueError):
+        return False
+    return len(folders) == 3 and folders[1].lower() == "binaries"
+
+
 def version_dir(edition_id, version):
     return GAMES / edition_id / version
 

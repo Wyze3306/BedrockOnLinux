@@ -751,6 +751,29 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             # The account still goes into the prefix, for the engine's XUser.
             self.launch_mocks["wine_reg_set_refresh_token"].assert_called_once()
 
+    def test_an_unreal_game_keeps_its_main_thread_s_apartment(self):
+        # #541: the runtime joined Unreal's main thread to the multithreaded
+        # apartment, and its Text Services could not be reached from there.
+        dungeons = r"Dungeons\Binaries\Win64\Dungeons.exe"
+        for edition, write in (
+                (DUNGEONS, lambda root: _write_dungeons(root, exe=dungeons)),
+                (DUNGEONS2, _write_unreal_dungeons2)):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self._launch(Path(tmp), edition=edition, write=write)
+                self.assertEqual(
+                    self.wrap.call_args.kwargs["env"][
+                        "WINEGDK_TITLE_APARTMENT"], "keep")
+
+    def test_another_title_s_apartment_is_not_touched(self):
+        # Minecraft has always run with its main thread multithreaded.
+        with tempfile.TemporaryDirectory() as tmp:
+            self._launch(Path(tmp), edition=LEGENDS,
+                         write=lambda root: _write_dungeons(
+                             root, exe="Legends.exe"))
+            self.assertNotIn("WINEGDK_TITLE_APARTMENT",
+                             self.wrap.call_args.kwargs["env"])
+
     def test_dungeons_starts_from_the_executable_the_store_made(self):
         # #383: Dungeons checks its own file and stopped on "File corrupted!"
         # once the launcher had raised its stack reserve, Minecraft's #27 fix.
