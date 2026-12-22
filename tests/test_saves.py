@@ -396,6 +396,101 @@ def test_a_completed_swap_only_loses_what_it_replaced(env):
     assert saves.list_backups() == []
 
 
+def _rmtree_stopped_by_read_only_folders(monkeypatch):
+    """What rmtree does on Linux with a folder it may not write in: it stays,
+    with all it holds. Windows and root empty such a folder, so the refusal
+    is made here, the same for everyone who runs this."""
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path, ignore_errors=False, **kwargs):
+        path = os.fspath(path)
+        for root, _dirs, _files in os.walk(path):
+            if os.listdir(root) and not os.lstat(root).st_mode & 0o200:
+                if ignore_errors:
+                    return None
+                raise PermissionError(errno.EACCES, "Permission denied", root)
+        return real_rmtree(path, ignore_errors=ignore_errors, **kwargs)
+
+    monkeypatch.setattr(saves.shutil, "rmtree", rmtree)
+
+
+def _open_again(folder):
+    for root, _dirs, _files in os.walk(folder):
+        os.chmod(root, 0o755)
+
+
+def test_a_read_only_world_does_not_come_back_over_newer_ones(
+        env, monkeypatch):
+    """The data a restore replaced stayed beside the Users folder when a
+    world in it was read-only. The next restore could not move the data out
+    and left its own copy there, and the PLAY after that took the two for a
+    swap cut half-way: the old remains went back over the worlds the player
+    had made since."""
+    pfx, settings, tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    backup = saves.back_up("release", "version-change", prefix=pfx)
+    os.chmod(base / "minecraftWorlds" / "Ancien", 0o555)
+    _rmtree_stopped_by_read_only_folders(monkeypatch)
+    target = saves.users_dir("release", pfx)
+    try:
+        saves.restore_backup(backup, prefix=pfx)
+        assert sorted(p.name for p in target.parent.iterdir()) == ["Users"]
+
+        saves.restore_backup(backup, prefix=pfx)
+        (base / "minecraftWorlds" / "Nouveau").mkdir()
+        _select(settings, tmp_path, "release", "1.26.52.3")
+        settings[saves.LAST_PLAYED] = {"release": "1.26.52.3"}
+        saves.before_launch(settings, pfx)
+    finally:
+        _open_again(tmp_path)
+
+    assert (base / "minecraftWorlds" / "Nouveau").is_dir()
+    assert sorted(p.name for p in target.parent.iterdir()) == ["Users"]
+
+
+def test_remains_nothing_can_delete_are_never_taken_for_a_cut_swap(
+        env, monkeypatch):
+    """Files of another account, a failing drive: what an earlier restore
+    replaced may stay whatever the launcher does. The restore says so, and
+    leaves no copy that would send these remains back in at the next PLAY."""
+    pfx, _settings, _tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    backup = saves.back_up("release", "version-change", prefix=pfx)
+    (base / "minecraftWorlds" / "Nouveau").mkdir()
+    target = saves.users_dir("release", pfx)
+    outgoing = target.with_name(saves._OUTGOING)
+    (outgoing / "old").mkdir(parents=True)
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if os.path.basename(path) != saves._OUTGOING:
+            real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(saves.shutil, "rmtree", rmtree)
+    with pytest.raises(BolError, match="Your data was left as it was"):
+        saves.restore_backup(backup, prefix=pfx)
+
+    assert not target.with_name(saves._INCOMING).exists()
+    saves._recover_interrupted_swap(target, "release", pfx)
+    assert (base / "minecraftWorlds" / "Nouveau").is_dir()
+
+
+def test_a_backup_with_a_read_only_world_is_let_go_like_any_other(
+        env, monkeypatch):
+    """Backups past the newest KEEP stayed for good when a world in them was
+    read-only: a copy of every world more at each version change."""
+    pfx, _settings, tmp_path = env
+    base = _play(pfx, worlds=("Ancien",))
+    os.chmod(base / "minecraftWorlds" / "Ancien", 0o555)
+    _rmtree_stopped_by_read_only_folders(monkeypatch)
+    try:
+        for _ in range(saves.KEEP + 2):
+            saves.back_up("release", "version-change", prefix=pfx)
+        assert len(list(saves.BACKUPS.iterdir())) == saves.KEEP
+    finally:
+        _open_again(tmp_path)
+
+
 def test_no_room_to_keep_the_new_folder_moves_nothing(env, monkeypatch):
     pfx, settings, tmp_path = env
     _play(pfx, worlds=("Survie",))

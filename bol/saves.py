@@ -1,6 +1,7 @@
 """bol.saves — the player's worlds, settings and servers across versions."""
 # SPDX-License-Identifier: MIT
 
+import errno
 import json
 import os
 import re
@@ -171,18 +172,31 @@ def list_backups():
     return out
 
 
+def _remove_copy(folder):
+    """Delete a copy of the player's data the launcher made or replaced.
+
+    copytree gives every folder the mode of the one it copied, and rmtree
+    cannot empty a read-only one: the world folder a player had made
+    read-only outlived the backup it was in, for good, and the data a
+    restore had replaced (see _replace_users). Never through a link (see
+    util.open_folders_inside).
+    """
+    open_folders_inside(folder)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _prune(protect=()):
     """Keep the newest KEEP backups, and drop what a failed copy left."""
     try:
         for leftover in BACKUPS.glob(_PARTIAL + "*"):
-            shutil.rmtree(leftover, ignore_errors=True)
+            _remove_copy(leftover)
     except OSError:
         pass
     keep = {Path(path).resolve() for path in protect}
     for backup in list_backups()[KEEP:]:
         if backup["path"].resolve() in keep:
             continue
-        shutil.rmtree(backup["path"], ignore_errors=True)
+        _remove_copy(backup["path"])
 
 
 def back_up(edition, reason, version=None, previous=None, prefix=None,
@@ -235,7 +249,7 @@ def back_up(edition, reason, version=None, previous=None, prefix=None,
             final = BACKUPS / f"{name}-{edition}-{index}"
         os.rename(staged, final)
     except OSError as exc:
-        shutil.rmtree(staged, ignore_errors=True)
+        _remove_copy(staged)
         raise BolError(
             f"Could not back up your {EDITION_NAMES[edition]} worlds and "
             f"settings: {exc}") from exc
@@ -262,28 +276,24 @@ def _recover_interrupted_swap(target, edition, prefix=None):
             # Raises before anything is moved when there is no room for it.
             back_up(edition, "after-interrupted-swap", prefix=prefix,
                     protect=())
+            open_folders_inside(target)
             shutil.rmtree(target)
         os.rename(outgoing, target)
     # Past this point, anything that went out was replaced by a completed
     # swap, and anything that was coming in never made it.
-    shutil.rmtree(outgoing, ignore_errors=True)
+    _remove_copy(outgoing)
     _remove_staged(incoming)
 
 
 def _remove_staged(incoming):
     """Delete the copy staged beside a Users folder, all of it.
 
-    copytree gives every folder it copies the mode of the one it copied, so
-    a read-only world folder in a backup came back read-only, and rmtree
-    could not empty it: the copy that never went in stayed, and the next
-    copy into the same place failed with "File exists". Only ever the
-    launcher's own staging folder, and never through a link (see
-    util.open_folders_inside).
+    One that stayed made the next copy into the same place fail with "File
+    exists". Only ever the launcher's own staging folder.
     """
     if incoming.name != _INCOMING:
         raise ValueError(f"not a staged copy: {incoming}")
-    open_folders_inside(incoming)
-    shutil.rmtree(incoming, ignore_errors=True)
+    _remove_copy(incoming)
 
 
 def _require_room(source, folder):
@@ -315,6 +325,13 @@ def _replace_users(source, edition, prefix=None):
     _recover_interrupted_swap(target, edition, prefix)
     incoming = target.with_name(_INCOMING)
     outgoing = target.with_name(_OUTGOING)
+    if outgoing.exists():
+        # What an earlier swap replaced, and could not delete. A copy beside
+        # it would read as a swap cut half-way, and the next PLAY would put
+        # these remains back over the player's data.
+        raise OSError(errno.ENOTEMPTY,
+                      "what an earlier restore replaced could not be deleted",
+                      str(outgoing))
     _require_room(source, target.parent)
     try:
         shutil.copytree(source, incoming, symlinks=True)
@@ -323,16 +340,16 @@ def _replace_users(source, edition, prefix=None):
         # until the next restore or PLAY.
         _remove_staged(incoming)
         raise
-    if target.exists():
-        os.rename(target, outgoing)
     try:
+        if target.exists():
+            os.rename(target, outgoing)
         os.rename(incoming, target)
     except OSError:
         if outgoing.exists():
             os.rename(outgoing, target)
         _remove_staged(incoming)
         raise
-    shutil.rmtree(outgoing, ignore_errors=True)
+    _remove_copy(outgoing)
 
 
 def _require_game_closed(prefix=None, action="change your saved data"):
