@@ -2032,6 +2032,14 @@ def _environ_uses_prefix(environ, prefix):
     leftover reaper never learnt Minecraft had run and left WebView2's
     updater holding the session open, and force-stop and the "prefix still
     busy" checks missed every Wine process.
+
+    umu also resolves the path before it hands it on (umu_run.py,
+    ``Path(env["WINEPREFIX"]).expanduser().resolve()``). Where a symbolic
+    link leads to the launcher's data -- /home is one to /var/home on Fedora
+    Atomic and Bazzite, and players link the folder to another drive -- the
+    game's spelling is not the launcher's, and only the wrappers matched by
+    text: there, 3.0.3 never found a running game to inject into (#540). So
+    a value that is spelled differently is compared by where it leads.
     """
     base = os.fsencode(str(prefix)).rstrip(b"/")
     wanted = (base, base + b"/pfx")
@@ -2040,6 +2048,11 @@ def _environ_uses_prefix(environ, prefix):
             value = entry[len(b"WINEPREFIX="):].rstrip(b"/")
             if value in wanted:
                 return True
+            if os.path.isabs(value):
+                real = os.path.realpath(base)
+                if os.path.realpath(value) in (
+                        real, os.path.join(real, b"pfx")):
+                    return True
     return False
 
 
