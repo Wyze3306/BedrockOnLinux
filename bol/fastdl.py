@@ -11,6 +11,10 @@ Inspired by IDM / GaGaDown's dynamic segment-splitting architecture:
 - A lightweight controller thread monitors per-worker EMA speeds, evicts
   stalled or straggling connections so fresh connections reclaim their range,
   and checkpoints remaining byte holes to a ``.meta`` file for exact resume.
+- No single connection ends the download: it goes on with fewer connections,
+  other addresses (IPv4 for a dead IPv6) and spare mirrors, and stops only
+  once nothing has arrived from any of them for a while. What has arrived is
+  always kept.
 """
 # SPDX-License-Identifier: MIT
 
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import functools
 import http.client
 import json
 import os
@@ -30,10 +35,11 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
+from . import proxy
 from .config import APP
 from .log import BolError, Cancelled
 
@@ -50,7 +56,34 @@ STRAGGLER_RATIO = 0.15
 STRAGGLER_MIN_MEDIAN = 256 * 1024
 STRAGGLER_MIN_LEFT = 2 * 1024 * 1024
 MAX_REDIRECTS = 10
-MAX_WORKER_RETRIES = 12
+# How long a server's address has to accept a connection when its name has
+# another one to try: IPv6 that leads nowhere is left for IPv4 after this.
+CONNECT_TIMEOUT = 4.0
+CONNECT_TRIES = 3
+# A worker's pause after a failure, doubled each time up to eight times this.
+BACKOFF = 0.5
+# Received bytes reach the part file at least this often, so that a slow
+# connection shows its progress and a checkpoint has it.
+FLUSH_EVERY = 1.0
+# The download is dry when less than DRY_BYTES arrived, from every mirror
+# together. Each DRY_SPELL of it halves the connections -- a router or a
+# provider that carries only so many starves them all -- and asks the spare
+# mirrors too; each GROW_EVERY that data flows gives one connection back.
+DRY_BYTES = 64 * 1024
+DRY_SPELL = 15.0
+GROW_EVERY = 5.0
+# How long it may stay dry: short when nothing has arrived in this run, as
+# another way of downloading may do better, and long once it has, as an
+# outage passes and nothing resumes a download as cheaply as this one.
+DRY_LIMIT = 75.0
+DRY_LIMIT_MOVING = 300.0
+# Every connection together slower than CRAWL_SPEED for CRAWL_AFTER: the
+# slowest one is opened again somewhere else every CRAWL_EVERY. Where that
+# somewhere is faster, the others follow; where the line itself is slow it
+# costs a few reconnections, and stops at two for each worker.
+CRAWL_SPEED = 64 * 1024
+CRAWL_AFTER = 20.0
+CRAWL_EVERY = 3.0
 # How often the controller looks at the workers, and how often it records
 # what is left to fetch.
 CONTROLLER_TICK = 1.0
@@ -61,6 +94,11 @@ _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.I)
 
 class FastDownloadError(BolError):
     """Multi-segment download could not complete."""
+
+
+class DownloadStalled(FastDownloadError):
+    """Nothing arrives from any mirror. The mirrors do serve the file, or
+    could not be asked: what has arrived is kept, and a later go resumes."""
 
 
 class _WrongRange(FastDownloadError):
@@ -93,6 +131,11 @@ class _NoRanges(_BadStatus):
         super().__init__(status, url)
         self.args = (f"Mirror does not serve byte ranges (HTTP {status} "
                      f"for {url})",)
+
+
+# What a connection that failed raises: another one may do better.
+# ValueError is http.client's for an answer it cannot make sense of.
+_PASSING = (OSError, http.client.HTTPException, FastDownloadError, ValueError)
 
 
 def _trouble_kind(exc: BaseException) -> str:
@@ -256,6 +299,21 @@ class SegmentTable:
             seg.last_data_at = time.monotonic() if now is None else now
         return take, seg.pos >= seg.end, seg.abort
 
+    def answered(self, idx: int, now: Optional[float] = None):
+        """The mirror has answered: the segment's clocks start here.
+
+        They ran from the claim, so a connection that took longer than
+        STALL_TIMEOUT to open -- two dead IPv6 addresses before the IPv4
+        one -- was marked as stalled before its first byte, and closed
+        right after it, every time.
+        """
+        seg = self.segs[idx]
+        seg.claimed_at = seg.last_data_at = (
+            time.monotonic() if now is None else now)
+        seg.abort = False
+        seg.window = 0
+        seg.speed = 0.0
+
     def commit(self, idx: int, length: int):
         seg = self.segs[idx]
         seg.done = min(seg.end, seg.done + int(length))
@@ -345,8 +403,120 @@ def _tune_socket(conn: http.client.HTTPConnection):
         pass
 
 
-def _open_connection(url: str, timeout: float = SOCKET_TIMEOUT) -> tuple[http.client.HTTPConnection, str, dict[str, str]]:
+def _hang_up(conn: http.client.HTTPConnection):
+    """End a connection another thread is waiting on, so that it stops
+    waiting: a stop took as long as the read it had to sit out."""
+    sock = getattr(conn, "sock", None)
+    if sock is None:
+        return
+    try:
+        # Not SSLSocket's own, which takes the TLS state from under the
+        # thread that is reading.
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except (OSError, ValueError):
+        pass
+
+
+class _Routes:
+    """Which mirror, and which address of it, the next connection goes to.
+
+    A connection that fails, stalls or crawls is counted against its mirror,
+    its address and its address family, and the next one goes to whatever
+    has the fewest: a mirror that hangs is left for the other one, and an
+    IPv6 path that opens connections and then carries nothing -- every
+    mirror has an IPv6 address, so changing mirrors stayed on it -- is left
+    for IPv4. Nothing is ruled out for good: a route is asked again once the
+    others have failed as often.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._faults: dict = {}
+        self._known: dict = {}
+
+    def fault(self, *keys):
+        with self._lock:
+            for key in keys:
+                self._faults[key] = self._faults.get(key, 0) + 1
+
+    def faults(self, *keys) -> int:
+        with self._lock:
+            return sum(self._faults.get(key, 0) for key in keys)
+
+    def mirror(self, urls: Sequence[str], turn: int) -> str:
+        """The mirror with the fewest faults; equal ones take turns."""
+        counts = [self.faults(url) for url in urls]
+        best = [url for url, n in zip(urls, counts) if n == min(counts)]
+        return best[turn % len(best)]
+
+    def blame(self, url: str, conn, exc: Optional[BaseException] = None):
+        """Count a connection that failed, or ``exc`` that ended it."""
+        keys = [url]
+        # A server that answered, if only to refuse, was reached: the way to
+        # it is not at fault.
+        if not isinstance(exc, (_BadStatus, _WrongRange)):
+            keys += getattr(conn, "bol_route", ())
+        self.fault(*keys)
+
+    def past_proxy(self) -> bool:
+        """Whether to leave out the proxy the launcher guessed: one it found
+        listening on this computer, which nobody asked it to use, and which
+        has failed more often than going straight to the server."""
+        return (proxy.guessed()
+                and self.faults("proxy") > self.faults("direct"))
+
+    def _resolve(self, host: str, port: int) -> list:
+        try:
+            found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            # A lookup that fails while the download runs: the addresses it
+            # gave a moment ago still stand.
+            with self._lock:
+                found = self._known.get((host, port))
+            if not found:
+                raise
+            return found
+        with self._lock:
+            self._known[(host, port)] = found
+        return found
+
+    def connect(self, conn, address, timeout, source_address=None):
+        """Open ``conn``'s socket: http.client's create_connection(), with
+        the addresses in the order of their faults."""
+        host, port = address
+        left = list(self._resolve(host, port))
+        failed: Optional[OSError] = None
+        for _ in range(CONNECT_TRIES):
+            if not left:
+                break
+            best = min(left, key=lambda a: self.faults(a[4][0], a[0]))
+            left.remove(best)
+            family, kind, proto, _name, where = best
+            sock = None
+            try:
+                sock = socket.socket(family, kind, proto)
+                sock.settimeout(min(timeout, CONNECT_TIMEOUT) if left
+                                else timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(where)
+                sock.settimeout(timeout)
+                conn.bol_route = [*getattr(conn, "bol_route", ())[:1],
+                                  where[0], family]
+                return sock
+            except OSError as exc:
+                failed = exc
+                self.fault(where[0], family)
+                if sock is not None:
+                    sock.close()
+        raise failed or OSError(f"{host} has no address to connect to")
+
+
+def _open_connection(url: str, timeout: float = SOCKET_TIMEOUT,
+                     routes: Optional[_Routes] = None,
+                     ) -> tuple[http.client.HTTPConnection, str, dict[str, str]]:
     """Create an HTTP(S) connection honoring proxy env vars; return (conn, target, extra_headers)."""
+    routes = routes or _Routes()
     parsed = urllib.parse.urlsplit(url)
     scheme = parsed.scheme.lower()
     host = parsed.hostname
@@ -358,6 +528,8 @@ def _open_connection(url: str, timeout: float = SOCKET_TIMEOUT) -> tuple[http.cl
         path = f"{path}?{parsed.query}"
 
     proxy_url = _proxy_for_url(url)
+    if proxy_url and routes.past_proxy():
+        proxy_url = None
     extra_headers: dict[str, str] = {}
 
     if proxy_url:
@@ -385,14 +557,18 @@ def _open_connection(url: str, timeout: float = SOCKET_TIMEOUT) -> tuple[http.cl
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
         target = path
 
+    conn.bol_route = ["proxy" if proxy_url else "direct"]
+    conn._create_connection = functools.partial(routes.connect, conn)
     return conn, target, extra_headers
 
 
-def _probe_url(url: str, timeout: float = 15.0) -> tuple[str, int, bool]:
+def _probe_url(url: str, timeout: float = 15.0,
+               routes: Optional[_Routes] = None) -> tuple[str, int, bool]:
     """Resolve redirects and probe ``(final_url, size, supports_range)`` via a 1-byte GET."""
+    routes = routes or _Routes()
     current = url
     for _ in range(MAX_REDIRECTS):
-        conn, target, extra = _open_connection(current, timeout=timeout)
+        conn, target, extra = _open_connection(current, timeout, routes)
         try:
             headers = {
                 "User-Agent": APP,
@@ -422,6 +598,9 @@ def _probe_url(url: str, timeout: float = 15.0) -> tuple[str, int, bool]:
                 total = int(cl) if cl.isdigit() else 0
                 return current, total, ("bytes" in ar and total > 0)
             raise FastDownloadError(f"Server returned HTTP {status} for {current}")
+        except (OSError, http.client.HTTPException) as exc:
+            routes.blame(url, conn, exc)
+            raise
         finally:
             try:
                 conn.close()
@@ -454,6 +633,20 @@ def _load_meta(meta: Path, expected_size: int) -> Optional[list[tuple[int, int]]
             return None
         holes.append((a, b))
     return holes
+
+
+def kept(part_path: Path) -> tuple[int, int]:
+    """``(bytes, size)`` of the download ``part_path`` can resume: what it
+    already holds and what the whole file weighs, (0, 0) when it holds none."""
+    meta = _meta_path(Path(part_path))
+    try:
+        size = Path(part_path).lstat().st_size
+    except OSError:
+        return 0, 0
+    holes = _load_meta(meta, size)
+    if holes is None:
+        return 0, 0
+    return SegmentTable.from_remaining(size, holes).downloaded(), size
 
 
 def _save_meta(meta: Path, size: int, remaining: Sequence[tuple[int, int]]):
@@ -497,6 +690,28 @@ def _size_text(n: int) -> str:
     return f"{n} bytes"
 
 
+@dataclass
+class _Progress:
+    """How a download's connections do together."""
+    allowed: int                     # connections at once, at most
+    ceiling: int                     # what that may grow back to
+    active: int = 0                  # connections at work on a segment
+    received: int = 0                # bytes in from every mirror
+    last_error: Optional[BaseException] = None
+    # The controller's own: what it last saw, and since when.
+    seen: int = 0
+    rate: float = 0.0
+    wet_bytes: int = 0
+    wet_at: float = field(default_factory=time.monotonic)
+    moved: bool = False
+    spells: int = 0
+    grown_at: float = field(default_factory=time.monotonic)
+    brisk_at: float = field(default_factory=time.monotonic)
+    moved_on: int = 0
+    moved_on_at: float = 0.0
+    open: dict = field(default_factory=dict)
+
+
 def download_segmented(
     urls: Sequence[str] | str,
     dest: Path,
@@ -507,30 +722,46 @@ def download_segmented(
     cancel_event: Optional[threading.Event] = None,
     keep_part_on_error: bool = True,
     note: Optional[Callable[[str], None]] = None,
+    spares: Sequence[str] = (),
+    on_dry: Optional[Callable[[float], None]] = None,
 ) -> Path:
     """Download ``urls`` (equivalent mirrors) to ``dest`` using dynamic segments.
 
-    Raises ``Cancelled`` when ``cancel_event`` is triggered, or
-    ``FastDownloadError`` if no mirror can serve the file with Range requests
-    or the part file cannot be written. ``note`` is handed one line saying
-    what the download ran into -- a resume, answers cut short or for the
-    wrong range, stalled connections -- when it ran into anything.
+    Raises ``Cancelled`` when ``cancel_event`` is triggered,
+    ``DownloadStalled`` once nothing has arrived from any mirror for a while,
+    or ``FastDownloadError`` if no mirror can serve the file with Range
+    requests or the part file cannot be written. ``note`` is handed one line
+    saying what the download ran into -- a resume, answers cut short or for
+    the wrong range, stalled connections -- when it ran into anything.
+    ``spares`` are mirrors asked only when ``urls`` do not deliver. ``on_dry``
+    is told, once each time it happens, for how many seconds nothing has
+    arrived while the download keeps trying.
     """
     candidates = [urls] if isinstance(urls, str) else [str(u) for u in urls if u]
     if not candidates:
         raise FastDownloadError("No download URL provided.")
 
     cancel = cancel_event or threading.Event()
+    routes = _Routes()
     resolved_urls: list[str] = []
+    # Mirrors that did not answer the probe, then the spares: asked once the
+    # others run dry. Every answer is checked against the size of the whole
+    # file, so one that was not probed cannot serve another file.
+    standby: list[str] = []
     total_size = int(expected_size or 0)
     last_probe_err: Optional[Exception] = None
-    for candidate in candidates:
+    for candidate in dict.fromkeys([*candidates, *spares]):
         if cancel.is_set():
             break
+        if resolved_urls and candidate not in candidates:
+            standby.append(candidate)
+            continue
         try:
-            final_url, probed_size, supports_range = _probe_url(candidate)
+            final_url, probed_size, supports_range = _probe_url(
+                candidate, routes=routes)
         except Exception as exc:
             last_probe_err = exc
+            standby.append(candidate)
             continue
         if supports_range and probed_size > 0:
             if total_size <= 0:
@@ -541,7 +772,9 @@ def download_segmented(
     if cancel.is_set():
         raise Cancelled("Download cancelled.")
     if not resolved_urls or total_size <= 0:
-        raise FastDownloadError(
+        silent = isinstance(last_probe_err,
+                            (OSError, http.client.HTTPException))
+        raise (DownloadStalled if silent else FastDownloadError)(
             f"Range download unavailable ({last_probe_err or 'no mirror supports byte ranges'})."
         )
 
@@ -641,41 +874,96 @@ def download_segmented(
         report_progress(force=True)
 
         if not table.complete():
+            # What the workers and the controller share, all of it under
+            # ``lock``. Its clocks start here, past a slow preallocation.
+            state = _Progress(worker_count, worker_count)
+
+            def live_mirrors() -> list[str]:
+                """The mirrors to ask now; called with ``lock`` held."""
+                live = [u for u in resolved_urls if u not in no_ranges]
+                if not live and standby:
+                    call_in_spares()
+                    live = [u for u in resolved_urls if u not in no_ranges]
+                return live
+
+            def call_in_spares():
+                resolved_urls.extend(standby)
+                standby.clear()
+
             def worker_fn(worker_id: int):
-                mirror_idx = worker_id % len(resolved_urls)
                 conn: Optional[http.client.HTTPConnection] = None
+                url = ""
                 retries = 0
 
                 def close_conn():
                     nonlocal conn
                     if conn is not None:
+                        with lock:
+                            state.open.pop(worker_id, None)
                         try:
                             conn.close()
                         except OSError:
                             pass
                         conn = None
 
+                def store(idx: int, buf: bytearray, offset: int) -> int:
+                    """Write ``buf`` at ``offset``; where the next one goes."""
+                    nonlocal retries
+                    if not buf:
+                        return offset
+                    try:
+                        _pwrite_all(fd, buf, offset)
+                    except OSError as exc:
+                        raise _WriteFailed(
+                            f"Could not write {part}: {exc}") from exc
+                    offset += len(buf)
+                    with lock:
+                        table.commit(idx, len(buf))
+                    buf.clear()
+                    retries = 0
+                    report_progress()
+                    return offset
+
+                def leave(idx: int):
+                    with lock:
+                        table.release(idx)
+                        state.active -= 1
+
                 try:
                     while not stop_event.is_set() and not cancel.is_set():
                         with lock:
-                            idx = table.claim(worker_id, min_split)
-                            if idx is None:
-                                return
-                            seg = table.segs[idx]
-                            req_start = seg.done
-                            req_end = seg.end - 1
+                            waits = state.active >= state.allowed
+                            idx = (None if waits
+                                   else table.claim(worker_id, min_split))
+                            if idx is not None:
+                                state.active += 1
+                                seg = table.segs[idx]
+                                req_start = seg.done
+                                req_end = seg.end - 1
+                            finished = idx is None and (
+                                not waits or table.complete())
+                        if finished:
+                            return
+                        if idx is None:
+                            # One connection too many for now: not kept open
+                            # meanwhile, as that is what there are fewer of.
+                            close_conn()
+                            stop_event.wait(0.25)
+                            continue
 
                         try:
                             if conn is None:
                                 with lock:
-                                    live = [u for u in resolved_urls
-                                            if u not in no_ranges]
+                                    live = live_mirrors()
                                 if not live:
                                     # The download is already stopping.
                                     raise FastDownloadError(
                                         "No mirror serves byte ranges.")
-                                url = live[mirror_idx % len(live)]
-                                conn, target, extra = _open_connection(url, timeout=SOCKET_TIMEOUT)
+                                url = routes.mirror(live, worker_id + retries)
+                                conn, target, extra = _open_connection(
+                                    url, SOCKET_TIMEOUT, routes)
+                                with lock:
+                                    state.open[worker_id] = conn
 
                             headers = {
                                 "User-Agent": APP,
@@ -699,8 +987,12 @@ def download_segmented(
                                     str(req_start), str(req_end), str(total_size)):
                                 raise _WrongRange(f"Unexpected Content-Range: {cr!r}")
 
+                            with lock:
+                                table.answered(idx)
                             write_off = req_start
                             buf = bytearray()
+                            flushed_at = time.monotonic()
+                            evicted = False
                             while not stop_event.is_set() and not cancel.is_set():
                                 # What has arrived, not a whole chunk: a read
                                 # that waits for READ_CHUNK bytes kept a cancel
@@ -708,47 +1000,53 @@ def download_segmented(
                                 # second, and waited for bytes that never come
                                 # past the end of a range whose Content-Length
                                 # promised more than it holds.
-                                raw = resp.read1(READ_CHUNK)
+                                try:
+                                    raw = resp.read1(READ_CHUNK)
+                                except Exception:
+                                    # A connection that went quiet or broke
+                                    # still brought what came before. Thrown
+                                    # away with it, up to FLUSH_AT each time,
+                                    # a network that stalls every connection
+                                    # early never got a byte further (#542).
+                                    store(idx, buf, write_off)
+                                    raise
+                                now = time.monotonic()
                                 with lock:
-                                    take, seg_complete, aborted = table.reserve(idx, len(raw))
+                                    take, seg_complete, aborted = table.reserve(
+                                        idx, len(raw), now)
+                                    state.received += take
                                 buf.extend(raw[:take])
-                                if raw and not seg_complete and not aborted and len(buf) < FLUSH_AT:
+                                if (raw and not seg_complete and not aborted
+                                        and len(buf) < FLUSH_AT
+                                        and now - flushed_at < FLUSH_EVERY):
                                     continue
-                                if buf:
-                                    try:
-                                        _pwrite_all(fd, buf, write_off)
-                                    except OSError as exc:
-                                        raise _WriteFailed(
-                                            f"Could not write {part}: {exc}"
-                                        ) from exc
-                                    write_off += len(buf)
-                                    with lock:
-                                        table.commit(idx, len(buf))
-                                    buf.clear()
-                                    retries = 0
-                                    report_progress()
+                                write_off = store(idx, buf, write_off)
+                                flushed_at = now
                                 if seg_complete or aborted:
+                                    evicted = aborted and not seg_complete
                                     break
                                 if not raw:
                                     raise _CutShort("Mirror closed before the end of the range")
+                            store(idx, buf, write_off)
 
+                            if evicted:
+                                routes.blame(url, conn)
                             # A stolen tail can leave megabytes unread on the socket.
                             if resp.will_close or not resp.isclosed():
                                 close_conn()
-                            with lock:
-                                table.release(idx)
+                            leave(idx)
 
                         except Cancelled:
                             close_conn()
-                            with lock:
-                                table.release(idx)
+                            leave(idx)
                             cancel.set()
                             stop_event.set()
                             return
                         except Exception as exc:
+                            if not isinstance(exc, _WriteFailed) and url:
+                                routes.blame(url, conn, exc)
                             close_conn()
-                            with lock:
-                                table.release(idx)
+                            leave(idx)
                             if cancel.is_set() or stop_event.is_set():
                                 return
                             count(_trouble_kind(exc))
@@ -758,8 +1056,7 @@ def download_segmented(
                                 # download stops for the streaming one.
                                 with lock:
                                     no_ranges.add(exc.url)
-                                    left = [u for u in resolved_urls
-                                            if u not in no_ranges]
+                                    left = live_mirrors()
                                     if not left:
                                         if not fatal_error:
                                             fatal_error.append(exc)
@@ -767,66 +1064,145 @@ def download_segmented(
                                 if not left:
                                     return
                                 continue
-                            retries += 1
-                            mirror_idx += 1
                             # A full disk was retried as a network fault:
                             # 12 times per worker, 40 s before it gave up.
-                            if (retries > MAX_WORKER_RETRIES
-                                    or isinstance(exc, _WriteFailed)):
+                            # Nor does a fault of this code's own pass.
+                            if (isinstance(exc, _WriteFailed)
+                                    or not isinstance(exc, _PASSING)):
                                 with lock:
                                     if not fatal_error:
                                         fatal_error.append(exc)
                                 stop_event.set()
                                 return
-                            backoff = min(0.5 * (2 ** min(retries - 1, 4)), 4.0)
-                            stop_event.wait(backoff)
+                            # Never the end of the download by itself: one
+                            # worker that ran out of retries stopped the
+                            # fifteen others, and all they were bringing.
+                            # The controller decides, on what they all bring.
+                            with lock:
+                                state.last_error = exc
+                            retries += 1
+                            stop_event.wait(BACKOFF * 2 ** min(retries - 1, 3))
                 finally:
                     close_conn()
 
             def controller_fn():
                 last_tick = time.monotonic()
                 last_meta = last_tick
-                while not stop_event.wait(CONTROLLER_TICK):
-                    if cancel.is_set():
-                        stop_event.set()
-                        return
-                    now = time.monotonic()
-                    dt = max(0.2, now - last_tick)
-                    last_tick = now
+                try:
+                    while not stop_event.wait(CONTROLLER_TICK):
+                        if cancel.is_set():
+                            stop_event.set()
+                            return
+                        now = time.monotonic()
+                        dt = max(0.2, now - last_tick)
+                        last_tick = now
+                        with lock:
+                            evict_stragglers(now, dt)
+                            told = watch_flow(now, dt)
+                            due = (now - last_meta) >= CHECKPOINT_EVERY
+                            snapshot = table.remaining() if due else None
+                        if told and on_dry:
+                            try:
+                                on_dry(told)
+                            except Exception:
+                                pass
+                        if snapshot is not None:
+                            last_meta = now
+                            _checkpoint(fd, meta, total_size, snapshot)
+                        report_progress()
+                finally:
+                    # Whoever still waits on a mirror waits for nothing now.
                     with lock:
-                        active_speeds: list[float] = []
-                        for seg in table.segs:
-                            if seg.worker is not None and not seg.finished():
-                                inst = seg.window / dt
-                                seg.window = 0
-                                seg.speed = inst if seg.speed <= 0 else (0.6 * seg.speed + 0.4 * inst)
-                                if seg.speed > 0:
-                                    active_speeds.append(seg.speed)
-                        median = statistics.median(active_speeds) if len(active_speeds) >= 2 else 0.0
-                        for seg in table.segs:
-                            if seg.worker is None or seg.finished() or seg.abort:
-                                continue
-                            idle_for = now - seg.last_data_at
-                            if idle_for >= STALL_TIMEOUT:
-                                seg.abort = True
-                                trouble["stalled connections"] = (
-                                    trouble.get("stalled connections", 0) + 1)
-                                continue
-                            if (
-                                median >= STRAGGLER_MIN_MEDIAN
-                                and (now - seg.claimed_at) >= STRAGGLER_GRACE
-                                and seg.left() >= STRAGGLER_MIN_LEFT
-                                and seg.speed < median * STRAGGLER_RATIO
-                            ):
-                                seg.abort = True
-                                trouble["slow connections"] = (
-                                    trouble.get("slow connections", 0) + 1)
-                        due = (now - last_meta) >= CHECKPOINT_EVERY
-                        snapshot = table.remaining() if due else None
-                    if snapshot is not None:
-                        last_meta = now
-                        _checkpoint(fd, meta, total_size, snapshot)
-                    report_progress()
+                        waiting = list(state.open.values())
+                    for conn in waiting:
+                        _hang_up(conn)
+
+            def mark(seg: Segment, kind: str):
+                seg.abort = True
+                trouble[kind] = trouble.get(kind, 0) + 1
+
+            def evict_stragglers(now: float, dt: float):
+                active_speeds: list[float] = []
+                for seg in table.segs:
+                    if seg.worker is not None and not seg.finished():
+                        inst = seg.window / dt
+                        seg.window = 0
+                        seg.speed = inst if seg.speed <= 0 else (0.6 * seg.speed + 0.4 * inst)
+                        if seg.speed > 0:
+                            active_speeds.append(seg.speed)
+                median = statistics.median(active_speeds) if len(active_speeds) >= 2 else 0.0
+                for seg in table.segs:
+                    if seg.worker is None or seg.finished() or seg.abort:
+                        continue
+                    if now - seg.last_data_at >= STALL_TIMEOUT:
+                        mark(seg, "stalled connections")
+                    elif (
+                        median >= STRAGGLER_MIN_MEDIAN
+                        and (now - seg.claimed_at) >= STRAGGLER_GRACE
+                        and seg.left() >= STRAGGLER_MIN_LEFT
+                        and seg.speed < median * STRAGGLER_RATIO
+                    ):
+                        mark(seg, "slow connections")
+
+            def watch_flow(now: float, dt: float) -> float:
+                """What to do about all the connections together bringing
+                nothing, or next to nothing. Returns for how long it has been
+                nothing, the one time per dry spell the player is told."""
+                state.rate = (0.7 * state.rate
+                              + 0.3 * (state.received - state.seen) / dt)
+                state.seen = state.received
+                if state.received - state.wet_bytes >= DRY_BYTES:
+                    state.wet_bytes, state.wet_at = state.received, now
+                    state.moved = True
+                    state.spells = 0
+                dry = now - state.wet_at
+                refused = isinstance(state.last_error,
+                                     (_BadStatus, _WrongRange))
+                if dry >= (DRY_LIMIT_MOVING if state.moved and not refused
+                           else DRY_LIMIT):
+                    if not fatal_error:
+                        fatal_error.append(DownloadStalled(
+                            f"Nothing arrived for {int(dry)} seconds "
+                            f"({state.last_error or 'no answer'})."))
+                    stop_event.set()
+                    return 0.0
+                if dry >= DRY_SPELL * (state.spells + 1):
+                    if not state.spells:
+                        # As many as this starved: never as many again.
+                        state.ceiling = max(1, state.allowed - 1)
+                    state.spells += 1
+                    state.allowed = max(1, state.allowed // 2)
+                    trouble["spells without data"] = (
+                        trouble.get("spells without data", 0) + 1)
+                    call_in_spares()
+                    # A trickle never times out, so it would hold on to its
+                    # worker to the end: opened again, somewhere else.
+                    for seg in table.segs:
+                        if seg.worker is not None and not seg.finished():
+                            seg.abort = True
+                    if state.spells == 2:
+                        return dry
+                elif not state.spells and now - state.grown_at >= GROW_EVERY:
+                    state.grown_at = now
+                    state.allowed = min(state.ceiling, state.allowed + 1)
+                if state.rate >= CRAWL_SPEED or state.spells:
+                    state.brisk_at = now
+                    if state.rate >= CRAWL_SPEED:
+                        state.moved_on = 0
+                elif (now - state.brisk_at >= CRAWL_AFTER
+                        and now - state.moved_on_at >= CRAWL_EVERY
+                        and state.moved_on < 2 * worker_count):
+                    settled = [seg for seg in table.segs
+                               if seg.worker is not None and not seg.abort
+                               and not seg.finished()
+                               and now - seg.claimed_at >= STRAGGLER_GRACE]
+                    if settled:
+                        state.moved_on += 1
+                        state.moved_on_at = now
+                        call_in_spares()
+                        mark(min(settled, key=lambda seg: seg.speed),
+                             "slow connections")
+                return 0.0
 
             ctrl = threading.Thread(target=controller_fn, name="bol-fastdl-ctrl", daemon=True)
             ctrl.start()
@@ -848,6 +1224,8 @@ def download_segmented(
         tell()
         if fatal_error:
             _checkpoint(fd, meta, total_size, table.remaining())
+            if isinstance(fatal_error[0], DownloadStalled):
+                raise fatal_error[0]
             raise FastDownloadError(f"Segmented download failed: {fatal_error[0]}") from fatal_error[0]
         if not table.complete():
             _checkpoint(fd, meta, total_size, table.remaining())

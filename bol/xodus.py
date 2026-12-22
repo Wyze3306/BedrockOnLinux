@@ -105,11 +105,14 @@ class _AllSourcesFailed(XodusError):
     Not one of the refusals _raise_unretryable names -- no licence, no room,
     no session -- which no other source could change: ``line`` is what the
     last attempt printed, and another source may still get through.
+    ``network`` is whether it was the connection that failed, which another
+    go may find back.
     """
 
-    def __init__(self, message, line=""):
+    def __init__(self, message, line="", network=False):
         super().__init__(message)
         self.line = line
+        self.network = network
 
 
 # Named, because it is also how the window tells a cancellation from a
@@ -1923,6 +1926,16 @@ _CUT_ADVICE = (
     "again; a cable rather than Wi-Fi helps.")
 
 
+# What _run_streaming puts last when it stopped a silent download.
+_STALLED = re.compile(r"Nothing reached the download for ")
+_STALLED_ADVICE = (
+    "Nothing came from any of Microsoft's download servers: the connection "
+    "was down, or something on the way holds the download back, such as a "
+    "VPN, a proxy, a firewall or the network's own filtering. Nothing is "
+    "wrong with the account or the game. Click PLAY again once the "
+    "connection is steadier, or from another network (a phone's hotspot).")
+
+
 def _busy_status(text):
     """The HTTP status a busy download server answered with, or None."""
     match = _SERVER_STATUS.search(text or "")
@@ -2453,6 +2466,31 @@ def _fast_download_candidates(sources):
     ]
 
 
+# Hosts of Microsoft's asset CDN that serve the very same package files at the
+# same paths: compared on 2026-12-22 on six builds, the oldest and the newest
+# the index lists among them -- same sizes, same ETag, same bytes. The index
+# only names assets1 and assets2; these are on other networks (Fastly, and a
+# second name on Akamai), so a filter or a fault that starves both of those
+# may well leave these alone (#542).
+_ASSET_HOSTS = ("assets1.xboxlive.com", "assets2.xboxlive.com")
+_SPARE_ASSET_HOSTS = ("d1.xboxlive.com", "xvcf1.xboxlive.com")
+
+
+def _spare_mirrors(sources):
+    """The package's address on the asset hosts ``sources`` do not name."""
+    named = {urllib.parse.urlsplit(str(s)).hostname for s in sources}
+    spares = []
+    for source in _fast_download_candidates(sources):
+        parts = urllib.parse.urlsplit(source)
+        if parts.netloc not in _ASSET_HOSTS:
+            continue
+        for host in _SPARE_ASSET_HOSTS:
+            url = parts._replace(netloc=host).geturl()
+            if host not in named and url not in spares:
+                spares.append(url)
+    return spares
+
+
 def _can_fast_download(sources, package_size, needed, free):
     """Whether a fresh install should use multi-segment download + local unpack."""
     if package_size <= 0:
@@ -2470,15 +2508,20 @@ def _can_fast_download(sources, package_size, needed, free):
 
 def _install_via_fast_download(binary, dest, http_sources, package_size,
                                races_left, needed, progress, log,
-                               cancel_event, exe=BEDROCK_EXE, title=None):
+                               cancel_event, exe=BEDROCK_EXE, title=None,
+                               licensed=False):
     """Download the full .msixvc with work-stealing segments, then unpack locally.
 
     Avoids issuing ~14,000 individual HTTP Range requests over high-RTT links:
     the package downloads at full multi-connection speed and is decrypted/unpacked
     locally from SSD via ``xodus-cli streaming file://...``.
+
+    ``licensed`` is for a go that takes up an earlier one of the same
+    install: the licence was checked then.
     """
     _set_download_stage("preparing")
-    content_id = _content_id_for_sources(http_sources)
+    content_id = (None if licensed
+                  else _content_id_for_sources(http_sources))
     if content_id:
         _note(log, f"== verifying licence for {content_id}")
         require_licence(content_id, title=title, log=log)
@@ -2502,6 +2545,8 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
             # size and still cannot be unpacked (#468) is otherwise a log
             # with nothing between "started" and "complete".
             note=lambda line: _note(log, line),
+            spares=_spare_mirrors(http_sources),
+            on_dry=_say_download_is_dry,
         )
     except Cancelled:
         _drop_download_stage(dest)
@@ -2530,6 +2575,14 @@ def _install_via_fast_download(binary, dest, http_sources, package_size,
             ignore_init_progress=True)
     finally:
         _drop_download_stage(dest)
+
+
+def _say_download_is_dry(seconds):
+    """Tell the player the fast download is waiting, not hung."""
+    warn(f"Nothing has reached the Minecraft download for "
+         f"{_duration(int(seconds))}. It keeps asking every Microsoft mirror "
+         "on its own, and goes on from where it is when the connection comes "
+         "back.")
 
 
 def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
@@ -2615,8 +2668,14 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
     # a part of the whole package refused the install for want of room, or
     # sent it to the streaming download, which left it beside the game.
     _drop_download_stage(dest, keep_part=True)
+    spares = _spare_mirrors(sources)
+    part = dest / (_DOWNLOAD_STAGE + ".part")
     if fresh_install:
-        package_size = _package_size(sources)
+        # No answer is not the end of a part file: it knows the size of the
+        # package it is a part of. Without one the streaming download took
+        # over, from the first byte, and the part was thrown away.
+        package_size = (_package_size(sources) or fastdl.kept(part)[1]
+                        or _package_size(spares))
         needed = _room_needed(package_size)
         free = _free_space(dest)
         if free is not None:
@@ -2639,49 +2698,95 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
         _DOWNLOAD.update(active=True, proc=None, cancelled=False,
                          cancel_event=cancel_event, stage="preparing")
     try:
-        if fast:
-            http_sources = _fast_download_candidates(sources)
+        http_sources = _fast_download_candidates(sources)
+        # The most the part file has held, and what the streaming download
+        # in between two goes of the fast one ended on.
+        most_held, streaming_failed = 0, None
+        while True:
+            resumes = False
+            if fast:
+                try:
+                    return _install_via_fast_download(
+                        binary, dest, http_sources, package_size, races_left,
+                        needed, progress, log, cancel_event, exe=exe,
+                        title=title, licensed=streaming_failed is not None)
+                except fastdl.FastDownloadError as exc:
+                    _note(log, f"-- fast download fallback: {exc}")
+                    # What the part holds is the next attempt's to resume: a
+                    # network that went away mid-download fails the streaming
+                    # download too, and removed here, the whole package came
+                    # down again from the first byte. It goes once the build
+                    # is installed (below), or now if it is no use to resume
+                    # or stands in the streaming download's way on the disk.
+                    resumes = _resumable_part(dest) and not _short_of_room(
+                        needed, _free_space(dest))
+                    if not resumes:
+                        _drop_download_stage(dest)
+                    held, whole = fastdl.kept(part)
+                    resumes = resumes and isinstance(
+                        exc, fastdl.DownloadStalled)
+                    if resumes and streaming_failed and held <= most_held:
+                        # Neither way got a byte further since the last go.
+                        if held:
+                            streaming_failed.args = (
+                                f"{streaming_failed} {_human(held)} of "
+                                f"{_human(whole)} is already here, and the "
+                                "next try goes on from there.",)
+                        raise streaming_failed
+                    most_held = max(most_held, held)
+                    warn("Fast multi-segment download unavailable "
+                         f"({str(exc).rstrip('.')}); falling back to "
+                         "streaming download …"
+                         + (f" The {_human(held)} it has is kept."
+                            if resumes and held else ""))
+                except _AllSourcesFailed as exc:
+                    # The package came down at its full size and still could
+                    # not be installed from: #468 found zeros where NTFS
+                    # keeps its file records. The range checks and synced
+                    # checkpoints close the causes found in the fast
+                    # download, not every cause there can be -- a mirror or
+                    # proxy that sends wrong bytes under the right headers
+                    # looks like a good one -- so the copy is gone
+                    # (_install_via_fast_download dropped it) and the build
+                    # is streamed from the mirrors, which never read it,
+                    # instead of the install stopping on it.
+                    label = title or "Minecraft"
+                    _note(log, "-- the downloaded package could not be "
+                               "installed from; streaming the build from the "
+                               "mirrors")
+                    warn(f"The downloaded {label} package could not be "
+                         "unpacked"
+                         + (f" ({exc.line})" if exc.line else "")
+                         + f". It was deleted, and {label} is downloaded "
+                           "again straight from Microsoft's servers …")
             try:
-                return _install_via_fast_download(
-                    binary, dest, http_sources, package_size, races_left,
-                    needed, progress, log, cancel_event, exe=exe, title=title)
-            except fastdl.FastDownloadError as exc:
-                _note(log, f"-- fast download fallback: {exc}")
-                warn(f"Fast multi-segment download unavailable ({exc}); "
-                     "falling back to streaming download …")
-                # What the part holds is the next attempt's to resume: a
-                # network that went away mid-download fails the streaming
-                # download too, and removed here, the whole package came
-                # down again from the first byte. It goes once the build is
-                # installed (below), or now if it is no use to resume or
-                # stands in the streaming download's way on the disk.
-                if (not _resumable_part(dest)
-                        or _short_of_room(needed, _free_space(dest))):
-                    _drop_download_stage(dest)
+                installed = _stream_until_installed(
+                    binary, dest, list(plan), races_left, needed, progress,
+                    log, exe=exe, title=title, once=resumes,
+                    # The fast download has asked them already.
+                    spares=() if fast else spares)
             except _AllSourcesFailed as exc:
-                # The package came down at its full size and still could
-                # not be installed from: #468 found zeros where NTFS keeps
-                # its file records. The range checks and synced checkpoints
-                # close the causes found in the fast download, not every
-                # cause there can be -- a mirror or proxy that sends wrong
-                # bytes under the right headers looks like a good one -- so
-                # the copy is gone (_install_via_fast_download dropped it)
-                # and the build is streamed from the mirrors, which never
-                # read it, instead of the install stopping on it.
-                label = title or "Minecraft"
-                _note(log, "-- the downloaded package could not be installed "
-                           "from; streaming the build from the mirrors")
-                warn(f"The downloaded {label} package could not be unpacked"
-                     + (f" ({exc.line})" if exc.line else "")
-                     + f". It was deleted, and {label} is downloaded again "
-                       "straight from Microsoft's servers …")
-        installed = _stream_until_installed(
-            binary, dest, plan, races_left, needed, progress, log,
-            exe=exe, title=title)
-        # The streaming download does not read the part, and nothing will
-        # resume it now: left, it would sit beside the game for good.
-        _drop_download_stage(dest)
-        return installed
+                if not (resumes and exc.network):
+                    raise
+                # Back to the fast download, which goes on from what it has
+                # where this one starts over, and which asks more servers in
+                # more ways. A connection that failed at once gets a pause.
+                streaming_failed = exc
+                _note(log, "-- the streaming download got nothing either; "
+                           "back to the fast download")
+                warn("The streaming download could not get through either. "
+                     "Going back to the fast download"
+                     + (f", which goes on from {_human(most_held)}"
+                        if most_held else "") + " …")
+                if not _STALLED.match(exc.line):
+                    _pause_download(_NETWORK_PAUSE)
+                if _download_cancelled():
+                    raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE) from None
+                continue
+            # The streaming download does not read the part, and nothing will
+            # resume it now: left, it would sit beside the game for good.
+            _drop_download_stage(dest)
+            return installed
     except Cancelled:
         # What a stopped download leaves cannot be resumed (see _drop_cache),
         # and a build that was not here before it started is not here now:
@@ -2704,8 +2809,14 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
 
 def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                             log, exe=BEDROCK_EXE, title=None,
-                            ignore_init_progress=False):
-    """Run the mirrors in ``plan`` until one of them installs the build."""
+                            ignore_init_progress=False, spares=(),
+                            once=False):
+    """Run the mirrors in ``plan`` until one of them installs the build.
+
+    ``spares`` are asked once every mirror went silent. ``once`` asks each
+    mirror once and leaves a dropped connection to the caller, who has a
+    better way to go on than the first byte again.
+    """
     failure = line = ""
     attempt = 0
     label = title or "Minecraft"
@@ -2719,9 +2830,11 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     turned_hosts = []
     turned_statuses = []
     dns_failed = no_route = cut = refused = busy = turned_away = False
+    stalled = False
+    spares = list(spares)
     via, detected = None, False
     mirrors = [source for source in plan if not source.startswith("file://")]
-    network_rounds = _NETWORK_ROUNDS
+    network_rounds = 0 if once else _NETWORK_ROUNDS
     busy_pauses = list(_BUSY_PAUSES)
     busy_waited = 0
     while plan:
@@ -2785,6 +2898,7 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
                 refusing.append(name)
             via, detected = _download_proxy(source)
             line = _refused_clause(text, refusing, via)
+        stalled = bool(_STALLED.match(line))
         # The server is there and said "not now" (#499): not the network.
         busy = (not dns_failed and not no_route and not cut and not refused
                 and not _CACHE_SHORT.search(text)
@@ -2846,6 +2960,10 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
             warn(f"{said} Starting it again …")
         elif plan:
             warn(f"{said} Retrying from another Microsoft mirror …")
+        elif stalled and spares:
+            plan.extend(spares)
+            spares = []
+            warn(f"{said} Asking Microsoft's other download servers …")
         elif (mirrors and network_rounds and not dns_failed
               and not _CACHE_SHORT.search(text)
               and _NETWORK_HICCUP.search(text)):
@@ -2881,10 +2999,13 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     elif busy:
         # Nothing the player can change but the time: no report to file.
         failure += ". " + _busy_advice(busy_waited)
-        raise fixable(_AllSourcesFailed(failure, line))
+        raise fixable(_AllSourcesFailed(failure, line, network=True))
     elif turned_away:
         failure += "."
-    raise _AllSourcesFailed(failure, line)
+    elif stalled:
+        failure += " " + _STALLED_ADVICE
+    raise _AllSourcesFailed(
+        failure, line, network=dns_failed or no_route or cut or stalled)
 
 
 def _failure_line(tail):
@@ -2967,6 +3088,11 @@ def _drawable_term(env):
 # mirror gets its turn.
 _STALL_NOTICE = 90
 _STALL_LIMIT = 600
+# The same for a mirror that has not sent _WORTH_WAITING_FOR yet: there is next
+# to nothing to lose by asking another one, and ten minutes of silence on
+# each of the two were twenty before the player read that it had failed (#542).
+_STALL_START_LIMIT = 120
+_WORTH_WAITING_FOR = 64 << 20
 
 # The download running now, so the window's KILL can stop it (#202). KILL used
 # to stop only Wine, and a download is not Wine: a build picked by mistake went
@@ -3056,8 +3182,23 @@ def _run_streaming(cmd, progress=None, record=None, ignore_init_progress=False):
     memory.
 
     A write error is reported the moment xodus-cli prints it, and a download
-    silent for _STALL_LIMIT seconds is stopped; see _STALL_NOTICE.
+    silent for _STALL_LIMIT seconds is stopped; see _STALL_NOTICE. One from
+    a mirror is stopped after _STALL_START_LIMIT until _WORTH_WAITING_FOR
+    bytes are in.
     """
+    from_mirror = not str(cmd[2]).startswith("file://")
+    brought = [0]
+
+    def watched(done, total):
+        brought[0] = max(brought[0], done)
+        if progress:
+            progress(done, total)
+
+    def limit():
+        if from_mirror and brought[0] < _WORTH_WAITING_FOR:
+            return min(_STALL_START_LIMIT, _STALL_LIMIT)
+        return _STALL_LIMIT
+
     tail = []
     dest = cmd[3] if len(cmd) > 3 else cmd[-1]
     write_errors = set()
@@ -3122,7 +3263,7 @@ def _run_streaming(cmd, progress=None, record=None, ignore_init_progress=False):
                 parts = re.split(r"[\r\n]", buffer)
                 buffer = parts.pop()
                 for line in parts:
-                    _consume(_ANSI.sub("", line), tail, progress, recorded,
+                    _consume(_ANSI.sub("", line), tail, watched, recorded,
                              ignore_init_progress=ignore_init_progress)
                 continue
             if exited:
@@ -3131,15 +3272,15 @@ def _run_streaming(cmd, progress=None, record=None, ignore_init_progress=False):
             silent = time.monotonic() - heard
             if exited or stalled:
                 continue
-            if silent >= _STALL_LIMIT:
-                stalled = True
+            if silent >= limit():
+                stalled = limit()
                 proc.kill()
             elif silent >= _STALL_NOTICE and not noticed:
                 noticed = True
                 warn(f"Nothing has reached the Minecraft download for "
                      f"{_duration(_STALL_NOTICE)}. It keeps asking on its "
                      "own and carries on when the connection comes back; "
-                     f"after {_duration(_STALL_LIMIT)} without anything, it "
+                     f"after {_duration(limit())} without anything, it "
                      "starts again from another Microsoft mirror.")
     except BaseException:
         # A stop raised from the progress callback, or anything else leaving
@@ -3152,10 +3293,10 @@ def _run_streaming(cmd, progress=None, record=None, ignore_init_progress=False):
         with _DOWNLOAD_LOCK:
             _DOWNLOAD["proc"] = None
     if buffer:
-        _consume(_ANSI.sub("", buffer), tail, progress, recorded,
+        _consume(_ANSI.sub("", buffer), tail, watched, recorded,
                  ignore_init_progress=ignore_init_progress)
     if stalled:
-        line = (f"Nothing reached the download for {_duration(_STALL_LIMIT)}, "
+        line = (f"Nothing reached the download for {_duration(stalled)}, "
                 "so this attempt was stopped.")
         recorded(line)
         tail.append(line)

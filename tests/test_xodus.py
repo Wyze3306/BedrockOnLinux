@@ -2825,6 +2825,37 @@ class StallWatchTests(unittest.TestCase):
         self.assertEqual(tail, [])
         warned.assert_not_called()
 
+    def test_a_mirror_that_has_sent_next_to_nothing_is_left_sooner(self):
+        # Ten minutes on each of two mirrors that sent nothing (#542).
+        binary = self._binary(self._FRAME + "exec sleep 30\n")
+        with self._limits(notice=60, limit=60), \
+                mock.patch.object(xodus, "_STALL_START_LIMIT", 1):
+            started = time.monotonic()
+            _code, tail = self._stream(binary)
+            elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 15)
+        self.assertTrue(tail[-1].startswith(
+            "Nothing reached the download for 1 seconds"), tail)
+
+    def test_a_download_well_under_way_is_waited_for(self):
+        # What it has would be lost: the next mirror starts from nothing.
+        frame = self._FRAME.replace("  1.00 MiB/ ", "900.00 MiB/ ")
+        self.assertNotEqual(frame, self._FRAME)
+        binary = self._binary(frame + "sleep 2\nexit 0\n")
+        with self._limits(notice=60, limit=60), \
+                mock.patch.object(xodus, "_STALL_START_LIMIT", 1):
+            code, tail = self._stream(binary)
+        self.assertEqual((code, tail), (0, []))
+
+    def test_the_unpacking_of_a_local_copy_keeps_the_long_limit(self):
+        binary = self._binary("sleep 2\nexit 0\n")
+        with self._limits(notice=60, limit=60), \
+                mock.patch.object(xodus, "_STALL_START_LIMIT", 1):
+            code, tail = xodus._run_streaming(
+                [str(binary), "streaming", "file:///tmp/p.msixvc",
+                 str(self.tmp / "dest")])
+        self.assertEqual((code, tail), (0, []))
+
     def test_a_disk_that_cannot_be_written_is_reported_at_once(self):
         error = "No space left on device (os error 28)"
         binary = self._binary(

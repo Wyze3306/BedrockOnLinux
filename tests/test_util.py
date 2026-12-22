@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 import contextlib
+import http.server
 import io
 import json
 import ssl
 import tempfile
+import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -194,6 +197,181 @@ class LauncherCommandTests(unittest.TestCase):
             self.command("doctor", environ={"APPIMAGE": str(appimage)}),
             f"'{appimage}' doctor",
         )
+
+
+class _Network:
+    """A network where ``blocked`` hosts are answered by something else than
+    themselves, as github.com was in #525."""
+
+    API = ("https://api.github.com/repos/Wyze3306/BedrockOnLinux/releases/"
+           "assets/42")
+    LISTING = ("https://api.github.com/repos/Wyze3306/BedrockOnLinux/"
+               "releases/tags/files")
+
+    def __init__(self, body, blocked=("github.com",), assets=None,
+                 error=None):
+        self.body, self.blocked = body, blocked
+        self.error = error or ssl.SSLError(
+            1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")
+        self.assets = [{"name": "other.tar.gz", "url": self.API + "0"},
+                       {"name": "engine.tar.gz", "url": self.API}] \
+            if assets is None else assets
+        self.asked = []
+
+    def urlopen(self, req, timeout=None):
+        self.asked.append(req.full_url)
+        if req.host in self.blocked:
+            if isinstance(self.error, urllib.error.HTTPError):
+                raise self.error
+            raise urllib.error.URLError(self.error)
+        if req.full_url == self.LISTING:
+            return io.BytesIO(json.dumps({"assets": self.assets}).encode())
+        if req.host == "api.github.com":
+            # Without it the API describes the file instead of sending it.
+            if req.get_header("Accept") != "application/octet-stream":
+                return io.BytesIO(b"{}")
+        start = int((req.get_header("Range") or "bytes=0-")[6:-1])
+        answer = _Answer(self.body[start:], {
+            "Content-Length": str(len(self.body) - start),
+            "Content-Range": f"bytes {start}-{len(self.body) - 1}/"
+                             f"{len(self.body)}"})
+        answer.status = 206 if start else 200
+        return answer
+
+
+class DownloadOtherWaysTests(unittest.TestCase):
+    """github.com was answered by something else than itself, five times in a
+    row, on a network where the Microsoft sign-in and Minecraft's own
+    download went through (#525): the engine never came."""
+
+    BODY = bytes(range(256)) * 8
+    URL = ("https://github.com/Wyze3306/BedrockOnLinux/releases/download/"
+           "files/engine.tar.gz")
+
+    def _download(self, network, url=URL, held=b"", guessed=False, **kw):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        dest = Path(td.name) / "engine.tar.gz"
+        if held:
+            dest.with_suffix(".gz.part").write_bytes(held)
+        with mock.patch.object(util.urllib.request, "urlopen",
+                               network.urlopen), \
+                mock.patch.object(util.time, "sleep"), \
+                mock.patch.object(util.proxy, "guessed",
+                                  return_value=guessed), \
+                mock.patch.object(util, "warn") as warn, \
+                mock.patch("bol.log.err"):
+            try:
+                util.download(url, dest, "Game engine", **kw)
+            finally:
+                self.warned = [call.args[0] for call in warn.call_args_list]
+        return dest
+
+    def test_a_blocked_github_com_is_passed_by_through_its_api(self):
+        network = _Network(self.BODY)
+        dest = self._download(network)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(network.asked, [self.URL, self.URL, network.LISTING,
+                                         network.API])
+        self.assertIn("trying GitHub's other address, api.github.com",
+                      self.warned[-1])
+
+    def test_it_goes_on_from_what_was_already_there(self):
+        network = _Network(self.BODY)
+        dest = self._download(network, held=self.BODY[:700])
+        self.assertEqual(dest.read_bytes(), self.BODY)
+
+    def test_a_download_of_two_attempts_tries_it_too(self):
+        dest = self._download(_Network(self.BODY), attempts=2)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+
+    def test_the_first_failure_is_the_one_that_is_told(self):
+        for network in (
+                _Network(self.BODY, blocked=("github.com", "api.github.com")),
+                _Network(self.BODY, assets=[]),
+                _Network(self.BODY, assets=[
+                    {"name": "engine.tar.gz",
+                     "url": "https://elsewhere.invalid/engine.tar.gz"}])):
+            with self.assertRaises(util.DownloadFailed) as failed:
+                self._download(network)
+            self.assertIn("Download failed after 5 attempts: " + self.URL,
+                          str(failed.exception))
+            self.assertIn("WRONG_VERSION_NUMBER", failed.exception.answer)
+            self.assertTrue(failed.exception.dropped)
+            self.assertEqual(network.asked.count(self.URL), 3)
+            self.assertNotIn("https://elsewhere.invalid/engine.tar.gz",
+                             network.asked)
+
+    def test_a_refusal_by_the_api_does_not_end_the_download(self):
+        class _Limited(_Network):
+            def urlopen(self, req, timeout=None):
+                if req.host == "api.github.com":
+                    raise urllib.error.HTTPError(
+                        req.full_url, 403, "rate limit exceeded", {}, None)
+                if len(self.asked) == 2:
+                    self.blocked = ()
+                return super().urlopen(req, timeout)
+
+        network = _Limited(self.BODY)
+        dest = self._download(network, missing_ok=True)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(network.asked, [self.URL] * 3)
+
+    def test_a_busy_server_is_not_asked_another_way(self):
+        network = _Network(self.BODY, error=urllib.error.HTTPError(
+            self.URL, 503, "Service Unavailable", {}, None))
+        with self.assertRaises(util.DownloadFailed):
+            self._download(network)
+        self.assertEqual(network.asked, [self.URL] * 5)
+
+    def test_only_a_release_file_has_another_address(self):
+        for url in ("https://example.invalid/engine.tar.gz",
+                    "https://github.com/a/b/archive/refs/tags/v1.tar.gz"):
+            network = _Network(self.BODY,
+                               blocked=("example.invalid", "github.com"))
+            with self.assertRaises(util.DownloadFailed):
+                self._download(network, url)
+            self.assertEqual(network.asked, [url] * 5)
+
+    def _served(self):
+        body = self.BODY
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, args=(0.05,),
+                         daemon=True).start()
+        return f"http://127.0.0.1:{server.server_port}/engine.tar.gz"
+
+    def test_a_proxy_the_launcher_guessed_is_left_out(self):
+        url = self._served()
+        dead = {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}
+        network = _Network(self.BODY, blocked=(url.split("/")[2],),
+                           error=OSError("Tunnel connection failed: 502"))
+        with mock.patch.dict("os.environ", dead):
+            dest = self._download(network, url, guessed=True)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(network.asked, [url, url])
+        self.assertIn("without the proxy found on this computer",
+                      self.warned[-1])
+
+    def test_a_proxy_the_player_set_is_never_left_out(self):
+        url = self._served()
+        network = _Network(self.BODY, blocked=(url.split("/")[2],),
+                           error=OSError("Tunnel connection failed: 502"))
+        with self.assertRaises(util.DownloadFailed):
+            self._download(network, url, guessed=False)
+        self.assertEqual(network.asked, [url] * 5)
 
 
 if __name__ == "__main__":

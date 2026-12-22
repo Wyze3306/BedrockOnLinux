@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import filelock
+from . import filelock, proxy
 from .config import (
     APP,
     CACHE,
@@ -830,6 +830,73 @@ class _MisplacedRange(http.client.HTTPException):
     """A resume answered with bytes from another place in the file."""
 
 
+def _ask(url, headers, opener=None):
+    request = urllib.request.Request(url, headers=headers)
+    # Looked up at each call, for the tests that replace it.
+    return (opener.open if opener else urllib.request.urlopen)(
+        request, timeout=60)
+
+
+def _past_the_proxy(url):
+    """Ask ``url`` without the proxy this session is set to use."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return lambda headers: _ask(url, headers, opener)
+
+
+_RELEASE_ASSET = re.compile(
+    r"https://github\.com/([^/?#]+/[^/?#]+)/releases/download/"
+    r"([^/?#]+)/([^/?#]+)")
+_GITHUB_API = "https://api.github.com/"
+
+
+def _through_github_api(repo, tag, asset):
+    """Ask GitHub's API for a file of a release. It sends the same file from
+    the same storage github.com does, with no connection to github.com."""
+    found = []
+
+    def ask(headers):
+        if not found:
+            try:
+                release = http_json(
+                    f"{_GITHUB_API}repos/{repo}/releases/tags/{tag}")
+                found.extend(
+                    entry["url"] for entry in release["assets"]
+                    if entry["name"] == urllib.parse.unquote(asset)
+                    and entry["url"].startswith(_GITHUB_API))
+            except (ValueError, LookupError, TypeError, AttributeError) as e:
+                raise http.client.HTTPException(
+                    f"api.github.com sent no list of files: {e}") from e
+            if not found:
+                raise http.client.HTTPException(
+                    f"api.github.com lists no {asset}")
+        return _ask(found[0], {**headers,
+                               "Accept": "application/octet-stream"})
+    return ask
+
+
+def _other_ways(url):
+    """The other ways to the file at ``url`` when its connections do not get
+    through, as (what is tried, its host, how to ask) tuples.
+
+    Something between the player and github.com answered in its place, or cut
+    the connection, on a network where Minecraft and the Microsoft sign-in
+    went through (#525). What filters by name lets GitHub's API pass, which
+    serves the files of a release too. And the proxy in force may be one the
+    launcher found on this computer by itself, that no longer leads anywhere:
+    that one is left out, never one the player or the system set.
+    """
+    host = urllib.parse.urlsplit(url).hostname or url
+    ways = []
+    if proxy.guessed():
+        ways.append((f"{host} without the proxy found on this computer",
+                     host, _past_the_proxy(url)))
+    released = _RELEASE_ASSET.fullmatch(url)
+    if released:
+        ways.append(("GitHub's other address, api.github.com",
+                     "api.github.com", _through_github_api(*released.groups())))
+    return ways
+
+
 def download(url, dest: Path, label=None, progress=None, attempts=5,
              missing_ok=False, refuse_empty=False):
     """Download `url` to `dest`, resuming and retrying a dropped connection.
@@ -841,6 +908,10 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     the whole file, one resume after the other; it ended an engine
     download of 350 MB after five of them, each a few megabytes further
     than the last (#519).
+
+    A connection that does not get through at all is not asked for the same
+    way each time: after two in a row, the attempts left take turns with
+    _other_ways() to the same file (#525). One that brings bytes is kept.
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
     quietly, for the caller to try another address (download_first). With
@@ -867,6 +938,10 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     # further until it passes where the file already was.
     furthest = tmp.stat().st_size if tmp.exists() else 0
     idle = made = 0
+    # How to ask for the file: at its own address, first, whose failure is
+    # the one reported whatever the other ways answer.
+    ways = [(None, host, lambda headers: _ask(url, headers))]
+    turn, others_known = 0, False
     while True:
         made += 1
         stop_if_cancelled()
@@ -879,9 +954,9 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         headers = {"User-Agent": APP}
         if have:
             headers["Range"] = f"bytes={have}-"
-        req = urllib.request.Request(url, headers=headers)
+        failure, blocked = None, False
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with ways[turn][2](headers) as r:
                 resuming = have > 0 and getattr(r, "status", 200) == 206
                 if have and not resuming:
                     have = 0
@@ -930,18 +1005,18 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             tmp.replace(dest)
             return dest
         except urllib.error.HTTPError as e:
+            failure = e
             if e.code == 416 and tmp.exists():
                 tmp.unlink(missing_ok=True)
-                last_err = e
+            elif turn:
+                pass    # another way's refusal says nothing of the file
             elif e.code == 404 and missing_ok:
                 raise AssetMissing(f"Not published: {url}") from e
             elif e.code < 500:
                 raise _download_failed(f"Download failed: {url}\n{e}",
                                        False, str(e))
-            else:
-                last_err = e
         except _RETRYABLE as e:
-            last_err = e
+            failure, blocked = e, True
         except OSError as e:
             # Writing it, not fetching it: a full drive or a folder this
             # account may not write in was "[Errno 28] No space left on
@@ -951,6 +1026,8 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
                 raise
             raise not_saved from e
         stop_if_cancelled()
+        if not turn or last_err is None:
+            last_err = failure
         if reached > furthest:
             # Further than ever: this attempt does not count, and the next
             # one goes on from where it ended after the shortest wait.
@@ -959,20 +1036,27 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             idle += 1
             if idle >= attempts:
                 break
+            if idle >= min(2, attempts - 1):
+                if blocked and not others_known:
+                    ways += _other_ways(url)
+                    others_known = True
+                turn = (turn + 1) % len(ways)
         wait = min(2 ** max(idle, 1), 15)
         if idle:
-            warn(f"{label}: connection dropped ({last_err}); resuming in "
+            tried, asked, _way = ways[turn]
+            trying = f"trying {tried}" if tried else "resuming"
+            warn(f"{label}: connection dropped ({failure}); {trying} in "
                  f"{wait}s [{idle}/{attempts - 1}] …")
             if on_retry:
-                on_retry(host, idle, attempts - 1)
+                on_retry(asked, idle, attempts - 1)
         else:
             size = (f"{reached / (1 << 20):.1f} of "
                     f"{total / (1 << 20):.1f} MiB" if total else
                     f"{reached / (1 << 20):.1f} MiB")
-            warn(f"{label}: connection dropped at {size} ({last_err}); "
+            warn(f"{label}: connection dropped at {size} ({failure}); "
                  f"resuming from there in {wait}s …")
             if on_connect:
-                on_connect(host)
+                on_connect(ways[turn][1])
         _pause(wait)
     raise _download_failed(
         f"Download failed after {made} attempts: {url}\n{last_err}",

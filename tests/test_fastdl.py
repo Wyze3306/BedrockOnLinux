@@ -293,16 +293,17 @@ class SegmentedDownloadTests(unittest.TestCase):
                     self.assertEqual(dest.read_bytes(), payload)
                 self.assertLessEqual(bad.requests, 1 + 4)
 
-    def test_an_empty_segment_counts_against_the_retry_limit(self):
+    def test_an_empty_segment_counts_as_a_failure(self):
         server = _RangeServer(b"abcdef", first_segment=("bytes 0-5/6", b""))
         self.addCleanup(server.close)
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "game"
-            with self.assertRaises(fastdl.FastDownloadError):
-                fastdl.download_segmented(server.url, dest)
-            self.assertFalse(dest.exists())
-            self.assertEqual(server.requests, 2)
+            fastdl.download_segmented(server.url, dest, note=lines.append)
+            self.assertEqual(dest.read_bytes(), b"abcdef")
+        # Asked again after a pause, not at once and for ever.
+        self.assertEqual(server.requests, 3)
+        self.assertEqual(lines, ["-- fast download: answers cut short: 1"])
 
     def test_a_mirror_sending_the_wrong_range_is_skipped_on_resume(self):
         payload = b"abcdef"
@@ -339,8 +340,7 @@ class SegmentedDownloadTests(unittest.TestCase):
         server = _RangeServer(payload, overstate=5000)
         self.addCleanup(server.close)
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(fastdl, "SOCKET_TIMEOUT", 2.0), \
-                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0):
+                mock.patch.object(fastdl, "SOCKET_TIMEOUT", 2.0):
             dest = Path(tmp) / "game"
             fastdl.download_segmented(server.url, dest, workers=1)
             self.assertEqual(dest.read_bytes(), payload)
@@ -382,12 +382,19 @@ class SegmentedDownloadTests(unittest.TestCase):
             events.append(("save", [tuple(hole) for hole in remaining]))
             return real_save(meta, size, remaining)
 
+        def progress(done, _total):
+            if done:    # The three bytes are in: the mirror goes away.
+                server.fail_status = 503
+
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 0), \
+                mock.patch.object(fastdl, "CONTROLLER_TICK", 0.05), \
+                mock.patch.object(fastdl, "DRY_LIMIT", 0.5), \
+                mock.patch.object(fastdl, "DRY_LIMIT_MOVING", 0.5), \
                 mock.patch.object(fastdl.os, "fdatasync", sync, create=True), \
                 mock.patch.object(fastdl, "_save_meta", save):
-            with self.assertRaises(fastdl.FastDownloadError):
-                fastdl.download_segmented(server.url, Path(tmp) / "game")
+            with self.assertRaises(fastdl.DownloadStalled):
+                fastdl.download_segmented(server.url, Path(tmp) / "game",
+                                          progress=progress)
             left = fastdl._load_meta(
                 fastdl._meta_path(Path(tmp) / "game.part"), 6)
         self.assertEqual(left, [(3, 6)])
@@ -472,7 +479,6 @@ class SegmentedDownloadTests(unittest.TestCase):
         self.addCleanup(server.close)
         lines = []
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(fastdl, "MAX_WORKER_RETRIES", 2), \
                 mock.patch.object(fastdl.os, "pwrite", side_effect=OSError(
                     errno.ENOSPC, "No space left on device")):
             with self.assertRaises(fastdl.FastDownloadError) as caught:
@@ -532,7 +538,7 @@ class SegmentedDownloadTests(unittest.TestCase):
     def test_cancelling_during_the_last_probe_skips_preallocation_and_fallback(self):
         cancel = threading.Event()
 
-        def probe(url):
+        def probe(url, **_kw):
             cancel.set()
             return url, 1024, supports_range
 
@@ -784,7 +790,8 @@ class XodusFastInstallIntegrationTests(unittest.TestCase):
             dest.mkdir()
             part = dest / (xodus._DOWNLOAD_STAGE + ".part")
             part.write_bytes(os.urandom(package))
-            os.fsync(os.open(part, os.O_RDONLY))
+            with open(part, "rb+") as handle:
+                os.fsync(handle.fileno())
             fastdl._save_meta(fastdl._meta_path(part), package,
                               [(package // 2, package)])
             free = xodus._room_needed(package) + free_after_part
