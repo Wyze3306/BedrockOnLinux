@@ -63,6 +63,12 @@
   registers, the code around the crash and the names of the engine functions
   involved, and minecraft.log names what Minecraft Dungeons or Legends asked
   of the Gaming Runtime and did not get, without diagnostics on.
+- **A mod that is switched off stays off, and one replaced by hand keeps its
+  settings.** Updating mods turned back on those switched off, and removing
+  one left it in the list as an imported mod. Importing a newer version of a
+  mod over the old one deleted its config and data folders. A mod PLAY
+  switched off because it could not load is tried again once it is updated,
+  and a mod folder that is read-only can be imported and removed.
 - **A connection lost while Add-ons & Maps downloads a file is said in
   plain words**, and the part that had come is no longer imported.
 

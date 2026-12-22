@@ -55,6 +55,7 @@ from .archive import copy_picked_folder, leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, warn
 from .neterrors import note_host
+from .util import open_folders_inside
 
 CATALOGUE_URL = "https://levimc.org/api/v4/mods/"
 SITE_URL = "https://levimc.org/mods/"
@@ -1353,6 +1354,44 @@ def _owner_of(state, relative):
     return None
 
 
+def _switched_off(game_dir, relative):
+    """The renamed manifest of a mod that is switched off (set_enabled), for
+    ``relative``, the mods/<folder>/manifest.json its package lists; None for
+    any other file of a package, or a mod that is on."""
+    parts = relative.split("/")
+    if len(parts) != 3 or parts[0].lower() != "mods" \
+            or parts[2].lower() != "manifest.json":
+        return None
+    path = Path(game_dir).joinpath(*parts)
+    off = path.with_name(path.name + DISABLED_SUFFIX)
+    return off if off.is_file() else None
+
+
+def _unblock(state, folder):
+    """Forget that PLAY switched the mod in ``folder`` off. True if it had."""
+    return (state.get("blocked") or {}).pop(folder, None) is not None
+
+
+def _settle_switches(game_dir, state, files, upgrade):
+    """After a package's files are written: which of its mods stay off.
+
+    A new manifest.json beside the renamed one of a mod that was switched off
+    turned the mod back on at every update, and left both in its folder. One
+    the player switched off stays off, with the new manifest. One PLAY did,
+    for a build that could not load, is tried again: a new build is what it
+    waited for, and PLAY checks it before the game starts.
+    """
+    for relative in files:
+        off = _switched_off(game_dir, relative)
+        if off is None:
+            continue
+        blocked = _unblock(state, off.parent.name)
+        if upgrade and not blocked:
+            os.replace(Path(game_dir) / relative, off)
+        else:
+            off.unlink()
+
+
 def _install_package(game_dir, state, package, progress=None, log=None):
     log = log or (lambda message: None)
     entry = package["entry"]
@@ -1399,7 +1438,7 @@ def _install_package(game_dir, state, package, progress=None, log=None):
         for old in previous.get("files", []):
             if old.lower() not in keep and not _matches(
                     entry.get("preserve"), old):
-                _remove_file(game_dir, old)
+                _remove_packaged(game_dir, state, old)
     try:
         ziparchive.require_room(
             game_dir, sum(archive.size(member)
@@ -1444,6 +1483,7 @@ def _install_package(game_dir, state, package, progress=None, log=None):
         for relative in reversed(created):
             _remove_file(game_dir, relative)
         raise
+    _settle_switches(game_dir, state, files, bool(previous))
     state["packages"][key] = {
         "id": package["id"],
         "version": package["version"],
@@ -1491,6 +1531,20 @@ def _remove_file(game_dir, relative):
         except OSError:
             break
         parent = parent.parent
+
+
+def _remove_packaged(game_dir, state, relative):
+    """Remove a file of a package that goes, and the manifest of a mod that
+    is switched off with it: that one has another name than the package
+    lists, stayed behind, and the mod with it, listed as one the player had
+    imported."""
+    off = _switched_off(game_dir, relative)
+    if off is not None:
+        off.unlink()
+    parts = relative.split("/")
+    if len(parts) == 3 and parts[0].lower() == "mods":
+        _unblock(state, parts[1])
+    _remove_file(game_dir, relative)
 
 
 def _record_id(key, record):
@@ -1634,7 +1688,7 @@ def _uninstall_files(game_dir, state, key):
     for relative in record.get("files", []):
         if _matches(record.get("preserve"), relative):
             continue
-        _remove_file(game_dir, relative)
+        _remove_packaged(game_dir, state, relative)
     for pattern in record.get("purge", []):
         for match in Path(game_dir).glob(pattern.replace("\\", "/")):
             if match.is_file():
@@ -1842,7 +1896,7 @@ def set_enabled(game_dir, folder, enabled):
     path = _mod_folder(game_dir, folder)
     if enabled:
         state = load_state(game_dir)
-        if (state.get("blocked") or {}).pop(folder, None) is not None:
+        if _unblock(state, folder):
             save_state(game_dir, state)
     on, off = path / "manifest.json", path / ("manifest.json" +
                                               DISABLED_SUFFIX)
@@ -1870,7 +1924,28 @@ def remove_folder(game_dir, folder):
         if any(f.lower().startswith(f"mods/{folder.lower()}/")
                for f in record.get("files", [])):
             return uninstall(game_dir, package_id)
+    open_folders_inside(path)
     shutil.rmtree(path)
+    if _unblock(state, folder):
+        save_state(game_dir, state)
+
+
+# Where LeviLamina has a mod keep the player's settings and its own data, in
+# the mod's folder.
+_KEPT_FOLDERS = ("config", "data")
+
+
+def _carry_over(old, new):
+    """Copy what the mod in ``old`` keeps for the player into ``new``, the
+    copy about to take its place: replacing an imported mod by its next
+    version deleted its settings, which an update from the catalogue keeps.
+    The player's files win over the ones the new version comes with."""
+    for name in _KEPT_FOLDERS:
+        kept, target = old / name, new / name
+        if kept.is_symlink() or not kept.is_dir() or (
+                target.exists() and not target.is_dir()):
+            continue
+        shutil.copytree(kept, target, symlinks=True, dirs_exist_ok=True)
 
 
 def _valid_mod_name(name):
@@ -1999,6 +2074,8 @@ def import_mod(game_dir, source, overwrite=False):
         if not (root / str(entry).replace("\\", "/")).exists():
             raise ModError(f"{source.name} does not contain its entry "
                            f"{entry}.")
+        # Copied from a read-only folder, it could not be moved into place.
+        open_folders_inside(root)
         target = mods / name
         if target.exists():
             if not overwrite:
@@ -2009,7 +2086,12 @@ def import_mod(game_dir, source, overwrite=False):
                    for f in r.get("files", [])):
                 raise ModError(f"{name} was installed from the catalogue; "
                                "update or remove it there.")
+            _carry_over(target, root)
+            open_folders_inside(root)
+            open_folders_inside(target)
             shutil.rmtree(target)
+            if _unblock(state, name):
+                save_state(game_dir, state)
         os.replace(root, target)
         return name
     finally:

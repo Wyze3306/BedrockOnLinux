@@ -3,6 +3,7 @@
 
 import io
 import json
+import os
 import shutil
 import struct
 import urllib.error
@@ -592,6 +593,66 @@ def test_removing_a_mod_takes_its_files_and_keeps_its_settings(
     assert mods.has_levilamina(game)
 
 
+def _next_mod_version(registry, dll=b"MZnew"):
+    """Publish Example/Mod 0.3.0."""
+    registry.add("github.com/Example/Mod", "0.3.0", {
+        "client": [_entry(deps={LL + "#client": "26.60.*"},
+                          preserve=["mods/Mod/config/"],
+                          assets=[{"type": "mcmod", "urls": ["https://mod3"],
+                                   "place": []}])]},
+        {"https://mod3": _zip({"manifest.json": json.dumps(
+            {"name": "Mod", "entry": "Mod.dll", "type": "native",
+             "version": "0.3.0"}), "Mod.dll": dll})})
+
+
+def test_a_mod_switched_off_stays_off_through_an_update(tmp_path, registry):
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    mods.set_enabled(game, "Mod", False)
+    _next_mod_version(registry)
+    mods.update_all(game, log=lambda m: 0)
+    folder = game / "mods/Mod"
+    assert (folder / "Mod.dll").read_bytes() == b"MZnew"
+    assert not (folder / "manifest.json").exists()
+    assert json.loads((folder / "manifest.json.close").read_text())[
+        "version"] == "0.3.0"
+    item = {i["folder"]: i for i in mods.installed(game)}["Mod"]
+    assert item["enabled"] is False and item["source"] == "catalogue"
+
+
+def test_a_mod_play_switched_off_is_tried_again_once_updated(
+        tmp_path, registry):
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    (game / "mods/LeviLamina/LeviLamina.dll").write_bytes(_pe(["ll::new"]))
+    (game / "mods/Mod/Mod.dll").write_bytes(
+        _pe([], {"LeviLamina.dll": ["ll::gone"]}))
+    assert mods.prepare_launch(game, {}) is True
+    item = {i["folder"]: i for i in mods.installed(game)}["Mod"]
+    assert item["blocked"] and not item["enabled"]
+
+    _next_mod_version(registry, _pe([], {"LeviLamina.dll": ["ll::new"]}))
+    mods.update_all(game, log=lambda m: 0)
+    item = {i["folder"]: i for i in mods.installed(game)}["Mod"]
+    assert item["enabled"] and item["blocked"] is None
+    assert not (game / "mods/Mod/manifest.json.close").exists()
+
+
+def test_removing_a_mod_that_is_switched_off_leaves_no_ghost(
+        tmp_path, registry):
+    game = _game(tmp_path)
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    mods.set_enabled(game, "Mod", False)
+    mods.uninstall(game, "github.com/Example/Mod")
+    assert [i["folder"] for i in mods.installed(game)] == ["LeviLamina"]
+    # Its settings stay, as for a mod that is on.
+    assert [p.name for p in (game / "mods/Mod").iterdir()] == ["config"]
+
+    # Installed again, it is on.
+    mods.install(game, ["github.com/Example/Mod"], log=lambda m: 0)
+    assert {i["folder"]: i for i in mods.installed(game)}["Mod"]["enabled"]
+
+
 def test_uninstalling_levilamina_takes_every_package_and_the_loader(
         tmp_path, registry):
     game = _game(tmp_path)
@@ -627,6 +688,63 @@ def test_importing_a_zip_with_its_mod_one_folder_down(tmp_path):
         assert mods.import_mod(game, source, overwrite=True) == "Cool"
     assert (game / "mods/Cool/c.dll").read_bytes() == b"MZ"
     assert [i["source"] for i in mods.installed(game)] == ["imported"]
+
+
+def test_replacing_an_imported_mod_keeps_its_settings_and_data(tmp_path):
+    game = _game(tmp_path)
+    source = tmp_path / "cool.zip"
+
+    def release(dll):
+        source.write_bytes(_zip({
+            "manifest.json": json.dumps({"name": "Cool", "entry": "c.dll"}),
+            "c.dll": dll, "config/config.json": b"{}",
+            "config/new.json": b"{}"}))
+
+    with mock.patch.object(mods, "_refuse_while_running", lambda d: None):
+        release(b"MZ1")
+        mods.import_mod(game, source)
+        folder = game / "mods/Cool"
+        (folder / "config/config.json").write_text('{"mine": 1}')
+        (folder / "data/homes").mkdir(parents=True)
+        (folder / "data/homes/1.json").write_text("home")
+        (folder / "old.dll").write_bytes(b"MZ")
+        state = mods.load_state(game)
+        state["blocked"] = {"Cool": "it was built for another version"}
+        mods.save_state(game, state)
+        release(b"MZ2")
+        assert mods.import_mod(game, source, overwrite=True) == "Cool"
+    assert (folder / "c.dll").read_bytes() == b"MZ2"
+    assert (folder / "config/config.json").read_text() == '{"mine": 1}'
+    assert (folder / "config/new.json").read_text() == "{}"
+    assert (folder / "data/homes/1.json").read_text() == "home"
+    # The rest of the old version goes, with what PLAY had against it.
+    assert not (folder / "old.dll").exists()
+    assert mods.installed(game)[0]["blocked"] is None
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs folder modes that are enforced")
+def test_a_mod_folder_that_is_read_only_is_imported_and_removed(tmp_path):
+    game = _game(tmp_path)
+    source = tmp_path / "Cool"
+    (source / "lang").mkdir(parents=True)
+    (source / "lang/en.json").write_text("{}")
+    (source / "c.dll").write_bytes(b"MZ")
+    (source / "manifest.json").write_text(
+        json.dumps({"name": "Cool", "entry": "c.dll"}))
+    (source / "lang").chmod(0o555)
+    source.chmod(0o555)
+    try:
+        with mock.patch.object(mods, "_refuse_while_running",
+                               lambda d: None):
+            assert mods.import_mod(game, source) == "Cool"
+            assert mods.import_mod(game, source, overwrite=True) == "Cool"
+        assert (game / "mods/Cool/lang/en.json").is_file()
+        mods.remove_folder(game, "Cool")
+        assert [p.name for p in (game / "mods").iterdir()] == []
+    finally:
+        source.chmod(0o755)
+        (source / "lang").chmod(0o755)
 
 
 def test_a_colon_in_a_mods_file_name_follows_the_content_rule(tmp_path):
