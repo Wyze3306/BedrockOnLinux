@@ -12,6 +12,7 @@ from . import (
     fixups,
     gamepad,
     hostarch,
+    javaedition,
     presence,
     selinux,
     webview,
@@ -264,6 +265,8 @@ def doctor(acknowledge_gpu_crash=False):
         print(f"  {'sign-in ui':12} : {signin_summary}")
         if signin_problem:
             warn(signin_problem)
+    # Java Edition runs without any of the above (#460).
+    print(f"  {'java edition':12} : {javaedition.summary()}")
     # Which controllers the launcher window itself can be driven with. The
     # game reads its own pad through GameInput inside the prefix, so a blank
     # here says nothing about playing -- only about navigating the launcher

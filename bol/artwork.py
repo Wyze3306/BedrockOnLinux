@@ -263,6 +263,18 @@ def _resolve_bound_image(root: Path, key: Optional[str]) -> Optional[Path]:
     return None
 
 
+def _java_hero_url(games: Optional[dict]) -> Optional[str]:
+    """Java Edition's key art of the moment. It is bound to no version: its
+    versions are picked in Mojang's launcher, not here."""
+    entries = games.get("entries") if isinstance(games, dict) else None
+    for entry in entries or ():
+        if isinstance(entry, dict) and \
+                str(entry.get("productId") or "").lower() == "java":
+            return resolve_mojang_url(
+                (entry.get("heroImage") or {}).get("url") or "")
+    return None
+
+
 def _parse_index_dicts(games: Optional[dict], notes: Optional[dict]) -> dict:
     hero_url = None
     if isinstance(games, dict):
@@ -289,7 +301,8 @@ def _parse_index_dicts(games: Optional[dict], notes: Optional[dict]) -> dict:
                 version_art.append((vt, url))
         version_art.sort(key=lambda item: item[0], reverse=True)
 
-    return {"hero_url": hero_url, "versions": version_art}
+    return {"hero_url": hero_url, "versions": version_art,
+            "java_url": _java_hero_url(games)}
 
 
 def load_artwork_index(
@@ -299,7 +312,8 @@ def load_artwork_index(
     refresh: bool = False,
     now: Optional[float] = None,  # noqa: ARG001 - kept for backward compatibility
 ) -> dict:
-    """Return ``{"hero_url": str|None, "versions": [(ver_tuple, url), ...]}``.
+    """Return ``{"hero_url": str|None, "versions": [(ver_tuple, url), ...],
+    "java_url": str|None}``.
 
     Reuses the cached local JSON index indefinitely unless ``refresh=True`` or
     no local index exists yet.
@@ -341,7 +355,7 @@ def get_memory_cached_artwork_path(
     bound = _resolve_bound_image(root, bind_key)
     if bound is not None:
         return bound
-    if bind_key is None:
+    if bind_key is None and edition_id != "java":
         fallback = _resolve_bound_image(
             root, _latest_fallback_key(is_beta, edition_id=edition_id)
         )
@@ -350,7 +364,8 @@ def get_memory_cached_artwork_path(
     cached = _INDEX_MEM_CACHE.get(root)
     if cached is None:
         return None
-    url = pick_artwork_url(version_tag, is_beta=is_beta, index=cached)
+    url = pick_artwork_url(version_tag, is_beta=is_beta, index=cached,
+                           edition_id=edition_id)
     if not url:
         return None
     dest = image_cache_path(url, cache_root=cache_root)
@@ -367,6 +382,7 @@ def pick_artwork_url(
     *,
     is_beta: bool = False,
     index: Optional[dict] = None,
+    edition_id: Optional[str] = None,
 ) -> Optional[str]:
     """Select the best official artwork URL for ``version_tag``.
 
@@ -375,9 +391,12 @@ def pick_artwork_url(
     - Older specific builds match the corresponding release artwork from
       ``bedrockPatchNotes.json`` (exact match first, then closest release <=
       selected build) so switching versions switches the backdrop artwork.
+    - Java Edition has a headline key art of its own in ``games.json``.
     """
     if not index:
         return None
+    if edition_id == "java":
+        return index.get("java_url")
     hero_url = index.get("hero_url")
     versions = index.get("versions") or []
     target = _normalize_version_tuple(version_tag)
@@ -445,7 +464,7 @@ def get_cached_artwork(
         return bound
 
     # Early-boot empty version_tag: reuse last cached cover without network.
-    if bind_key is None:
+    if bind_key is None and edition_id != "java":
         fallback = _resolve_bound_image(
             root, _latest_fallback_key(is_beta, edition_id=edition_id)
         )
@@ -476,7 +495,8 @@ def get_cached_artwork(
     if needs_refresh:
         index = load_artwork_index(cache_root=cache_root, fetcher=fetcher, refresh=True)
 
-    url = pick_artwork_url(version_tag, is_beta=is_beta, index=index)
+    url = pick_artwork_url(version_tag, is_beta=is_beta, index=index,
+                           edition_id=edition_id)
     if not url:
         return None
     dest = image_cache_path(url, cache_root=cache_root)
@@ -489,6 +509,8 @@ def get_cached_artwork(
         except Exception:
             return None
 
+    if edition_id == "java":
+        return dest
     try:
         rel = dest.relative_to(root).as_posix()
     except ValueError:

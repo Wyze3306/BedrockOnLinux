@@ -112,16 +112,17 @@ class ClosedWindowWiringTests(unittest.TestCase):
 
     def test_the_launch_thread_decides_with_the_shared_helper(self):
         self.assertIn(
-            "window_action_for_launch", self._calls_in("LaunchWorker.run"))
+            "window_action_for_launch",
+            self._calls_in("LaunchWorker._make_room"))
 
     def test_the_launch_thread_signals_close_or_step_aside_not_both(self):
-        signals = self._attribute_calls_in("LaunchWorker.run")
+        signals = self._attribute_calls_in("LaunchWorker._make_room")
         self.assertIn("emit", signals)
         # The action is read once and only one outcome path taken; both
         # signal-emitting calls exist in source (one per branch), which is
         # the closest static proxy for "either, never both" without running
         # a full QThread + event loop here.
-        node = _nested(self.tree, "LaunchWorker.run")
+        node = _nested(self.tree, "LaunchWorker._make_room")
         emitted = {
             call.func.value.attr
             for call in ast.walk(node)
@@ -134,9 +135,9 @@ class ClosedWindowWiringTests(unittest.TestCase):
         self.assertIn("step_aside", emitted)
 
     def test_the_game_start_hook_can_close_or_step_aside(self):
-        connections = self._attribute_calls_in("do_play")
+        connections = self._attribute_calls_in("_start_play")
         self.assertIn("connect", connections)
-        text = ast.unparse(_nested(self.tree, "do_play"))
+        text = ast.unparse(_nested(self.tree, "_start_play"))
         self.assertIn("close_window.connect(self._close_for_game)", text)
         self.assertIn("step_aside.connect(self._step_aside_for_game)", text)
 
@@ -160,9 +161,10 @@ class ClosedWindowWiringTests(unittest.TestCase):
         # Under Qt the equivalent is that LaunchWorker.run() (and everything
         # it calls in-thread: do_setup, launch) only ever reaches the UI
         # through self.<signal>.emit(...), never a direct window method.
-        node = _nested(self.tree, "LaunchWorker.run")
+        # Java Edition's worker is held to the same.
         attr_calls = [
-            call for call in ast.walk(node)
+            call for name in ("LaunchWorker", "JavaWorker")
+            for call in ast.walk(_nested(self.tree, name))
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
             and isinstance(call.func.value, ast.Attribute)
             and isinstance(call.func.value.value, ast.Name)

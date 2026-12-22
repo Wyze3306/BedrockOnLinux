@@ -9,7 +9,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import uwp, wustore, xodus
+from . import javaedition, uwp, wustore, xodus
 from .config import CACHE, CONTENT, GAMES
 from .log import BolError, Cancelled, die, info, ok, warn
 from .neterrors import unreachable
@@ -151,9 +151,21 @@ def _joined(names):
 
 
 def list_editions(include_beta=True):
-    """The Minecraft editions available for installation."""
-    return [entry for entry in xodus.list_editions()
+    """The Minecraft editions the launcher offers: Bedrock's first, then Java
+    Edition, which is Mojang's own launcher (bol.javaedition) and has no
+    build folder under games/, then the other titles."""
+    entries = xodus.list_editions()
+    after = next((index + 1 for index, entry in enumerate(entries)
+                  if entry["id"] == "preview"), len(entries))
+    entries.insert(after, dict(javaedition.EDITION))
+    return [entry for entry in entries
             if include_beta or not entry["beta"]]
+
+
+def edition(edition_id):
+    """The entry of an edition the launcher offers, by its id, or None."""
+    return next((entry for entry in list_editions()
+                 if entry["id"] == edition_id), None)
 
 
 def edition_title(edition_entry):
@@ -296,6 +308,8 @@ def list_versions(edition_id, ignore_cache=False, offline_ok=True):
     ``offline_ok`` an index out of reach leaves just those; without, it is an
     error, for a caller that is about to download.
     """
+    if javaedition.is_java(edition_id):
+        return [javaedition.version_entry()]
     on_disk = _installed_versions(edition_id)
     store = (xodus.edition(edition_id) or {}).get("catalogue") == "store"
     try:
@@ -933,6 +947,9 @@ def use_game_dir(folder):
         picks[parts[0]] = parts[1]
         s["edition_versions"] = picks
     else:
+        if javaedition.chosen(s):
+            # Said of the game played last, which this copy now is.
+            s.pop("mc_edition", None)
         # An imported copy still reports its build, for display and bug reports.
         version = mc_version_str(folder)
         if version:
@@ -1314,6 +1331,8 @@ def version_label(edition_entry, tag, beta=False, build=None):
     if entry.get("catalogue") == "store":
         name = entry.get("short") or entry.get("name") or "Minecraft"
         return f"{name}  ·  {build or 'latest'}"
+    if javaedition.is_java(entry):
+        return entry["short"]       # the version is picked in its launcher
     # Education follows Bedrock's build numbers, and the label is how a pick
     # is found again: never the same for two editions.
     label = format_display_version(tag, beta)

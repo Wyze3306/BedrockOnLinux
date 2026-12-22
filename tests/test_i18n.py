@@ -73,12 +73,12 @@ def plural_sources():
 
 def dynamic_sources():
     """English text that reaches tr() through a table rather than a literal."""
-    from bol import gui, mc_style, xodus  # noqa: PLC0415 - Qt import
+    from bol import games, gui, mc_style  # noqa: PLC0415 - Qt import
 
     texts = set()
     for title, desc, tags, _installs in gui.MainWindow._EDITION_INFO_META.values():
         texts.update((title, desc, *tags))
-    for entry in xodus.list_editions():
+    for entry in games.list_editions():
         texts.add(entry.get("short") or entry["name"])
     texts.update(msg for _needle, msg in gui.MainWindow._FRIENDLY if msg)
     texts.add(gui.DLL_SETTINGS_TIP)

@@ -156,6 +156,39 @@ class ArtworkResolverTests(unittest.TestCase):
             self.assertEqual(newer_again, newer)
             self.assertEqual(calls, [])
 
+    def test_java_edition_has_its_own_art_and_binds_it_to_no_version(self):
+        """Its versions are picked in Mojang's launcher (#460): the page
+        shows the art of the moment, and never Bedrock's in its place."""
+        java = "https://launchercontent.mojang.com/v2/images/JavaHero.png"
+        payloads = {
+            artwork.GAMES_URL: _GAMES_JSON,
+            artwork.PATCH_NOTES_URL: _PATCH_NOTES_JSON,
+            java: b"FAKEPNG-JAVA",
+            "https://launchercontent.mojang.com/v2/images/HeadlineHero.png":
+                b"FAKEPNG-HERO",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def cover(edition_id, version, fetcher=payloads.__getitem__):
+                return artwork.get_cached_artwork(
+                    version, edition_id=edition_id, cache_root=root,
+                    fetcher=fetcher)
+
+            bedrock = cover("release", "1.26.65.1")
+            self.assertEqual(bedrock.read_bytes(), b"FAKEPNG-HERO")
+            shown = cover("java", None)
+            self.assertEqual(shown.read_bytes(), b"FAKEPNG-JAVA")
+
+            def offline(_url):
+                raise OSError("network unreachable")
+
+            self.assertEqual(cover("java", None, offline), shown)
+            self.assertEqual(artwork.get_memory_cached_artwork_path(
+                None, edition_id="java", cache_root=root), shown)
+            # Bedrock's page is not left with Java's.
+            self.assertEqual(cover("release", None, offline), bedrock)
+
 
 if __name__ == "__main__":
     unittest.main()

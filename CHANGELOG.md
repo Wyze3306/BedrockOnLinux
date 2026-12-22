@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Minecraft: Java Edition is in the list of games (#460).** PLAY opens
+  Mojang's own Linux launcher: the one installed on the computer (its .deb,
+  a distribution's package, the com.mojang.Minecraft Flatpak), or else the
+  one it fetches from Mojang, 1 MB, checks and keeps in the launcher's data
+  folder. The account, versions, skins and mods are Mojang's launcher's, and
+  nothing goes through Wine. A copy that is damaged or dies as it starts is
+  fetched again by the same PLAY, KILL closes it with its game, and
+  shortcuts, `setup --mc java` and `play` work as for the other games. In
+  the Flatpak it runs in the sandbox, with worlds and settings in
+  ~/.var/app/io.github.wyze3306.BedrockOnLinux/.minecraft. Mojang makes it
+  for x86-64 only: on ARM the page says so.
+
 ### Fixed
 
 - **A page fault an AMD card's driver logged no longer blocks PLAY until a

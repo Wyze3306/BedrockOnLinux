@@ -96,6 +96,7 @@ from . import (
     gpus,
     i18n,
     icons,
+    javaedition,
     launcherwindow,
     log,
     netpolicy,
@@ -255,6 +256,7 @@ BAR_STEPS = 1000
 NAMED_PROGRESS = {
     "xodus-cli": "Downloading the sign-in helper (xodus-cli)…  {pct}%",
     "engine": "Downloading the game engine…  {pct}%",
+    "java-launcher": "Downloading Mojang's launcher…  {pct}%",
     "update": "Downloading the launcher update…  {pct}%",
     "wine-uwp": "Downloading the UWP engine (wine-uwp)…  {pct}%",
     "windows-files": "Downloading the Windows files for wine-uwp…  {pct}%",
@@ -1159,6 +1161,12 @@ class Theme:
         ed = self._effective_edition()
         if ed == "preview":
             return (self.gold, self.gold_hov, self.gold_dim)
+        if ed == "java":
+            return (
+                self._pick("#8f5e30", "#b9824c"),
+                self._pick("#774c24", "#cf9a64"),
+                self._pick("#f3e6d8", "#2e2319"),
+            )
         if ed == "dungeons":
             return (
                 self._pick("#c46212", "#e07a1f"),
@@ -3851,41 +3859,46 @@ class LaunchWorker(QThread):
             CLI_LABEL: "xodus-cli", ENGINE_LABEL: "engine"}.get(label, "")
         self.named_progress.emit(what, got, total)
 
-    def run(self):
+    def _make_room(self):
+        """What the window does once the game is there."""
+        action = window_action_for_launch(load_settings(),
+                                          single_window_session())
+        if action == "close":
+            self.close_window.emit()
+        elif action == "step-aside":
+            self.step_aside.emit()
+
+    def _session(self):
+        """Prepare the game, start it, and return once it is closed."""
+        with download_hooks(cancelled=lambda: self._stop,
+                            on_progress=self._download_progress):
+            setup_or_join(self._ver["edition"], self._ver["tag"],
+                          progress=self._progress, play=True)
+        if self._stop:
+            from .xodus import DOWNLOAD_CANCELLED_MESSAGE
+            raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
+        self._setting_up = False
+        notices = []
         try:
+            # Passed only when asked for: a visible launch is the call
+            # it has always been.
+            options = {"hidden": True} if self._hidden else {}
+            # What the start itself still downloads -- a UWP build's
+            # DirectX runtimes when its link to them is gone -- says how
+            # far it is on PLAY's bar, as setup's downloads do. KILL is
+            # Wine's from here (cancel()): nothing more is stopped.
             with download_hooks(cancelled=lambda: self._stop,
                                 on_progress=self._download_progress):
-                setup_or_join(self._ver["edition"], self._ver["tag"],
-                              progress=self._progress, play=True)
-            if self._stop:
-                from .xodus import DOWNLOAD_CANCELLED_MESSAGE
-                raise Cancelled(DOWNLOAD_CANCELLED_MESSAGE)
-            self._setting_up = False
-            action = window_action_for_launch(load_settings(), single_window_session())
+                launch(on_started=self._make_room, notices=notices,
+                       editor=self._editor, **options)
+        finally:
+            self.come_back.emit()
+        for notice in notices:
+            self.session_notice.emit(notice)
 
-            def on_started():
-                if action == "close":
-                    self.close_window.emit()
-                elif action == "step-aside":
-                    self.step_aside.emit()
-
-            notices = []
-            try:
-                # Passed only when asked for: a visible launch is the call
-                # it has always been.
-                options = {"hidden": True} if self._hidden else {}
-                # What the start itself still downloads -- a UWP build's
-                # DirectX runtimes when its link to them is gone -- says how
-                # far it is on PLAY's bar, as setup's downloads do. KILL is
-                # Wine's from here (cancel()): nothing more is stopped.
-                with download_hooks(cancelled=lambda: self._stop,
-                                    on_progress=self._download_progress):
-                    launch(on_started=on_started, notices=notices,
-                           editor=self._editor, **options)
-            finally:
-                self.come_back.emit()
-            for notice in notices:
-                self.session_notice.emit(notice)
+    def run(self):
+        try:
+            self._session()
             self.done.emit("closed")
         except Cancelled as exc:
             self.come_back.emit()
@@ -3915,6 +3928,36 @@ class LaunchWorker(QThread):
                 self.fixable_failure.emit(message)
             else:
                 self.failed.emit(message)
+
+
+class JavaWorker(LaunchWorker):
+    """PLAY for Java Edition: Mojang's own launcher, fetched when there is
+    none, started and followed until it and its game are closed (#460)."""
+    opened = Signal()
+
+    def __init__(self):
+        super().__init__(None)
+
+    def cancel(self):
+        """Stop the download, or close the launcher and the game."""
+        self._stop = True
+        return True
+
+    def is_open(self):
+        return self.isRunning() and not self._setting_up
+
+    def _session(self):
+        def on_started():
+            self._setting_up = False
+            self.opened.emit()
+            self._make_room()
+
+        with download_hooks(cancelled=lambda: self._stop,
+                            on_progress=self._download_progress):
+            javaedition.choose()
+            javaedition.play(on_started=on_started,
+                             stopped=lambda: self._stop, attach=True)
+        self.come_back.emit()
 
 
 # Why the last read of each edition's list of builds failed, by edition id:
@@ -4547,6 +4590,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # version list beside PLAY (#495): no tile of their own.
         _RAIL_LABELS = {
             "release": tr("BEDROCK EDITION"),
+            "java": tr("JAVA EDITION"),
             "dungeons": tr("DUNGEONS"),
             "dungeons2": tr("DUNGEONS II"),
             "legends": tr("LEGENDS"),
@@ -5114,6 +5158,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
         return scroll
 
     _EDITION_INFO_META = {
+        "java": (
+            "Java Edition is at home on Linux",
+            "PLAY opens Mojang's official Linux launcher and fetches it the "
+            "first time. Your account, versions, skins and mods are managed "
+            "there; nothing goes through Wine.",
+            ("Mojang's launcher", "Native Linux", "No Wine"),
+            False,
+        ),
         "dungeons": (
             "Where is the play button!?",
             "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" "
@@ -5192,9 +5244,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 info_band.hide()
             return
         title, desc, tags, show_installs = meta
+        why = javaedition.problem() if eid == javaedition.ID else None
+        if why:
+            title, tags = "Not available here", ()
         self._apply_edition_info_icon(eid)
         self._edition_info_title.setText(tr(title))
-        self._edition_info_desc.setText(tr(desc))
+        self._edition_info_desc.setText(why or tr(desc))
         self._edition_info_installs_btn.setVisible(show_installs)
         while self._edition_info_tags_row.count():
             item = self._edition_info_tags_row.takeAt(0)
@@ -5701,7 +5756,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
     # Editions that use crisp official 8x8 Minecraft Launcher pixel blocks
     # instead of Microsoft Store promotional posters.
     _PIXEL_ICON_EDITIONS = frozenset(
-        {"release", "preview", "dungeons", "dungeons2", "legends", "uwp"})
+        {"release", "preview", "java", "dungeons", "dungeons2", "legends",
+         "uwp"})
 
     def edition_logo(self, edition_id, size):
         eid = str(edition_id or "release").lower()
@@ -5743,6 +5799,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
     _EDITION_HEADER_TITLES = {
         "release": "MINECRAFT: BEDROCK EDITION",
         "preview": "MINECRAFT: PREVIEW",
+        "java": "MINECRAFT: JAVA EDITION",
         "dungeons": "MINECRAFT: DUNGEONS",
         "dungeons2": "MINECRAFT: DUNGEONS II",
         "legends": "MINECRAFT: LEGENDS",
@@ -5763,6 +5820,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._sync_home_for_edition(eid)
         if getattr(self, "ver_icon_lbl", None) is not None:
             self.ver_icon_lbl.setPixmap(self.edition_logo(eid, 26))
+            self.ver_caret.setVisible(eid != javaedition.ID)
         if getattr(self, "hero_stage", None) is not None:
             self.hero_stage.set_edition(eid)
         if getattr(self, "header_edition_label", None) is not None:
@@ -5888,7 +5946,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         ready = tr("Ready to play.")
         if not force and label.text() not in ("", ready):
             return
-        self.set_status(ready if self.selected_version() is not None else "")
+        playable = self.selected_version() is not None and not (
+            self._checked_edition_id() == javaedition.ID
+            and javaedition.problem())
+        self.set_status(ready if playable else "")
 
     def _append_log_html(self, markup: str):
         """Append pre-escaped markup and keep the view on the newest line."""
@@ -6067,6 +6128,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         return marked
 
     def open_picker(self):
+        if self._checked_edition_id() == javaedition.ID:
+            return          # its versions are picked in Mojang's launcher
         listed = [(l, v) for l, v in zip(self.ui_state.get("labels") or [],
                                          self.ui_state.get("versions") or [])
                   if self._listed_beside_play(v)]
@@ -6222,6 +6285,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         eid = str(edition_id or "release").lower()
         if eid == "preview":
             return tr("Preview build")
+        if eid == javaedition.ID:
+            return (tr("Not available here")
+                    if javaedition.problem()
+                    else tr("Mojang's official launcher"))
         if eid == "dungeons":
             return tr("Microsoft Store · Dungeons")
         if eid == "dungeons2":
@@ -7811,6 +7878,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         if self._play_through_steam():
             return
+        if self._checked_edition_id() == javaedition.ID:
+            # Nothing below is for it: no build, no Microsoft account of this
+            # launcher's, no Wine.
+            self._start_play(JavaWorker())
+            return
         ver = self.selected_version()
         if ver is None:
             edition_id = self._checked_edition_id()
@@ -7860,12 +7932,19 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return
         if not self._preview_data_settled(ver):
             return
+        self._launched_edition = (ver.get("edition") or {})
+        self._start_play(LaunchWorker(ver, editor=editor, hidden=hidden))
+
+    def _start_play(self, w):
+        """Hand PLAY over to ``w``, a LaunchWorker, and listen to it."""
         self._set_busy(True)
         self.set_status(tr("Preparing…"))
         self._show_bar_busy()
-
-        self._launched_edition = (ver.get("edition") or {})
-        w = LaunchWorker(ver, editor=editor, hidden=hidden)
+        # Kept beside _workers, which a window that closes lets go of: opened
+        # again, it still has this session's KILL button.
+        self._java_worker = w if isinstance(w, JavaWorker) else None
+        if self._java_worker is not None:
+            w.opened.connect(self._java_opened)
         w.progress.connect(self.set_progress)
         w.named_progress.connect(self.set_named_progress)
         w.done.connect(self._play_finished)
@@ -7886,6 +7965,15 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.ui_state["launch_active"] = False
             self.end_progress()
             self._set_busy(False)
+
+    def _java_open(self) -> bool:
+        """Whether this window follows a Java Edition that is open."""
+        worker = getattr(self, "_java_worker", None)
+        return worker is not None and worker.is_open()
+
+    def _java_opened(self):
+        self.end_progress()
+        self.set_status(tr("Mojang's launcher is open."), self.theme.green)
 
     def _play_through_steam(self) -> bool:
         """PLAY for a game Steam starts (#467): no build, no sign-in, no
@@ -8200,6 +8288,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _kill_clicked(self):
         """KILL: stop the download PLAY is still on, or else the game (#202)."""
+        if self._java_open():
+            self._java_worker.cancel()
+            self.set_status(tr("Closing Java Edition…"), self.theme.gold)
+            return
         worker = self._workers.get("play")
         if isinstance(worker, LaunchWorker) and worker.isRunning() \
                 and worker.cancel():
@@ -8237,6 +8329,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             ack = gpu_crash_acknowledgement_status()
         except Exception:
             ack = None
+        if getattr(self, "_java_worker", None) is not None:
+            ack = None      # about Wine's graphics, which it does not use
         if ack and ack.can_acknowledge and not resumed:
             self._offer_gpu_ack(ack, prefix=message[:2000] + "\n\n",
                                  title=tr("Minecraft could not start"),
@@ -11368,6 +11462,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
     # ------------------------------------------------------------ close handling
     def closeEvent(self, event):
         self._flush_pending_settings()
+        if self._java_open():
+            # Mojang's launcher does without this window, and this process
+            # sees it out, as with "Close the launcher when Minecraft
+            # starts".
+            self.ui_state["window_gone"] = True
+            self.na.stop()
+            self._force_close = True
         if self._force_close:
             self._stop_controller_nav()
             self._release_workers()

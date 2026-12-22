@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, shortcuts, steamlaunch
+from . import icons, javaedition, shortcuts, steamlaunch
 from .gui_profiles import (
     COMPACT_BELOW,
     ElidedLabel,
@@ -115,7 +115,8 @@ def _target(item):
         _entry, version, _folder = shortcuts.resolve(item)
         return version, ""
     except BolError as exc:
-        if shortcuts.edition(item["edition"]) is None:
+        if shortcuts.edition(item["edition"]) is None or \
+                javaedition.is_java(item["edition"]):
             return None, str(exc)
         game = shortcuts.game_name(item["edition"])
         if item["version"] == shortcuts.LATEST:
@@ -314,6 +315,8 @@ class SuggestionRow(_Card):
             if version == shortcuts.LATEST
             else tr("Pinned to version {version}", version=version)
         )
+        if javaedition.is_java(edition_id):
+            ver_note = tr("Mojang's official launcher")
         sub = ElidedLabel(
             f"{shortcuts.game_name(edition_id)}  ·  {ver_note}",
             Qt.ElideRight)
@@ -730,7 +733,8 @@ class ShortcutDialog(TabShowsFocus, QDialog):
         from .games import list_editions
         for entry in list_editions(True):
             label = shortcuts.game_name(entry["id"])
-            if not shortcuts.installed(entry["id"]):
+            if not shortcuts.installed(entry["id"]) and \
+                    not javaedition.is_java(entry):
                 label += "  " + tr("(not installed)")
             self.game.addItem(label, entry["id"])
         index = self.game.findData(start["edition"])
@@ -884,8 +888,10 @@ class ShortcutDialog(TabShowsFocus, QDialog):
         self.version.blockSignals(True)
         self.version.clear()
         if shortcuts.single_build(edition_id):
-            self.version.addItem(tr("From the Microsoft Store"),
-                                 shortcuts.LATEST)
+            self.version.addItem(
+                tr("Picked in Mojang's launcher")
+                if javaedition.is_java(edition_id)
+                else tr("From the Microsoft Store"), shortcuts.LATEST)
         else:
             newest = (f" ({builds[0]})" if builds
                       else " " + tr("(none yet)"))
@@ -911,6 +917,10 @@ class ShortcutDialog(TabShowsFocus, QDialog):
         self.editor.setEnabled(bedrock)
         if not bedrock:
             self.editor.switch.setChecked(False)
+        java = javaedition.is_java(edition_id)
+        self.hidden.setEnabled(not java)
+        if java:
+            self.hidden.switch.setChecked(False)
         latest = self.version_value() == shortcuts.LATEST \
             and not shortcuts.single_build(edition_id)
         self.update_first.setEnabled(latest)
@@ -1072,6 +1082,12 @@ class _Starter:
             window.select_edition(self.item["edition"])
             window.do_play()
             return None
+        if javaedition.is_java(self.item["edition"]):
+            # Nor for this one: PLAY fetches Mojang's launcher if need be.
+            self.timer.stop()
+            window.select_edition(self.item["edition"])
+            self._press_play()
+            return None
         listed = self._listed(self.item["edition"])
         installed_here = shortcuts.installed(self.item["edition"])
         if not listed and not installed_here:
@@ -1095,6 +1111,11 @@ class _Starter:
                    version=version, play=tr("PLAY")))
             window._show_idle_status(force=True)
             return
+        self._press_play()
+        return None
+
+    def _press_play(self):
+        window = self.window
         self._apply_env()
         window.do_play(editor=self.item["editor"], hidden=self.item["hidden"])
         worker = window._workers.get("play")

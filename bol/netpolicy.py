@@ -114,6 +114,12 @@ ENDPOINTS = (
         "The Steam Linux Runtime container, downloaded by umu-launcher on "
         "first launch."),
     Endpoint(
+        "install", ("launcher.mojang.com",),
+        _PLAIN_GET,
+        "Mojang's own Linux launcher for Java Edition, only when you play "
+        "that edition and this computer has none. Once open, it connects to "
+        "Mojang and Microsoft by itself."),
+    Endpoint(
         "install", ("displaycatalog.mp.microsoft.com",
                     "fe3.delivery.mp.microsoft.com",
                     "*.xboxlive.com", "*.dl.delivery.mp.microsoft.com",

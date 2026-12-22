@@ -62,7 +62,9 @@ class _Isolated(unittest.TestCase):
                 mock.patch.object(shortcuts, "_trust"),
                 mock.patch.dict(os.environ,
                                 {"XDG_DESKTOP_DIR": str(self.desktop)}),
-                mock.patch("bol.storeart.logo_bytes", return_value=None)):
+                mock.patch("bol.storeart.logo_bytes", return_value=None),
+                # A developer's own Java Edition is not one of these builds.
+                mock.patch("bol.javaedition.installed", return_value=False)):
             patcher.start()
             self.addCleanup(patcher.stop)
         _build(self.games, "release", "1.21.120.4")
@@ -288,6 +290,20 @@ class ChecksTests(_Isolated):
         self.assertEqual(item["version"], shortcuts.LATEST)
         self.assertEqual(item["name"], "Minecraft Dungeons II")
 
+    def test_java_edition_keeps_only_what_applies_to_it(self):
+        """Its versions are picked in Mojang's launcher, which updates
+        itself and is a window to click in (#460)."""
+        item = self.make(edition="java", version="1.21.4", update=True,
+                         hidden=True, env="FOO=1")
+        self.assertEqual(item["name"], "Minecraft Java Edition")
+        self.assertEqual(item["version"], shortcuts.LATEST)
+        self.assertFalse(item["update"] or item["hidden"])
+        self.assertEqual(item["env"], "FOO=1")
+        icon = (Path(shortcuts.__file__).parent / "assets/icon-java.png")
+        self.assertEqual(shortcuts._art_bytes(item), icon.read_bytes())
+        with self.assertRaises(BolError):
+            self.make(edition="java", editor=True)
+
     def test_refusals(self):
         for fields, words in (
                 ({"edition": "bedrock2"}, "Unknown game"),
@@ -345,6 +361,21 @@ class ResolveTests(_Isolated):
             shortcuts.resolve(item)
         self.assertIn("Minecraft Education is not installed",
                       str(caught.exception))
+
+
+    def test_java_edition_needs_no_build_on_disk(self):
+        """Mojang's launcher is fetched by the shortcut when it is missing;
+        only a computer it does not run on refuses."""
+        item = self.make(edition="java")
+        with mock.patch("bol.javaedition.problem", return_value=None):
+            entry, version, folder = shortcuts.resolve(item)
+        self.assertEqual((entry["id"], version, folder),
+                         ("java", "current", None))
+        with mock.patch("bol.javaedition.problem",
+                        return_value="not on this one"), \
+                self.assertRaises(BolError) as caught:
+            shortcuts.resolve(item)
+        self.assertEqual(str(caught.exception), "not on this one")
 
 
 class ListTests(_Isolated):
@@ -697,6 +728,28 @@ class RunTests(_Isolated):
         self.assertEqual(updates, [True])
         self.assertEqual(launched, [{"editor": False}])
         self.assertEqual(used, [self.games / "release" / "1.26.65.1"])
+
+    def test_java_edition_starts_mojangs_launcher(self):
+        from bol.playguard import AlreadyRunning  # noqa: PLC0415
+        item = self.make(edition="java", start="direct", env="FOO='a b'")
+        previous = str(self.games / "release" / "1.26.65.1")
+        with mock.patch("bol.javaedition.play") as play:
+            used, launched, updates, selected, env = self._play(item, previous)
+        play.assert_called_once_with()
+        self.assertEqual((used, launched, updates), ([], [], []))
+        self.assertEqual(selected["game_dir"], previous)
+        self.assertEqual(env["FOO"], "a b")
+        with mock.patch("bol.javaedition.play",
+                        side_effect=AlreadyRunning("open")):
+            self._play(item, previous)      # in front now: not an error
+
+    def test_a_bedrock_shortcut_gives_the_java_choice_back(self):
+        item = self.make(version="1.21.120.4", start="direct")
+        with mock.patch("bol.javaedition.chosen", return_value=True), \
+                mock.patch("bol.javaedition.choose") as choose:
+            _used, launched, *_ = self._play(item, "")
+        self.assertEqual(len(launched), 1)
+        choose.assert_called_once_with()
 
     def test_choice_comes_back_when_the_launch_fails(self):
         item = self.make(version="1.21.120.4", start="direct")

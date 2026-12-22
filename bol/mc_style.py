@@ -144,6 +144,7 @@ def ui_font(base: QFont, pixel_size: int, bold: bool = False,
 _EDITION_LOGO_FILES = {
     "release": "logo-bedrock.png",
     "preview": "logo-preview.png",
+    "java": "logo-java.png",
     "dungeons": "logo-dungeons.png",
     "dungeons2": "logo-dungeons2.png",
     "legends": "logo-legends.png",
@@ -581,6 +582,7 @@ def make_edition_mascot_pixmap(
 
 
 _EDITION_ICON_FILES = {
+    "java": "icon-java.png",
     "dungeons2": "icon-dungeons2.png",
     "uwp": "icon-uwp.png",
 }
@@ -1158,6 +1160,7 @@ def _latin(text):
 _EDITION_BAR_COLORS = {
     "release": "#3c8527",
     "preview": "#e3a832",
+    "java": "#b07a45",
     "dungeons": "#e07a1f",
     "dungeons2": "#7b6ff2",
     "legends": "#1ca7d6",
@@ -1167,8 +1170,8 @@ _EDITION_BAR_COLORS = {
 
 
 class McRailEditionButton(_HoverAnimMixin, QPushButton):
-    """Compact left-rail game edition tile (Bedrock / Preview / Dungeons / Dungeons II /
-    Legends / Education / UWP)."""
+    """Compact left-rail game edition tile (Bedrock / Preview / Java / Dungeons /
+    Dungeons II / Legends / Education / UWP)."""
 
     def __init__(self, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
@@ -1662,6 +1665,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
     # Face colour of each edition's button; release uses _PLAY_RELEASE.
     _EDITION_FACES = {
         "preview": "#c98e1e",
+        "java": "#8f5e30",
         "dungeons": "#cf6815",
         "dungeons2": "#5a4fd6",
         "legends": "#178fb8",
@@ -2137,6 +2141,10 @@ class MinecraftStage(QFrame):
             "preview": (
                 ("#18101a", "#421d26", "#8c461e", "#d98c2b"),
                 (255, 190, 92), "#ffd984", "#381b22", "#4d252c", "#3d1e19", "#241211",
+            ),
+            "java": (
+                ("#1a120c", "#3b2616", "#6d4526", "#c08a4d"),
+                (255, 214, 150), "#ffe9b8", "#2c1c11", "#40291a", "#2a1b10", "#170e08",
             ),
             "dungeons": (
                 ("#110a1a", "#261238", "#4d1f47", "#b84e1b"),

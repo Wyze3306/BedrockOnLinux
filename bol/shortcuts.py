@@ -105,6 +105,7 @@ DEFAULTS = {
 _GAME_NAMES = {
     "release": "Minecraft Bedrock",
     "preview": "Minecraft Preview",
+    "java": "Minecraft Java Edition",
     "education": "Minecraft Education",
     "uwp": "Minecraft for Windows 10",
     "dungeons": "Minecraft Dungeons",
@@ -271,8 +272,8 @@ def get(ident, base_data=None):
 # ---------------------------------------------------------------- targets
 
 def edition(edition_id):
-    from . import xodus
-    return xodus.edition(edition_id)
+    from . import games
+    return games.edition(edition_id)
 
 
 def game_name(edition_id):
@@ -281,8 +282,9 @@ def game_name(edition_id):
 
 
 def single_build(edition_id):
-    """Whether the Store serves one build of this title only ("current")."""
-    return (edition(edition_id) or {}).get("catalogue") == "store"
+    """Whether there is one build of this title only ("current"): the one
+    the Store serves, or the launcher Java Edition picks its version in."""
+    return (edition(edition_id) or {}).get("catalogue") in ("store", "mojang")
 
 
 def default_name(edition_id, version=LATEST):
@@ -295,7 +297,9 @@ def default_name(edition_id, version=LATEST):
 
 def installed(edition_id):
     """The complete builds of an edition on disk, newest first."""
-    from . import games, xodus
+    from . import games, javaedition, xodus
+    if javaedition.is_java(edition_id):
+        return [javaedition.VERSION_TAG] if javaedition.installed() else []
     return sorted(games.installed_versions(edition_id), key=xodus.version_key,
                   reverse=True)
 
@@ -304,14 +308,20 @@ def resolve(shortcut):
     """(edition entry, version, build folder) a shortcut starts now.
 
     Raises BolError, saying what to do, when that build is not installed:
-    a shortcut never downloads the build it names.
+    a shortcut never downloads the build it names. Java Edition has no
+    folder here, and Mojang's 1 MB launcher is fetched when it is missing.
     """
-    from . import games
+    from . import games, javaedition
     entry = edition(shortcut["edition"])
     if entry is None:
         raise BolError(f"This launcher does not know the game "
                        f"'{shortcut['edition']}' the shortcut "
                        f"'{shortcut['name']}' starts.")
+    if javaedition.is_java(entry):
+        why = javaedition.problem()
+        if why:
+            raise BolError(why)
+        return entry, javaedition.VERSION_TAG, None
     builds = installed(entry["id"])
     if shortcut["version"] == LATEST:
         if not builds:
@@ -369,9 +379,9 @@ def _check(fields, base_data=None):
     item["name"] = name
     entry = edition(str(item["edition"]))
     if entry is None:
-        from . import xodus
+        from .games import list_editions
         raise BolError(f"Unknown game '{item['edition']}'; expected "
-                       + ", ".join(e["id"] for e in xodus.list_editions())
+                       + ", ".join(e["id"] for e in list_editions())
                        + ".")
     item["edition"] = entry["id"]
     version = str(item["version"] or LATEST).strip()
@@ -401,6 +411,9 @@ def _check(fields, base_data=None):
         # A shortcut to one build is that build: installing a newer one
         # first would start something else.
         item["update"] = False
+    if entry["catalogue"] == "mojang":
+        # Mojang's launcher updates itself, and is a window to click in.
+        item["update"] = item["hidden"] = False
     env = str(item["env"] or "").strip()
     try:
         shlex.split(env)
@@ -708,6 +721,11 @@ def _art_bytes(shortcut, base_data=None):
                 return _edition_block_png(shortcut["edition"])
             except ImportError:
                 pass
+        if shortcut.get("edition") == "java":
+            # Not sold in the Microsoft Store: its icon ships with the
+            # launcher.
+            return (Path(__file__).parent / "assets/icon-java.png") \
+                .read_bytes()
         from . import storeart
         try:
             data = storeart.logo_bytes(
@@ -1223,7 +1241,7 @@ def play(shortcut, launch=None, update=None):
     Its build is selected for the session and the profile's own choice
     restored afterwards. Raises BolError when it cannot start.
     """
-    from . import supervision
+    from . import javaedition, supervision
     from .auth import msa_signed_in
     from .games import is_bedrock, use_game_dir
     from .prefix import _mc_running, prefix_operation_lock
@@ -1236,6 +1254,17 @@ def play(shortcut, launch=None, update=None):
         info(f"Starting '{shortcut['name']}': {game_name(wanted['id'])} "
              "through Steam …")
         steamlaunch.open_game(wanted["id"])
+        return None
+    java = javaedition.chosen(load_settings())
+    if javaedition.is_java(wanted):
+        os.environ.pop(_HOP_ENV, None)
+        os.environ.update(environment(shortcut))
+        info(f"Starting '{shortcut['name']}': {game_name(wanted['id'])} …")
+        from .playguard import AlreadyRunning
+        try:
+            javaedition.play()
+        except AlreadyRunning:
+            pass            # its window is in front now: what was asked for
         return None
     entry, version, folder = resolve(shortcut)
     os.environ.pop(_HOP_ENV, None)
@@ -1268,6 +1297,8 @@ def play(shortcut, launch=None, update=None):
         return launch(editor=shortcut["editor"], **options)
     finally:
         _restore_selection(previous, selected)
+        if java:
+            javaedition.choose()
 
 
 def _restore_selection(previous, selected):
@@ -1305,8 +1336,9 @@ def add_arguments(sub):
         parser.add_argument("--name", help="what the menu shows (default: "
                                            "the game and its version)")
         parser.add_argument("--mc", metavar="EDITION",
-                            help="the game: release, preview, education, "
-                                 "uwp, dungeons, dungeons2 or legends"
+                            help="the game: release, preview, java, "
+                                 "education, uwp, dungeons, dungeons2 or "
+                                 "legends"
                                  + (" (default: release)" if creating else ""))
         parser.add_argument("--version", metavar="BUILD",
                             help="an installed build, or 'latest' for the "

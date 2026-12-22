@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog, QLabel
 
-from bol import gui_shortcuts, i18n, shortcuts
+from bol import gui, gui_shortcuts, i18n, shortcuts
 from tests.guiharness import headless_window, qt_app, shown_texts
 from tests.test_shortcuts import _Isolated
 
@@ -70,6 +70,16 @@ class PageTests(_Page):
             ("release", "latest"), ("release", "1.26.65.1"),
             ("release", "1.21.120.4"), ("preview", "latest"),
             ("preview", "1.26.70.26")])
+
+    def test_java_edition_is_offered_once_there_is_a_launcher(self):
+        page = self.page()
+        with mock.patch("bol.javaedition.installed", return_value=True):
+            page.refresh()
+        row = next(r for r in page.suggestions if r.edition_id == "java")
+        self.assertEqual(row.version, shortcuts.LATEST)
+        said = " ".join(shown_texts(row))
+        self.assertIn("Minecraft Java Edition", said)
+        self.assertIn("Mojang's official launcher", said)
 
     def test_cards_say_what_they_start(self):
         self.make(version="1.21.120.4", desktop=True)
@@ -556,6 +566,40 @@ class StartTests(_Page):
             starter._wait_more()
         told.assert_called_once()
         self.assertEqual(self.window.status_label.text(), "")
+
+    def test_java_edition_starts_with_no_list_of_versions(self):
+        """Nothing to wait for: PLAY fetches Mojang's launcher (#460)."""
+        item = self.make(edition="java", env="FOO=1")
+        self.window.ui_state["versions"] = []
+        started = []
+        with mock.patch("bol.javaedition.problem", return_value=None), \
+                mock.patch.object(self.window, "_start_worker",
+                                  side_effect=lambda key, worker, *_a:
+                                  started.append((key, worker, os.environ.get(
+                                      "FOO"))) or True), \
+                mock.patch.dict(os.environ, {}):
+            starter = gui_shortcuts.start_in_window(self.window, item["id"])
+        self.assertFalse(starter.timer.isActive())
+        (key, worker, foo), = started
+        self.assertEqual((key, foo), ("play", "1"))
+        self.assertIsInstance(worker, gui.JavaWorker)
+        self.assertEqual(self.window._checked_edition_id(), "java")
+
+    def test_the_editor_offers_java_edition_what_applies_to_it(self):
+        dialog = gui_shortcuts.ShortcutDialog(self.window)
+        self.addCleanup(dialog.deleteLater)
+        index = dialog.game.findData("java")
+        self.assertEqual(dialog.game.itemText(index),
+                         "Minecraft Java Edition")
+        dialog.game.setCurrentIndex(index)
+        self.assertEqual(
+            [dialog.version.itemText(i)
+             for i in range(dialog.version.count())],
+            ["Picked in Mojang's launcher"])
+        for switch in (dialog.editor, dialog.hidden, dialog.update_first):
+            self.assertFalse(switch.isEnabled())
+        dialog.game.setCurrentIndex(dialog.game.findData("release"))
+        self.assertTrue(dialog.hidden.isEnabled())
 
     def test_waits_for_the_list_of_versions(self):
         item = self.make()

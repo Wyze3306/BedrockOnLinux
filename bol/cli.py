@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import supervision
+from . import javaedition, supervision
 from .auth import NativeAuth, msa_signed_in, msa_signed_out_by_update
 from .config import APP, PRETTY, VERSION
 from .content import cmd_import
@@ -144,6 +144,8 @@ def _build_label(build):
     """
     from .xodus import STORE_BUILD
 
+    if build.get("source") == "mojang":
+        return "the version picked in Mojang's launcher"
     if build["version"] == STORE_BUILD:
         return build.get("build") or "latest from the Microsoft Store"
     return build["version"]
@@ -558,6 +560,27 @@ def _cmd_instances(a, parser):
         parser.print_help()
 
 
+def _setup_java(a):
+    """'setup' for Java Edition: Mojang's launcher, and nothing else."""
+    if a.version:
+        warn("--version is not for Java Edition: its versions are picked in "
+             "Mojang's launcher.")
+    javaedition.setup(force=a.force)
+    javaedition.choose()
+
+
+def _play_java(a):
+    """'play' for Java Edition: until Mojang's launcher and the game it
+    starts are both closed, as with any other game."""
+    if a.editor:
+        die("Bedrock Editor is part of Minecraft for Windows, not of "
+            f"{javaedition.EDITION['name']}.")
+    if a.hidden:
+        warn("--hidden is not for Java Edition: Mojang's launcher is a "
+             "window to click in.")
+    javaedition.play()
+
+
 def _plays_xbox_live():
     """Whether PLAY starts a game that signs in through Xbox Live."""
     from .games import uses_xbox_live
@@ -898,6 +921,7 @@ def main():
     sp.add_argument("--mc", metavar="EDITION",
                     help="edition to install: release, preview, education, "
                          "uwp (the UWP builds up to 1.21.114, on wine-uwp), "
+                         "java (Mojang's own launcher for Java Edition), "
                          "or another Minecraft title of the Microsoft Store "
                          "(dungeons, dungeons2, legends); see 'versions'")
     sp.add_argument("--version", metavar="BUILD",
@@ -1108,8 +1132,17 @@ def main():
             _before_network_command(a.cmd)
         if a.cmd == "setup":
             mc = _known_edition(a.mc) if a.mc else None
-            do_setup(mc_edition=mc, mc_version=a.version, force=a.force)
+            if javaedition.is_java(mc) or \
+                    (mc is None and javaedition.chosen(load_settings())):
+                _setup_java(a)
+            else:
+                do_setup(mc_edition=mc, mc_version=a.version, force=a.force)
             ok(f"Done. Run:  {APP} play")
+        elif a.cmd == "play" and javaedition.chosen(load_settings()):
+            try:
+                _play_java(a)
+            except AlreadyRunning:
+                return
         elif a.cmd == "play":
             # A game the player has Steam start hands Steam the link, and
             # nothing else: no build, no sign-in, no session (#467).
@@ -1188,8 +1221,9 @@ def main():
             else:
                 # Whether any edition's list was read. A Store title's one
                 # entry, "latest from the Microsoft Store", is there with
-                # nothing read, offline too: it does not count, or a
-                # computer with no network would still exit 0.
+                # nothing read, offline too, and so is Java Edition's: they
+                # do not count, or a computer with no network would still
+                # exit 0.
                 read_any = False
                 for edition in list_editions(a.beta):
                     print(f"{edition['name']}  (--mc {edition['id']})")
@@ -1208,7 +1242,7 @@ def main():
                         warn(f"{edition['name']}: the builds could not be "
                              f"listed. {why}")
                         continue
-                    if edition.get("catalogue") != "store":
+                    if edition.get("catalogue") not in ("store", "mojang"):
                         read_any = True
                     for build in builds:
                         notes = [_BUILD_SOURCES.get(build.get("source"))]
@@ -1219,7 +1253,8 @@ def main():
                 info("Builds are downloaded from Microsoft's own CDN with "
                      "your account, which must own Minecraft. Minecraft "
                      "Education comes from Windows Update and asks for a "
-                     "school or work account when it starts.")
+                     "school or work account when it starts. Java Edition "
+                     "is Mojang's own launcher, with its own sign-in.")
                 if not read_any:
                     # Each list's own line has said why; a script reading
                     # the exit code learns that nothing was listed.

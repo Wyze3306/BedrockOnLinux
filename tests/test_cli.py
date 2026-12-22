@@ -596,6 +596,94 @@ class OfflineCommandTests(unittest.TestCase):
                       "listed.", said)
 
 
+class JavaEditionCommandTests(unittest.TestCase):
+    """'setup --mc java' and 'play' go to Mojang's launcher (#460)."""
+
+    def setUp(self):
+        self.settings = {}
+        patchers = [
+            mock.patch.object(cli, "load_settings",
+                              lambda: dict(self.settings)),
+            mock.patch("bol.util.load_settings",
+                       lambda: dict(self.settings)),
+            mock.patch("bol.util.save_settings", self.settings.update),
+            mock.patch.object(cli, "_before_network_command"),
+        ]
+        self.wine = {}
+        for name in ("do_setup", "launch"):
+            patchers.append(mock.patch.object(cli, name))
+        for patcher in patchers:
+            patched = patcher.start()
+            if getattr(patcher, "attribute", "") in ("do_setup", "launch"):
+                self.wine[patcher.attribute] = patched
+            self.addCleanup(patcher.stop)
+
+    _run = OfflineCommandTests._run
+
+    def test_setup_fetches_mojangs_launcher_and_nothing_else(self):
+        with mock.patch.object(cli.javaedition, "setup") as setup:
+            code, said = self._run("setup", "--mc", "Java", "--force")
+        self.assertEqual(code, 0)
+        setup.assert_called_once_with(force=True)
+        self.wine["do_setup"].assert_not_called()
+        self.assertEqual(self.settings["mc_edition"], "java")
+        self.assertIn("play", said)
+
+    def test_a_failed_setup_changes_nothing(self):
+        with mock.patch.object(cli.javaedition, "setup",
+                               side_effect=BolError("no network")):
+            code, said = self._run("setup", "--mc", "java")
+        self.assertEqual(code, 1)
+        self.assertIn("no network", said)
+        self.assertEqual(self.settings, {})
+
+    def test_play_starts_it_while_it_is_the_game_chosen(self):
+        self.settings["mc_edition"] = "java"
+        with mock.patch.object(cli.javaedition, "play") as play:
+            code, _said = self._run("play")
+        self.assertEqual(code, 0)
+        play.assert_called_once_with()
+        self.wine["launch"].assert_not_called()
+        self.settings["mc_edition"] = "release"
+        with mock.patch.object(cli.javaedition, "play") as play, \
+                mock.patch.object(cli, "msa_signed_in", return_value=True):
+            self._run("play")
+        play.assert_not_called()
+        self.wine["launch"].assert_called_once()
+
+    def test_play_with_it_already_open_is_no_failure(self):
+        from bol.playguard import AlreadyRunning  # noqa: PLC0415
+        self.settings["mc_edition"] = "java"
+        with mock.patch.object(cli.javaedition, "play",
+                               side_effect=AlreadyRunning("open")):
+            code, _said = self._run("play")
+        self.assertEqual(code, 0)
+
+    def test_bedrock_editor_is_refused(self):
+        self.settings["mc_edition"] = "java"
+        with mock.patch.object(cli.javaedition, "play") as play:
+            code, said = self._run("play", "--editor")
+        self.assertEqual(code, 1)
+        self.assertIn("Bedrock Editor", said)
+        play.assert_not_called()
+
+    def test_versions_lists_it_without_counting_it_as_a_list_read(self):
+        """Offline, its one line must not make 'versions' succeed."""
+        def list_versions(edition_id, ignore_cache=False):
+            if edition_id == "java":
+                return [cli.javaedition.version_entry()]
+            raise BolError("out of reach")
+
+        editions = [{"name": "Minecraft for Windows", "id": "release",
+                     "catalogue": "index"}, dict(cli.javaedition.EDITION)]
+        with mock.patch.object(cli, "list_editions", return_value=editions), \
+                mock.patch.object(cli, "list_versions", list_versions):
+            code, said = self._run("versions")
+        self.assertEqual(code, 1)
+        self.assertIn("Minecraft: Java Edition  (--mc java)", said)
+        self.assertIn("the version picked in Mojang's launcher", said)
+
+
 class ChromeOsWindowTests(unittest.TestCase):
     """Qt's Wayland backend crashed the window in ChromeOS's container (#302)."""
 

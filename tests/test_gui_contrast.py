@@ -16,8 +16,8 @@ from tests.guiharness import headless_window, qt_app  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
-EDITIONS = ("release", "preview", "dungeons", "dungeons2", "legends",
-            "education", "uwp")
+EDITIONS = ("release", "preview", "java", "dungeons", "dungeons2",
+            "legends", "education", "uwp")
 
 
 def _luminance(hexv):
