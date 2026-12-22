@@ -661,19 +661,21 @@ def _intel_dxvk_refusal(cards, mesa=None):
             "on")
 
 
-# What keeps Minecraft on Direct3D 12 at all. Its BgfxContext asks
+# Where Minecraft draws with Direct3D 11. Its BgfxContext asks
 # D3D12CreateDevice for feature levels 12_1, 12_0, 11_1 and 11_0 in turn,
 # reads D3D12_FEATURE_FEATURE_LEVELS back, and below 12_0 drops Direct3D 12
 # for Direct3D 11 (1.26.70.3). vkd3d-proton offers 12_0 only with tiled
 # resources tier 2, which takes sparse residency, and Mesa's Intel Vulkan
 # driver has no sparse before Gen12 (no TR-TT on i915). There every refused
 # level costs a whole Vulkan device: six of them, then Direct3D 11 (#482).
-# The driver's own fake_sparse option advertises sparse without backing
-# it. Mesa sets it itself for Elden Ring and Armored Core 6, two
-# vkd3d-proton games that need 12_0 the same way
-# (src/intel/vulkan/00-anv-defaults.conf), and reads it from the
-# environment as well (driParseOptionInfo). A driver with real sparse
-# ignores it.
+#
+# That is also what these chips get on Windows: the game wants Intel's
+# driver 31.0.101.3430 for Direct3D 12 (MCPE-166351), and the last one for
+# them is 31.0.101.2145. 3.0.3 kept them on Direct3D 12 with the driver's
+# fake_sparse option, which the game never gets on Windows, and a picture
+# that went black and stayed black was reported the next day (#548; the link
+# is not proven). The launcher no longer sets it; a player still can, in the
+# custom environment.
 
 # Gen9, Gen9.5 and Gen11 by PCI ID, from Mesa's include/pci_ids/
 # iris_pci_ids.h: skl, bxt, kbl, glk, cfl, icl and ehl.

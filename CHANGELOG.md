@@ -63,6 +63,11 @@
   registers, the code around the crash and the names of the engine functions
   involved, and minecraft.log names what Minecraft Dungeons or Legends asked
   of the Gaming Runtime and did not get, without diagnostics on.
+- **Intel Gen9 to Gen11 graphics are back on Direct3D 11 (#548).** 3.0.3
+  kept Minecraft on Direct3D 12 there, which the game itself does not do on
+  Windows for these chips, and a player's picture went black in Settings
+  and stayed black. fake_sparse=true in the custom environment still asks
+  for Direct3D 12.
 - **PLAY says that the connection is gone in plain words.** For umu-launcher,
   libcurl and the other files it fetches before the game, it showed a web
   address and "[Errno -3] Temporary failure in name resolution", with a

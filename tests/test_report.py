@@ -251,7 +251,7 @@ class DefaultRendererRowTests(unittest.TestCase):
 
 
 class SparseRowTests(unittest.TestCase):
-    """A report says when the launcher sets fake_sparse=true (#482)."""
+    """A report says where the game leaves Direct3D 12 (#482, #548)."""
 
     def _graphics(self, answer):
         with tempfile.TemporaryDirectory() as td, \
@@ -269,8 +269,8 @@ class SparseRowTests(unittest.TestCase):
 
     def test_an_intel_chip_without_sparse_is_named(self):
         text = self._graphics(lambda settings: "Intel UHD Graphics 600")
-        self.assertIn("none on the Intel UHD Graphics 600 before Gen12; the "
-                      "launcher sets fake_sparse=true", text)
+        self.assertIn("none on the Intel UHD Graphics 600 before Gen12; "
+                      "Minecraft draws with Direct3D 11", text)
 
     def test_nothing_is_said_otherwise(self):
         for answer in (lambda settings: None, OSError("sysfs")):

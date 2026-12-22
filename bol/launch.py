@@ -106,7 +106,6 @@ from .gpus import (
     drop_missing_driver_files,
     dxvk_refusal,
     hybrid_gpu_problem,
-    intel_without_sparse,
     missing_driver_files_problem,
 )
 from .hidraw import keep_non_controllers_off_hidraw, playstation_pads_through_sdl
@@ -1349,36 +1348,6 @@ def _configure_gpu(env, settings, environ=None):
     return None
 
 
-def _configure_fake_sparse(env, settings, environ=None):
-    """Keep Minecraft on Direct3D 12 on Intel's Gen9 to Gen11 graphics.
-
-    bol.gpus.intel_without_sparse says why (#482). Only for the default
-    renderer, whose Direct3D 12 is vkd3d-proton. A fake_sparse already in
-    the environment or in the custom-environment field (``environ``) is the
-    player's, and stays.
-    """
-    environ = os.environ if environ is None else environ
-    if "fake_sparse" in env or "fake_sparse" in environ:
-        return None
-    if _renders_through_wined3d(settings, env):
-        return None
-    try:
-        names = intel_without_sparse(settings)
-    except Exception:
-        return None
-    if not names:
-        return None
-    env["fake_sparse"] = "true"
-    info(f"Minecraft drops Direct3D 12 below feature level 12_0, and "
-         f"vkd3d-proton grants the {names} 12_0 only with sparse resources, "
-         "which Mesa's Intel driver has from Gen12 on. The launcher sets the "
-         "driver's fake_sparse=true, as Mesa does for Elden Ring, so the "
-         "game does not try six devices and fall back to Direct3D 11. To "
-         "turn it off, put fake_sparse=false in Settings ▸ Advanced ▸ "
-         "Custom environment variables.")
-    return names
-
-
 def _configure_radv_guard(env, environ=None):
     """RADV's full synchronisation, after a session it lost the GPU in.
 
@@ -2246,10 +2215,6 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _configure_graphics_cache(env, managed_engine=not custom_proton())
     _configure_gpu(env, s, environ={**os.environ,
                                     **custom_env_map(s.get("custom_env") or "")})
-    if bedrock:
-        _configure_fake_sparse(
-            env, s, environ={**os.environ,
-                             **custom_env_map(s.get("custom_env") or "")})
     # Before the custom environment, which keeps the last word on RADV_DEBUG.
     _configure_radv_guard(env, environ={
         **os.environ, **custom_env_map(s.get("custom_env") or "")})

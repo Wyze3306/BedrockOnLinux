@@ -586,16 +586,15 @@ def _collect_graphics(settings, logs_dir=None):
         rows.append(("default renderer", f"DXVK cannot use the GPU: "
                                          f"{refusal}; Automatic starts "
                                          "Legacy"))
-    # Where a launch sets fake_sparse=true so the game keeps D3D12 (#482).
+    # Where the game leaves Direct3D 12 for 11, as on Windows (#482, #548).
     try:
         no_sparse = gpus.intel_without_sparse(settings)
     except Exception:
         no_sparse = None
     if no_sparse:
         rows.append(("sparse resources", f"none on the {no_sparse} before "
-                                         "Gen12; the launcher sets "
-                                         "fake_sparse=true for feature "
-                                         "level 12_0"))
+                                         "Gen12; Minecraft draws with "
+                                         "Direct3D 11, as on Windows"))
     caps = _safely(raytracing.graphics_capabilities, logs_dir)
     if isinstance(caps, dict) and caps.get("observed"):
         rows.append(("last launch", f"DXR tier {caps.get('tier') or 'none'}, "
