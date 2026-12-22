@@ -1,0 +1,183 @@
+From 55d9f7ec03e3209bca417e40cd4dac942e94991b Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Tue, 22 Dec 2026 15:21:49 +0100
+Subject: [PATCH] xgameruntime: serve the XGameInvite class
+
+Minecraft Dungeons registers for Xbox game invites while it starts. The
+runtime had no XGameInvite class, {0651aae2-4012-4077-bf84-8b9097090e2c}:
+QueryApiImpl answered E_NOTIMPL, and the title quit with exit status 1
+before its menu. It is a title of the 2020 GDK, which does not ask
+XGameRuntimeIsFeatureAvailable first.
+
+Serve the class. Registering for invites succeeds and the callback never
+runs, since nothing delivers an invite accepted outside the game here.
+
+The BedrockOnMacOS project found both the reason the title quits and the
+two methods' slots (multision/BedrockOnMacOS, patches/gdk/0016).
+---
+ .../GDKComponent/System/XGameInvite.c         | 109 ++++++++++++++++++
+ dlls/xgameruntime/Makefile.in                 |   1 +
+ dlls/xgameruntime/main.c                      |   9 ++
+ dlls/xgameruntime/private.h                   |   3 +
+ 4 files changed, 122 insertions(+)
+ create mode 100644 dlls/xgameruntime/GDKComponent/System/XGameInvite.c
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameInvite.c b/dlls/xgameruntime/GDKComponent/System/XGameInvite.c
+new file mode 100644
+index 0000000..951850b
+--- /dev/null
++++ b/dlls/xgameruntime/GDKComponent/System/XGameInvite.c
+@@ -0,0 +1,109 @@
++/*
++ * XGameInvite: the class XGameInviteRegisterForEvent() resolves to.
++ *
++ * Copyright 2026 BedrockOnLinux contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Minecraft Dungeons, a title of the 2020 GDK, registers for game invites
++ * while it starts, and quits when the runtime has no such class. That, and
++ * the two slots below, were found by the BedrockOnMacOS project
++ * (multision/BedrockOnMacOS, patches/gdk/0016).
++ *
++ * The class id doubles as the interface id, as it does for XGameEvent:
++ *
++ *   3  XGameInviteRegisterForEvent( queue, context, callback, token )
++ *   4  XGameInviteUnregisterForEvent( token, wait )
++ *
++ * On Windows Gaming Services calls the callback when the player accepts an
++ * invite outside the game. Nothing does that here, so a registration
++ * succeeds and its callback never runs, as for a player nobody invites.
++ */
++
++#include "../../private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++
++static LONG game_invite_ref = 1;
++static LONG game_invite_token;
++
++static HRESULT WINAPI game_invite_QueryInterface( void *iface, REFIID iid, void **out )
++{
++    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
++    if (!out) return E_POINTER;
++    if (!IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &CLSID_XGameInviteImpl ))
++    {
++        *out = NULL;
++        return E_NOINTERFACE;
++    }
++    *out = iface;
++    InterlockedIncrement( &game_invite_ref );
++    return S_OK;
++}
++
++static ULONG WINAPI game_invite_AddRef( void *iface )
++{
++    return InterlockedIncrement( &game_invite_ref );
++}
++
++static ULONG WINAPI game_invite_Release( void *iface )
++{
++    return InterlockedDecrement( &game_invite_ref );
++}
++
++static HRESULT WINAPI game_invite_RegisterForEvent( void *iface, XTaskQueueHandle queue, void *context,
++                                                    void *callback, XTaskQueueRegistrationToken *token )
++{
++    TRACE( "queue %p, context %p, callback %p, token %p\n", queue, context, callback, token );
++    if (!token) return E_INVALIDARG;
++    token->token = InterlockedIncrement( &game_invite_token );
++    return S_OK;
++}
++
++static BOOLEAN WINAPI game_invite_UnregisterForEvent( void *iface, XTaskQueueRegistrationToken token, BOOLEAN wait )
++{
++    TRACE( "token %s, wait %d\n", wine_dbgstr_longlong( token.token ), wait );
++    return TRUE;
++}
++
++/* What a title of a later GDK may find after them: refused, and said so,
++ * instead of a call into whatever follows the table. */
++static HRESULT WINAPI game_invite_unknown( void *iface )
++{
++    FIXME( "a method after XGameInviteUnregisterForEvent is not implemented\n" );
++    return E_NOTIMPL;
++}
++
++static const void *game_invite_vtable[] =
++{
++    game_invite_QueryInterface,
++    game_invite_AddRef,
++    game_invite_Release,
++    game_invite_RegisterForEvent,
++    game_invite_UnregisterForEvent,
++    game_invite_unknown,
++    game_invite_unknown,
++    game_invite_unknown,
++    game_invite_unknown,
++};
++
++static struct { const void **vtbl; } game_invite_instance = { game_invite_vtable };
++
++HRESULT x_game_invite_query( REFIID iid, void **out )
++{
++    return game_invite_QueryInterface( &game_invite_instance, iid, out );
++}
+diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
+index 360fbdb..2ae8ae9 100644
+--- a/dlls/xgameruntime/Makefile.in
++++ b/dlls/xgameruntime/Makefile.in
+@@ -24,4 +24,5 @@ SOURCES = \
+ 	GDKComponent/System/User/DeviceAuth.c \
+ 	GDKComponent/System/XStore.c \
+ 	GDKComponent/System/XGameEvent.c \
++	GDKComponent/System/XGameInvite.c \
+ 	GDKComponent/System/XServiceBroker.c
+diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
+index c71091c..ab82357 100644
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -419,6 +419,15 @@ HRESULT WINAPI QueryApiImpl( const GUID *runtimeClassId, REFIID interfaceId, voi
+         return S_OK;
+     }
+ 
++    /* {0651aae2-4012-4077-bf84-8b9097090e2c} XGameInvite: Minecraft Dungeons
++     * registers for invites while it starts, and quits without the class. */
++    if ( IsEqualGUID( runtimeClassId, &CLSID_XGameInviteImpl ) )
++    {
++        extern HRESULT x_game_invite_query( REFIID iid, void **out );
++        return query_api_result( x_game_invite_query( interfaceId, out ),
++                                 runtimeClassId, interfaceId );
++    }
++
+     /* {af406016} composite service broker */
+     if ( runtimeClassId->Data1 == 0xaf406016 )
+     {
+diff --git a/dlls/xgameruntime/private.h b/dlls/xgameruntime/private.h
+index 69b1151..a13ce0c 100644
+--- a/dlls/xgameruntime/private.h
++++ b/dlls/xgameruntime/private.h
+@@ -82,6 +82,9 @@ extern BOOLEAN winegdk_game_msa_full_trust;
+ // bbfbdcc7-bfe7-409b-a5ca-edf054960b4d
+ DEFINE_GUID(CLSID_XGameEventImpl, 0xbbfbdcc7, 0xbfe7, 0x409b, 0xa5, 0xca, 0xed, 0xf0, 0x54, 0x96, 0x0b, 0x4d);
+ 
++// 0651aae2-4012-4077-bf84-8b9097090e2c
++DEFINE_GUID(CLSID_XGameInviteImpl, 0x0651aae2, 0x4012, 0x4077, 0xbf, 0x84, 0x8b, 0x90, 0x97, 0x09, 0x0e, 0x2c);
++
+ // a85c3901-18ae-48c9-b066-d368f4523420
+ DEFINE_GUID(IID_IXTaskQueue, 0xa85c3901, 0x18ae, 0x48c9, 0xb0, 0x66, 0xd3, 0x68, 0xf4, 0x52, 0x34, 0x20);
+ 

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .log import die, info, ok, warn
 
+_SCN_MEM_EXECUTE = 0x20000000
+
 
 class PE:
     def __init__(self, path: Path):
@@ -24,11 +26,15 @@ class PE:
             raise ValueError("not PE32+")
         self.exp_rva = struct.unpack_from("<I", d, opt + 112)[0]
         sect = opt + struct.unpack_from("<H", d, coff + 16)[0]
+        self.image_size = struct.unpack_from("<I", d, opt + 56)[0]
         self.secs = []
+        self.code = []
         for i in range(nsec):
             b = sect + i * 40
             vsz, va, rsz, raw = struct.unpack_from("<IIII", d, b + 8)
             self.secs.append((va, vsz, raw, rsz))
+            if struct.unpack_from("<I", d, b + 36)[0] & _SCN_MEM_EXECUTE:
+                self.code.append((va, va + max(vsz, rsz)))
 
     def rva2off(self, rva):
         for va, vsz, raw, rsz in self.secs:
@@ -83,6 +89,32 @@ class PE:
             if no is not None:
                 names.add(self._cstr(no))
         return names
+
+    def is_code(self, rva):
+        return any(start <= rva < end for start, end in self.code)
+
+    def exports(self):
+        """{name: RVA} of every export, a forwarded one's left out."""
+        d = self.data
+        eo = self.rva2off(self.exp_rva) if self.exp_rva else None
+        if eo is None:
+            return {}
+        _rva, size = self._directory(0)
+        count, names = struct.unpack_from("<II", d, eo + 20)
+        functions, name_table, ordinals = (
+            self.rva2off(rva)
+            for rva in struct.unpack_from("<III", d, eo + 28))
+        out = {}
+        for i in range(names):
+            name = self.rva2off(struct.unpack_from(
+                "<I", d, name_table + 4 * i)[0])
+            index = struct.unpack_from("<H", d, ordinals + 2 * i)[0]
+            if name is None or index >= count:
+                continue
+            rva = struct.unpack_from("<I", d, functions + 4 * index)[0]
+            if not self.exp_rva <= rva < self.exp_rva + size:
+                out[self._cstr(name)] = rva
+        return out
 
     def imports(self):
         """{lower-case DLL name: set of imported names} -- ordinal imports

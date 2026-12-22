@@ -69,6 +69,7 @@ from .games import (
     edition_title,
     game_executable,
     is_bedrock,
+    is_unreal_game,
     mc_version_str,
     selected_edition,
     unreal_game,
@@ -1225,6 +1226,11 @@ _UNHANDLED_EXCEPTION_CHANNEL = "err+seh"
 # forwards to cryptbase.SystemFunction001 and 002, and nothing once the
 # game runs.
 _LOADER_ERROR_CHANNEL = "err+module"
+# The Gaming Runtime classes the engine does not have, one line for each: a
+# title that quits over a refused one says nothing else (#541), and no report
+# showed it until diagnostics were on. Three messages use this channel, and a
+# class is named once.
+_GAMING_RUNTIME_CHANNEL = "err+xgameruntime"
 
 
 def _configure_runtime_compat(env, settings, backend, host_wayland,
@@ -2136,6 +2142,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Achievements are graded by Xbox Live from the events the game writes;
     # the engine records them and the session forwards them (#152).
     event_title = gameevents.prepare(env, s, gd, online)
+    if is_unreal_game(gd, game_exe):
+        # The runtime otherwise takes the game's main thread into COM's
+        # multithreaded apartment before Unreal makes it single-threaded,
+        # and Unreal's text input then has no Text Services: #541's log has
+        # that for Minecraft Dungeons, and Dungeons II quits over it. Read by
+        # engines built with xgameruntime patch 0033; the others ignore it.
+        env["WINEGDK_TITLE_APARTMENT"] = "keep"
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]
@@ -2216,6 +2229,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         env, s, backend, bool(wl), diagnostics=diag,
         automatic_legacy=_automatic_legacy(s),
     )
+    if not bedrock and not diag and not custom_proton():
+        env["WINEDEBUG"] += "," + _GAMING_RUNTIME_CHANNEL
     # The Advanced custom-environment field is applied at the end of this
     # function, far too late to be read here, so overlay it explicitly: it is
     # where BOL_FRAME_RATE is documented, and the supported way to set it.

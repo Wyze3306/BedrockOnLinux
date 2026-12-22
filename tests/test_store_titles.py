@@ -705,8 +705,9 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         write(content)
         started = []
 
-        def popen(cmd, **_options):
+        def popen(cmd, **options):
             started.append(cmd)
+            self.game_env = options["env"]
             process = mock.Mock()
             process.wait.return_value = 0
             return process
@@ -750,6 +751,44 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self.assertEqual(self.xbl_calls, [])
             # The account still goes into the prefix, for the engine's XUser.
             self.launch_mocks["wine_reg_set_refresh_token"].assert_called_once()
+
+    def test_an_unreal_game_keeps_its_main_thread_s_apartment(self):
+        # #541: the runtime joined Unreal's main thread to the multithreaded
+        # apartment, and its Text Services could not be reached from there.
+        dungeons = r"Dungeons\Binaries\Win64\Dungeons.exe"
+        for edition, write in (
+                (DUNGEONS, lambda root: _write_dungeons(root, exe=dungeons)),
+                (DUNGEONS2, _write_unreal_dungeons2)):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self._launch(Path(tmp), edition=edition, write=write)
+                self.assertEqual(
+                    self.wrap.call_args.kwargs["env"][
+                        "WINEGDK_TITLE_APARTMENT"], "keep")
+
+    def test_another_title_s_apartment_is_not_touched(self):
+        # Minecraft has always run with its main thread multithreaded.
+        with tempfile.TemporaryDirectory() as tmp:
+            self._launch(Path(tmp), edition=LEGENDS,
+                         write=lambda root: _write_dungeons(
+                             root, exe="Legends.exe"))
+            self.assertNotIn("WINEGDK_TITLE_APARTMENT",
+                             self.wrap.call_args.kwargs["env"])
+
+    def test_a_refused_runtime_class_is_logged_without_diagnostics(self):
+        # #541: Dungeons quits with 1 when the runtime lacks a class, and
+        # the line naming it was only written with diagnostics on.
+        for edition in (DUNGEONS, LEGENDS):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self._launch(Path(tmp), edition=edition)
+                self.assertIn("err+xgameruntime",
+                              self.game_env["WINEDEBUG"].split(","))
+
+    def test_minecraft_s_own_log_stays_as_it_was(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._launch(Path(tmp), edition=None, write=lambda root: None)
+            self.assertNotIn("xgameruntime", self.game_env["WINEDEBUG"])
 
     def test_dungeons_starts_from_the_executable_the_store_made(self):
         # #383: Dungeons checks its own file and stopped on "File corrupted!"

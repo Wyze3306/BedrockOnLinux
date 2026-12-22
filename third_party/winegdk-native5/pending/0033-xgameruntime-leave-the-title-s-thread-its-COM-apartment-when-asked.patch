@@ -1,0 +1,100 @@
+From 9d97ad52dcd647b2647630dc9a2dc46ec875fe6c Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Tue, 22 Dec 2026 15:13:31 +0100
+Subject: [PATCH] xgameruntime: leave the title's thread its COM
+ apartment when asked
+
+InitializeApiImplEx2 and XGameRuntimeInitialize joined the calling thread
+to the multithreaded apartment, for XSAPI's COM calls. That thread is the
+title's main one, and Unreal Engine makes it single-threaded itself: its
+CoInitialize was refused, CLSID_TF_InputProcessorProfiles was created in
+another apartment, and ITfInputProcessorProfiles, which Wine cannot
+marshal, came back as E_NOINTERFACE. Unreal's text input has no Text
+Services then, and Minecraft Dungeons II quits after creating its window.
+
+With WINEGDK_TITLE_APARTMENT=keep, hold the multithreaded apartment for
+the process with CoIncrementMTAUsage and leave the calling thread alone.
+Threads that never initialize COM, the runtime's workers among them, still
+use it. Without the variable nothing changes, so Minecraft keeps what it
+has been running with.
+
+The variable and what it repairs come from the BedrockOnMacOS project
+(multision/BedrockOnMacOS, patches/gdk/0010), which holds the apartment
+with a thread of its own.
+---
+ dlls/xgameruntime/main.c | 48 ++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 46 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
+index ab82357..2791273 100644
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -200,6 +200,50 @@ static BOOL CALLBACK initialize_native_threading_once( INIT_ONCE *once,
+     return TRUE;
+ }
+ 
++/* Gives the runtime and XSAPI the multithreaded apartment their COM calls
++ * need, on threads that never initialize COM themselves.
++ *
++ * Joining it on the calling thread is what this always did, and is kept for
++ * Minecraft. The caller is the title's main thread, though, and Unreal Engine
++ * wants that thread single-threaded: joined here first, its own
++ * CoInitialize() is refused, the Text Services classes it then creates live
++ * in another apartment, and Wine cannot marshal ITfInputProcessorProfiles
++ * between the two. With WINEGDK_TITLE_APARTMENT=keep the apartment is held
++ * for the process instead, and the calling thread is left to the title. */
++static BOOL CALLBACK hold_multithreaded_apartment_once( INIT_ONCE *once,
++        void *parameter, void **context )
++{
++    CO_MTA_USAGE_COOKIE cookie;
++    HRESULT hr;
++
++    UNREFERENCED_PARAMETER( once );
++    UNREFERENCED_PARAMETER( parameter );
++    UNREFERENCED_PARAMETER( context );
++
++    /* Never given back: the runtime stays loaded as long as the title runs. */
++    if (FAILED(hr = CoIncrementMTAUsage( &cookie )))
++    {
++        WARN( "CoIncrementMTAUsage failed: 0x%08lx\n", hr );
++        return FALSE;
++    }
++    TRACE( "the title's thread keeps its own apartment\n" );
++    return TRUE;
++}
++
++static HRESULT initialize_runtime_apartment( void )
++{
++    static INIT_ONCE hold_once = INIT_ONCE_STATIC_INIT;
++    WCHAR value[8];
++    DWORD len;
++
++    len = GetEnvironmentVariableW( L"WINEGDK_TITLE_APARTMENT", value, ARRAY_SIZE(value) );
++    if (len && len < ARRAY_SIZE(value) && !wcscmp( value, L"keep" ) &&
++        InitOnceExecuteOnce( &hold_once, hold_multithreaded_apartment_once, NULL, NULL ))
++        return S_OK;
++
++    return CoInitializeEx( NULL, COINIT_MULTITHREADED );
++}
++
+ HRESULT WINAPI InitializeApiImplEx2( ULONG gdkVer, ULONG gsVer, CHAR mode, INITIALIZE_OPTIONS *options )
+ {
+     HRESULT hr;
+@@ -213,7 +257,7 @@ HRESULT WINAPI InitializeApiImplEx2( ULONG gdkVer, ULONG gsVer, CHAR mode, INITI
+      * Without this, XSAPI's internal COM calls fail with "apartment not initialised". */
+     if (!com_initialized)
+     {
+-        hr = CoInitializeEx( NULL, COINIT_MULTITHREADED );
++        hr = initialize_runtime_apartment();
+         if (SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE)
+             com_initialized = TRUE;
+     }
+@@ -511,7 +555,7 @@ HRESULT WINAPI XGameRuntimeInitialize( void )
+ {
+     HRESULT hr;
+     ERR("XGameRuntimeInitialize called - initializing COM\n");
+-    hr = CoInitializeEx( NULL, COINIT_MULTITHREADED );
++    hr = initialize_runtime_apartment();
+     if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
+         WARN("CoInitializeEx failed: 0x%08lx\n", hr);
+     return S_OK;
