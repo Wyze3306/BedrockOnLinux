@@ -552,6 +552,7 @@ _GRAPHICS_LOG_LINES = re.compile(
 
 def _collect_graphics(settings, logs_dir=None):
     from . import gpus, raytracing
+    from .util import custom_env_map
     cards = gpus.list_gpus()
     chosen = gpus.chosen_gpu(settings, cards)
     rows = []
@@ -587,8 +588,11 @@ def _collect_graphics(settings, logs_dir=None):
                                          f"{refusal}; Automatic starts "
                                          "Legacy"))
     # Where the game leaves Direct3D 12 for 11, as on Windows (#482, #548).
+    # A player who sets the driver's own fake_sparse keeps it on 12.
     try:
-        no_sparse = gpus.intel_without_sparse(settings)
+        custom = custom_env_map(settings.get("custom_env") or "")
+        no_sparse = (custom.get("fake_sparse") != "true"
+                     and gpus.intel_without_sparse(settings))
     except Exception:
         no_sparse = None
     if no_sparse:

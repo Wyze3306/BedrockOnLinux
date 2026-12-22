@@ -253,7 +253,8 @@ class DefaultRendererRowTests(unittest.TestCase):
 class SparseRowTests(unittest.TestCase):
     """A report says where the game leaves Direct3D 12 (#482, #548)."""
 
-    def _graphics(self, answer):
+    def _graphics(self, answer, settings=None):
+        settings = settings or {"gpu": "auto"}
         with tempfile.TemporaryDirectory() as td, \
                 mock.patch("bol.gpus.list_gpus", return_value=[]), \
                 mock.patch("bol.gpus.platform_gpus", return_value=[]), \
