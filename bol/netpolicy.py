@@ -79,7 +79,8 @@ ENDPOINTS = (
         "The launcher's latest release, when the data file does not name "
         "one."),
     Endpoint(
-        "updates", ("github.com", "*.githubusercontent.com"),
+        "updates", ("github.com", "api.github.com",
+                    "*.githubusercontent.com"),
         _PLAIN_GET,
         "The launcher update itself, only after you click Update. Checked "
         "against its SHA-256 before it replaces anything."),
