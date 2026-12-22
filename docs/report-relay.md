@@ -25,7 +25,7 @@ how to deploy the relay that makes the second way a single click.
 | Launcher settings | Renderer, frame-rate limiter, ray tracing, input backend, Gamescope, diagnostics, and the custom environment variables on the allow-list |
 | System check | The summaries `doctor` prints: ntsync/fsync, graphics safety, Wayland driver, hidraw, performance notices |
 | Launcher's reading | What `diagnose()` makes of the last launch's logs |
-| Logs | The session's activity log, `minecraft.log`, `proton.log`, `crash.txt` (where the last crash stopped: exception, module and offset, modules loaded; never the dump itself), the download and sign-in logs, the injector and helper logs, and the game's newest content log, dated (what Minecraft made of the packs a world or a server sent; the game writes one only while Settings ▸ Creator ▸ Enable Content Log File is on) |
+| Logs | The session's activity log, `minecraft.log`, `proton.log`, `crash.txt` (where the last crash stopped: exception, module and offset, registers, the 256 bytes of code around it, what the stack points into, modules loaded; never the dump itself), the download and sign-in logs, the injector and helper logs, and the game's newest content log, dated (what Minecraft made of the packs a world or a server sent; the game writes one only while Settings ▸ Creator ▸ Enable Content Log File is on) |
 
 Nothing probes the graphics driver to fill this in: GPUs come from sysfs,
 the NVIDIA version from `/proc`, Mesa's from a library file name or the

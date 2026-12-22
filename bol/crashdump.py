@@ -12,21 +12,28 @@ recorded with diagnostics on.
 ``winedbg --minidump`` attaches the same way and writes a minidump instead.
 The launcher names that file in the AeDebug key before each launch, reads it
 once the game has closed, and keeps what a report needs as crash.txt beside
-the game log: the exception, the module and offset it happened at, what
-the faulting thread's stack points into, and the modules loaded. The dump
-itself is deleted: thread stacks hold whatever the game was working on, the
-account's tokens included.
+the game log: the exception, the module and offset it happened at, the
+registers and the instructions there, what the faulting thread's stack points
+into, and the modules loaded. The dump itself is deleted: thread stacks hold
+whatever the game was working on, the account's tokens included.
+
+The instructions are in the dump because Wine's dbghelp keeps 128 bytes on
+each side of every thread's instruction pointer. For a Microsoft Store game
+nothing else has them: its executable is encrypted on disk, and #537's
+Dungeons II stopped in its own code with nothing to say on what.
 """
 # SPDX-License-Identifier: MIT
 
 import bisect
 import mmap
 import os
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from typing import List, Optional, Tuple
 
+from .pe import PE
 from .wine_registry import reg_sz
 
 AEDEBUG_KEY = r"Software\Microsoft\Windows NT\CurrentVersion\AeDebug"
@@ -42,12 +49,22 @@ RECORD_NAME = "crash.txt"
 # the Linux libraries of the process, in the module-list layout.
 _THREAD_LIST = 3
 _MODULE_LIST = 4
+_MEMORY_LIST = 5
 _EXCEPTION = 6
 _HOST_MODULE_LIST = 0xFFF0
 
 # AMD64 CONTEXT offsets.
 _CONTEXT_RSP = 0x98
 _CONTEXT_RIP = 0xF8
+_CONTEXT_REGISTERS = {
+    "rax": 0x78, "rbx": 0x90, "rcx": 0x80, "rdx": 0x88,
+    "rsi": 0xA8, "rdi": 0xB0, "rbp": 0xA0, "rsp": 0x98,
+    "r8": 0xB8, "r9": 0xC0, "r10": 0xC8, "r11": 0xD0,
+    "r12": 0xD8, "r13": 0xE0, "r14": 0xE8, "r15": 0xF0,
+}
+# The top of a 64-bit Windows program's address space. A register above it
+# holds data, not a pointer: possibly a piece of text or an Xbox user ID.
+_ADDRESS_LIMIT = 1 << 47
 
 _ACCESS_VIOLATION = 0xC0000005
 _ACCESS = {0: "reading", 1: "writing", 8: "executing"}
@@ -85,8 +102,20 @@ _COMPONENTS = (
 )
 
 # Most of what a report reads: the frames nearest the fault.
-_STACK_ENTRIES = 16
+_STACK_ENTRIES = 48
 _STACK_WINDOW = 64 * 1024
+# What the record shows of the code on each side of the fault: all of what
+# Wine's dbghelp keeps there.
+_CODE_WINDOW = 0x80
+_CODE_LINE = 16
+# The name of a Windows system call or runtime function, whole. A program that
+# looks ntdll's functions up by itself can have such names on its stack, and
+# one that Wine lacks is a way for that to end in a NULL, which #537 may be.
+# Nothing looser: stacks hold the player's text too.
+_FUNCTION_NAME = re.compile(
+    rb"(?<![A-Za-z0-9_])(?:Nt|Zw|Rtlp?|Ldrp?|Alpcp?)"
+    rb"(?:[A-Z]+[a-z0-9]+){2,12}\x00")
+_NAMES = 16
 
 
 @dataclass(frozen=True)
@@ -106,6 +135,10 @@ class Crash:
     modules: List[Module] = field(default_factory=list)
     libraries: List[str] = field(default_factory=list)
     stack: List[Tuple[Module, int]] = field(default_factory=list)
+    registers: List[Tuple[str, int]] = field(default_factory=list)
+    # Where the bytes start, and the bytes.
+    code_bytes: Tuple[int, bytes] = (0, b"")
+    names: List[str] = field(default_factory=list)
 
     def module_at(self, address):
         """(module, offset) holding ``address``, or (None, None)."""
@@ -173,7 +206,8 @@ def collect(prefix, logs, since):
     record = Path(logs) / RECORD_NAME
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(describe(crash), encoding="utf-8")
+        record.write_text(describe(crash, _Exports(prefix)),
+                          encoding="utf-8")
     except OSError:
         return None
     try:
@@ -321,6 +355,44 @@ def _stack_entries(modules, stack, rsp):
     return entries
 
 
+def _memory(data, location, address):
+    """(start, bytes) of what the dump keeps around ``address``: at most
+    _CODE_WINDOW on each side, nothing when it has none."""
+    if location is None:
+        return 0, b""
+    rva, _size = location
+    count = _u32(data, rva)
+    if count > 65536:
+        raise ValueError("bad memory list")
+    for index in range(count):
+        entry = rva + 4 + 16 * index
+        start = _u64(data, entry)
+        size, memory = struct.unpack_from("<II", data, entry + 8)
+        if not start <= address < start + size or memory + size > len(data):
+            continue
+        first = max(start, address - _CODE_WINDOW)
+        last = min(start + size, address + _CODE_WINDOW)
+        found = bytes(data[memory + first - start:memory + last - start])
+        # Memory winedbg could not read stays a hole in the file.
+        if any(found):
+            return first, found
+    return 0, b""
+
+
+def _function_names(stack, rsp):
+    if stack is None or not rsp:
+        return []
+    start, memory = stack
+    first = max(0, rsp - start)
+    names = []
+    for match in _FUNCTION_NAME.finditer(memory, first,
+                                         first + _STACK_WINDOW):
+        name = match.group()[:-1].decode("ascii")
+        if name not in names:
+            names.append(name)
+    return names[:_NAMES]
+
+
 def _parse(data):
     streams = _streams(data)
     exception = streams.get(_EXCEPTION)
@@ -335,20 +407,79 @@ def _parse(data):
     context_size = _u32(data, rva + 160)
     context = _u32(data, rva + 164)
     rsp = rip = 0
+    registers = []
     if context_size >= _CONTEXT_RIP + 8 and context + context_size <= len(data):
         rsp = _u64(data, context + _CONTEXT_RSP)
         rip = _u64(data, context + _CONTEXT_RIP)
-    crash = Crash(code=code, address=address or rip, thread=thread)
+        registers = [(name, _u64(data, context + offset))
+                     for name, offset in _CONTEXT_REGISTERS.items()]
+    crash = Crash(code=code, address=address or rip, thread=thread,
+                  registers=registers)
     if code == _ACCESS_VIOLATION and len(information) >= 2:
         crash.access = _ACCESS.get(information[0], "accessing")
         crash.target = information[1]
     crash.modules = _modules(data, streams.get(_MODULE_LIST))
     crash.libraries = sorted({module.name for module in _modules(
         data, streams.get(_HOST_MODULE_LIST))}, key=str.lower)
-    crash.stack = _stack_entries(
-        crash.modules, _thread_stack(data, streams.get(_THREAD_LIST), thread),
-        rsp)
+    stack = _thread_stack(data, streams.get(_THREAD_LIST), thread)
+    crash.stack = _stack_entries(crash.modules, stack, rsp)
+    crash.names = _function_names(stack, rsp)
+    crash.code_bytes = _memory(data, streams.get(_MEMORY_LIST), crash.address)
     return crash
+
+
+# ----------------------------------------------------------------------
+# Names for what the crash points into
+# ----------------------------------------------------------------------
+
+class _Exports:
+    """The functions of the engine's DLLs, read from the prefix's copies.
+
+    An offset into Wine's ntdll says nothing without the very build it is
+    from. The prefix has it, and only the size of the image, checked here,
+    has to match for a name to be given.
+    """
+
+    def __init__(self, prefix=None):
+        self._folder = (Path(prefix) / "drive_c" / "windows" / "system32"
+                        if prefix else None)
+        self._images = {}
+
+    def _image(self, module):
+        """(PE, [RVA], [name]) of ``module``, by RVA, or None."""
+        key = module.name.lower()
+        if self._folder is None or not key.endswith((".dll", ".drv")):
+            return None
+        if key not in self._images:
+            self._images[key] = None
+            try:
+                pe = PE(self._folder / key)
+                if pe.image_size == module.size:
+                    found = sorted((rva, name)
+                                   for name, rva in pe.exports().items())
+                    self._images[key] = (pe, [rva for rva, _name in found],
+                                         [name for _rva, name in found])
+            except (OSError, ValueError, TypeError, struct.error):
+                pass
+        return self._images[key]
+
+    def names(self, module):
+        """Every name ``module`` exports, or None when not known."""
+        image = self._image(module)
+        return None if image is None else image[0].export_names()
+
+    def near(self, module, offset):
+        """The last export at or before ``offset``, as "Name+0x1c", for an
+        offset into the module's code; "" when there is none to give."""
+        image = self._image(module)
+        if image is None or not image[0].is_code(offset):
+            return ""
+        _pe, addresses, names = image
+        index = bisect.bisect_right(addresses, offset) - 1
+        if index < 0:
+            return ""
+        past = offset - addresses[index]
+        return names[index] + (f"+0x{past:x}" if past else "")
 
 
 # ----------------------------------------------------------------------
@@ -389,16 +520,76 @@ def headline(crash):
             "to a bug report.")
 
 
-def describe(crash):
+def _place(exports, module, offset):
+    near = exports.near(module, offset)
+    return f"{module.name}+0x{offset:x}" + (f" ({near})" if near else "")
+
+
+def _register(crash, exports, value):
+    if value >= _ADDRESS_LIMIT:
+        return "a 64-bit value"
+    module, offset = crash.module_at(value)
+    text = f"0x{value:x}"
+    if module is not None:
+        text += f", {_place(exports, module, offset)}"
+    return text
+
+
+def _code_lines(crash):
+    """The code around the fault, one line starting at it."""
+    start, code = crash.code_bytes
+    if not code:
+        return []
+    module, offset = crash.module_at(crash.address)
+    fault = crash.address - start
+    lines = []
+    for at in range(fault % _CODE_LINE - _CODE_LINE, len(code), _CODE_LINE):
+        row = code[max(at, 0):at + _CODE_LINE]
+        if not row:
+            continue
+        where = max(at, 0) - fault
+        where = (f"0x{crash.address + where:x}" if module is None
+                 else f"+0x{offset + where:x}")
+        lines.append(f"{'>' if at == fault else ' '} {where}: {row.hex(' ')}")
+    return lines
+
+
+def _name_lines(crash, exports):
+    """The function names on the stack, and whether ntdll has them."""
+    ntdll = next((module for module in crash.modules
+                  if module.name.lower() == "ntdll.dll"), None)
+    exported = exports.names(ntdll) if ntdll else None
+    if exported is None:
+        return [f"  {name}" for name in crash.names]
+    return [f"  {name}" + ("" if name in exported
+                           else " (this ntdll.dll has no such function)")
+            for name in crash.names]
+
+
+def describe(crash, exports=None):
     """crash.txt: the headline, then what a developer reads it with."""
+    exports = exports or _Exports()
     lines = [headline(crash), ""]
     lines.append(f"Thread: 0x{crash.thread:x}")
     lines.append(f"Address: 0x{crash.address:x}")
+    if crash.registers:
+        lines += ["", "Registers:"]
+        lines += [f"  {name}: {_register(crash, exports, value)}"
+                  for name, value in crash.registers]
+    code = _code_lines(crash)
+    if code:
+        lines += ["", "Code around the address (the line marked > starts at "
+                      "it):"]
+        lines += code
     if crash.stack:
         lines += ["", "Pointers into modules on the faulting thread's stack, "
-                      "nearest first (return addresses among them):"]
-        lines += [f"  {module.name}+0x{offset:x}"
+                      "nearest first (return addresses among them; a name is "
+                      "the last exported function before the address):"]
+        lines += ["  " + _place(exports, module, offset)
                   for module, offset in crash.stack]
+    if crash.names:
+        lines += ["", "Names of Windows functions on that stack:"]
+        lines += _name_lines(crash, exports)
     if crash.modules:
         lines += ["", "Windows modules (base, size, name):"]
         lines += [f"  0x{module.base:x} 0x{module.size:x} {module.name}"
