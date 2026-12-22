@@ -167,6 +167,15 @@ class StartCheckGuiTests(unittest.TestCase):
                 self.assertGreaterEqual(
                     row.height(), row.heightForWidth(row.width()),
                     row.text())
+            # Whatever the font: one of these ends within the two pixels the
+            # border takes from the menu's width.
+            for reason in ("i" * length + end for length in range(10, 40)
+                           for end in (" end", " w", " send", " mm", " l")):
+                window._on_auth_unreachable(reason)
+                QCoreApplication.processEvents()
+                self.assertGreaterEqual(
+                    row.height(), row.heightForWidth(row.width()),
+                    row.text())
             window.accounts_menu.hide()
 
     def test_the_pre_auths_own_finding_is_what_the_card_says(self):

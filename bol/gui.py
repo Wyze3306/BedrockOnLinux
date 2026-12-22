@@ -3739,10 +3739,13 @@ class AccountsMenu(Popup):
             row.layout().activate()
         self.layout().activate()
         # A status long enough to wrap needs more than sizeHint(), which does
-        # not know the width: the end of the sentence was cut off.
+        # not know the width: the end of the sentence was cut off. The width
+        # inside the border: a word that fits in the menu's own and not in
+        # that one takes a line more.
+        self.ensurePolished()
         self.setFixedHeight(max(
             self.sizeHint().height(),
-            self.layout().heightForWidth(self.width())) + 2)
+            self.layout().heightForWidth(self.contentsRect().width())) + 2)
 
     def hideEvent(self, event):
         # Withdraw any armed confirmation with the menu that was asking it.
