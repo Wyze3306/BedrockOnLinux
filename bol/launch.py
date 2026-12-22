@@ -111,6 +111,7 @@ from .inject import start_auto_inject
 from .leftovers import LeftoverReaper
 from .locatepointer import ctrl_key_problem
 from .log import BolError, die, info, ok, warn
+from .middlebutton import middle_button_problem
 from .ntsync import inproc_sync_problem
 from .perfcheck import (
     WINED3D_RENDERERS,
@@ -1168,6 +1169,23 @@ def _warn_if_ctrl_key_taken(environ=None):
         warn(problem)
 
 
+def _warn_if_middle_button_held_back(environ=None):
+    """Pre-launch heads-up when KDE keeps middle clicks from the game.
+
+    Plasma can use the middle button to scroll. A click then arrives with its
+    press and its release at once, and Minecraft, which looks at the buttons
+    once a frame, never sees it pressed (#497). Two files are read, on Plasma
+    Wayland only. Advisory, not a block; BOL_SKIP_MIDDLE_BUTTON_CHECK=1
+    silences it.
+    """
+    source = os.environ if environ is None else environ
+    if source.get("BOL_SKIP_MIDDLE_BUTTON_CHECK") == "1":
+        return
+    problem = middle_button_problem(source)
+    if problem:
+        warn(problem)
+
+
 def _resolve_input_backend(backend, host_wayland, engine_root):
     """The graphics backend to really launch with.
 
@@ -1952,8 +1970,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # And for the causes that are not the engine at all: no memory left, no
     # disk left, windowed vsync, a render distance past the main thread.
     _warn_if_performance_degraded(settings=s)
-    # And for a desktop option that keeps Left Ctrl from the game.
+    # And for the desktop options that keep Left Ctrl or the middle mouse
+    # button from the game.
     _warn_if_ctrl_key_taken()
+    _warn_if_middle_button_held_back()
     # Only completed, idle wrappers can retire a current-boot marker.
     retire_idle_current_boot_marker()
     require_safe_graphics_session()

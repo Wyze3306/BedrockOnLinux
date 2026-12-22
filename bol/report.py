@@ -851,6 +851,7 @@ def _collect_checks(settings):
         discord,
         hidraw,
         locatepointer,
+        middlebutton,
         perfcheck,
         presence,
         raytracing,
@@ -878,6 +879,7 @@ def _collect_checks(settings):
         ("wayland driver", _safely(wayland_driver_summary, engine)),
         ("hidraw", _safely(hidraw.summary)),
         ("left ctrl", _safely(locatepointer.summary)),
+        ("middle click", _safely(middlebutton.summary)),
         ("ray tracing", _safely(raytracing.ray_tracing_summary)),
         ("ray tracing problem", _safely(raytracing.ray_tracing_problem)),
         ("performance", perfcheck.problems_summary(problems)

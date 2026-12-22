@@ -34,6 +34,8 @@ from .hidraw import summary as hidraw_summary
 from .locatepointer import ctrl_key_problem
 from .locatepointer import summary as ctrl_key_summary
 from .log import BolError, info, ok, warn
+from .middlebutton import middle_button_problem
+from .middlebutton import summary as middle_button_summary
 from .ntsync import inproc_sync_problem, inproc_sync_summary
 from .perfcheck import performance_problems, problems_summary
 from .raytracing import ray_tracing_problem, ray_tracing_summary
@@ -299,6 +301,12 @@ def doctor(acknowledge_gpu_crash=False):
     ctrl_problem = ctrl_key_problem()
     if ctrl_problem:
         warn(ctrl_problem)
+    # KDE can use the middle button to scroll, and Minecraft then never sees
+    # it pressed: Pick Block does nothing (#497).
+    print(f"  {'middle click':12} : {middle_button_summary()}")
+    middle_problem = middle_button_problem()
+    if middle_problem:
+        warn(middle_problem)
     # What the graphics payload granted the game last time it ran: the tier
     # Minecraft's Ray Traced mode is gated on, read back from the launch log
     # rather than measured here, since answering it live would mean opening
