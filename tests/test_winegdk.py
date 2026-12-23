@@ -258,6 +258,30 @@ class WineGDKInstallTests(unittest.TestCase):
         self.assertNotIn("proton_dir", saved)
         self.assertNotIn("proton_url", saved)
 
+    def test_an_engine_on_disk_is_selected_without_being_touched(self):
+        # A profile made while another one plays has no engine in its
+        # settings, and that game runs on this very tree (#551).
+        self._write_engine(self.engine, "whatever")
+        (self.engine / "files").mkdir(exist_ok=True)
+        settings = {"proton_dir": str(self.engine)}
+        with mock.patch.object(winegdk, "load_settings",
+                               side_effect=lambda: dict(settings)), \
+                mock.patch.object(winegdk, "save_settings") as save, \
+                mock.patch.object(winegdk, "_install_prebuilt_winegdk") as get, \
+                mock.patch.object(winegdk, "patch_proton") as patch:
+            self.assertEqual(winegdk.use_engine_on_disk(), self.engine)
+        self.assertFalse(get.called or patch.called)
+        saved = save.call_args.args[0]
+        self.assertEqual(saved["proton"], str(self.engine))
+        self.assertEqual(saved["proton_source"], "winegdk")
+        self.assertNotIn("proton_dir", saved)
+
+    def test_no_engine_on_disk_selects_none(self):
+        with mock.patch.object(winegdk, "load_settings", return_value={}), \
+                mock.patch.object(winegdk, "save_settings") as save:
+            self.assertIsNone(winegdk.use_engine_on_disk())
+        self.assertFalse(save.called)
+
     def test_local_archive_is_validated_and_activated_without_network(self):
         self._write_engine(self.engine, "old")
         archive = self._archive(marker="new")

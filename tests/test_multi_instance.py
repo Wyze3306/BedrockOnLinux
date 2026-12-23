@@ -328,7 +328,7 @@ class JoinableLaunchLockTests(unittest.TestCase):
 class JoinedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """A launch beside a running one writes nothing the other one uses."""
 
-    def _run(self, sole, build_in_use=False, hidden=False):
+    def _run(self, sole, build_in_use=False, hidden=False, **harness):
         self.shared = []
 
         class Locks(tuple):
@@ -352,7 +352,7 @@ class JoinedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             rc = self._exercise_ready_launch(
                 Path(td), popen=lambda *a, **k: process,
                 arm=lambda: "t" * 32, disarm=lambda _t: True,
-                lock_fds=locks, swap_guard=True)
+                lock_fds=locks, swap_guard=True, **harness)
             self.hide = self.launch_mocks["hide_signin_button"]
             self.branding = self.launch_mocks["apply_branding"]
         return rc
@@ -376,6 +376,44 @@ class JoinedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
         self.assertEqual(self._run(sole=False, build_in_use=False), 0)
         self.assertTrue(self.hide.called)
         self.assertTrue(self.prepare.called)
+
+    def _run_without_engine(self, sole, on_disk, **harness):
+        """A profile whose settings name no engine (#551)."""
+        self.prepared = []
+        with mock.patch.object(launch, "use_engine_on_disk",
+                               return_value=on_disk) as use, \
+                mock.patch.object(launch, "ensure_umu") as umu:
+            rc = self._run(sole, engine_path=None,
+                           prepare_engine=lambda **kw: self.prepared.append(kw),
+                           **harness)
+        self.use, self.umu = use, umu
+        return rc
+
+    def test_a_profile_never_set_up_joins_on_the_engine_that_is_there(self):
+        self.assertEqual(self._run_without_engine(
+            sole=False, on_disk=Path("/engine")), 0)
+        self.assertEqual(self.prepared, [{"engine_in_use": True}])
+        self.assertTrue(self.umu.called)
+
+    def test_an_engine_nobody_has_is_installed_beside_other_games(self):
+        # What runs is another kind of game: nothing uses this engine.
+        self.assertEqual(self._run_without_engine(
+            sole=False, on_disk=None), 0)
+        self.assertEqual(self.prepared, [{}])
+        self.assertTrue(self.umu.called)
+
+    def test_alone_the_engine_is_prepared_as_for_any_launch(self):
+        self.assertEqual(self._run_without_engine(
+            sole=True, on_disk=Path("/engine")), 0)
+        self.assertFalse(self.use.called)
+        self.assertEqual(self.prepared, [{}])
+
+    def test_an_engine_folder_of_the_players_own_is_never_replaced(self):
+        with self.assertRaises(BolError) as raised:
+            self._run_without_engine(sole=False, on_disk=Path("/engine"),
+                                     managed_engine=False)
+        self.assertIn("setup", str(raised.exception))
+        self.assertEqual(self.prepared, [])
 
     def test_the_session_is_recorded_with_what_was_asked(self):
         self._run(sole=True)

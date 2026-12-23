@@ -29,7 +29,8 @@ class ReadyLaunchHarness:
                                editor=False, manifest=None,
                                umu_cmd_ends_on_exe=False, boot=None,
                                prepare_engine=None, record_stop=None,
-                               refresh_error=None):
+                               refresh_error=None,
+                               engine_path=Path("/tmp/fake-engine")):
         content = root / "content"
         logs = root / "logs"
         data = root / "data"
@@ -75,7 +76,7 @@ class ReadyLaunchHarness:
             mock.patch.object(launch, "DATA", data),
             mock.patch.object(launch, "load_settings", return_value=settings),
             mock.patch.object(launch, "proton_path",
-                              return_value=Path("/tmp/fake-engine")),
+                              return_value=engine_path),
             mock.patch.object(launch, "custom_proton",
                               return_value=not managed_engine),
             mock.patch.object(launch, "require_safe_graphics_session"),

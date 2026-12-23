@@ -162,7 +162,8 @@ def run_injector(dll_path):
         )
     pp = proton_path()
     if not pp:
-        raise BolError("GDK-Proton engine missing — run Install / Update first.")
+        raise BolError("The game engine is not installed yet. Click PLAY once, "
+                       "which installs it, then inject.")
     wine = engine_wine(pp)
     if not wine.exists():
         raise BolError(f"Engine wine binary not found ({wine}).")

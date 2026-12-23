@@ -246,9 +246,8 @@ def _verify_engine_archive(path: Path, eng=None):
             (expected, actual))
 
 
-def _wire_winegdk(eng=None):
-    """Select the managed WineGDK engine and apply its runtime patches."""
-    eng = eng or engine_for(engine_arch.X86_64)
+def _select_winegdk(eng):
+    """Make ``eng`` this profile's engine. Writes the settings only."""
     s = load_settings()
     s["proton"] = str(eng.out)
     s["proton_tag"] = "winegdk"
@@ -260,6 +259,12 @@ def _wire_winegdk(eng=None):
     s.pop("proton_dir", None)
     s.pop("proton_url", None)
     save_settings(s)
+
+
+def _wire_winegdk(eng=None):
+    """Select the managed WineGDK engine and apply its runtime patches."""
+    eng = eng or engine_for(engine_arch.X86_64)
+    _select_winegdk(eng)
     # combase/ntdll patching mutates the managed tree. Serialize it with engine
     # replacement and vkd3d activation so two launchers cannot patch a tree
     # while another process renames it.
@@ -268,6 +273,31 @@ def _wire_winegdk(eng=None):
     with managed_engine_lock(PROTON_DIR):
         patch_proton(eng.out, strict=False)
     return eng.out
+
+
+def use_engine_on_disk():
+    """Select an engine that is already installed, without touching it.
+
+    For a profile whose settings name no engine while another profile's game
+    runs. Setup, which names it, needs the shared files to itself, so a
+    profile made while a game was open could not start one: PLAY said
+    "GDK-Proton missing" with the engine right there (#551). A game may be
+    running on that engine, so nothing in it is checked or patched.
+
+    The one this profile's settings ask for comes first. Returns its folder,
+    or None when no engine is installed at all.
+    """
+    from . import cachyos
+    settings = load_settings()
+    engines = [active_engine(settings), engine_for(engine_arch.X86_64)]
+    if engine_arch.chosen_rev(settings) == engine_arch.COMMUNITY:
+        engines.insert(0, cachyos.engine_at(cachyos.OUT))
+    for eng in engines:
+        if (eng is not None and (eng.out / "proton").is_file()
+                and (eng.out / "files").is_dir()):
+            _select_winegdk(eng)
+            return eng.out
+    return None
 
 
 def _validate_engine_candidate(root: Path, eng=None):

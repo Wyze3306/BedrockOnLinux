@@ -130,6 +130,7 @@ from .prefix import (
     active_prefix,
     boot_failure_message,
     boot_prefix,
+    ensure_umu,
     game_frame_limit,
     launch_lock,
     managed_engine,
@@ -160,7 +161,7 @@ from .util import (
 from .vkd3d import prepare_universal_vkd3d
 from .waylanddrv import engine_wayland_driver_problem
 from .wine_registry import reg_delete, reg_sz, update_prefix_registry
-from .winegdk import ensure_winegdk
+from .winegdk import ensure_winegdk, use_engine_on_disk
 from .x11 import tag_steam_game_windows
 
 # Completes both "Minecraft starts in …" sentences below. Keep the wording in
@@ -1948,20 +1949,30 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         game_exe, boot_args = unreal
         info(f"Starting {game_exe.name} itself: Unreal's {bootstrap} cannot "
              "start it while the Microsoft Store keeps it encrypted.")
-    if not proton_path():
-        die("GDK-Proton missing — run Install / Update.")
     # Other profiles may be playing (bol.prefix.SessionLocks). The engine
     # they run on, and the build's own files when one of them runs this very
     # build, are then used as they are instead of being written to.
     joined = not getattr(lock_fds, "sole", True)
+    engine_in_use = joined
+    if not proton_path():
+        # This profile was never set up: it was made, or its settings were
+        # lost, since the last setup, and a launch beside other games, from a
+        # shortcut or from a terminal goes through none (#551).
+        if custom_proton():
+            die("The game engine folder chosen for this launcher is not set "
+                "up. Run 'bedrock-on-linux setup' once.")
+        if joined:
+            engine_in_use = use_engine_on_disk() is not None
+        ensure_umu()
     build_in_use = joined and instances.game_dir_in_use(gd, exclude_home=DATA)
     if build_in_use:
         info("Another profile is running this build: its game files are "
              "used as that session prepared them (mods, title screen).")
     # Engine preparation is GPU-free and may repair state from an older build.
-    if joined:
+    if engine_in_use:
         _prepare_launch_engine(engine_in_use=True)
     else:
+        # With none installed, no game runs on it: it is installed now.
         _prepare_launch_engine()
     # GPU-free advisory: an Intel dGPU on i915 cannot expose the DGC the
     # menu needs; warn before the cryptic page fault instead of after it.
@@ -1998,7 +2009,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # The ARM engine that cannot create the prefix gives way to the
         # x86-64 one (#455), prepared as the first one was.
         if not boot_prefix_or_x86(
-                lambda: _prepare_launch_engine(engine_in_use=joined),
+                lambda: _prepare_launch_engine(engine_in_use=engine_in_use),
                 boot=boot_prefix,
                 engine=lambda: managed_engine(proton_path())):
             die(boot_failure_message("Minecraft was not started"),
