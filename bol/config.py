@@ -273,7 +273,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native34"
 # thread its COM apartment when the launcher asks for it (0033).
 WINEGDK_ARCHIVE_SHA256 = "3571b0379ae154eb83bf5b3c67b62e0508e251f33040fd912f7439d8d96390b6"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "69170e08c8385f25a6a2681dac39bea82c80c04ab99aa8ecc8d3cf1fbada7aa3"
+WINEGDK_PREFIX_SHA256 = "0a6bd65e8bc8319a920558e50939d7b8c3af1920f1b8c289f3a78dcd07c3f116"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
@@ -290,7 +290,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native4"
 # arm64ec-native4 is built from the same source as native34 (0022 to 0033).
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
 WINEGDK_ARM64_ARCHIVE_SHA256 = ""
-WINEGDK_ARM64_PREFIX_SHA256 = ""
+WINEGDK_ARM64_PREFIX_SHA256 = "d55ca6b6adb10bed0c8ee2296a45a9efb691aa584206ebb4e4bb0239358a42af"
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO
@@ -334,11 +334,12 @@ XODUS_SOURCE_COMMIT = "64d39eb87a56c7d0d7e7fde0b233654ac5477b0f"
 # not a silent replacement of a published one.
 XODUS_REV = "64d39eb87a56-p17"
 # Integrity pin from the reviewed candidate build of the p17 archive.
-XODUS_ARCHIVE_SHA256 = ""
+# https://github.com/Wyze3306/BedrockOnLinux/actions/runs/51372235019
+XODUS_ARCHIVE_SHA256 = "051687b4f7bd7aaea548bbe0600a650b0c7ac84b7637271e3c4d43f803563ce7"
 # The same rev built for aarch64 (experimental ARM64EC engine, #250), released
 # under xodus-<rev>-aarch64 as xodus-cli-<rev>-aarch64.tar.gz. Empty = never
 # published: the launcher then offers no native xodus-cli on ARM.
-XODUS_ARM64_ARCHIVE_SHA256 = ""
+XODUS_ARM64_ARCHIVE_SHA256 = "160be2e5bf85ca8d3a44aa96a852a90f101cb4f99239867673bc7b755e31d0f9"
 XODUS_DIR = DATA / "xodus"
 XODUS_BIN = XODUS_DIR / "xodus-cli"
 # xodus-cli links wry/tao unconditionally, so libwebkit2gtk-4.1 has to be
