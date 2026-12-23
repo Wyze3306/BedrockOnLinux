@@ -271,7 +271,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native34"
 # native34 serves the XGameInvite class Minecraft Dungeons registers with
 # while it starts (0032, #541), and leaves an Unreal Engine title's main
 # thread its COM apartment when the launcher asks for it (0033).
-WINEGDK_ARCHIVE_SHA256 = "3571b0379ae154eb83bf5b3c67b62e0508e251f33040fd912f7439d8d96390b6"
+WINEGDK_ARCHIVE_SHA256 = "11c2981832d71ee6e46bba3a148c69b9f1f00e144b6dfb065f366f45cb0d59e8"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "0a6bd65e8bc8319a920558e50939d7b8c3af1920f1b8c289f3a78dcd07c3f116"
 
@@ -289,7 +289,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native4"
 # then an x86 engine revision must not make the published ARM one refused.
 # arm64ec-native4 is built from the same source as native34 (0022 to 0033).
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
-WINEGDK_ARM64_ARCHIVE_SHA256 = ""
+WINEGDK_ARM64_ARCHIVE_SHA256 = "51cf1c6bac0b0039a60207779530ff52f7c03a73bbad2bd1449eadb71d87e7ac"
 WINEGDK_ARM64_PREFIX_SHA256 = "d55ca6b6adb10bed0c8ee2296a45a9efb691aa584206ebb4e4bb0239358a42af"
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
