@@ -123,6 +123,12 @@ WAKE_ADDRESS_PATCH = (
 LISTEN_TIMEOUT_PATCH = (
     DELTA / "0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch"
 )
+GAME_INVITE_PATCH = (
+    DELTA / "0032-xgameruntime-serve-the-XGameInvite-class.patch"
+)
+TITLE_APARTMENT_PATCH = (
+    DELTA / "0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -131,7 +137,8 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 MAPPED_IMAGE_READ_PATCH, FULLSCREEN_FRAME_PATCH,
                 DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
                 WOW64_SUSPEND_PATCH, PLAIN_HTTP_PATCH,
-                WAKE_ADDRESS_PATCH, LISTEN_TIMEOUT_PATCH)
+                WAKE_ADDRESS_PATCH, LISTEN_TIMEOUT_PATCH,
+                GAME_INVITE_PATCH, TITLE_APARTMENT_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -191,6 +198,7 @@ CHANGED_FILES = {
     "dlls/xgameruntime/GDKComponent/System/Threading/XAsync.h",
     "dlls/xgameruntime/GDKComponent/System/XStore.c",
     "dlls/xgameruntime/GDKComponent/System/XGameEvent.c",
+    "dlls/xgameruntime/GDKComponent/System/XGameInvite.c",
     "dlls/xgameruntime/GDKComponent/InitInternalGDKC.c",
     "dlls/xgameruntime/GDKComponent/System/XGame.c",
     "dlls/xgameruntime/GDKComponent/System/XSystem.c",

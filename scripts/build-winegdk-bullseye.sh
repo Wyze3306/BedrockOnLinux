@@ -85,8 +85,12 @@ readonly VENDORED_WAKE_ADDRESS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/
 readonly VENDORED_WAKE_ADDRESS_PATCH_SHA256="9b1b08da4c70ef6caeb7880a38332ec02269b4ca63dfa5929e9507efadc889a7"
 readonly VENDORED_LISTEN_TIMEOUT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch"
 readonly VENDORED_LISTEN_TIMEOUT_PATCH_SHA256="9db0b39a81db0befcd2520371a330374d3f4649ccdac64160921146eebd6d221"
+readonly VENDORED_GAME_INVITE_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0032-xgameruntime-serve-the-XGameInvite-class.patch"
+readonly VENDORED_GAME_INVITE_PATCH_SHA256="594bfc41f33ae54e65ddee685a8c1db4c3a69fff47da262360626df74c9c13d9"
+readonly VENDORED_TITLE_APARTMENT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch"
+readonly VENDORED_TITLE_APARTMENT_PATCH_SHA256="c9feaf96398b9f59c4763404b32f8bd368465fa82ad8c9641a1b26bca08ea43c"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
+readonly SOURCE_SHA256SUMS_SHA256="54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -725,6 +729,16 @@ fi
 [[ "$(sha256sum "$VENDORED_LISTEN_TIMEOUT_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_LISTEN_TIMEOUT_PATCH_SHA256" ]] ||
   die "vendored wininet LISTEN_TIMEOUT patch SHA-256 mismatch"
+[[ -f "$VENDORED_GAME_INVITE_PATCH" ]] ||
+  die "vendored XGameInvite class patch is missing"
+[[ "$(sha256sum "$VENDORED_GAME_INVITE_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_GAME_INVITE_PATCH_SHA256" ]] ||
+  die "vendored XGameInvite class patch SHA-256 mismatch"
+[[ -f "$VENDORED_TITLE_APARTMENT_PATCH" ]] ||
+  die "vendored title apartment patch is missing"
+[[ "$(sha256sum "$VENDORED_TITLE_APARTMENT_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_TITLE_APARTMENT_PATCH_SHA256" ]] ||
+  die "vendored title apartment patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -796,6 +810,8 @@ vendored_wow64_suspend_patch_sha256=$VENDORED_WOW64_SUSPEND_PATCH_SHA256
 vendored_plain_http_patch_sha256=$VENDORED_PLAIN_HTTP_PATCH_SHA256
 vendored_wake_address_patch_sha256=$VENDORED_WAKE_ADDRESS_PATCH_SHA256
 vendored_listen_timeout_patch_sha256=$VENDORED_LISTEN_TIMEOUT_PATCH_SHA256
+vendored_game_invite_patch_sha256=$VENDORED_GAME_INVITE_PATCH_SHA256
+vendored_title_apartment_patch_sha256=$VENDORED_TITLE_APARTMENT_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -975,6 +991,14 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_LISTEN_TIMEOUT_PATCH" ||
   die "vendored wininet LISTEN_TIMEOUT patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_LISTEN_TIMEOUT_PATCH" ||
   die "could not apply vendored wininet LISTEN_TIMEOUT patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_GAME_INVITE_PATCH" ||
+  die "vendored XGameInvite class patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_GAME_INVITE_PATCH" ||
+  die "could not apply vendored XGameInvite class patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_TITLE_APARTMENT_PATCH" ||
+  die "vendored title apartment patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_TITLE_APARTMENT_PATCH" ||
+  die "could not apply vendored title apartment patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

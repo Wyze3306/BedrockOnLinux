@@ -224,9 +224,9 @@ and 250 FPS. The machine was shared with other workloads, so FPS varied by
 run more than by mode; the wineserver figures did not.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0031`. The Bullseye builder applies
+native5 delta and its follow-ups through `0033`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0031`, then verifies the complete resulting
+always applies `0002` through `0033`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -451,3 +451,33 @@ wrong [53u4r]", error code 12009, after the password. Windows accepts the
 option and does not use it, and the patch does the same. The packager refuses
 a `wininet.dll` without it. native33 and arm64ec-native3 are the first engines
 built with it.
+
+`0032` serves the XGameInvite class. Minecraft Dungeons registers for Xbox
+game invites while it starts; `QueryApiImpl` had no such class,
+`{0651aae2-4012-4077-bf84-8b9097090e2c}`, and answered `E_NOTIMPL`, the only
+class it refuses in issue #541's engine log, and the game quit with exit
+status 1. A registration now succeeds, and its callback never runs, since
+nothing here delivers an invite accepted outside the game. The two methods'
+slots, and that the title quits without the class, were found by the
+BedrockOnMacOS project, which reached the menu of the same Store executable
+with it served (multision/BedrockOnMacOS, `patches/gdk/0016`). That run also
+had the behaviour of `0033`, and `patches/gdk/0011` there, which sends the
+signed-in user's change event and the connectivity hint through the title's
+task queue and is not here. The packager refuses an `xgameruntime.dll`
+without the class's `FIXME` text.
+
+`0033` leaves the title's thread its COM apartment when
+`WINEGDK_TITLE_APARTMENT=keep` asks for it. `InitializeApiImplEx2` joined the
+calling thread, the title's main one, to the multithreaded apartment; Unreal
+Engine then could not make it single-threaded, and
+`CLSID_TF_InputProcessorProfiles` came back through a marshaller that has no
+proxy for `ITfInputProcessorProfiles` (issue #541's log has both halves). With
+the variable, which `bol/launch.py` sets for Unreal Engine titles only, the
+runtime holds that apartment for the process with `CoIncrementMTAUsage`.
+Without it nothing changes, so Minecraft itself is unaffected. BedrockOnMacOS
+found that this makes Minecraft Dungeons II quit after creating its window
+(`patches/gdk/0010`). The packager refuses an `xgameruntime.dll` without the
+line it traces.
+
+Neither patch was run with its game before it shipped: native34 and
+arm64ec-native4 are the first engines built with them.

@@ -170,13 +170,13 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
 # installs Wine's modules without their debugging sections.
 WINEGDK_PREFIX_RECIPE = "stripped"
-WINEGDK_BUILD_REV = "wow64-archs-native33"
+WINEGDK_BUILD_REV = "wow64-archs-native34"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -267,6 +267,10 @@ WINEGDK_BUILD_REV = "wow64-archs-native33"
 # after hours of play (0030, #483), and lets wininet accept
 # INTERNET_OPTION_LISTEN_TIMEOUT, which Minecraft Education's sign-in sets
 # (0031, #505).
+#
+# native34 serves the XGameInvite class Minecraft Dungeons registers with
+# while it starts (0032, #541), and leaves an Unreal Engine title's main
+# thread its COM apartment when the launcher asks for it (0033).
 WINEGDK_ARCHIVE_SHA256 = "3571b0379ae154eb83bf5b3c67b62e0508e251f33040fd912f7439d8d96390b6"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "69170e08c8385f25a6a2681dac39bea82c80c04ab99aa8ecc8d3cf1fbada7aa3"
@@ -279,14 +283,14 @@ WINEGDK_PREFIX_SHA256 = "69170e08c8385f25a6a2681dac39bea82c80c04ab99aa8ecc8d3cf1
 # of bytes each, like the x86 ones. An empty rev means there is no published
 # ARM engine and the launcher offers none; build-winegdk.yml and
 # build-engine.yml read these pins when called with arch: aarch64.
-WINEGDK_ARM64_BUILD_REV = "arm64ec-native3"
+WINEGDK_ARM64_BUILD_REV = "arm64ec-native4"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
-# arm64ec-native3 is built from the same source as native33 (0022 to 0031).
-WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff"
-WINEGDK_ARM64_ARCHIVE_SHA256 = "92a962b610d4f36bede44cbd6fb6c419ea8f162fa8d3824079af628b8ecb1a5c"
-WINEGDK_ARM64_PREFIX_SHA256 = "5fcbed826a63033e54743580f2bb0d88618e6e8549164ef86dcefa856f12026c"
+# arm64ec-native4 is built from the same source as native34 (0022 to 0033).
+WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
+WINEGDK_ARM64_ARCHIVE_SHA256 = ""
+WINEGDK_ARM64_PREFIX_SHA256 = ""
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO

@@ -54,6 +54,12 @@
   that can be read, and say when a wireless receiver has no controller linked
   to it. A session on a graphics card named by Mesa is no longer said to have
   been drawn in software.
+- **The Store copy of Minecraft Dungeons is no longer refused Xbox game
+  invites as it starts (#541).** It registers for them before its menu, the
+  engine did not know that class, and the game closed. The registration is
+  now accepted. Unreal Engine games also keep their main thread's COM
+  apartment, which text input and Dungeons II's window need. Both engines are
+  new: wow64-archs-native34, and arm64ec-native4 on ARM.
 - **Lists open beside the field they belong to on Wayland, and follow it
   (#544, thanks xiaoyueyoqwq).** The launcher's drop-down lists could open
   away from their field, and stayed where they were when the window moved

@@ -106,6 +106,10 @@ readonly VENDORED_WAKE_ADDRESS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/
 readonly VENDORED_WAKE_ADDRESS_PATCH_SHA256="9b1b08da4c70ef6caeb7880a38332ec02269b4ca63dfa5929e9507efadc889a7"
 readonly VENDORED_LISTEN_TIMEOUT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch"
 readonly VENDORED_LISTEN_TIMEOUT_PATCH_SHA256="9db0b39a81db0befcd2520371a330374d3f4649ccdac64160921146eebd6d221"
+readonly VENDORED_GAME_INVITE_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0032-xgameruntime-serve-the-XGameInvite-class.patch"
+readonly VENDORED_GAME_INVITE_PATCH_SHA256="594bfc41f33ae54e65ddee685a8c1db4c3a69fff47da262360626df74c9c13d9"
+readonly VENDORED_TITLE_APARTMENT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch"
+readonly VENDORED_TITLE_APARTMENT_PATCH_SHA256="c9feaf96398b9f59c4763404b32f8bd368465fa82ad8c9641a1b26bca08ea43c"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -501,6 +505,26 @@ echo "== Applying wininet's INTERNET_OPTION_LISTEN_TIMEOUT"
 git -C "$SRC" apply --check "$VENDORED_LISTEN_TIMEOUT_PATCH" \
   || { echo "!! wininet LISTEN_TIMEOUT patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_LISTEN_TIMEOUT_PATCH"
+
+echo "== Applying the XGameInvite class patch"
+[ -f "$VENDORED_GAME_INVITE_PATCH" ] \
+  || { echo "!! missing XGameInvite class patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_GAME_INVITE_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_GAME_INVITE_PATCH_SHA256" ] \
+  || { echo "!! XGameInvite class patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_GAME_INVITE_PATCH" \
+  || { echo "!! XGameInvite class patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_GAME_INVITE_PATCH"
+
+echo "== Applying the title apartment patch"
+[ -f "$VENDORED_TITLE_APARTMENT_PATCH" ] \
+  || { echo "!! missing title apartment patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_TITLE_APARTMENT_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_TITLE_APARTMENT_PATCH_SHA256" ] \
+  || { echo "!! title apartment patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_TITLE_APARTMENT_PATCH" \
+  || { echo "!! title apartment patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_TITLE_APARTMENT_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

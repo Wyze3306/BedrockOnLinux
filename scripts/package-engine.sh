@@ -376,6 +376,8 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch
   0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch
   0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch
+  0032-xgameruntime-serve-the-XGameInvite-class.patch
+  0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch
 )
 
 verify_sha256() {
@@ -428,10 +430,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "b8aee90c6b8a7d4aca5adece00563486f2907cf384078d101b0c7a92ab660562" \
+    "d6bb44e29d3d80993fe3f448d1f54be5a9d8ce0b2ea04f0e576d475af7ee8777" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "08b5aef4e3e292c09af48606e30f8f7b4ffc32bb56dc2a04ae0c2f7ee84114ff" \
+    "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -557,6 +559,14 @@ verify_winegdk_source_provenance() {
     "$native_root/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch" \
     "9db0b39a81db0befcd2520371a330374d3f4649ccdac64160921146eebd6d221" \
     "WineGDK wininet LISTEN_TIMEOUT"
+  verify_sha256 \
+    "$native_root/0032-xgameruntime-serve-the-XGameInvite-class.patch" \
+    "594bfc41f33ae54e65ddee685a8c1db4c3a69fff47da262360626df74c9c13d9" \
+    "WineGDK XGameInvite class"
+  verify_sha256 \
+    "$native_root/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch" \
+    "c9feaf96398b9f59c4763404b32f8bd368465fa82ad8c9641a1b26bca08ea43c" \
+    "WineGDK title apartment"
 }
 
 has_marker() {
@@ -910,6 +920,17 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK wininet INTERNET_OPTION_LISTEN_TIMEOUT (0031) missing for $arch" >&2
     exit 1
   }
+  # Minecraft Dungeons registers for game invites while it starts, and quits
+  # without the class (0032, #541).
+  has_text "$xgdk" "a method after XGameInviteUnregisterForEvent" || {
+    echo "!! WineGDK XGameInvite class (0032) missing for $arch" >&2
+    exit 1
+  }
+  # Unreal Engine makes its main thread single-threaded itself (0033).
+  has_text "$xgdk" "the title's thread keeps its own apartment" || {
+    echo "!! WineGDK title apartment (0033) missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -1112,6 +1133,8 @@ for relative_root, names in (
         "native5/0029-xgameruntime-answer-an-http-URL-s-security-query-without-a-request.patch",
         "native5/0030-ntdll-unlink-a-woken-wait-on-address-entry-before-releasing-it.patch",
         "native5/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch",
+        "native5/0032-xgameruntime-serve-the-XGameInvite-class.patch",
+        "native5/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):
