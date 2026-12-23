@@ -169,7 +169,6 @@ _HOST_FONT_CACHES = re.compile(
     r"[ \t]*<cachedir[^>]*>\s*/run/host/[^<]*</cachedir>[ \t]*\n?")
 _FONTS_INCLUDE = re.compile(
     r"<include[^>]*>\s*(?:/etc/fonts/)?conf\.d/?\s*</include>")
-_FONTS_BODY = re.compile(r"<fontconfig>(.*)</fontconfig>", re.DOTALL)
 
 # WebKitGTK also publishes the page on the accessibility bus, and its AT-SPI
 # text interface is not safe to call. GetAttributes and GetAttributeRun map the
@@ -1123,15 +1122,15 @@ def portable_renderer(env):
     return previous
 
 
-def _fonts_without_host_caches(conf):
-    """The Flatpak runtime's fonts.conf without the host's font caches, or
-    None where it lists none: outside a Flatpak, most of all."""
+def _fonts_without_host_caches(conf, copy):
+    """The Flatpak runtime's fonts.conf and 50-flatpak.conf without the
+    host's font caches, or None where they name none: outside a Flatpak, most
+    of all. The first includes the second as ``copy``."""
     folder = conf.parent / "conf.d"
     try:
-        flatpak = (folder / _FLATPAK_FONTS_CONF).read_text(encoding="utf-8")
-        kept, dropped = _HOST_FONT_CACHES.subn("", flatpak)
-        body = _FONTS_BODY.search(kept)
-        if not dropped or body is None:
+        flatpak, dropped = _HOST_FONT_CACHES.subn("", (
+            folder / _FLATPAK_FONTS_CONF).read_text(encoding="utf-8"))
+        if not dropped:
             return None
         main = conf.read_text(encoding="utf-8")
         # Fontconfig reads the files of conf.d that start with a digit, in
@@ -1140,12 +1139,24 @@ def _fonts_without_host_caches(conf):
                        if re.match(r"[0-9].*\.conf$", path.name))
     except (OSError, UnicodeDecodeError):
         return None
+    # Each on its own, as conf.d itself is included: a file that cannot be
+    # read costs its rules and not the whole configuration.
     included = "\n".join(
-        body.group(1).strip("\n") if name == _FLATPAK_FONTS_CONF else
-        f'\t<include ignore_missing="yes">{escape(str(folder / name))}'
-        "</include>" for name in names)
-    text, found = _FONTS_INCLUDE.subn(lambda _match: included, main, count=1)
-    return text if found else None
+        '\t<include ignore_missing="yes">'
+        + escape(str(copy if name == _FLATPAK_FONTS_CONF else folder / name))
+        + "</include>" for name in names)
+    main, found = _FONTS_INCLUDE.subn(lambda _match: included, main, count=1)
+    return (main, flatpak) if found else None
+
+
+def _write_changed(path, text):
+    """Write ``path`` whole, unless it holds ``text`` already."""
+    if path.is_file() and path.read_bytes() == text.encode("utf-8"):
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(f"{path.name}.{os.getpid()}")
+    scratch.write_bytes(text.encode("utf-8"))
+    os.replace(scratch, path)
 
 
 def own_font_cache(env, conf=None, target=None):
@@ -1157,17 +1168,15 @@ def own_font_cache(env, conf=None, target=None):
     """
     if (env.get(_FONTS) or "").strip():
         return {}
-    text = _fonts_without_host_caches(Path(conf or _FONTS_CONF))
-    if text is None:
-        return {}
     target = Path(target or CACHE / "sign-in-fonts.conf")
+    copy = target.with_name("sign-in-fonts-flatpak.conf")
+    texts = _fonts_without_host_caches(Path(conf or _FONTS_CONF), copy)
+    if texts is None:
+        return {}
     try:
-        if not target.is_file() or target.read_text(encoding="utf-8") != text:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            scratch = target.with_name(f"{target.name}.{os.getpid()}")
-            scratch.write_text(text, encoding="utf-8")
-            os.replace(scratch, target)
-    except (OSError, UnicodeDecodeError) as exc:
+        _write_changed(copy, texts[1])
+        _write_changed(target, texts[0])
+    except OSError as exc:
         warn(f"Could not write {target} ({exc}); the Microsoft sign-in reads "
              "this computer's font caches as they are.")
         return {}

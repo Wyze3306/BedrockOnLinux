@@ -629,17 +629,20 @@ class FontCacheTests(unittest.TestCase):
         previous = self.apply(env)
         self.assertEqual(env[webview._FONTS], str(self.target))
 
-        root = ElementTree.parse(self.target).getroot()
-        self.assertEqual([node.text for node in root.iter("cachedir")],
-                         ["/usr/lib/fontconfig/cache", "fontconfig",
-                          "fontconfig"])
-        self.assertEqual([node.text for node in root.iter("dir")],
-                         ["/usr/share/fonts", "/run/host/fonts",
-                          "/run/host/user-fonts"])
+        def read(path, tag):
+            return [node.text for node in ElementTree.parse(path).iter(tag)]
+
+        copy = self.target.with_name("sign-in-fonts-flatpak.conf")
+        self.assertEqual(read(self.target, "cachedir"), ["fontconfig"])
+        self.assertEqual(read(copy, "cachedir"),
+                         ["/usr/lib/fontconfig/cache", "fontconfig"])
+        self.assertEqual(read(self.target, "dir"), ["/usr/share/fonts"])
+        self.assertEqual(read(copy, "dir"),
+                         ["/run/host/fonts", "/run/host/user-fonts"])
+        self.assertEqual(read(copy, "include"), ["/run/host/font-dirs.xml"])
         # What conf.d held, in fontconfig's order and nothing else.
-        self.assertEqual([node.text for node in root.iter("include")],
-                         [str(self.folder / "10-hinting.conf"),
-                          "/run/host/font-dirs.xml",
+        self.assertEqual(read(self.target, "include"),
+                         [str(self.folder / "10-hinting.conf"), str(copy),
                           str(self.folder / "60-latin.conf")])
 
         webview.restore_env(env, previous)
@@ -681,10 +684,10 @@ class FontCacheTests(unittest.TestCase):
         said = subprocess.run(["fc-match", "sans-serif"], env=env,
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(said.returncode, 0, said.stderr)
-        # The one file only a real Flatpak has may be missed, nothing else.
-        complaints = [line for line in said.stderr.splitlines()
-                      if "/run/host/" not in line]
-        self.assertEqual(complaints, [])
+        # The one file only a real Flatpak has may be missed, but it must not
+        # take the configuration that leads to it down with it.
+        self.assertEqual([line for line in said.stderr.splitlines()
+                          if "/run/host/" not in line], [])
 
 
 class CertificateTests(unittest.TestCase):
