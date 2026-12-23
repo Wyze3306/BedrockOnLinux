@@ -61,6 +61,9 @@
   had no account either, however often one signed in. The session is now asked
   for in both cases (xodus 64d39eb87a56-p17), and the log says what a sign-in
   left out.
+- **The issue form leaves room for the files you attach.** The summary's code
+  block started right under "drag the report here", so files dropped there
+  went into it, and GitHub did not keep them.
 - **The Store copy of Minecraft Dungeons is no longer refused Xbox game
   invites as it starts (#541).** It registers for them before its menu, the
   engine did not know that class, and the game closed. The registration is

@@ -1294,9 +1294,12 @@ def issue_url(report, attached=None):
     title = report.title or "Problem report"
     intro = [report.comment or "(describe the problem here)", ""]
     if attached:
-        intro += [f"**Full report:** drag `{Path(attached).name}` into this "
-                  "box to attach it (it is in the folder the launcher "
-                  "opened).", ""]
+        # Room to drop it in, closed by a rule: with the summary right below,
+        # files went into its code block, where GitHub does not keep them
+        # (#554 lost its logs that way).
+        intro += [f"**Full report:** drag `{Path(attached).name}` onto the "
+                  "empty line below to attach it (it is in the folder the "
+                  "launcher opened).", "", "", "", "---", "", ""]
     intro = "\n".join(intro)
     summary = report.summary()
     base = f"{ISSUES_URL}/new?title={quote(title)}&body="

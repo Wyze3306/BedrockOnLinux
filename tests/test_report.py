@@ -727,6 +727,16 @@ class BrowserTests(CollectionCase):
         self.assertIn("Game log (minecraft.log)", saved)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_the_form_has_room_for_the_file_outside_the_code_block(self):
+        # #554: dropped right under the sentence, the logs landed inside the
+        # summary's code block, and GitHub kept none of them.
+        url = report.issue_url(self.report, attached="r.txt")
+        body = parse_qs(urlsplit(url).query)["body"][0]
+        asked, summary = body.split("```text", 1)
+        self.assertIn("`r.txt`", asked)
+        self.assertTrue(asked.endswith("\n\n\n\n---\n\n"), asked)
+        self.assertIn("== Launcher ==", summary)
+
     def test_a_long_summary_is_cut_to_what_a_url_holds(self):
         self.report.add("extra", "Extra", "\n".join(
             f"row {i} of padding" for i in range(2000)))
