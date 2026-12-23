@@ -254,6 +254,102 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("unavailable", gamepad.summary("/nonexistent/input"))
 
 
+def capabilities(root, node, keys=(), axes=()):
+    """``node``'s capability bitmaps under root, as the kernel prints them."""
+    longs = 8 * gamepad.struct.calcsize("L")
+    folder = os.path.join(root, node, "device", "capabilities")
+    os.makedirs(folder)
+    for name, codes in (("key", keys), ("abs", axes)):
+        bits = sum(1 << code for code in codes)
+        words = []
+        while bits or not words:
+            words.insert(0, "%x" % (bits & ((1 << longs) - 1)))
+            bits >>= longs
+        with open(os.path.join(folder, name), "w") as handle:
+            handle.write(" ".join(words) + "\n")
+
+
+class JoystickInNameOnlyTests(unittest.TestCase):
+    """A keyboard's or a lighting controller's js node is no pad (#552)."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.root, True)
+
+    def test_a_pad_by_its_buttons_and_sticks(self):
+        capabilities(self.root, "event20",
+                     keys=(gamepad.BTN_SOUTH, gamepad.BTN_START),
+                     axes=(gamepad.ABS_X, gamepad.ABS_Y, gamepad.ABS_HAT0X))
+        self.assertFalse(
+            gamepad.joystick_in_name_only("event20", self.root))
+
+    def test_a_flight_stick_with_a_hat(self):
+        capabilities(self.root, "event20", keys=(gamepad.BTN_TRIGGER,),
+                     axes=(gamepad.ABS_HAT0X,))
+        self.assertFalse(
+            gamepad.joystick_in_name_only("event20", self.root))
+
+    def test_axes_without_a_controllers_buttons(self):
+        capabilities(self.root, "event26", keys=(1, 2, 113),
+                     axes=(gamepad.ABS_X, gamepad.ABS_Y, 32))
+        self.assertTrue(gamepad.joystick_in_name_only("event26", self.root))
+
+    def test_buttons_without_a_controllers_axes(self):
+        capabilities(self.root, "event26", keys=(gamepad.BTN_SOUTH,),
+                     axes=(32,))
+        self.assertTrue(gamepad.joystick_in_name_only("event26", self.root))
+
+    def test_nothing_is_claimed_when_sysfs_does_not_say(self):
+        self.assertFalse(gamepad.joystick_in_name_only("event26", self.root))
+
+    def test_no_permission_warning_for_one(self):
+        capabilities(self.root, "event20", keys=(1,), axes=(32,))
+        reader = GamepadReader(lambda action: None)
+        real = gamepad.joystick_in_name_only
+        with mock.patch.object(gamepad, "joystick_event_nodes",
+                               return_value={"event20", "event21"}), \
+                mock.patch.object(gamepad, "joystick_in_name_only",
+                                  lambda node: real(node, self.root)), \
+                mock.patch.object(gamepad, "warn") as warn:
+            reader._note_permission_problem("/dev/input/event20")
+            self.assertFalse(warn.called)
+            # One sysfs says nothing about may be a controller.
+            reader._note_permission_problem("/dev/input/event21")
+            self.assertTrue(warn.called)
+
+
+class IdleReceiverTests(unittest.TestCase):
+    def _hid(self, *names):
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, root, True)
+        for index, name in enumerate(names):
+            folder = os.path.join(root, f"0003-2DC8-301C.{index:04d}")
+            os.makedirs(folder)
+            with open(os.path.join(folder, "uevent"), "w") as handle:
+                handle.write("DRIVER=hid-generic\n"
+                             "HID_ID=0003:00002DC8:0000301C\n"
+                             f"HID_NAME={name}\n")
+        return root
+
+    def test_a_receiver_waiting_for_its_controller_is_named_once(self):
+        root = self._hid("8BitDo IDLE", "8BitDo IDLE", "Razer Idler")
+        self.assertEqual(gamepad.idle_receivers(root), ["8BitDo IDLE"])
+
+    def test_the_summary_says_what_to_do(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            said = gamepad.summary(tmp, os.path.join(tmp, "none"),
+                                   sysfs_hid=self._hid("8BitDo IDLE"))
+            self.assertIn("none connected; 8BitDo IDLE", said)
+            self.assertIn("turn the controller on", said)
+            self.assertEqual(
+                gamepad.summary(tmp, os.path.join(tmp, "none"),
+                                sysfs_hid=self._hid("8BitDo Ultimate 2C")),
+                "none connected")
+
+    def test_no_hid_bus_at_all(self):
+        self.assertEqual(gamepad.idle_receivers("/nonexistent/hid"), [])
+
+
 class DiscoveryTests(unittest.TestCase):
     def test_only_event_nodes_are_probed(self):
         with tempfile.TemporaryDirectory() as tmp:

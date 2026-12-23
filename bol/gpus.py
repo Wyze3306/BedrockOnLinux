@@ -311,16 +311,16 @@ def display_and_discrete(gpus):
     return boot, discrete
 
 
-# Mesa's software rasterisers report VK_VENDOR_ID_MESA; the names cover
-# SwiftShader and an engine that logs no vendor.
-_SOFTWARE_VENDOR = "10005"
+# The Vulkan drivers that draw on the processor, by the name they give their
+# device. Mesa's vendor id (0x10005) is not asked: a device named after the
+# graphics card came with it, and its player was told that every frame had
+# been drawn in software (#552).
 _SOFTWARE_NAMES = ("llvmpipe", "lavapipe", "swiftshader")
 
 
-def _software(name, ids):
+def _software(name):
     lowered = name.lower()
-    return (ids.split(":")[0] == _SOFTWARE_VENDOR
-            or any(word in lowered for word in _SOFTWARE_NAMES))
+    return any(word in lowered for word in _SOFTWARE_NAMES)
 
 
 def last_render_problem(settings, logs_dir=None, gpus=None, rendered=None,
@@ -343,7 +343,7 @@ def last_render_problem(settings, logs_dir=None, gpus=None, rendered=None,
         return None
     gpus = list_gpus() if gpus is None else gpus
     hardware = [(name, ids) for name, ids in devices
-                if not _software(name, ids)]
+                if not _software(name)]
     if not hardware:
         cards = ", ".join(g.name for g in gpus) or "this computer's card"
         return (f"Minecraft's last session drew every frame in software "

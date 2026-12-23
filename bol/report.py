@@ -860,6 +860,7 @@ def _collect_checks(settings):
     """What `doctor` prints, as a report reads it: the summaries only."""
     from . import (
         discord,
+        gamepad,
         hidraw,
         locatepointer,
         middlebutton,
@@ -889,6 +890,7 @@ def _collect_checks(settings):
          _safely(inproc_sync_problem, engine, environ=custom)),
         ("graphics safety", _safely(_graphics_safety_line)),
         ("wayland driver", _safely(wayland_driver_summary, engine)),
+        ("controllers", _safely(gamepad.summary)),
         ("hidraw", _safely(hidraw.summary)),
         ("left ctrl", _safely(locatepointer.summary)),
         ("middle click", _safely(middlebutton.summary)),

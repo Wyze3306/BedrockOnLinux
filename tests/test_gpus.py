@@ -637,6 +637,10 @@ class LastRenderTests(unittest.TestCase):
             ("llvmpipe (LLVM 19.1.7, 256 bits)", "10005:0000"),
             ("NVIDIA GeForce RTX 4060", "10de:2882")]))
 
+    def test_a_mesa_device_that_is_no_rasteriser_is_not_software(self):
+        # #552's session, whose device had Mesa's vendor id.
+        self.assertIsNone(self._advice(_DESKTOP, [("NVIDIA-0", "10005:0000")]))
+
     def test_a_laptop_that_drew_on_its_igpu_is_told_where_the_choice_is(self):
         advice = self._advice(_OPTIMUS, [self.INTEL])
         self.assertIn("Intel UHD Graphics 630", advice)

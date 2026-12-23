@@ -36,6 +36,17 @@
   read gets a dummy page and the GPU goes on, yet PLAY refused until the
   next reboot. Only a ring that then timed out and never came back still
   stops it, as on newer cards, which log the same read as a page fault.
+- **A profile made while a game is open can start one too (#551).** PLAY
+  answered "GDK-Proton missing" in a profile that had never been set up when
+  another profile was already playing, with the engine installed. It now uses
+  that engine, and one that is not installed yet is installed by the same
+  PLAY, from a shortcut as well.
+- **The launcher no longer takes a keyboard or a lighting controller for a
+  game controller it may not open (#552).** It then told players to join the
+  input group for nothing. `doctor` and problem reports list the controllers
+  that can be read, and say when a wireless receiver has no controller linked
+  to it. A session on a graphics card named by Mesa is no longer said to have
+  been drawn in software.
 - **Lists open beside the field they belong to on Wayland, and follow it
   (#544, thanks xiaoyueyoqwq).** The launcher's drop-down lists could open
   away from their field, and stayed where they were when the window moved

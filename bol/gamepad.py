@@ -286,6 +286,8 @@ def _axis_range(fd, axis):
 
 
 PROC_DEVICES = "/proc/bus/input/devices"
+SYSFS_INPUT = "/sys/class/input"
+SYSFS_HID = "/sys/bus/hid/devices"
 
 
 def joystick_event_nodes(path=PROC_DEVICES):
@@ -313,6 +315,70 @@ def joystick_event_nodes(path=PROC_DEVICES):
         if any(name.startswith("js") for name in handlers):
             nodes |= {name for name in handlers if name.startswith("event")}
     return nodes
+
+
+def _sysfs_bits(path):
+    """A capability bitmap of sysfs as a number, or None when unreadable.
+
+    It is printed as the kernel's longs in hex, most significant first.
+    """
+    try:
+        with open(path, "r", encoding="ascii", errors="replace") as handle:
+            words = [int(word, 16) for word in handle.read().split()]
+    except (OSError, ValueError):
+        return None
+    bits = 0
+    for word in words:
+        bits = (bits << (8 * struct.calcsize("L"))) | word
+    return bits
+
+
+def joystick_in_name_only(node, sysfs=SYSFS_INPUT):
+    """Whether the joystick driver took an event node that is no controller.
+
+    It takes any device with an absolute axis of its choice, so a keyboard's
+    second interface or a mainboard's lighting controller is a "joystick"
+    too. udev knows better and gives the player no access to those, and the
+    launcher read the refusal as a controller it may not open (#552). The
+    test is `looks_like_gamepad`'s, on what sysfs lets everyone read; False
+    when sysfs does not say.
+    """
+    base = os.path.join(sysfs, node, "device", "capabilities")
+    keys = _sysfs_bits(os.path.join(base, "key"))
+    axes = _sysfs_bits(os.path.join(base, "abs"))
+    if keys is None or axes is None:
+        return False
+    return not (any(keys >> code & 1
+                    for code in (BTN_SOUTH, BTN_TRIGGER, BTN_DPAD_UP))
+                and ((axes >> ABS_X & 1 and axes >> ABS_Y & 1)
+                     or axes >> ABS_HAT0X & 1))
+
+
+def idle_receivers(root=SYSFS_HID):
+    """Wireless receivers that say no controller is linked to them.
+
+    8BitDo's name themselves "8BitDo IDLE" until their controller is on and
+    linked, and only then turn into the controller, so with one of these the
+    game has nothing to read however well everything else works (#552).
+    """
+    found = []
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError:
+        return found
+    for entry in entries:
+        try:
+            with open(os.path.join(root, entry, "uevent"), "r",
+                      encoding="utf-8", errors="replace") as handle:
+                fields = dict(line.split("=", 1)
+                              for line in handle.read().splitlines()
+                              if "=" in line)
+        except OSError:
+            continue
+        name = " ".join(fields.get("HID_NAME", "").split())
+        if name.upper().endswith(" IDLE") and name not in found:
+            found.append(name)
+    return found
 
 
 # What `_probe` answers with for a node it read and that is not a controller,
@@ -516,7 +582,8 @@ class GamepadReader:
         """
         if self._warned_permission:
             return
-        if os.path.basename(path) not in joystick_event_nodes():
+        node = os.path.basename(path)
+        if node not in joystick_event_nodes() or joystick_in_name_only(node):
             return
         self._warned_permission = True
         warn(f"No permission to read the controller at {path}. Controller "
@@ -729,7 +796,8 @@ class GamepadReader:
             self._due_repeats(time.monotonic())
 
 
-def connected(input_dir=INPUT_DIR, proc_devices=PROC_DEVICES, environ=None):
+def connected(input_dir=INPUT_DIR, proc_devices=PROC_DEVICES, environ=None,
+              sysfs=SYSFS_INPUT):
     """(controller names, controllers that could not be opened).
 
     Cheap enough to call before building any UI: it opens each event node,
@@ -748,7 +816,9 @@ def connected(input_dir=INPUT_DIR, proc_devices=PROC_DEVICES, environ=None):
             fd = os.open(os.path.join(input_dir, entry),
                          os.O_RDONLY | os.O_NONBLOCK)
         except OSError as exc:
-            if exc.errno in (errno.EACCES, errno.EPERM) and entry in joysticks:
+            if (exc.errno in (errno.EACCES, errno.EPERM)
+                    and entry in joysticks
+                    and not joystick_in_name_only(entry, sysfs)):
                 refused += 1
             continue
         try:
@@ -767,14 +837,21 @@ def available(input_dir=INPUT_DIR):
     return bool(connected(input_dir)[0])
 
 
-def summary(input_dir=INPUT_DIR, proc_devices=PROC_DEVICES):
-    """One line for `doctor`: which controllers the launcher can read."""
+def summary(input_dir=INPUT_DIR, proc_devices=PROC_DEVICES,
+            sysfs=SYSFS_INPUT, sysfs_hid=SYSFS_HID):
+    """One line for `doctor` and problem reports: which controllers can be
+    read, by the launcher and so by the game."""
     if not os.path.isdir(input_dir):
         return f"no {input_dir} (controller navigation unavailable)"
-    names, refused = connected(input_dir, proc_devices)
+    names, refused = connected(input_dir, proc_devices, sysfs=sysfs)
     if names:
         return ", ".join(names)
     if refused:
         return (f"{refused} connected but not readable — add your user to "
                 "the 'input' group")
+    idle = idle_receivers(sysfs_hid)
+    if idle:
+        return (f"none connected; {', '.join(idle)} is a wireless receiver "
+                "no controller is linked to: turn the controller on, or pair "
+                "it with the receiver again")
     return "none connected"
