@@ -567,10 +567,13 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
     )
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        if "not logged in" in detail.lower():
-            return None, "invalid_grant"
         from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
+        if "not logged in" in detail.lower():
+            # Which entry the keyring lacks. Straight after a sign-in, it is
+            # all there is to tell why it did not count as one (#554).
+            info(f"No Xbox Live session on this computer: {cause[:240]}")
+            return None, "invalid_grant"
         if _XBL_TICKET_REFUSED.search(detail):
             # The fault says no more than that, so Microsoft failing reads
             # like Microsoft refusing, and a refused sign-in is one the

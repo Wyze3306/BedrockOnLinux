@@ -54,6 +54,13 @@
   that can be read, and say when a wireless receiver has no controller linked
   to it. A session on a graphics card named by Mesa is no longer said to have
   been drawn in software.
+- **An account Microsoft accepts at once is signed in for good (#554).** The
+  sign-in normally ends on a second Microsoft page, and only after it did the
+  launcher ask for the account's session. Without that page the window closed
+  on "Signed in, but Xbox Live did not hand out its tickets", and downloads
+  had no account either, however often one signed in. The session is now asked
+  for in both cases (xodus 64d39eb87a56-p17), and the log says what a sign-in
+  left out.
 - **The Store copy of Minecraft Dungeons is no longer refused Xbox game
   invites as it starts (#541).** It registers for them before its menu, the
   engine did not know that class, and the game closed. The registration is

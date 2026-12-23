@@ -41,6 +41,16 @@ class RefusedSavedSessionTests(unittest.TestCase):
         self.assertEqual((tickets, error), (None, "invalid_grant"))
         self.assertIn("refused", warned.call_args[0][0])
 
+    def test_a_sign_in_that_left_no_session_says_what_is_missing(self):
+        # #554: the log had "invalid_grant" alone, for a session the sign-in
+        # had never written.
+        with mock.patch.object(auth, "info") as told:
+            (tickets, error), warned = self._tickets(
+                1, "not logged in: user STS token missing (not found)\n")
+        self.assertEqual((tickets, error), (None, "invalid_grant"))
+        warned.assert_not_called()
+        self.assertIn("user STS token missing", told.call_args[0][0])
+
     def test_no_answer_is_still_no_answer(self):
         with self.assertRaises(RuntimeError):
             self._tickets(1, "exchange_user_token failed: error sending "

@@ -1,0 +1,88 @@
+From 9f4015c412576b98e52604f19a1ccf20a93bffab Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Wed, 23 Dec 2026 16:41:27 +0100
+Subject: [PATCH] login: ask for the account's session when Live signs in at
+ once
+
+`login` exchanges what the sign-in page hands over for a user.auth ticket,
+and asks for the account's Passport session (http://Passport.NET/tb) with
+it only on the second leg, once Live has answered the first with a fault
+naming a page to finish on. When Live needs no such page, it grants the
+first request, and the command stored that one ticket and exited 0: no
+session in the keyring, so `xbl-ticket`, `streaming` and `run` all answered
+"not logged in: user STS token missing" to an account just signed in, and
+signing in again did the same (BedrockOnLinux #554).
+
+Ask a second time in that case, for the session as well, exactly as after
+the finishing page. If Live answers that with a page to finish on, it is
+opened the usual way.
+---
+ crates/xodus-cli/src/commands/login.rs | 41 ++++++++++++++++++++++++--
+ 1 file changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/crates/xodus-cli/src/commands/login.rs b/crates/xodus-cli/src/commands/login.rs
+index 7a0ce75..3367cf4 100644
+--- a/crates/xodus-cli/src/commands/login.rs
++++ b/crates/xodus-cli/src/commands/login.rs
+@@ -2,7 +2,7 @@ use std::process::ExitCode;
+ 
+ use xodus::models::live::{DAProperty, ExchangeUserTokenOutcome};
+ use xodus::models::{secrets, soap};
+-use xodus::tokens::TokenManager;
++use xodus::tokens::{PASSPORT_STS, TokenManager};
+ 
+ use crate::webview;
+ 
+@@ -46,6 +46,29 @@ pub async fn run(client: &reqwest::Client, tokens: &TokenManager) -> ExitCode {
+     ExitCode::SUCCESS
+ }
+ 
++/// Whether Live's answer carries the account's own session, which every
++/// license request and Xbox Live ticket is asked for with.
++fn holds_account_session(issued: &soap::BodyContent) -> bool {
++    let tokens = match issued {
++        soap::BodyContent::RequestSecurityTokenResponseCollection(collection) => {
++            collection.security_tokens.as_slice()
++        }
++        soap::BodyContent::RequestSecurityTokenResponse(token) => {
++            std::slice::from_ref(token.as_ref())
++        }
++        _ => return false,
++    };
++    tokens.iter().any(|token| {
++        // The name run() stores the token under.
++        let key_name = token
++            .requested_security_token
++            .encrypted_data
++            .as_ref()
++            .and_then(|data| data.key_info.key_name.as_deref());
++        key_name.unwrap_or(token.applies_to.endpoint_reference.address.as_str()) == PASSPORT_STS
++    })
++}
++
+ struct LoginHandler {
+     client: reqwest::Client,
+     device: xodus::models::secrets::LegacyToken,
+@@ -138,7 +161,21 @@ impl webview::SessionHandler for LoginHandler {
+         data: DAProperty,
+         runtime: &mut webview::RuntimeCommands,
+     ) -> Result<webview::HandlerControl<Self::Output>, Box<dyn std::error::Error>> {
+-        let exchanged = self.exchange_user_token(data.clone())?;
++        let mut exchanged = self.exchange_user_token(data.clone())?;
++
++        // The session is only asked for once Live sent the sign-in to a page
++        // to finish on. For an account it needs no such page from, it grants
++        // the first request at once, and the sign-in ended there with no
++        // session in the keyring: "not logged in" ever after. Ask again, as
++        // after that page; if Live wants the page after all, it says so here.
++        if !self.finish
++            && let ExchangeUserTokenOutcome::Issued(issued) = &exchanged
++            && !holds_account_session(issued)
++        {
++            println!("Signed in without a page to finish on; asking for the account's session");
++            self.finish = true;
++            exchanged = self.exchange_user_token(data.clone())?;
++        }
+ 
+         match exchanged {
+             ExchangeUserTokenOutcome::Fault(pp) => {
