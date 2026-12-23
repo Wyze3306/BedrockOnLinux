@@ -77,6 +77,22 @@
   </supports>
 
   <releases>
+    <release version="3.0.4" date="2026-12-23">
+      <description>
+        <p>Java Edition, a second engine to choose from, and fixes for
+           reports on 3.0.3.</p>
+        <ul>
+          <li>Minecraft: Java Edition is in the list of games</li>
+          <li>GDK-Proton-CachyOS can be chosen as the game engine</li>
+          <li>the Microsoft sign-in window no longer stays white, and an
+              account Microsoft accepts at once stays signed in</li>
+          <li>a download goes on by itself on a network that stalls it</li>
+          <li>a profile made while a game is open can start one too</li>
+          <li>the server you picked is the one you join</li>
+          <li>DLL injection finds a game behind a linked folder again</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.3" date="2026-12-21">
       <description>
         <p>Fixes for reports on 3.0.2.</p>

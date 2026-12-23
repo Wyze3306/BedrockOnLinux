@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 3.0.4 — 2026-12-23
+
+Minecraft: Java Edition joins the list of games, and GDK-Proton-CachyOS can
+be chosen as the game engine. The rest is fixes for reports on 3.0.3: the
+Microsoft sign-in window no longer stays white in the Flatpak, an account
+Microsoft accepts at once stays signed in, and an Xbox Live outage is named
+as one. A download goes on by itself on a network that stalls it, a profile
+made while a game is open starts one too, DLL injection finds a game behind
+a linked folder, and the server you picked is the one you join.
+Achievements go back to the ticket they were seen unlocking with. The
+engine is rebuilt (native34, arm64ec-native4) for Minecraft Dungeons.
 
 ### Added
 
