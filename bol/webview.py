@@ -25,11 +25,12 @@ Two details make the bundle work anywhere:
   backend, the pixbuf loaders, the GSettings schemas — is redirected with
   environment variables that are set for xodus-cli alone.
 
-Whichever library ends up being used, it is asked for the two settings that
-keep that window alive on someone else's desktop: no DMABUF renderer, which is
-how it dies on a good many Wayland compositors (issue #186), and no
-accessibility bus, whose text interface aborts the web process outright
-(issue #236).
+Whichever library ends up being used, it is asked for the settings that keep
+that window alive on someone else's desktop: no DMABUF renderer, which is how it
+dies on a good many Wayland compositors (issue #186), no painting on the
+graphics card and no font cache another program wrote, which both leave it
+white (issue #550), and no accessibility bus, whose text interface aborts the
+web process outright (issue #236).
 """
 # SPDX-License-Identifier: MIT
 
@@ -46,6 +47,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from . import hostarch
 from .archive import safe_extract_tar
@@ -138,6 +140,36 @@ _GLIBC_REQUIRED_BY = re.compile(
 # one login page costs nothing anybody can measure, so it is not worth making
 # conditional on a compositor or a driver we would have to guess at.
 _RENDERER = "WEBKIT_DISABLE_DMABUF_RENDERER"
+
+# From 2.46 on, WebKitGTK paints with Skia, on the graphics card when it can.
+# On AMD's RDNA4 cards (RX 9060/9070) nothing of what it paints that way shows
+# up: the page runs behind an empty window, with the DMABUF renderer or
+# without it, and with this it is drawn (block/buzz#2643, same card family,
+# distribution and desktop as #550). The processor paints a login page just
+# as well.
+_PAINT = "WEBKIT_SKIA_ENABLE_CPU_RENDERING"
+
+# A Flatpak runtime reads the font caches of the host's programs, which it
+# finds under /run/host. Its fontconfig refuses a cache older than its own
+# format and takes any newer one for its own: Chrome 154, Brave and others
+# bundle a fontconfig that writes such caches in ~/.cache/fontconfig, under
+# the older format's file names too. WebKitGTK then walks the list of font
+# families for ever, before it has loaded anything: a white window, one
+# processor core at 100 %, and no "Sign-in page loaded" in the log (#550;
+# OrcaSlicer/OrcaSlicer#16576, Stremio/stremio-linux-shell#172).
+#
+# So the sign-in is given the runtime's font configuration without those two
+# directories. The fonts are the same ones; their cache is the one fontconfig
+# keeps in xodus-cli's own home, written by the library that reads it. Outside
+# a Flatpak that is already the only one it reads (bol.xodus._xdg_dirs).
+_FONTS = "FONTCONFIG_FILE"
+_FONTS_CONF = Path("/etc/fonts/fonts.conf")
+_FLATPAK_FONTS_CONF = "50-flatpak.conf"
+_HOST_FONT_CACHES = re.compile(
+    r"[ \t]*<cachedir[^>]*>\s*/run/host/[^<]*</cachedir>[ \t]*\n?")
+_FONTS_INCLUDE = re.compile(
+    r"<include[^>]*>\s*(?:/etc/fonts/)?conf\.d/?\s*</include>")
+_FONTS_BODY = re.compile(r"<fontconfig>(.*)</fontconfig>", re.DOTALL)
 
 # WebKitGTK also publishes the page on the accessibility bus, and its AT-SPI
 # text interface is not safe to call. GetAttributes and GetAttributeRun map the
@@ -1077,16 +1109,70 @@ def runtime_env(env, root=None):
 
 
 def portable_renderer(env):
-    """Ask WebKitGTK for the renderer that survives every compositor.
+    """Ask WebKitGTK for the renderer that survives every compositor and card.
 
     Returns what it replaced, in restore_env()'s shape, so the game can be
     handed back the environment it would have had. A value the session already
     set is left alone: that is how someone whose desktop is fine asks for the
     accelerated path back.
     """
-    previous = {_RENDERER: env.get(_RENDERER)}
-    if not (env.get(_RENDERER) or "").strip():
-        env[_RENDERER] = "1"
+    previous = {name: env.get(name) for name in (_RENDERER, _PAINT)}
+    for name in previous:
+        if not (env.get(name) or "").strip():
+            env[name] = "1"
+    return previous
+
+
+def _fonts_without_host_caches(conf):
+    """The Flatpak runtime's fonts.conf without the host's font caches, or
+    None where it lists none: outside a Flatpak, most of all."""
+    folder = conf.parent / "conf.d"
+    try:
+        flatpak = (folder / _FLATPAK_FONTS_CONF).read_text(encoding="utf-8")
+        kept, dropped = _HOST_FONT_CACHES.subn("", flatpak)
+        body = _FONTS_BODY.search(kept)
+        if not dropped or body is None:
+            return None
+        main = conf.read_text(encoding="utf-8")
+        # Fontconfig reads the files of conf.d that start with a digit, in
+        # this order.
+        names = sorted(path.name for path in folder.iterdir()
+                       if re.match(r"[0-9].*\.conf$", path.name))
+    except (OSError, UnicodeDecodeError):
+        return None
+    included = "\n".join(
+        body.group(1).strip("\n") if name == _FLATPAK_FONTS_CONF else
+        f'\t<include ignore_missing="yes">{escape(str(folder / name))}'
+        "</include>" for name in names)
+    text, found = _FONTS_INCLUDE.subn(lambda _match: included, main, count=1)
+    return text if found else None
+
+
+def own_font_cache(env, conf=None, target=None):
+    """Keep the sign-in window off the font caches other programs write.
+
+    Returns what it replaced, in restore_env()'s shape. Nothing changes where
+    the font configuration names no cache of the host, nor for a session that
+    names a configuration of its own.
+    """
+    if (env.get(_FONTS) or "").strip():
+        return {}
+    text = _fonts_without_host_caches(Path(conf or _FONTS_CONF))
+    if text is None:
+        return {}
+    target = Path(target or CACHE / "sign-in-fonts.conf")
+    try:
+        if not target.is_file() or target.read_text(encoding="utf-8") != text:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            scratch = target.with_name(f"{target.name}.{os.getpid()}")
+            scratch.write_text(text, encoding="utf-8")
+            os.replace(scratch, target)
+    except (OSError, UnicodeDecodeError) as exc:
+        warn(f"Could not write {target} ({exc}); the Microsoft sign-in reads "
+             "this computer's font caches as they are.")
+        return {}
+    previous = {_FONTS: env.get(_FONTS)}
+    env[_FONTS] = str(target)
     return previous
 
 
@@ -1135,9 +1221,9 @@ def missing_message(detail=None):
 def apply(binary, env, force=False):
     """Make ``binary`` usable from ``env``; return what that replaced.
 
-    The renderer and accessibility settings go in either way -- the sign-in
-    window is just as fragile against the host's WebKitGTK as against the
-    bundled one. The library itself is only added where the host has none,
+    The renderer, accessibility and font settings go in either way -- the
+    sign-in window is just as fragile against the host's WebKitGTK as against
+    the bundled one. The library itself is only added where the host has none,
     which is the exception; everywhere it is packaged, that half is a no-op.
     Where the host's is kept, GIO is steered off a proxy resolver that would
     kill its network process (portable_proxy_resolver).
@@ -1148,6 +1234,7 @@ def apply(binary, env, force=False):
     """
     previous = portable_renderer(env)
     previous.update(quiet_accessibility(env))
+    previous.update(own_font_cache(env))
     previous.update(usable_ca_env(env))
     host_loads = False
     if not force:

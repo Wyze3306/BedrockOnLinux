@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import tarfile
 import tempfile
 import threading
@@ -21,6 +22,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 from bol import launch, webview, xodus
 
@@ -417,9 +419,18 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_an_explicit_renderer_setting_wins(self):
         """Someone whose desktop is fine can ask for the accelerated path."""
-        env = {webview._RENDERER: "0"}
+        env = {webview._RENDERER: "0", webview._PAINT: "0"}
         self.assertEqual(webview.portable_renderer(env),
-                         {webview._RENDERER: "0"})
+                         {webview._RENDERER: "0", webview._PAINT: "0"})
+        self.assertEqual(env, {webview._RENDERER: "0", webview._PAINT: "0"})
+
+    def test_the_processor_paints_the_page(self):
+        """Issue #550: RDNA4 cards show none of what Skia paints on them."""
+        env = {webview._RENDERER: "0"}
+        previous = webview.portable_renderer(env)
+        self.assertEqual(env[webview._PAINT], "1")
+
+        webview.restore_env(env, previous)
         self.assertEqual(env, {webview._RENDERER: "0"})
 
     def test_the_accessibility_bridge_is_turned_off(self):
@@ -485,9 +496,10 @@ class EnvironmentTests(unittest.TestCase):
                 os.environ.pop(webview._A11Y_OPT_IN, None)
                 previous = webview.apply(binary, env)
             self.assertEqual(previous, {webview._RENDERER: None,
+                                        webview._PAINT: None,
                                         webview._A11Y: None})
             self.assertEqual(env, {"PATH": "/usr/bin", webview._RENDERER: "1",
-                                   webview._A11Y: ""})
+                                   webview._PAINT: "1", webview._A11Y: ""})
             webview.restore_env(env, previous)
             self.assertEqual(env, {"PATH": "/usr/bin"})
 
@@ -565,6 +577,114 @@ class EnvironmentTests(unittest.TestCase):
 
             self.assertIn("libicuuc.so.76", str(raised.exception))
             self.assertEqual(env, {"PATH": "/usr/bin"})
+
+
+class FontCacheTests(unittest.TestCase):
+    """Issue #550: a Flatpak hands WebKitGTK the font caches of the host's
+    programs, and one written by a newer fontconfig hangs it on a white
+    window."""
+
+    MAIN = ('<?xml version="1.0"?>\n'
+            '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+            "<fontconfig>\n\t<dir>/usr/share/fonts</dir>\n"
+            '\t<include ignore_missing="yes">conf.d</include>\n'
+            '\t<cachedir prefix="xdg">fontconfig</cachedir>\n'
+            "</fontconfig>\n")
+    # The runtime's own file (freedesktop-sdk 26.08), shortened.
+    FLATPAK = ('<?xml version="1.0"?>\n'
+               '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n'
+               "<fontconfig>\n"
+               "        <cachedir>/usr/lib/fontconfig/cache</cachedir>\n"
+               "        <dir>/run/host/fonts</dir>\n"
+               "        <dir>/run/host/user-fonts</dir>\n"
+               '        <cachedir prefix="xdg">fontconfig</cachedir>\n'
+               "        <cachedir>/run/host/fonts-cache</cachedir>\n"
+               "        <cachedir>/run/host/user-fonts-cache</cachedir>\n"
+               "        <include>/run/host/font-dirs.xml</include>\n"
+               "</fontconfig>\n")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.conf = self.root / "etc" / "fonts.conf"
+        self.folder = self.root / "etc" / "conf.d"
+        self.target = self.root / "cache" / "sign-in-fonts.conf"
+        self.folder.mkdir(parents=True)
+        self.conf.write_text(self.MAIN, encoding="utf-8")
+        rule = "<fontconfig></fontconfig>"
+        for name in ("60-latin.conf", "10-hinting.conf", "README"):
+            (self.folder / name).write_text(rule, encoding="utf-8")
+
+    def flatpak(self):
+        (self.folder / "50-flatpak.conf").write_text(self.FLATPAK,
+                                                     encoding="utf-8")
+
+    def apply(self, env):
+        return webview.own_font_cache(env, self.conf, self.target)
+
+    def test_a_flatpak_keeps_the_fonts_and_drops_the_hosts_caches(self):
+        self.flatpak()
+        env = {"PATH": "/usr/bin"}
+        previous = self.apply(env)
+        self.assertEqual(env[webview._FONTS], str(self.target))
+
+        root = ElementTree.parse(self.target).getroot()
+        self.assertEqual([node.text for node in root.iter("cachedir")],
+                         ["/usr/lib/fontconfig/cache", "fontconfig",
+                          "fontconfig"])
+        self.assertEqual([node.text for node in root.iter("dir")],
+                         ["/usr/share/fonts", "/run/host/fonts",
+                          "/run/host/user-fonts"])
+        # What conf.d held, in fontconfig's order and nothing else.
+        self.assertEqual([node.text for node in root.iter("include")],
+                         [str(self.folder / "10-hinting.conf"),
+                          "/run/host/font-dirs.xml",
+                          str(self.folder / "60-latin.conf")])
+
+        webview.restore_env(env, previous)
+        self.assertEqual(env, {"PATH": "/usr/bin"})
+
+    def test_nothing_changes_outside_a_flatpak(self):
+        env = {}
+        self.assertEqual(self.apply(env), {})
+        self.assertEqual(env, {})
+        self.assertFalse(self.target.exists())
+
+    def test_nothing_changes_without_a_font_configuration(self):
+        env = {}
+        self.assertEqual(webview.own_font_cache(
+            env, self.root / "missing" / "fonts.conf", self.target), {})
+        self.assertEqual(env, {})
+
+    def test_a_configuration_the_session_named_wins(self):
+        self.flatpak()
+        env = {webview._FONTS: "/my/fonts.conf"}
+        self.assertEqual(self.apply(env), {})
+        self.assertEqual(env, {webview._FONTS: "/my/fonts.conf"})
+
+    def test_a_disk_that_refuses_the_file_does_not_stop_the_sign_in(self):
+        self.flatpak()
+        self.target.parent.write_text("a file, not a folder")
+        env = {}
+        with mock.patch.object(webview, "warn") as said:
+            self.assertEqual(self.apply(env), {})
+        self.assertEqual(env, {})
+        said.assert_called_once()
+
+    @unittest.skipUnless(shutil.which("fc-match"), "needs fontconfig's tools")
+    def test_fontconfig_reads_what_is_written(self):
+        self.flatpak()
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.root / "own"))
+        env.pop(webview._FONTS, None)
+        self.apply(env)
+        said = subprocess.run(["fc-match", "sans-serif"], env=env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        # The one file only a real Flatpak has may be missed, nothing else.
+        complaints = [line for line in said.stderr.splitlines()
+                      if "/run/host/" not in line]
+        self.assertEqual(complaints, [])
 
 
 class CertificateTests(unittest.TestCase):
@@ -927,8 +1047,8 @@ class LauncherIntegrationTests(unittest.TestCase):
             self.assertEqual(env[webview._RENDERER], "1")
             wrapper = (base / "run" / "xodus-launch-wrapper.py").read_text()
             self.assertEqual(_restore_map(wrapper),
-                             {webview._RENDERER: None, webview._A11Y: None,
-                              "HOME": None})
+                             {webview._RENDERER: None, webview._PAINT: None,
+                              webview._A11Y: None, "HOME": None})
 
     def test_the_game_launch_hands_over_its_environment(self):
         """env= is what carries both the bundle and #186 into xodus-cli run.

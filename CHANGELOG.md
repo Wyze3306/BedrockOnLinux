@@ -41,6 +41,13 @@
   another profile was already playing, with the engine installed. It now uses
   that engine, and one that is not installed yet is installed by the same
   PLAY, from a shortcut as well.
+- **The Microsoft sign-in window no longer stays white in the Flatpak, or on
+  an RDNA4 card (#550).** A Flatpak reads the font caches of the computer's
+  other programs, and Chrome 154, Brave and others write them in a newer
+  format that keeps WebKitGTK busy for ever before it loads the page. The
+  sign-in now has a font cache of its own. Its page is also drawn by the
+  processor: on Radeon RX 9060 and 9070 cards what the card draws there never
+  shows up.
 - **The launcher no longer takes a keyboard or a lighting controller for a
   game controller it may not open (#552).** It then told players to join the
   input group for nothing. `doctor` and problem reports list the controllers
