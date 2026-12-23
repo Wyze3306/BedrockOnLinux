@@ -1,0 +1,47 @@
+# Engine patches waiting for the next engine release
+
+A patch in this folder is written, but no engine build applies it yet.
+Moving one into `third_party/winegdk-native5/` changes the engine: both
+builders must apply it, `SOURCE-SHA256SUMS` must pin the files it touches, the
+packager must list it, and `WINEGDK_SOURCE_MANIFEST_SHA256` and
+`WINEGDK_BUILD_REV` in `bol/config.py` move to the new engine. That is a
+release decision, so it is taken when an engine is published, together with
+whatever other patches are waiting, not by the change that wrote the patch.
+`tests/test_winegdk_source_delta.py` keeps the two states apart: every patch
+directly in `winegdk-native5/` must be wired everywhere, and nothing here is.
+
+The patches here are compiled and tried on every change by
+`.github/workflows/engine-bench.yml`, on the published prefix.
+
+## 0034: start a title's other executables from the image map
+
+Minecraft Dungeons reaches its menu and shows its Microsoft sign-in window,
+which stays black. The page is drawn by Unreal Engine's embedded browser,
+through `Engine/Binaries/Win64/UnrealCEFSubProcess.exe`. Like every executable
+of a Store package it is ciphertext on disk; the launcher stages its plaintext
+and lists it in `WINE_DLL_FILE_MAP`, but `0007` and `0008` only ever read the
+main image from there, and `NtCreateUserProcess` read the file on disk and
+refused it.
+
+The process whose main image comes from the map now opens the others as well
+and unlinks them, so that nothing is left staged behind it, and rewrites the
+variable with descriptors for the processes it starts. `NtCreateUserProcess`
+and the new process's loader both find an image by the inode of the file it
+stands for. The descriptors are close-on-exec except across the start of
+another Wine process, so a native program the title opens, a browser for
+instance, inherits none of them.
+
+`scripts/engine-bench/mapped.py` runs that case: a title whose two executables
+are scrambled on disk starts the second one directly, by a path in another
+case, and from the second one itself.
+
+## Wiring them in
+
+* `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:
+  each patch and its SHA-256, applied after `0033`;
+* `scripts/package-engine.sh`: each file in the provenance lists;
+* `SOURCE-SHA256SUMS`: the new hashes of the files they touch; then the new
+  hash of that file in both builders and in `WINEGDK_SOURCE_MANIFEST_SHA256`;
+* `LATE_PATCHES` and `PINNED_SOURCE_FILES` in
+  `tests/test_winegdk_source_delta.py`;
+* the entries above, in `../README.md`.

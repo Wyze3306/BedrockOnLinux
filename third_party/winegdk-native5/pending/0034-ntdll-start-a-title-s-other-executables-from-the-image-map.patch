@@ -1,0 +1,461 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Wed, 23 Dec 2026 19:00:00 +0100
+Subject: [PATCH] ntdll: start a title's other executables from the image map
+
+A Microsoft Store package keeps every executable of a title encrypted at
+rest, not only the main one. The launcher lists them all in
+WINE_DLL_FILE_MAP, but only the main image was ever read from it: a title
+that started another of its own executables had NtCreateUserProcess read
+the ciphertext on disk and refuse it as no executable at all.
+
+Minecraft Dungeons draws its Microsoft sign-in page in Unreal Engine's
+embedded browser, whose pages are rendered by a program of its own,
+Engine/Binaries/Win64/UnrealCEFSubProcess.exe. It never started, and the
+sign-in window stayed black over the menu with nothing to do but close it.
+
+When the process that is the title maps its image, open the plaintext of
+the others too, drop their names, and leave descriptors in the variable
+for the processes the title starts. NtCreateUserProcess reads an image
+from its plaintext when it has it, found by the file it stands for rather
+than by the spelling of its path, and hands the descriptors to the new
+Wine process only: they are close-on-exec for anything else. A process
+that is not the title touches none of it.
+---
+ dlls/ntdll/unix/loader.c       | 356 ++++++++++++++++++++++++++++++++---------
+ dlls/ntdll/unix/process.c      |  11 +-
+ dlls/ntdll/unix/unix_private.h |   2 +
+ 3 files changed, 286 insertions(+), 83 deletions(-)
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index d01b236..298ca6c 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1060,21 +1060,243 @@ static inline char *prepend_build_dir_path( char *ptr, const char *ext, const ch
+ }
+ 
+ 
++/* Executables that exist on disk only as ciphertext and that this process may
++ * start: a descriptor of the plaintext of each, and the file on disk it
++ * stands for. */
++static struct mapped_image
++{
++    int   fd;
++    dev_t dev;
++    ino_t ino;
++} *mapped_images;
++static unsigned int mapped_image_count;
++
++
++/***********************************************************************
++ *           find_mapped_image
++ *
++ * Descriptor of the plaintext that stands for the file at unix_name, or -1.
++ * By file rather than by name: the caller's spelling of the path is not
++ * always the one the map was written with.
++ */
++static int find_mapped_image( const char *unix_name )
++{
++    struct stat st;
++    unsigned int i;
++
++    if (!mapped_image_count || stat( unix_name, &st )) return -1;
++    for (i = 0; i < mapped_image_count; i++)
++        if (mapped_images[i].dev == st.st_dev && mapped_images[i].ino == st.st_ino)
++            return mapped_images[i].fd;
++    return -1;
++}
++
++
++/***********************************************************************
++ *           open_mapped_image
++ *
++ * Open the plaintext of an executable that is ciphertext on disk, as a file
++ * named by attr. STATUS_DLL_NOT_FOUND when unix_name is not one of them.
++ */
++NTSTATUS open_mapped_image( HANDLE *handle, const char *unix_name, OBJECT_ATTRIBUTES *attr )
++{
++    int fd = find_mapped_image( unix_name );
++
++    if (fd == -1) return STATUS_DLL_NOT_FOUND;
++    TRACE( "%s: starting its plaintext, fd %d\n", debugstr_a(unix_name), fd );
++    if (!open_fd_as_file( handle, fd, GENERIC_READ | SYNCHRONIZE, attr, FILE_SHARE_READ | FILE_SHARE_DELETE,
++                          FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE ))
++        return STATUS_SUCCESS;
++    return wine_server_fd_to_handle( fd, GENERIC_READ | SYNCHRONIZE, 0, handle );
++}
++
++
++/***********************************************************************
++ *           inherit_mapped_images
++ *
++ * Let the Wine process about to be executed have the descriptors that its
++ * WINE_DLL_FILE_MAP names. Called between fork() and exec(); any other
++ * program this process starts gets none of them.
++ */
++void inherit_mapped_images(void)
++{
++    unsigned int i;
++
++    for (i = 0; i < mapped_image_count; i++) fcntl( mapped_images[i].fd, F_SETFD, 0 );
++}
++
++
++/***********************************************************************
++ *           add_mapped_image
++ *
++ * Remember the plaintext at fd for the file on disk that an entry of
++ * WINE_DLL_FILE_MAP names in UTF-8.
++ */
++static BOOL add_mapped_image( int fd, const char *name, size_t len )
++{
++    OBJECT_ATTRIBUTES attr;
++    UNICODE_STRING nt_name, true_nt_name;
++    struct mapped_image *images;
++    char *unix_name = NULL;
++    struct stat st;
++    DWORD size;
++    BOOL ret = FALSE;
++
++    if (RtlUTF8ToUnicodeN( NULL, 0, &size, name, len ) || size > 0xfffe) return FALSE;
++    if (!(nt_name.Buffer = malloc( size ))) return FALSE;
++    RtlUTF8ToUnicodeN( nt_name.Buffer, size, &size, name, len );
++    nt_name.Length = nt_name.MaximumLength = size;
++
++    InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    if (!get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ) &&
++        !stat( unix_name, &st ) && S_ISREG( st.st_mode ) &&
++        (images = realloc( mapped_images, (mapped_image_count + 1) * sizeof(*images) )))
++    {
++        fcntl( fd, F_SETFD, FD_CLOEXEC );
++        images[mapped_image_count].fd  = fd;
++        images[mapped_image_count].dev = st.st_dev;
++        images[mapped_image_count].ino = st.st_ino;
++        mapped_images = images;
++        mapped_image_count++;
++        ret = TRUE;
++    }
++    free( unix_name );
++    free( true_nt_name.Buffer );
++    free( nt_name.Buffer );
++    return ret;
++}
++
++
++/***********************************************************************
++ *           open_image_file
++ *
++ * Open the file an entry of WINE_DLL_FILE_MAP gives by its path. The name is
++ * dropped as soon as the file is open: from here the image is reachable only
++ * through this descriptor, exactly as an anonymous mapping would be, and
++ * nothing survives the processes that hold it.
++ */
++static int open_image_file( const char *entry, size_t len )
++{
++    char *path = malloc( len + 1 );
++    int fd;
++
++    if (!path) return -1;
++    memcpy( path, entry, len );
++    path[len] = 0;
++    if ((fd = open( path, O_RDONLY | O_CLOEXEC )) != -1) unlink( path );
++    free( path );
++    return fd;
++}
++
++
++/***********************************************************************
++ *           parse_image_map_entry
++ *
++ * Read the next "<fd>:<nt-name>" or "<path>:<nt-name>" entry of
++ * WINE_DLL_FILE_MAP. An entry names either an inherited descriptor or, when
++ * it starts with '/', a file to open. A descriptor cannot cross a container
++ * boundary -- its number means nothing on the other side -- so the launcher
++ * hands over a path when the game runs inside one. *fd is -1 for a path.
++ */
++static const char *parse_image_map_entry( const char *entry, int *fd, const char **name, size_t *name_len )
++{
++    const char *p, *sep, *end;
++
++    *name = NULL;
++    *fd = -1;
++    if (!(end = strchr( entry, '|' ))) end = entry + strlen( entry );
++    sep = memchr( entry, ':', end - entry );
++    if (sep && sep != entry && sep + 1 != end)
++    {
++        if (*entry != '/')
++        {
++            for (p = entry, *fd = 0; p < sep && *p >= '0' && *p <= '9'; p++) *fd = *fd * 10 + (*p - '0');
++            if (p == sep) *name = sep + 1;
++        }
++        else *name = sep + 1;
++        *name_len = end - sep - 1;
++    }
++    return *end ? end + 1 : end;
++}
++
++
++/***********************************************************************
++ *           keep_mapped_images
++ *
++ * A Microsoft Store package keeps every executable of a title encrypted at
++ * rest, not only the main one: Minecraft Dungeons draws its sign-in page
++ * with a CEF helper of its own, UnrealCEFSubProcess.exe, which it starts
++ * several times. The launcher lists them all in WINE_DLL_FILE_MAP. Hold a
++ * descriptor of each, for NtCreateUserProcess() to read the image from and
++ * for the new process to map.
++ *
++ * used is the entry whose image became this process's main one, or NULL. The
++ * files the launcher staged are for the title: the process that turns out to
++ * be the title opens them all, drops their names, and leaves descriptors in
++ * the variable for the processes it starts. Its own entry goes, if it was a
++ * file, as it was used up: the helpers of the desktop outlive the title, and
++ * an executable of several hundred megabytes with it.
++ */
++static void keep_mapped_images( const char *value, const char *used )
++{
++    const char *entry, *next, *name;
++    char *map, *ptr;
++    size_t len;
++    int fd;
++
++    /* "/:x|" at the least, replaced by "2147483647:x|" at the most */
++    if (!(map = ptr = malloc( strlen( value ) * 4 + 16 ))) return;
++    for (entry = value; *entry; entry = next)
++    {
++        next = parse_image_map_entry( entry, &fd, &name, &len );
++        if (!name) continue;
++        if (*entry == '/')
++        {
++            if (!used || entry == used) continue;
++            if ((fd = open_image_file( entry, name - 1 - entry )) == -1) continue;
++            if (!add_mapped_image( fd, name, len ))
++            {
++                close( fd );
++                continue;
++            }
++        }
++        else if (!add_mapped_image( fd, name, len )) continue;
++        if (ptr != map) *ptr++ = '|';
++        ptr += sprintf( ptr, "%d:", fd );
++        memcpy( ptr, name, len );
++        ptr += len;
++    }
++    *ptr = 0;
++    if (used && *used == '/')
++    {
++        if (*map) setenv( "WINE_DLL_FILE_MAP", map, 1 );
++        else unsetenv( "WINE_DLL_FILE_MAP" );
++    }
++    free( map );
++}
++
++
+ /***********************************************************************
+  *           open_mapped_dll_file
+  *
+- * Map an image straight from a file descriptor listed in WINE_DLL_FILE_MAP,
+- * whose entries are "<fd>:<nt-name>" separated by '|'. Used for images that
+- * never exist on disk in loadable form. On success *image_fd is a descriptor
+- * of the plaintext the image was mapped from, for the caller to keep or close.
++ * Map an image straight from a file descriptor or a file listed in
++ * WINE_DLL_FILE_MAP, whose entries are "<fd>:<nt-name>" or "<path>:<nt-name>"
++ * separated by '|'. Used for images that never exist on disk in loadable
++ * form. On success *image_fd is a descriptor of the plaintext the image was
++ * mapped from, for the caller to keep or close.
+  */
+ static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *mapping, int *image_fd )
+ {
+     const char *value = getenv( "WINE_DLL_FILE_MAP" );
+-    const char *entry, *sep, *end;
++    const char *entry, *next, *name;
++    OBJECT_ATTRIBUTES attr;
++    LARGE_INTEGER size;
+     char *utf8_name;
+     DWORD len_needed;
+     NTSTATUS status;
++    HANDLE handle;
++    size_t len;
++    int fd, opened = -1;
+ 
+     if (!value || !*value) return STATUS_DLL_NOT_FOUND;
+ 
+@@ -1088,87 +1310,61 @@ static NTSTATUS open_mapped_dll_file( const UNICODE_STRING *nt_name, HANDLE *map
+         return status;
+     }
+ 
+-    for (entry = value; *entry; entry = *end ? end + 1 : end)
+-    {
+-        OBJECT_ATTRIBUTES attr;
+-        HANDLE handle;
+-        LARGE_INTEGER size;
+-        size_t len;
+-        int fd = 0, opened = -1;
+-        const char *p;
+-
+-        end = strchr( entry, '|' );
+-        if (!end) end = entry + strlen( entry );
+-        if (end == entry) continue;
+-
+-        sep = strchr( entry, ':' );
+-        if (!sep || sep >= end) continue;
++    InitializeObjectAttributes( &attr, (UNICODE_STRING *)nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+ 
+-        /* An entry names either an inherited descriptor or, when it starts
+-         * with '/', a file to open. A descriptor cannot cross a container
+-         * boundary -- its number means nothing on the other side -- so the
+-         * launcher hands over a path when the game runs inside one. */
+-        if (*entry != '/')
+-        {
+-            for (p = entry; p < sep; p++)
+-            {
+-                if (*p < '0' || *p > '9')
+-                {
+-                    fd = -1;
+-                    break;
+-                }
+-                fd = fd * 10 + (*p - '0');
+-            }
+-            if (fd < 0) continue;
+-        }
+-        if (sep == entry || sep + 1 == end) continue;
+-        len = end - sep - 1;
+-        if (len != len_needed || strncmp( sep + 1, utf8_name, len )) continue;
+-
+-        free( utf8_name );
+-        if (*entry == '/')
+-        {
+-            char *path = malloc( sep - entry + 1 );
+-
+-            if (!path) return STATUS_NO_MEMORY;
+-            memcpy( path, entry, sep - entry );
+-            path[sep - entry] = 0;
+-            opened = open( path, O_RDONLY | O_CLOEXEC );
+-            /* Drop the name as soon as it is open: from here the image is
+-             * reachable only through this descriptor, exactly as an anonymous
+-             * mapping would be, and nothing survives the process. */
+-            if (opened != -1) unlink( path );
+-            free( path );
+-            if (opened == -1) return STATUS_NO_SUCH_FILE;
+-        }
+-        else if ((opened = fcntl( fd, F_DUPFD_CLOEXEC, 0 )) == -1) return errno_to_status( errno );
++    for (entry = value; *entry; entry = next)
++    {
++        next = parse_image_map_entry( entry, &fd, &name, &len );
++        if (name && len == len_needed && !strncmp( name, utf8_name, len )) break;
++    }
++    free( utf8_name );
+ 
+-        /* Open it as a file object named after the executable rather than
+-         * as a nameless handle, so that the image is named too: on Windows
+-         * GetMappedFileName() on the image and the process image name both
+-         * give the executable, and here both come from this file object. */
++    if (*entry)
++    {
++        if (*entry == '/') opened = open_image_file( entry, name - 1 - entry );
++        else opened = fcntl( fd, F_DUPFD_CLOEXEC, 0 );
++        if (opened == -1) return *entry == '/' ? STATUS_NO_SUCH_FILE : errno_to_status( errno );
++        keep_mapped_images( value, entry );
++    }
++    else
++    {
++        UNICODE_STRING true_nt_name;
++        char *unix_name = NULL;
++
++        /* started by a process that spells the path in another way */
++        keep_mapped_images( value, NULL );
++        if (!mapped_image_count) return STATUS_DLL_NOT_FOUND;
++        if (!get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ) &&
++            (fd = find_mapped_image( unix_name )) != -1)
++            opened = fcntl( fd, F_DUPFD_CLOEXEC, 0 );
++        free( unix_name );
++        free( true_nt_name.Buffer );
++        if (opened == -1) return STATUS_DLL_NOT_FOUND;
+         InitializeObjectAttributes( &attr, (UNICODE_STRING *)nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+-        status = open_fd_as_file( &handle, opened, GENERIC_READ | SYNCHRONIZE, &attr,
+-                                  FILE_SHARE_READ | FILE_SHARE_DELETE,
+-                                  FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE );
+-        if (status) status = wine_server_fd_to_handle( opened, GENERIC_READ | SYNCHRONIZE, 0, &handle );
+-        if (status)
+-        {
+-            close( opened );
+-            return status;
+-        }
++    }
+ 
+-        size.QuadPart = 0;
+-        status = NtCreateSection( mapping, STANDARD_RIGHTS_REQUIRED | SECTION_QUERY |
+-                                  SECTION_MAP_READ | SECTION_MAP_EXECUTE,
+-                                  NULL, &size, PAGE_EXECUTE_READ, SEC_IMAGE, handle );
+-        NtClose( handle );
+-        if (status) close( opened );
+-        else *image_fd = opened;
++    /* Open it as a file object named after the executable rather than
++     * as a nameless handle, so that the image is named too: on Windows
++     * GetMappedFileName() on the image and the process image name both
++     * give the executable, and here both come from this file object. */
++    status = open_fd_as_file( &handle, opened, GENERIC_READ | SYNCHRONIZE, &attr,
++                              FILE_SHARE_READ | FILE_SHARE_DELETE,
++                              FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE );
++    if (status) status = wine_server_fd_to_handle( opened, GENERIC_READ | SYNCHRONIZE, 0, &handle );
++    if (status)
++    {
++        close( opened );
+         return status;
+     }
+-    free( utf8_name );
+-    return STATUS_DLL_NOT_FOUND;
++
++    size.QuadPart = 0;
++    status = NtCreateSection( mapping, STANDARD_RIGHTS_REQUIRED | SECTION_QUERY |
++                              SECTION_MAP_READ | SECTION_MAP_EXECUTE,
++                              NULL, &size, PAGE_EXECUTE_READ, SEC_IMAGE, handle );
++    NtClose( handle );
++    if (status) close( opened );
++    else *image_fd = opened;
++    return status;
+ }
+ 
+ 
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+index aa220ee..34e3472 100644
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -270,9 +270,13 @@ static unsigned int get_pe_file_info( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *n
+     memset( info, 0, sizeof(*info) );
+     if (!(status = get_nt_and_unix_names( attr, nt_name, unix_name, FILE_OPEN, FALSE )))
+     {
+-        status = open_unix_file( handle, *unix_name, GENERIC_READ, attr, 0,
+-                                 FILE_SHARE_READ | FILE_SHARE_DELETE,
+-                                 FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 );
++        /* an executable of a Microsoft Store package is ciphertext on disk: read
++         * the plaintext that the new process will be mapped from, if we have it */
++        status = open_mapped_image( handle, *unix_name, attr );
++        if (status)
++            status = open_unix_file( handle, *unix_name, GENERIC_READ, attr, 0,
++                                     FILE_SHARE_READ | FILE_SHARE_DELETE,
++                                     FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 );
+     }
+     if (status)
+     {
+@@ -441,6 +445,7 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
+                 close( unixdir );
+             }
+             argv = build_argv( &params->CommandLine, 2 );
++            inherit_mapped_images();
+ 
+             exec_wineloader( argv, socketfd, pe_info );
+             _exit(1);
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+index 90b8961..1680d40 100644
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -370,6 +370,8 @@ extern NTSTATUS open_unix_file( HANDLE *handle, const char *unix_name, ACCESS_MA
+ extern NTSTATUS open_fd_as_file( HANDLE *handle, int fd, ACCESS_MASK access, OBJECT_ATTRIBUTES *attr,
+                                  ULONG sharing, ULONG options );
+ extern void set_mapped_main_image( const char *unix_name, int fd );
++extern NTSTATUS open_mapped_image( HANDLE *handle, const char *unix_name, OBJECT_ATTRIBUTES *attr );
++extern void inherit_mapped_images(void);
+ extern NTSTATUS get_device_info( int fd, struct _FILE_FS_DEVICE_INFORMATION *info );
+ extern void init_files(void);
+ extern void init_cpu_info(void);

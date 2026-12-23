@@ -1764,6 +1764,19 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn('env["WINEGDK_TITLE_APARTMENT"] = "keep"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 
+    def test_a_title_starts_its_other_executables_from_the_map(self):
+        # Minecraft Dungeons' sign-in page is drawn by an executable of its
+        # own, which the Store keeps encrypted on disk like the main one.
+        found = list(DELTA.glob("**/*-other-executables-from-the-image-map"
+                                ".patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn("status = open_mapped_image( handle, *unix_name, attr );",
+                      added)
+        self.assertIn("inherit_mapped_images();", added)
+        # Only the title takes what the launcher staged.
+        self.assertIn("if (!used || entry == used) continue;", added)
+
 
 if __name__ == "__main__":
     unittest.main()
