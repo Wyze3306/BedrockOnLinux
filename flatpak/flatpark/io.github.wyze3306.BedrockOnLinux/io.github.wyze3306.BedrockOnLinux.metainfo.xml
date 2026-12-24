@@ -29,6 +29,10 @@
       project's GitHub releases, unmodified. Updates come through Flatpak, with
       flatpak update; the launcher never replaces itself.
     </p>
+    <p>
+      This launcher is not an official Minecraft product. It is not approved by
+      or associated with Mojang or Microsoft.
+    </p>
   </description>
 
   <categories>

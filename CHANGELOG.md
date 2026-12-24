@@ -23,6 +23,9 @@
   could not reach the ones there were.
 - **Bedrock Editor opens from the Bedrock Edition page (#559).** Its button is
   beside the version it starts, and no longer in Settings ▸ Tools.
+- **The packages say what the launcher is not (#559).** Their descriptions
+  state that it is not an official Minecraft product, nor approved by or
+  associated with Mojang or Microsoft.
 - **The package that signs in to Xbox Live is up to date.** cryptography goes
   from 43.0.3 to 51.0.1 in the AppImage and in what the portable launcher
   fetches, and from 49.0.0 in the Flatpak, with the security fixes made since.

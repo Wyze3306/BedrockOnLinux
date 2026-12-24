@@ -187,6 +187,9 @@ Realms and file imports without a Minecraft process-memory patcher.
 Sign-in is direct (no relay or proxy).
 No game files are shipped; you supply your own.
 
+This launcher is not an official Minecraft product. It is not approved by or
+associated with Mojang or Microsoft.
+
 %prep
 
 %build
