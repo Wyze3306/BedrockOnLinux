@@ -60,6 +60,27 @@ stayed black, and GNOME's own trace ends in each on the second request
 GNOME leaves its animations out when it draws in software, so the bench turns
 them on: without them it was 2 of 100, and none of 100.
 
+## 0036: serve a title's direct system calls when asked
+
+Minecraft Dungeons II stops while it loads, before it opens a window (#537,
+#555). It makes some of its system calls itself, with a `syscall` instruction
+in its own code and Windows' numbers, instead of going through `ntdll.dll`.
+Nothing in Wine 11.1 sees those: Linux runs them as its own. Number 0x18 is
+`NtAllocateVirtualMemory` on Windows and `pread64` on Linux, so the title was
+told nothing went wrong, got no memory, and read address 0.
+
+Wine 11.5 catches them with the kernel's Syscall User Dispatch (Linux 5.11).
+This is that work, on our base. It is on only with
+`WINEGDK_DIRECT_SYSCALLS=1`, which the launcher sets for Dungeons II alone:
+while it is on, every system call of the process costs the kernel a look at a
+flag. It makes Wine answer as Windows does; nothing of the title or of its
+protection is read or changed.
+
+`scripts/engine-bench/syscalls.py` runs a program that allocates, writes and
+frees memory with its own `syscall` instructions, on the main thread, on a
+second one and after an exception. The published engine fails the first call
+the way the title did. The title itself has not been tried.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:

@@ -775,6 +775,20 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
             self.assertNotIn("WINEGDK_TITLE_APARTMENT",
                              self.wrap.call_args.kwargs["env"])
 
+    def test_dungeons_ii_asks_for_its_own_system_calls(self):
+        # #537, #555: it calls the Windows kernel without ntdll.dll.
+        dungeons = r"Dungeons\Binaries\Win64\Dungeons.exe"
+        for edition, write, asked in (
+                (DUNGEONS2, _write_unreal_dungeons2, "1"),
+                (DUNGEONS, lambda root: _write_dungeons(root, exe=dungeons),
+                 None)):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self._launch(Path(tmp), edition=edition, write=write)
+                self.assertEqual(
+                    self.wrap.call_args.kwargs["env"].get(
+                        "WINEGDK_DIRECT_SYSCALLS"), asked)
+
     def test_a_refused_runtime_class_is_logged_without_diagnostics(self):
         # #541: Dungeons quits with 1 when the runtime lacks a class, and
         # the line naming it was only written with diagnostics on.

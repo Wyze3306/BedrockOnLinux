@@ -9,6 +9,13 @@
   game's, which is encrypted on disk like the first, and Wine could not start
   it. It takes the copy the launcher already prepares for it now. Needs the
   next engine. Tried with test programs, not in the game itself.
+- **Minecraft Dungeons II gets past the crash that closed it while it loads
+  (#537, #555).** The game talks to the Windows kernel directly for some
+  things, and Linux took those requests for its own: one that asks for memory
+  came back empty, and the game read address 0. They are answered now, for
+  this game only. Needs the next engine and Linux 5.11. Tried with a test
+  program that makes the same requests, not in the game itself, which may
+  still stop further on.
 - **On Guix, the game finds the graphics driver when the system's WebKitGTK
   is used (#249).** The wrapper Guix puts around GTK programs names the
   folders to look in and leaves the system's own out, so Minecraft started

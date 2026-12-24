@@ -6,8 +6,9 @@
 # patch of third_party/winegdk-native5, the ones in pending/ included. That is
 # not an engine and never becomes one: engines come from build-winegdk.yml.
 #
-# Leaves WORK/wine-published, WORK/wine-patched, WORK/gamewin.exe and
-# WORK/mapped.exe. Runs as root in a Fedora container (engine-bench.yml).
+# Leaves WORK/wine-published, WORK/wine-patched, WORK/gamewin.exe,
+# WORK/mapped.exe and WORK/syscalls.exe. Runs as root in a Fedora container
+# (engine-bench.yml).
 set -euo pipefail
 WORK=$1
 BENCH=$(cd "$(dirname "$0")" && pwd)
@@ -61,3 +62,4 @@ mkdir -p include
 cp -r /usr/include/vulkan /usr/include/vk_video include/
 x86_64-w64-mingw32-gcc -O2 -Wall -I include "$BENCH/gamewin.c" -o gamewin.exe -lgdi32
 x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/mapped.c" -o mapped.exe
+x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/syscalls.c" -o syscalls.exe

@@ -1764,6 +1764,18 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn('env["WINEGDK_TITLE_APARTMENT"] = "keep"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 
+    def test_a_title_s_own_system_calls_are_served_when_asked(self):
+        # Minecraft Dungeons II makes some without ntdll.dll, and Linux took
+        # them for its own (#537, #555). The launcher asks for it alone.
+        found = list(DELTA.glob("**/*-serve-direct-system-calls-when-asked"
+                                ".patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn('getenv( "WINEGDK_DIRECT_SYSCALLS" )', added)
+        self.assertIn("static LONG syscall_dispatch_enabled;", added)
+        self.assertIn('env["WINEGDK_DIRECT_SYSCALLS"] = "1"',
+                      (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
+
     def test_a_title_starts_its_other_executables_from_the_map(self):
         # Minecraft Dungeons' sign-in page is drawn by an executable of its
         # own, which the Store keeps encrypted on disk like the main one.

@@ -43,13 +43,14 @@ cd "$WORK" || exit 1
 mkdir -p pfx
 
 status=0
-for check in ${CHECKS:-mapped gnome}; do
+for check in ${CHECKS:-mapped syscalls gnome}; do
   for wine in wine-published wine-patched; do
     # pace compares a setting, not two Wines.
     [ "$check $wine" = "pace wine-published" ] && continue
     echo "== $check on $wine"
     case $check in
       mapped) timeout 600 python3 "$HERE/mapped.py" "$WORK/$wine" mapped.exe ;;
+      syscalls) timeout 900 python3 "$HERE/syscalls.py" "$WORK/$wine" syscalls.exe ;;
       gnome)
         export XDG_RUNTIME_DIR=/run/user/0
         mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /run/dbus /tmp/.X11-unix

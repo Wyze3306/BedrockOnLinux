@@ -2220,6 +2220,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # that for Minecraft Dungeons, and Dungeons II quits over it. Read by
         # engines built with xgameruntime patch 0033; the others ignore it.
         env["WINEGDK_TITLE_APARTMENT"] = "keep"
+    if edition_title(edition_entry) == "dungeons2":
+        # It makes some of its Windows system calls without ntdll.dll, and
+        # Linux took them for its own: every start ended on a page the game
+        # had not been given (#537, #555). Read by engines built with ntdll
+        # patch 0036; the others ignore it.
+        env["WINEGDK_DIRECT_SYSCALLS"] = "1"
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]
