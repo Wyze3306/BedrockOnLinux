@@ -1,4 +1,4 @@
-"""pace.py WINE PACE_EXE OUT — the frame loop of pace.c on a 60 Hz desktop.
+"""pace.py WINE PACE_EXE OUT — the frame loop of pace.c on a virtual desktop.
 
 Each row runs the same game with and without the engine's adaptive latency
 (VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE, #494) and prints what pace.exe says.
@@ -23,8 +23,13 @@ ROWS = [
     ("vsync off, paced", "x11", "0", PACE, "59.88"),
     ("vsync off, paced", "wayland", "0", PACE, "59.88"),
     ("vsync on", "wayland", "1", {}, "60.00"),
-    ("vsync on, on a display slower than thought", "wayland", "1", {},
-     "144.00"),
+    ("vsync on, on a display slower than thought", "slow wayland", "1", {},
+     "60.00"),
+    # Without present wait vkd3d-proton cannot see that the display is what
+    # holds the frames back: the extra one gains nothing and has to go.
+    ("vsync on, on that display and without present wait", "slow wayland",
+     "1", {"VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"},
+     "60.00"),
 ]
 PHASE = re.compile(r"phase \d .*: ([\d.]+) FPS, .* input ([\d.]+) ms old")
 
@@ -51,15 +56,19 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     log = open(out / "weston.log", "w")
-    # Repaint as soon as the last frame is out: the headless output counts a
-    # whole refresh from there, and would run at 38 Hz otherwise.
-    config = out / "weston.ini"
-    config.write_text("[core]\nrepaint-window=16\n")
-    desktop = subprocess.Popen(
-        ["weston", "--backend=headless", "--renderer=pixman", "--xwayland",
-         "--width=1280", "--height=720", "--socket=bench", "--idle-time=0",
-         f"--config={config}"],
-        stdout=log, stderr=log)
+    # The headless output counts a whole refresh from the end of a repaint,
+    # which starts 7 ms before the next one is due: 38 Hz in all. The usual
+    # desktop repaints as soon as the last frame is out instead, at 60 Hz.
+    desktops = []
+    for name, window, options in (("bench", 16, ["--xwayland"]),
+                                  ("slow", 7, [])):
+        config = out / f"{name}.ini"
+        config.write_text(f"[core]\nrepaint-window={window}\n")
+        desktops.append(subprocess.Popen(
+            ["weston", "--backend=headless", "--renderer=pixman",
+             "--width=1280", "--height=720", f"--socket={name}",
+             "--idle-time=0", f"--config={config}", *options],
+            stdout=log, stderr=log))
     env = dict(os.environ, WINEPREFIX="/work/pfx/pace", WINEDEBUG="-all",
                WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=d;"
                                 "d3d12,d3d12core,dxgi=n",
@@ -69,13 +78,15 @@ def main():
     status, per_copy = 0, None
     try:
         for _ in range(100):
-            if (runtime / "bench").exists():
+            if (runtime / "bench").exists() and (runtime / "slow").exists():
                 break
             time.sleep(0.1)
         time.sleep(1)
         x11 = dict(env, DISPLAY=":0")
         x11.pop("WAYLAND_DISPLAY", None)
-        wayland = dict(env, WAYLAND_DISPLAY="bench")
+        displays = {"x11": x11,
+                    "wayland": dict(env, WAYLAND_DISPLAY="bench"),
+                    "slow wayland": dict(env, WAYLAND_DISPLAY="slow")}
         subprocess.run([str(wine / "bin" / "wine"), "wineboot", "-i"],
                        env=x11, timeout=300, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -84,7 +95,7 @@ def main():
             for adapt in ("off", "on"):
                 print(f"{name}, {window}, adaptive latency {adapt}",
                       flush=True)
-                run = dict(x11 if window == "x11" else wayland, **settings)
+                run = dict(displays[window], **settings)
                 if adapt == "on":
                     run["VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE"] = rate
                 if per_copy:
@@ -93,7 +104,7 @@ def main():
                 for option in ("-k", "-w"):
                     subprocess.run([str(wine / "bin" / "wineserver"), option],
                                    env=run)
-                path = out / f"{number}-{window}-{sync}-{adapt}.log"
+                path = out / f"{number}-{window.replace(' ', '-')}-{adapt}.log"
                 with open(path, "w") as errors:
                     done = subprocess.run(
                         [str(wine / "bin" / "wine"), str(program), sync, "1",
@@ -110,15 +121,16 @@ def main():
                                PHASE.findall(done.stdout)]
                 if done.returncode or len(seen[adapt]) != len(LOAD):
                     status = 1
-            wrong = verdict(seen["off"], seen["on"], float(rate) < 100)
+            wrong = verdict(seen["off"], seen["on"], "slow" not in window)
             print("  FAILED: " + "; ".join(wrong) if wrong else "  ok",
                   flush=True)
             if wrong:
                 status = 1
         subprocess.run([str(wine / "bin" / "wineserver"), "-k"], env=x11)
     finally:
-        desktop.terminate()
-        desktop.wait(10)
+        for desktop in desktops:
+            desktop.terminate()
+            desktop.wait(10)
     return status
 
 

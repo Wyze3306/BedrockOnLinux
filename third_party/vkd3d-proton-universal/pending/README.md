@@ -27,10 +27,11 @@ within five seconds, eight times as many frames have to pass the next time, up
 to 2048 or about half a minute, so a scene on the edge does not go back and
 forth.
 
-It is also taken back when 64 frames came no sooner for it than the 16 before,
+It is also taken back when 32 frames came no sooner for it than the 16 before,
 by 5 % at least, and the rate is still missed: a compositor slower than the
-rate we were given looks like that, and the extra frame would only wait in its
-queue. The next try comes after a second, then two, and at most 32.
+rate we were given looks like that to a driver without present wait, and the
+extra frame would only wait in its queue. The next try comes after 4 seconds,
+then 8, and at most 32.
 
 Without the variable nothing changes. An application without a waitable
 object, or that asks for a latency above 1, overlaps its frames already and is

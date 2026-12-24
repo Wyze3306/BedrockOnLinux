@@ -18,8 +18,8 @@
   the next engine.
 - **A GPU that cannot keep up gives more frames, and shows the mouse sooner
   (#494).** With 6 ms of processor and 14 ms of GPU work a frame, a test
-  program went from 48 to 60 FPS on a 60 Hz display and showed its input 8 ms
-  sooner; with vsync on, from 25 to 39 FPS and 28 ms sooner. The processor and
+  program went from 48 to 60 FPS on a 60 Hz display and showed its input 6 ms
+  sooner; with vsync on, from 26 to 39 FPS and 24 ms sooner. The processor and
   the GPU took turns, because the game asks for the lowest latency. It may
   start one frame early now while frames miss the display's rate, and no
   longer once they fit. Needs the next engine. Not measured on an Intel GPU or

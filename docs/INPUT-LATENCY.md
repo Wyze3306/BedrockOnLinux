@@ -328,15 +328,19 @@ at 60 with vsync off, as the launcher does.
 
 | 6 ms CPU + 14 ms GPU | FPS before | FPS after | input before | input after |
 |---|---|---|---|---|
-| vsync off, XWayland | 48 | 60 | 62 ms | 54 ms |
-| vsync off, Wayland | 48 | 60 | 61 ms | 54 ms |
-| vsync on, Wayland | 25 | 39 | 99 ms | 71 ms |
+| vsync off, XWayland | 48 | 60 | 61 ms | 55 ms |
+| vsync off, Wayland | 50 | 60 | 60 ms | 53 ms |
+| vsync on, Wayland | 26 | 39 | 95 ms | 71 ms |
+| vsync on, Wayland, display at 38 Hz | 22 | 36 | 111 ms | 76 ms |
+| the same without present wait | 38 | 38 | 72 ms | 73 ms |
 
 | 3 ms CPU + 4 ms GPU | FPS before | FPS after | input before | input after |
 |---|---|---|---|---|
 | vsync off, XWayland | 60 | 60 | 41 ms | 41 ms |
 | vsync off, Wayland | 60 | 60 | 41 ms | 41 ms |
-| vsync on, Wayland | 38 | 52 | 60 ms | 46 ms |
+| vsync on, Wayland | 39 | 54 | 58 ms | 44 ms |
+| vsync on, Wayland, display at 38 Hz | 38 | 38 | 59 ms | 59 ms |
+| the same without present wait | 38 | 38 | 59 ms | 61 ms |
 
 In the lighter phase the extra frame is gone again, so nothing is shown later
 than it was. With vsync on, this compositor's own delay makes even those
@@ -344,9 +348,9 @@ frames miss every other refresh, and starting early gets most of them back.
 
 The change is in two halves. vkd3d-proton lets the game start one frame early
 while frames miss the rate they are wanted at, takes that back once they fit
-again, and also when it gained nothing, which is what a compositor slower than
-the display's rate looks like: an earlier form of this bench ran at 38 Hz, and
-the frame only waited in the queue there, 20 ms
+again, and also when it gained nothing: a compositor slower than the display's
+rate looks like a slow GPU to a driver without present wait, and the frame
+would only wait in the queue there, which is the last row
 (`third_party/vkd3d-proton-universal/pending/`). The launcher tells it that
 rate, `VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE`: the display's, or the pace when
 that is lower. Set it to 0 to keep the latency at 1 whatever happens.

@@ -1,5 +1,5 @@
 diff --git a/libs/vkd3d/swapchain.c b/libs/vkd3d/swapchain.c
-index b5046a6..5c78d4e 100644
+index b5046a6..6795f86 100644
 --- a/libs/vkd3d/swapchain.c
 +++ b/libs/vkd3d/swapchain.c
 @@ -115,6 +115,7 @@ struct anti_lag_state
@@ -88,7 +88,7 @@ index b5046a6..5c78d4e 100644
              chain->present.present_target_enabled);
  }
  
-@@ -3669,6 +3695,151 @@ static void dxgi_vk_swap_chain_delay_next_frame(struct dxgi_vk_swap_chain *chain
+@@ -3669,6 +3695,153 @@ static void dxgi_vk_swap_chain_delay_next_frame(struct dxgi_vk_swap_chain *chain
      }
  }
  
@@ -114,7 +114,7 @@ index b5046a6..5c78d4e 100644
 +static unsigned int dxgi_vk_swap_chain_adapt_frame_latency(struct dxgi_vk_swap_chain *chain,
 +        const struct present_wait_entry *entry, bool complete_in_advance, uint64_t retire_time_ns)
 +{
-+    static const uint32_t miss_window_size = 16u, calm_window_size = 64u;
++    static const uint32_t miss_window_size = 16u, trial_window_size = 32u, calm_window_size = 64u;
 +    static const uint32_t max_calm_windows = 32u, max_messages = 16u;
 +    static const uint64_t retry_time_ns = 5000000000ull;
 +    uint64_t start_time_ns, app_time_ns, gpu_time_ns, frame_time_ns, interval_ns, limit_ns;
@@ -190,19 +190,13 @@ index b5046a6..5c78d4e 100644
 +    if (!complete_in_advance)
 +        chain->adaptive_latency.late_count++;
 +
-+    if (++chain->adaptive_latency.frame_count < calm_window_size)
-+        return 1;
-+
-+    if (chain->adaptive_latency.late_count <= calm_window_size / 32)
-+        chain->adaptive_latency.calm_windows++;
-+    else
-+        chain->adaptive_latency.calm_windows = 0;
++    chain->adaptive_latency.frame_count++;
 +
 +    /* Something else may hold the frames back, a compositor slower than the rate we were given for instance.
 +     * All the extra frame does then is to wait in a queue. */
-+    if (chain->adaptive_latency.base_interval_ns)
++    if (chain->adaptive_latency.base_interval_ns && chain->adaptive_latency.frame_count == trial_window_size)
 +    {
-+        interval_ns = (retire_time_ns - chain->adaptive_latency.window_start_time_ns) / calm_window_size;
++        interval_ns = (retire_time_ns - chain->adaptive_latency.window_start_time_ns) / trial_window_size;
 +        limit_ns = chain->adaptive_latency.target_interval_ns;
 +        limit_ns += limit_ns / 50;
 +
@@ -214,6 +208,14 @@ index b5046a6..5c78d4e 100644
 +            chain->adaptive_latency.useless_tries = 0;
 +    }
 +
++    if (!useless && chain->adaptive_latency.frame_count < calm_window_size)
++        return 1;
++
++    if (chain->adaptive_latency.late_count <= calm_window_size / 32)
++        chain->adaptive_latency.calm_windows++;
++    else
++        chain->adaptive_latency.calm_windows = 0;
++
 +    chain->adaptive_latency.window_start_time_ns = retire_time_ns;
 +    chain->adaptive_latency.frame_count = 0;
 +    chain->adaptive_latency.late_count = 0;
@@ -221,7 +223,7 @@ index b5046a6..5c78d4e 100644
 +    if (useless)
 +    {
 +        chain->adaptive_latency.next_try_time_ns =
-+                retire_time_ns + (1000000000ull << min(chain->adaptive_latency.useless_tries, 5u));
++                retire_time_ns + (4000000000ull << min(chain->adaptive_latency.useless_tries, 3u));
 +        chain->adaptive_latency.useless_tries++;
 +    }
 +    else if (chain->adaptive_latency.calm_windows < chain->adaptive_latency.calm_windows_required)
@@ -240,7 +242,7 @@ index b5046a6..5c78d4e 100644
  static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
  {
      struct dxgi_vk_swap_chain *chain = chain_;
-@@ -3677,6 +3848,8 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+@@ -3677,6 +3850,8 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
      const struct vkd3d_vk_device_procs *vk_procs = &chain->queue->device->vk_procs;
      struct vkd3d_queue_timeline_trace_cookie cookie;
      struct present_wait_entry entry;
@@ -249,7 +251,7 @@ index b5046a6..5c78d4e 100644
      uint64_t end_frame_time_ns = 0;
      int previous_semaphore;
  
-@@ -3694,6 +3867,9 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+@@ -3694,6 +3869,9 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
          if (!entry.present_count)
              break;
  
@@ -259,7 +261,7 @@ index b5046a6..5c78d4e 100644
          if (entry.id)
          {
              cookie = vkd3d_queue_timeline_trace_register_present_wait(timeline_trace, entry.id);
-@@ -3726,9 +3902,19 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+@@ -3726,9 +3904,19 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
  
          end_frame_time_ns = vkd3d_get_current_time_ns();
  
@@ -279,7 +281,7 @@ index b5046a6..5c78d4e 100644
          /* If we're rendering with IMMEDIATE, we ignore present timing. */
          if (chain->present.timing && entry.id)
          {
-@@ -3746,9 +3932,10 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+@@ -3746,9 +3934,10 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
  
          dxgi_vk_swap_chain_update_frame_statistics(chain, entry.present_count, entry.id);
  
@@ -292,7 +294,7 @@ index b5046a6..5c78d4e 100644
              {
                  /* Some applications can keep using MaxLatency of 1,
                   * but just avoid acquiring the semaphore a few times to achieve higher latency.
-@@ -3972,6 +4159,26 @@ static HRESULT dxgi_vk_swap_chain_init_frame_rate_limiter(struct dxgi_vk_swap_ch
+@@ -3972,6 +4161,26 @@ static HRESULT dxgi_vk_swap_chain_init_frame_rate_limiter(struct dxgi_vk_swap_ch
      return hr;
  }
  
@@ -319,7 +321,7 @@ index b5046a6..5c78d4e 100644
  static HRESULT dxgi_vk_swap_chain_init(struct dxgi_vk_swap_chain *chain, IDXGIVkSurfaceFactory *pFactory,
          const DXGI_SWAP_CHAIN_DESC1 *pDesc, struct d3d12_command_queue *queue)
  {
-@@ -3998,6 +4205,8 @@ static HRESULT dxgi_vk_swap_chain_init(struct dxgi_vk_swap_chain *chain, IDXGIVk
+@@ -3998,6 +4207,8 @@ static HRESULT dxgi_vk_swap_chain_init(struct dxgi_vk_swap_chain *chain, IDXGIVk
      if (FAILED(hr = dxgi_vk_swap_chain_init_sync_objects(chain)))
          goto cleanup_surface;
  
