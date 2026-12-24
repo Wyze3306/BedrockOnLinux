@@ -9,6 +9,11 @@
   game's, which is encrypted on disk like the first, and Wine could not start
   it. It takes the copy the launcher already prepares for it now. Needs the
   next engine. Tried with test programs, not in the game itself.
+- **On Guix, the game finds the graphics driver when the system's WebKitGTK
+  is used (#249).** The wrapper Guix puts around GTK programs names the
+  folders to look in and leaves the system's own out, so Minecraft started
+  without any Vulkan driver and closed. The launcher puts them back for the
+  game.
 - **Minecraft started in fullscreen on GNOME no longer stays black until F11
   (#324).** Nor does it show a title bar over a picture that ends above the
   bottom of the screen. Wine asked GNOME to make the window fullscreen, then no

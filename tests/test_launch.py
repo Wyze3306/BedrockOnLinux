@@ -2329,6 +2329,32 @@ class GraphicsCardLaunchTests(unittest.TestCase):
         self.assertEqual(env, {"VK_DRIVER_FILES": str(here)})
         warned.assert_not_called()
 
+    def test_a_wrapper_does_not_hide_the_system_s_drivers(self):
+        # Guix's wrapper for GTK programs sets XDG_DATA_DIRS to its own
+        # directories where it was unset: no driver in /usr/share (#249).
+        gtk = "/gnu/store/x-gtk/share"
+        for listed, present, expected in (
+                (gtk, {"/usr/share"}, f"{gtk}:/usr/share"),
+                (gtk, {"/usr/local/share", "/usr/share"},
+                 f"{gtk}:/usr/local/share:/usr/share"),
+                (f"/usr/share/:{gtk}", {"/usr/share"},
+                 f"/usr/share/:{gtk}"),
+                # NixOS has neither, and lists where its drivers are.
+                ("/run/opengl-driver/share", set(),
+                 "/run/opengl-driver/share")):
+            with self.subTest(listed=listed, present=present), \
+                    mock.patch.object(launch.os.path, "isdir",
+                                      side_effect=present.__contains__):
+                env = {"XDG_DATA_DIRS": listed}
+                launch._keep_system_data_dirs(env)
+                self.assertEqual(env, {"XDG_DATA_DIRS": expected})
+
+    def test_an_unset_data_path_already_means_the_system_s(self):
+        for env in ({}, {"XDG_DATA_DIRS": ""}):
+            before = dict(env)
+            launch._keep_system_data_dirs(env)
+            self.assertEqual(env, before)
+
     def test_a_broken_inventory_never_fails_a_launch(self):
         with mock.patch.object(launch, "apply_gpu_choice",
                                side_effect=OSError("sysfs")), \

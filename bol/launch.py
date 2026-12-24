@@ -1459,6 +1459,31 @@ def _drop_missing_driver_files(env):
         warn(missing_driver_files_problem(dropped, flatpak=is_flatpak()))
 
 
+# Where a session without XDG_DATA_DIRS looks (XDG Base Directory).
+_SYSTEM_DATA_DIRS = ("/usr/local/share", "/usr/share")
+
+
+def _keep_system_data_dirs(env):
+    """Let the game find the Vulkan drivers a wrapper's XDG_DATA_DIRS hides.
+
+    A package may start this launcher through a wrapper that puts its own
+    share directories in XDG_DATA_DIRS. Where the variable was unset, that
+    also takes away the directories an unset one stands for: Guix's wrapper
+    for GTK programs did it inside a container whose drivers are listed in
+    /usr/share/vulkan/icd.d, the Steam Linux Runtime then found no driver at
+    all, and Minecraft stopped in DXVK's first call (#249). They go last, so
+    whatever the session prefers still comes first.
+    """
+    current = [d for d in (env.get("XDG_DATA_DIRS") or "").split(":") if d]
+    if not current:
+        return
+    listed = {d.rstrip("/") for d in current}
+    missing = [d for d in _SYSTEM_DATA_DIRS
+               if d not in listed and os.path.isdir(d)]
+    if missing:
+        env["XDG_DATA_DIRS"] = ":".join(current + missing)
+
+
 def _configure_graphics_cache(env, managed_engine, community=False):
     """Keep managed-engine shader caches across Minecraft version changes.
 
@@ -1813,6 +1838,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
     apply_custom_env(env, s.get("custom_env") or "")
     _warn_custom_env_overrides(s.get("custom_env") or "")
     mangohud.hide_unreadable_power(env, s)
+    _keep_system_data_dirs(env)
     # After the custom environment, where the player can keep such a layer.
     vklayers.quiet_broken_layers(env, s.get("custom_env") or "")
     # After the custom environment, where a driver list is usually typed: one
@@ -2362,6 +2388,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _warn_custom_env_overrides(s.get("custom_env") or "")
     # After the custom environment, where MANGOHUD=1 is usually set (#395).
     mangohud.hide_unreadable_power(env, s, gamescope=gs_argv)
+    _keep_system_data_dirs(env)
     # After the custom environment, where the player can keep such a layer:
     # a broken implicit Vulkan layer kills the game at start (#461).
     vklayers.quiet_broken_layers(env, s.get("custom_env") or "")
