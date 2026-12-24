@@ -1776,6 +1776,17 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn('env["WINEGDK_DIRECT_SYSCALLS"] = "1"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 
+    def test_the_first_gdk_builds_have_their_file_picker(self):
+        # Minecraft 1.21.120 imports a skin through the UWP class and closed
+        # without it (#556). The launcher registers it.
+        found = list(DELTA.glob("**/*-implement-the-file-open-picker.patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn("runtimeclass FileOpenPicker", added)
+        self.assertIn("file_open_picker_factory", added)
+        self.assertIn(r"\Windows.Storage.Pickers.FileOpenPicker",
+                      (ROOT / "bol/auth.py").read_text(encoding="utf-8"))
+
     def test_a_title_starts_its_other_executables_from_the_map(self):
         # Minecraft Dungeons' sign-in page is drawn by an executable of its
         # own, which the Store keeps encrypted on disk like the main one.

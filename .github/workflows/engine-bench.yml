@@ -1,14 +1,15 @@
 # Try the engine's own patches without building an engine.
 #
-# Compiles the Unix halves of ntdll and winex11 with every patch of
-# third_party/winegdk-native5, the ones waiting in pending/ included, puts them
-# on the published WineGDK prefix, and runs these checks on it and on the
-# published one, each in a job of its own:
+# Compiles the Unix halves of ntdll and winex11, and windows.storage.dll, with
+# every patch of third_party/winegdk-native5, the ones waiting in pending/
+# included, puts them on the published WineGDK prefix, and runs these checks on
+# it and on the published one, each in a job of its own:
 #
 # - mapped: a title whose executables are ciphertext on disk, as the Microsoft
 #   Store keeps them, starts another of its own (Minecraft Dungeons' browser).
 # - syscalls: a program that calls the Windows kernel without ntdll.dll, as
 #   Minecraft Dungeons II does when it starts (#555).
+# - pickers: the file dialog Minecraft 1.21.120 opens to import a skin (#556).
 # - gnome: a window that goes fullscreen and back the way Minecraft does, under
 #   a real GNOME Shell on a virtual monitor, judged on screenshots (#324).
 # - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
@@ -35,9 +36,9 @@ on:
         type: string
         default: ""
       checks:
-        description: "Any of mapped, syscalls, gnome and pace"
+        description: "Any of mapped, syscalls, pickers, gnome and pace"
         type: string
-        default: "mapped syscalls gnome pace"
+        default: "mapped syscalls pickers gnome pace"
       environment:
         description: "NAME=value ... for the checks (BENCH_WINEDEBUG, BENCH_ROUNDS...)"
         type: string
@@ -54,9 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [mapped, syscalls, gnome, pace]
+        check: [mapped, syscalls, pickers, gnome, pace]
     env:
-      WANTED: ${{ contains(inputs.checks || 'mapped syscalls gnome pace', matrix.check) }}
+      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome pace', matrix.check) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

@@ -66,6 +66,12 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
                 r"\\Windows.Storage.Pickers.FileSavePicker]",
                 system,
             )
+            # The first GDK builds open files through the UWP class (#556).
+            self.assertIn(
+                r"[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId"
+                r"\\Windows.Storage.Pickers.FileOpenPicker]",
+                system,
+            )
             # Minecraft 1.26.65 asks for the Windows App SDK one (#410).
             self.assertIn(
                 r"[Software\\Microsoft\\WindowsRuntime\\ActivatableClassId"

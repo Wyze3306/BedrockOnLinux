@@ -16,6 +16,10 @@
   this game only. Needs the next engine and Linux 5.11. Tried with a test
   program that makes the same requests, not in the game itself, which may
   still stop further on.
+- **Importing a skin or a world no longer closes Minecraft 1.21.120 (#556).**
+  Builds of that time open the file dialog through an older part of Windows
+  than today's do, and it was missing. Needs the next engine. Tried with a
+  test program, not in the game itself.
 - **On Guix, the game finds the graphics driver when the system's WebKitGTK
   is used (#249).** The wrapper Guix puts around GTK programs names the
   folders to look in and leaves the system's own out, so Minecraft started

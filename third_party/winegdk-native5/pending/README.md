@@ -81,11 +81,28 @@ frees memory with its own `syscall` instructions, on the main thread, on a
 second one and after an exception. The published engine fails the first call
 the way the title did. The title itself has not been tried.
 
+## 0037: implement the file open picker
+
+Choosing a skin or a world to import closed Minecraft 1.21.120 (#556). Those
+first GDK builds open the dialog through `Windows.Storage.Pickers`'
+`FileOpenPicker`; later ones moved to the Windows App SDK's class of the same
+name, the only one served so far. The older class was not registered, and the
+game does not catch the exception it throws for that.
+
+It is served next to the save picker of the same namespace, `0010`, with the
+same dialog. The launcher registers the class in the prefix, as it does the
+others (`wine_apply_winegdk_prereqs` in `bol/auth.py`).
+
+`scripts/engine-bench/pickers.py` activates it as the game does and answers
+its dialogs: one file, two files, and a dismissed dialog of each kind.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:
   each patch and its SHA-256, applied after `0033`;
-* `scripts/package-engine.sh`: each file in the provenance lists;
+* `scripts/package-engine.sh`: each file in the provenance lists, and a
+  `windows.storage.dll` without `Windows.Storage.Pickers.FileOpenPicker`
+  refused, as it is for the other classes;
 * `SOURCE-SHA256SUMS`: the new hashes of the files they touch; then the new
   hash of that file in both builders and in `WINEGDK_SOURCE_MANIFEST_SHA256`;
 * `LATE_PATCHES` and `PINNED_SOURCE_FILES` in
