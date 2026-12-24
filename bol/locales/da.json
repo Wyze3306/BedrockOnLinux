@@ -292,6 +292,8 @@
   "Recently updated": "Senest opdateret",
   "Recommended": "Anbefalet",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Tegner spillets fane Servere som én side med fliser, til både mus og controller: dine servere, de fremhævede oplevelser, de mest spillede og alle servere på fællesskabslisten github.com/Wyze3306/bedrock-servers-list, hver med ét tryk og søgbare efter navn, adresse, kategori eller nøgleord. Slået fra vises spillets originale fane. Træder i kraft ved næste SPIL.",
+  "Show the yellow text next to the logo": "Vis den gule tekst ved siden af logoet",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Den korte vittighed ved siden af Minecraft-logoet, i denne launcher og på spillets titelskærm. I spillet træder det i kraft ved næste SPIL. Preview viser altid sin egen tekst der.",
   "Refresh": "Opdater",
   "Refresh index": "Opdater indeks",
   "Refreshing Microsoft's build index…": "Opdaterer Microsofts build-indeks…",

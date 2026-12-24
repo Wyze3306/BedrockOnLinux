@@ -273,6 +273,8 @@
   "Recently updated": "Недавно обновлённые",
   "Recommended": "Рекомендуется",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Перерисовывает вкладку «Серверы» в удобную сетку плиток для мыши и геймпада: ваши серверы, рекомендуемые, популярные и полный список сообщества github.com/Wyze3306/bedrock-servers-list с поиском и входом в одно нажатие. При выключении отображается стандартная вкладка игры. Применяется при следующем запуске.",
+  "Show the yellow text next to the logo": "Показывать жёлтый текст рядом с логотипом",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Короткая шутка рядом с логотипом Minecraft, в этом лаунчере и на титульном экране игры. В игре применяется при следующем запуске. Preview всегда показывает там свой текст.",
   "Refresh": "Обновить",
   "Refresh index": "Обновить индекс",
   "Refreshing Microsoft's build index…": "Обновление индекса сборок Microsoft…",

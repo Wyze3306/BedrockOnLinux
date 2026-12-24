@@ -292,6 +292,8 @@
   "Recently updated": "최근 업데이트",
   "Recommended": "권장",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "게임의 서버 탭을 마우스와 컨트롤러 모두에 맞는 한 페이지짜리 타일로 다시 그립니다. 내 서버, 추천 체험, 가장 많이 플레이된 서버, 커뮤니티 목록 github.com/Wyze3306/bedrock-servers-list의 모든 서버를 보여 주며, 각 서버는 한 번 눌러 참가하고 이름, 주소, 카테고리, 키워드로 검색할 수 있습니다. 끄면 게임 원래의 탭이 표시됩니다. 다음 플레이부터 적용됩니다.",
+  "Show the yellow text next to the logo": "로고 옆에 노란색 문구 표시",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Minecraft 로고 옆의 짧은 농담으로, 이 런처와 게임의 타이틀 화면에 표시됩니다. 게임에는 다음 플레이부터 적용됩니다. Preview는 항상 자체 문구를 표시합니다.",
   "Refresh": "새로 고침",
   "Refresh index": "색인 새로 고침",
   "Refreshing Microsoft's build index…": "Microsoft 빌드 색인을 새로 고치는 중…",

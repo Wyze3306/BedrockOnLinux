@@ -106,7 +106,7 @@ _SWITCHES = frozenset((
     "confine_cursor", "controller_nav", "diagnostics", "discord_presence",
     "home_featured", "injector_auto_enable", "injector_early", "light_theme",
     "limit_frame_rate", "rail_collapsed", "ray_tracing", "server_browser",
-    "show_betas", "show_changelog_on_startup", "ui_is_beta",
+    "show_betas", "show_changelog_on_startup", "splash_text", "ui_is_beta",
     "warn_offline_play", "xbl_presence", "xbl_sign_in",
 ))
 _WORDS = frozenset((

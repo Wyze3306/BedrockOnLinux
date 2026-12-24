@@ -273,6 +273,8 @@
   "Recently updated": "更新順",
   "Recommended": "おすすめ",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "ゲーム内のサーバータブをマウス・コントローラー両対応のタイル一覧に再描画します。マイサーバー・おすすめ・人気サーバーおよびコミュニティ一覧（github.com/Wyze3306/bedrock-servers-list）を名前・アドレス・カテゴリ・キーワードで検索しワンクリック参加できます。オフで標準タブに戻ります（次回起動時に反映）。",
+  "Show the yellow text next to the logo": "ロゴの横に黄色いテキストを表示",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Minecraft ロゴの横に出る短いジョークです。このランチャーとゲームのタイトル画面に表示されます。ゲームには次回のプレイから反映されます。Preview では常に独自のテキストが表示されます。",
   "Refresh": "更新",
   "Refresh index": "インデックス更新",
   "Refreshing Microsoft's build index…": "Microsoft のビルドインデックスを更新中…",

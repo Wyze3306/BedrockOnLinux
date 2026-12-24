@@ -292,6 +292,8 @@
   "Recently updated": "อัปเดตล่าสุด",
   "Recommended": "แนะนำ",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "วาดแท็บเซิร์ฟเวอร์ของเกมใหม่เป็นหน้าเดียวแบบไทล์ ใช้ได้ทั้งเมาส์และคอนโทรลเลอร์: เซิร์ฟเวอร์ของคุณ ประสบการณ์แนะนำ เซิร์ฟเวอร์ที่เล่นมากที่สุด และทุกเซิร์ฟเวอร์ในรายการชุมชน github.com/Wyze3306/bedrock-servers-list แต่ละอันเข้าถึงได้ในการกดครั้งเดียว และค้นหาได้ตามชื่อ ที่อยู่ หมวดหมู่ หรือคำสำคัญ หากปิดไว้ จะแสดงแท็บดั้งเดิมของเกม มีผลเมื่อกดเล่นครั้งถัดไป",
+  "Show the yellow text next to the logo": "แสดงข้อความสีเหลืองข้างโลโก้",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "มุกสั้น ๆ ข้างโลโก้ Minecraft ในตัวเปิดเกมนี้และบนหน้าจอชื่อเกม ในเกมจะมีผลเมื่อกดเล่นครั้งถัดไป Preview จะแสดงข้อความของตัวเองตรงนั้นเสมอ",
   "Refresh": "รีเฟรช",
   "Refresh index": "รีเฟรชดัชนี",
   "Refreshing Microsoft's build index…": "กำลังรีเฟรชดัชนีบิลด์ของ Microsoft…",

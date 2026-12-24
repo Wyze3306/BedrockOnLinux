@@ -292,6 +292,8 @@
   "Recently updated": "Atualizados recentemente",
   "Recommended": "Recomendado",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Redesenha o separador Servidores do jogo como uma única página de mosaicos, para rato e comando: os seus servidores, as experiências em destaque, os mais jogados e todos os servidores da lista da comunidade github.com/Wyze3306/bedrock-servers-list, cada um a um toque e pesquisável por nome, endereço, categoria ou palavra-chave. Desativado mostra o separador original do jogo. Aplica-se a partir do próximo JOGAR.",
+  "Show the yellow text next to the logo": "Mostrar o texto amarelo ao lado do logótipo",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "A piada curta ao lado do logótipo do Minecraft, neste iniciador e no ecrã de título do jogo. No jogo, aplica-se a partir do próximo JOGAR. O Preview mostra sempre aí o seu próprio texto.",
   "Refresh": "Atualizar",
   "Refresh index": "Atualizar índice",
   "Refreshing Microsoft's build index…": "A atualizar o índice de builds da Microsoft…",

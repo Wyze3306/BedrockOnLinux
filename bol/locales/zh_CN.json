@@ -273,6 +273,8 @@
   "Recently updated": "最近更新",
   "Recommended": "推荐",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "将游戏内“服务器”页面重绘为兼容键鼠与手柄的单页磁贴浏览界面：整合自定义服务器、精选服务器、热门服务器以及社区服务器列表（github.com/Wyze3306/bedrock-servers-list），支持一键加入及按名称、地址、分类或关键词搜索。关闭后恢复游戏原版页面，下次启动生效。",
+  "Show the yellow text next to the logo": "显示徽标旁的黄色文字",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Minecraft 徽标旁的简短玩笑，显示在本启动器和游戏标题画面上。游戏内下次启动生效。预览版始终显示自己的文字。",
   "Refresh": "刷新",
   "Refresh index": "刷新索引",
   "Refreshing Microsoft's build index…": "正在刷新 Microsoft 版本索引…",

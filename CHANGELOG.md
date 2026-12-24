@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- **The yellow text next to the Minecraft logo can be turned off.** Settings ▸
+  General ▸ In the game has a switch for it. It goes from the launcher at once,
+  and from the game's title screen at the next PLAY. Minecraft Preview writes
+  its own there and keeps it.
+
 ### Changed
 
 - **The package that signs in to Xbox Live is up to date.** cryptography goes

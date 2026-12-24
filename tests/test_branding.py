@@ -236,6 +236,49 @@ class Splashes(unittest.TestCase):
             self.assertTrue(branding.apply_linux_splashes(tmp))
             self.assertEqual(json.loads(kept.read_text()), vanilla)
 
+    def test_the_line_is_hidden_and_comes_back(self):
+        vanilla = {"splashes": ["Made by Mojang!"],
+                   "conditional": [{"requires": {"trialMode": True},
+                                    "splashes": ["Try for free"]}]}
+        off = {"splash_text": False}
+        for before in ({}, off):  # a game played before, and a new one
+            with self.subTest(before=before), TemporaryDirectory() as tmp:
+                path = self._game(tmp, vanilla)
+                kept = path.with_name("splashes.json.bol-orig")
+                branding.apply_branding(tmp, before)
+                for _launch in range(2):
+                    branding.apply_branding(tmp, off)
+                    # No line at all, the trial's own neither: the file
+                    # packs without a splash ship.
+                    self.assertEqual(json.loads(path.read_text()),
+                                     {"canMerge": False, "splashes": []})
+                    self.assertEqual(json.loads(kept.read_text()), vanilla)
+                branding.apply_branding(tmp, {})
+                now = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(now, dict(
+                    vanilla, splashes=list(branding.LINUX_SPLASHES)))
+                self.assertEqual(json.loads(kept.read_text()), vanilla)
+
+    def test_the_line_comes_back_without_the_kept_file(self):
+        with TemporaryDirectory() as tmp:
+            path = self._game(tmp, {"splashes": ["Made by Mojang!"]})
+            branding.apply_linux_splashes(tmp, ())
+            path.with_name("splashes.json.bol-orig").unlink()
+            self.assertTrue(branding.apply_linux_splashes(tmp))
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                             {"splashes": list(branding.LINUX_SPLASHES)})
+
+    def test_a_game_update_is_hidden_too(self):
+        with TemporaryDirectory() as tmp:
+            path = self._game(tmp, {"splashes": ["Old"]})
+            branding.apply_linux_splashes(tmp, ())
+            path.write_text(json.dumps({"splashes": ["New"]}))
+            self.assertTrue(branding.apply_linux_splashes(tmp, ()))
+            self.assertEqual(json.loads(path.read_text())["splashes"], [])
+            kept = path.with_name("splashes.json.bol-orig")
+            self.assertEqual(json.loads(kept.read_text()),
+                             {"splashes": ["New"]})
+
     def test_a_missing_or_unreadable_file_is_left_alone(self):
         with TemporaryDirectory() as tmp:
             self.assertFalse(branding.apply_linux_splashes(tmp))

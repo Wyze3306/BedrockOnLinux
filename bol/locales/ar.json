@@ -292,6 +292,8 @@
   "Recently updated": "حُدّثت مؤخرًا",
   "Recommended": "موصى به",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "يعيد رسم لسان الخوادم في اللعبة كصفحة واحدة من المربعات، للماوس ووحدة التحكم معًا: خوادمك، والتجارب المميزة، والأكثر لعبًا، وكل خادم في قائمة المجتمع github.com/Wyze3306/bedrock-servers-list، يمكن الانضمام إلى كل منها بضغطة واحدة والبحث عنها بالاسم أو العنوان أو الفئة أو الكلمة المفتاحية. عند التعطيل يظهر لسان اللعبة الأصلي. يسري عند اللعب التالي.",
+  "Show the yellow text next to the logo": "إظهار النص الأصفر بجانب الشعار",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "النكتة القصيرة بجانب شعار Minecraft، في هذا المشغّل وعلى شاشة عنوان اللعبة. يسري في اللعبة عند اللعب التالي. تعرض Preview نصها الخاص هناك دائمًا.",
   "Refresh": "تحديث",
   "Refresh index": "تحديث الفهرس",
   "Refreshing Microsoft's build index…": "جارٍ تحديث فهرس بنى Microsoft…",

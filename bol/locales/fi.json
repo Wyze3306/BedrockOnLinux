@@ -292,6 +292,8 @@
   "Recently updated": "Äskettäin päivitetyt",
   "Recommended": "Suositeltu",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Piirtää pelin Palvelimet-välilehden uudelleen yhdeksi ruutusivuksi hiirelle ja ohjaimelle: omat palvelimesi, suositellut kokemukset, suosituimmat ja jokainen palvelin yhteisön listalta github.com/Wyze3306/bedrock-servers-list, kukin yhden painalluksen päässä ja haettavissa nimen, osoitteen, luokan tai avainsanan mukaan. Pois päältä näytetään pelin alkuperäinen välilehti. Tulee voimaan seuraavalla PELAA-painalluksella.",
+  "Show the yellow text next to the logo": "Näytä keltainen teksti logon vieressä",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Lyhyt vitsi Minecraft-logon vieressä, tässä käynnistimessä ja pelin aloitusnäytössä. Pelissä se tulee voimaan seuraavalla PELAA-painalluksella. Preview näyttää siinä aina oman tekstinsä.",
   "Refresh": "Päivitä",
   "Refresh index": "Päivitä hakemisto",
   "Refreshing Microsoft's build index…": "Päivitetään Microsoftin koontiversiohakemistoa…",

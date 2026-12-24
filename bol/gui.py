@@ -121,7 +121,12 @@ from .auth import (
     msa_xuid,
     xbl_sign_in_enabled,
 )
-from .branding import LINUX_SPLASHES, launcher_splashes
+from .branding import (
+    LINUX_SPLASHES,
+    SPLASH_SETTING,
+    launcher_splashes,
+    splash_enabled,
+)
 from .config import (
     APP,
     FLATPAK_APP_ID,
@@ -5004,6 +5009,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._splash_pool[0] if getattr(self, "_splash_pool", None)
             else LINUX_SPLASHES[0]
         )
+        if not splash_enabled(self.settings):
+            init_splash = ""
         self.hero_stage = MinecraftStage(self.theme, splash_text=init_splash)
         self.hero_stage.setFixedHeight(_HERO_HEIGHT)
         self.hero_stage.splash_clicked.connect(self._cycle_splash)
@@ -5322,7 +5329,16 @@ class MainWindow(TabShowsFocus, QMainWindow):
         tile.mousePressEvent = lambda e: slot() if e.button() == Qt.LeftButton else None
         return tile
 
+    def _save_splash_text(self, on):
+        self._save_setting(SPLASH_SETTING, on)
+        if on:
+            self._cycle_splash()
+        else:
+            self.hero_stage.set_splash("")
+
     def _cycle_splash(self):
+        if not splash_enabled(self.settings):
+            return
         pool = getattr(self, "_splash_pool", None)
         if not pool:
             pool = list(launcher_splashes(i18n.get_language()))
@@ -8706,6 +8722,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
         browser_row.toggled.connect(
             lambda on: self._save_setting("server_browser", on))
         in_game.addWidget(browser_row)
+
+        splash_row = self._switch(
+            tr("Show the yellow text next to the logo"),
+            splash_enabled(self.settings),
+            tr("The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there."))
+        splash_row.toggled.connect(self._save_splash_text)
+        self._splash_text_switch = splash_row
+        in_game.addWidget(splash_row)
 
         controller = card_section(v, tr("Controller"),
             tr("Move a highlight around the launcher with a gamepad, for Steam Game Mode and any other couch setup with no mouse in reach."))

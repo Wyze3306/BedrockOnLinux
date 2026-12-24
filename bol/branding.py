@@ -4,7 +4,8 @@ Two of them, both applied to the installed game before every launch and both
 best-effort -- neither may ever keep the game from starting:
 
 * the yellow splash line under the title-screen logo reads from our own list
-  of Linux jokes instead of Mojang's (``splashes.json``, a loose file);
+  of Linux jokes instead of Mojang's (``splashes.json``, a loose file), or is
+  not there at all, as the player chose in Settings;
 * the partner servers this launcher ships with (see ``prefix.DEFAULT_SERVERS``)
   are shown in the Servers tab's "Featured Servers" section, with their icon,
   banner and description, instead of among the player's own servers.
@@ -29,6 +30,9 @@ from .log import ok, warn
 # Title-screen splashes
 
 SPLASHES_REL = "data/resource_packs/vanilla/splashes.json"
+
+# On by default: the yellow line, here and in the launcher's own banner.
+SPLASH_SETTING = "splash_text"
 
 # Shown one at a time, at random, in yellow under the logo. Short: the game
 # shrinks a long line rather than wrapping it.
@@ -86,15 +90,27 @@ def launcher_splashes(lang=None) -> tuple[str, ...]:
 # new one is noticed and the original it brings is kept as the backup.
 _SPLASHES_MARK = "Bedrock on Linux!"
 
+# The whole file, for a title screen without the line: what the resource packs
+# that remove it ship. Leaving out the ``conditional`` sets matters, or the
+# trial would still show one of its own.
+_NO_SPLASHES = {"canMerge": False, "splashes": []}
+
+
+def splash_enabled(settings):
+    """Whether the player keeps the yellow line next to the logo."""
+    return bool((settings or {}).get(SPLASH_SETTING, True))
+
 
 def apply_linux_splashes(game_dir, splashes=LINUX_SPLASHES):
     """Make the title screen's yellow splash line one of ours.
 
-    The vanilla file is kept beside it as ``splashes.json.bol-orig``, and its
-    ``conditional`` sets (the trial-mode lines) are carried over untouched.
-    Returns True when the file now holds our list.
+    With no ``splashes`` the line is taken off instead. The vanilla file is
+    kept beside it as ``splashes.json.bol-orig``, and its ``conditional`` sets
+    (the trial-mode lines) are carried over untouched when the line shows.
+    Returns True when the file now holds what was asked for.
     """
     path = Path(game_dir) / SPLASHES_REL
+    kept = path.with_name(path.name + ".bol-orig")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -102,21 +118,36 @@ def apply_linux_splashes(game_dir, splashes=LINUX_SPLASHES):
     if not isinstance(data, dict) or not isinstance(data.get("splashes"),
                                                     list):
         return False
-    if data["splashes"] == list(splashes):
+    hidden = data == _NO_SPLASHES
+    if not splashes:
+        new = _NO_SPLASHES
+    else:
+        new = dict(_kept_splashes(kept) if hidden else data,
+                   splashes=list(splashes))
+    if new == data:
         return True
     try:
-        if _SPLASHES_MARK not in data["splashes"]:
-            shutil.copy2(path, path.with_name(path.name + ".bol-orig"))
-        data["splashes"] = list(splashes)
+        if not hidden and _SPLASHES_MARK not in data["splashes"]:
+            shutil.copy2(path, kept)
         tmp = path.with_name(path.name + ".bol-tmp")
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        tmp.write_text(json.dumps(new, indent=2, ensure_ascii=False) + "\n",
                        encoding="utf-8")
         tmp.replace(path)
     except OSError as e:
         warn(f"Could not write the title-screen splashes: {e}")
         return False
-    ok("Title-screen splashes set to the Linux ones")
+    ok("Title-screen splashes set to the Linux ones" if splashes
+       else "Title-screen splash text hidden")
     return True
+
+
+def _kept_splashes(kept):
+    """The game's own splashes.json from the copy beside it, {} without one."""
+    try:
+        data = json.loads(kept.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 # --------------------------------------------------------------------------
@@ -633,7 +664,8 @@ def server_browser_payload(game_dir, settings):
 def apply_branding(game_dir, settings=None):
     """Everything above, for one installed game. Never raises."""
     try:
-        apply_linux_splashes(game_dir)
+        apply_linux_splashes(
+            game_dir, LINUX_SPLASHES if splash_enabled(settings) else ())
     except Exception as e:  # cosmetic: never in the way of PLAY
         warn(f"apply_linux_splashes: {e}")
     browser = None

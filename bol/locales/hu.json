@@ -292,6 +292,8 @@
   "Recently updated": "Nemrég frissítve",
   "Recommended": "Ajánlott",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "A játék Kiszolgálók lapját egyetlen csempés oldalként rajzolja újra, egérhez és vezérlőhöz egyaránt: a szervereid, a kiemelt élmények, a legtöbbet játszottak és a github.com/Wyze3306/bedrock-servers-list közösségi lista összes szervere, mindegyik egy gombnyomással elérhető, és név, cím, kategória vagy kulcsszó szerint kereshető. Kikapcsolva a játék saját lapja jelenik meg. A következő JÁTÉK indításától érvényes.",
+  "Show the yellow text next to the logo": "A sárga szöveg megjelenítése a logó mellett",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "A rövid poén a Minecraft logója mellett, ebben az indítóban és a játék címképernyőjén. A játékban a következő JÁTÉK indításától érvényes. A Preview ott mindig a saját szövegét mutatja.",
   "Refresh": "Frissítés",
   "Refresh index": "Index frissítése",
   "Refreshing Microsoft's build index…": "A Microsoft buildindexének frissítése…",

@@ -292,6 +292,8 @@
   "Recently updated": "Πρόσφατα ενημερωμένα",
   "Recommended": "Προτείνεται",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Ξανασχεδιάζει την καρτέλα Διακομιστές του παιχνιδιού ως μία σελίδα πλακιδίων, για ποντίκι και χειριστήριο: οι διακομιστές σας, οι προτεινόμενες εμπειρίες, οι πιο δημοφιλείς και κάθε διακομιστής της λίστας της κοινότητας github.com/Wyze3306/bedrock-servers-list, ο καθένας προσβάσιμος με ένα πάτημα και με αναζήτηση κατά όνομα, διεύθυνση, κατηγορία ή λέξη-κλειδί. Αν είναι ανενεργό, εμφανίζεται η αρχική καρτέλα του παιχνιδιού. Ισχύει από το επόμενο ΠΑΙΞΕ.",
+  "Show the yellow text next to the logo": "Εμφάνιση του κίτρινου κειμένου δίπλα στο λογότυπο",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Το σύντομο αστείο δίπλα στο λογότυπο του Minecraft, σε αυτόν τον εκκινητή και στην οθόνη τίτλου του παιχνιδιού. Στο παιχνίδι ισχύει από το επόμενο ΠΑΙΞΕ. Το Preview δείχνει πάντα εκεί το δικό του κείμενο.",
   "Refresh": "Ανανέωση",
   "Refresh index": "Ανανέωση ευρετηρίου",
   "Refreshing Microsoft's build index…": "Ανανέωση του ευρετηρίου builds της Microsoft…",

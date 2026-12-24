@@ -292,6 +292,8 @@
   "Recently updated": "Mới cập nhật",
   "Recommended": "Khuyên dùng",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Vẽ lại thẻ Máy chủ của trò chơi thành một trang ô duy nhất, cho cả chuột và tay cầm: máy chủ của bạn, trải nghiệm nổi bật, máy chủ được chơi nhiều nhất và mọi máy chủ trong danh sách cộng đồng github.com/Wyze3306/bedrock-servers-list, mỗi máy chủ vào được bằng một lần nhấn và tìm được theo tên, địa chỉ, danh mục hoặc từ khóa. Khi tắt, thẻ gốc của trò chơi được hiển thị. Có hiệu lực từ lần CHƠI tiếp theo.",
+  "Show the yellow text next to the logo": "Hiện dòng chữ vàng cạnh logo",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Câu đùa ngắn cạnh logo Minecraft, trong trình khởi chạy này và trên màn hình tiêu đề của trò chơi. Trong trò chơi, có hiệu lực từ lần CHƠI tiếp theo. Preview luôn hiện dòng chữ riêng ở đó.",
   "Refresh": "Làm mới",
   "Refresh index": "Làm mới chỉ mục",
   "Refreshing Microsoft's build index…": "Đang làm mới chỉ mục bản dựng của Microsoft…",

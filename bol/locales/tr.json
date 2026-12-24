@@ -292,6 +292,8 @@
   "Recently updated": "Son güncellenenler",
   "Recommended": "Önerilen",
   "Redraws the game's Servers tab as one page of tiles, for mouse and controller alike: your servers, the featured experiences, the most played ones and every server of the community list github.com/Wyze3306/bedrock-servers-list, each joined in one press and searchable by name, address, category or keyword. Off shows the game's own tab. Takes effect at the next PLAY.": "Oyunun Sunucular sekmesini fare ve kumanda için tek sayfalık kutucuklar olarak yeniden çizer: sunucuların, öne çıkan deneyimler, en çok oynananlar ve github.com/Wyze3306/bedrock-servers-list topluluk listesindeki tüm sunucular; her biri tek dokunuşla katılınabilir ve ad, adres, kategori veya anahtar kelimeyle aranabilir. Kapalıyken oyunun kendi sekmesi gösterilir. Bir sonraki OYNA'da etkinleşir.",
+  "Show the yellow text next to the logo": "Logonun yanındaki sarı yazıyı göster",
+  "The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.": "Minecraft logosunun yanındaki kısa espri; bu başlatıcıda ve oyunun başlık ekranında görünür. Oyunda bir sonraki OYNA'da etkinleşir. Preview orada her zaman kendi yazısını gösterir.",
   "Refresh": "Yenile",
   "Refresh index": "Dizini yenile",
   "Refreshing Microsoft's build index…": "Microsoft'un derleme dizini yenileniyor…",
