@@ -23,6 +23,7 @@ from PIL import Image
 MONITORS = os.environ.get("BENCH_MONITOR", "1600x900,3840x2160@2").split(",")
 ROUNDS = int(os.environ.get("BENCH_ROUNDS", "6"))
 STARTS = int(os.environ.get("BENCH_STARTS", "10"))
+ANIMATIONS = os.environ.get("BENCH_ANIMATIONS", "1") != "0"
 # Milliseconds between two looks at its messages, longer than the 250 ms of
 # GNOME's animation: Minecraft's window is that slow while it starts.
 BUSY = 400
@@ -96,6 +97,16 @@ TRACE = """
   for (const name of ['map', 'size-change', 'size-changed'])
     wm._shellwm.connect(name, (_, actor) => say('= ' + name, actor));
   return lines.length;
+})()"""
+
+
+# GNOME Shell leaves them out when it draws in software, as it does here.
+ANIMATE = """
+(() => {
+  const settings = imports.gi.St.Settings.get();
+  for (let n = 0; n < 9 && !settings.enable_animations; n++)
+    settings.uninhibit_animations();
+  return settings.enable_animations;
 })()"""
 
 
@@ -238,7 +249,8 @@ class Bench:
             x_state(self.env)
             time.sleep(3.0)
             screenshot(self.out / f"{name}-later.png")
-        else:
+        elif label != "start 1 fullscreen":
+            # That one stays, for a failure to be compared with.
             path.unlink()
 
 
@@ -271,7 +283,8 @@ def bench(monitor, wine, program, out):
                 break
             shell("Main.overview.hide(); 0")
             time.sleep(0.5)
-        print("tracing GNOME Shell:", shell(TRACE))
+        print("animations:", shell(ANIMATE) if ANIMATIONS else "as they are")
+        shell(TRACE)
         env = dict(os.environ, WINEPREFIX=str(PREFIX / wine.name),
                    WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=d",
                    WINEDEBUG=os.environ.get("BENCH_WINEDEBUG", "-all"))

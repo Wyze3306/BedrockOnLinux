@@ -54,9 +54,11 @@ each way.
 
 `scripts/engine-bench/gnome.py` starts the test window in fullscreen on a real
 GNOME Shell 49, half of the time with a thread that looks at its messages
-every 400 ms, as a game that loads. With the published engine 2 of 100 starts
-stayed black, and GNOME's own trace ends in both on the second request
-(`held`); with this patch none of 100 did, and no start sends that request.
+every 400 ms, as a game that loads. With the published engine 7 of 40 starts
+stayed black, and GNOME's own trace ends in each on the second request
+(`held`); with this patch none of 40 did, and no start sends that request.
+GNOME leaves its animations out when it draws in software, so the bench turns
+them on: without them it was 2 of 100, and none of 100.
 
 ## Wiring them in
 
