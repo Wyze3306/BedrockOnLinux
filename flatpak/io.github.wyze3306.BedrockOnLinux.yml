@@ -122,6 +122,7 @@ modules:
         python-xlib
       - /app/bin/python3 -c "import cryptography, PySide6.QtWidgets, Xlib"
     cleanup:
+      - /bin/cffi-gen-src
       - /lib/python3.12/site-packages/_distutils_hack
       - /lib/python3.12/site-packages/distutils-precedence.pth
       - /lib/python3.12/site-packages/setuptools

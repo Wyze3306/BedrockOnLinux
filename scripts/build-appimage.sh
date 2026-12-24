@@ -107,10 +107,10 @@ echo "== installing portable cryptography + certifi + PySide6-Essentials + pytho
     -r "$SRC/third_party/requirements-appimage.txt" \
     >/dev/null
 
-# PySide6 dev tools embed the build host's absolute Python path in their
-# shebangs. They are not needed at runtime (the imports live in
+# PySide6's and cffi's dev tools embed the build host's absolute Python path in
+# their shebangs. They are not needed at runtime (the imports live in
 # site-packages), so drop them before the relocatability audit below.
-rm -f "$PYHOME"/bin/pyside6-* 2>/dev/null || true
+rm -f "$PYHOME"/bin/pyside6-* "$PYHOME"/bin/cffi-gen-src 2>/dev/null || true
 
 QT_LIB="$PYLIB/python3.12/site-packages/PySide6/Qt/lib"
 [[ -d "$QT_LIB" ]] || {
