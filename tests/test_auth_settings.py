@@ -82,7 +82,7 @@ class WineGdkPrerequisiteTests(unittest.TestCase):
                 r'"DllPath"="C:\\windows\\system32\\windows.storage.dll"',
                 system,
             )
-            self.assertEqual(system.count('"DllPath"='), 3)
+            self.assertEqual(system.count('"DllPath"='), 4)
             self.assertEqual((prefix / "system.reg").read_bytes(), system_once)
             self.assertEqual((prefix / "user.reg").read_bytes(), user_once)
 
