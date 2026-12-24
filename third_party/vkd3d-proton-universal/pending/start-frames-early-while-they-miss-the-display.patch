@@ -1,0 +1,330 @@
+diff --git a/libs/vkd3d/swapchain.c b/libs/vkd3d/swapchain.c
+index b5046a6..5c78d4e 100644
+--- a/libs/vkd3d/swapchain.c
++++ b/libs/vkd3d/swapchain.c
+@@ -115,6 +115,7 @@ struct anti_lag_state
+ struct dxgi_vk_swap_chain_present_request
+ {
+     uint64_t begin_frame_time_ns;
++    uint64_t present_time_ns;
+     uint32_t user_index;
+     DXGI_FORMAT dxgi_format;
+     DXGI_COLOR_SPACE_TYPE dxgi_color_space_type;
+@@ -135,6 +136,7 @@ struct present_wait_entry
+     uint64_t id;
+     uint64_t present_count;
+     uint64_t begin_frame_time_ns;
++    uint64_t present_time_ns;
+     bool present_timing_enabled;
+ };
+ 
+@@ -364,6 +366,26 @@ struct dxgi_vk_swap_chain
+         uint64_t timing_domain_counter;
+         uint64_t timing_property_counter;
+     } wait_thread;
++
++    /* See dxgi_vk_swap_chain_adapt_frame_latency(). Only accessed by wait
++     * thread once the swapchain is initialized. */
++    struct
++    {
++        uint64_t target_interval_ns;
++        uint64_t last_present_time_ns;
++        uint64_t last_release_time_ns;
++        uint64_t last_retract_time_ns;
++        uint64_t window_start_time_ns;
++        uint64_t base_interval_ns;
++        uint64_t next_try_time_ns;
++        uint32_t frame_count;
++        uint32_t late_count;
++        uint32_t calm_windows;
++        uint32_t calm_windows_required;
++        uint32_t useless_tries;
++        uint32_t message_count;
++        bool extra_frame;
++    } adaptive_latency;
+ };
+ 
+ static void dxgi_vk_swap_chain_drain_internal_blit_semaphore(struct dxgi_vk_swap_chain *chain, uint64_t value);
+@@ -512,7 +534,8 @@ static void dxgi_vk_swap_chain_drain_queue(struct dxgi_vk_swap_chain *chain)
+ }
+ 
+ static void dxgi_vk_swap_chain_push_present_id(struct dxgi_vk_swap_chain *chain,
+-        uint64_t present_count, uint64_t present_id, uint64_t begin_frame_time_ns, bool present_timing_enabled)
++        uint64_t present_count, uint64_t present_id, uint64_t begin_frame_time_ns, uint64_t present_time_ns,
++        bool present_timing_enabled)
+ {
+     struct present_wait_entry *entry;
+     pthread_mutex_lock(&chain->wait_thread.lock);
+@@ -522,6 +545,7 @@ static void dxgi_vk_swap_chain_push_present_id(struct dxgi_vk_swap_chain *chain,
+     entry->id = present_id;
+     entry->present_count = present_count;
+     entry->begin_frame_time_ns = begin_frame_time_ns;
++    entry->present_time_ns = present_time_ns;
+     entry->present_timing_enabled = present_timing_enabled;
+     pthread_cond_signal(&chain->wait_thread.cond);
+     pthread_mutex_unlock(&chain->wait_thread.lock);
+@@ -545,7 +569,7 @@ static void dxgi_vk_swap_chain_cleanup_low_latency(struct dxgi_vk_swap_chain *ch
+ 
+ static void dxgi_vk_swap_chain_cleanup_waiter_thread(struct dxgi_vk_swap_chain *chain)
+ {
+-    dxgi_vk_swap_chain_push_present_id(chain, 0, 0, 0, true);
++    dxgi_vk_swap_chain_push_present_id(chain, 0, 0, 0, 0, true);
+     pthread_join(chain->wait_thread.thread, NULL);
+     pthread_mutex_destroy(&chain->wait_thread.lock);
+     pthread_cond_destroy(&chain->wait_thread.cond);
+@@ -1162,6 +1186,7 @@ static HRESULT STDMETHODCALLTYPE dxgi_vk_swap_chain_Present(IDXGIVkSwapChain2 *i
+     request->dxgi_hdr_metadata = chain->user.dxgi_hdr_metadata;
+     request->modifies_hdr_metadata = chain->user.modifies_hdr_metadata;
+     request->begin_frame_time_ns = chain->user.begin_frame_time_ns;
++    request->present_time_ns = vkd3d_get_current_time_ns();
+     request->low_latency_frame_id = 0;
+ 
+     chain->user.modifies_hdr_metadata = false;
+@@ -3222,6 +3247,7 @@ static void dxgi_vk_swap_chain_signal_waitable_handle(struct dxgi_vk_swap_chain
+     uint64_t present_id = chain->present.present_id_valid ? chain->present.present_id : 0;
+ 
+     dxgi_vk_swap_chain_push_present_id(chain, present_count, present_id, chain->request.begin_frame_time_ns,
++            chain->request.present_time_ns,
+             chain->present.present_target_enabled);
+ }
+ 
+@@ -3669,6 +3695,151 @@ static void dxgi_vk_swap_chain_delay_next_frame(struct dxgi_vk_swap_chain *chain
+     }
+ }
+ 
++static bool dxgi_vk_swap_chain_gpu_has_completed(struct dxgi_vk_swap_chain *chain, uint64_t present_count)
++{
++    const struct vkd3d_vk_device_procs *vk_procs = &chain->queue->device->vk_procs;
++    uint64_t value = 0;
++
++    return VK_CALL(vkGetSemaphoreCounterValue(chain->queue->device->vk_device,
++            chain->present.vk_complete_semaphore, &value)) == VK_SUCCESS && value >= present_count;
++}
++
++/* Returns by how much to release the frame latency handle for a frame that retired.
++ *
++ * With a maximum frame latency of 1, an application that waits for the handle before each frame
++ * only starts one once the previous frame has left the GPU, or with FIFO the screen.
++ * CPU and GPU then take turns: a frame costs the sum of both, and with FIFO one that needs a little more
++ * than a refresh is shown every other refresh. This is the lowest latency for as long as frames fit in the
++ * interval they are wanted in, but beyond that the frame rate falls well below what either side can do.
++ *
++ * Given that interval, let the application start one frame early while frames do not fit in it,
++ * and take that back as soon as they do, or if frames do not come any sooner for it. */
++static unsigned int dxgi_vk_swap_chain_adapt_frame_latency(struct dxgi_vk_swap_chain *chain,
++        const struct present_wait_entry *entry, bool complete_in_advance, uint64_t retire_time_ns)
++{
++    static const uint32_t miss_window_size = 16u, calm_window_size = 64u;
++    static const uint32_t max_calm_windows = 32u, max_messages = 16u;
++    static const uint64_t retry_time_ns = 5000000000ull;
++    uint64_t start_time_ns, app_time_ns, gpu_time_ns, frame_time_ns, interval_ns, limit_ns;
++    bool useless = false;
++
++    if (!chain->adaptive_latency.extra_frame)
++    {
++        start_time_ns = max(chain->adaptive_latency.last_release_time_ns, chain->adaptive_latency.last_present_time_ns);
++        chain->adaptive_latency.last_present_time_ns = entry->present_time_ns;
++
++        if (!start_time_ns || entry->present_time_ns < start_time_ns || retire_time_ns < entry->present_time_ns)
++        {
++            chain->adaptive_latency.window_start_time_ns = retire_time_ns;
++            chain->adaptive_latency.frame_count = 0;
++            chain->adaptive_latency.late_count = 0;
++            return 1;
++        }
++
++        app_time_ns = entry->present_time_ns - start_time_ns;
++        gpu_time_ns = retire_time_ns - entry->present_time_ns;
++        frame_time_ns = app_time_ns + gpu_time_ns;
++
++        /* FIFO either makes a refresh or misses all of it. */
++        limit_ns = chain->adaptive_latency.target_interval_ns;
++        limit_ns += entry->id ? limit_ns / 2 : limit_ns / 50;
++
++        /* If one side takes all the time, there is nothing to gain from overlapping them. */
++        if (frame_time_ns > limit_ns && app_time_ns >= frame_time_ns / 10 && gpu_time_ns >= frame_time_ns / 10)
++            chain->adaptive_latency.late_count++;
++
++        if (++chain->adaptive_latency.frame_count < miss_window_size)
++            return 1;
++
++        /* An application which asks for more latency overlaps its frames already. */
++        if (chain->adaptive_latency.late_count >= miss_window_size / 4 && chain->frame_latency == 1 &&
++                retire_time_ns >= chain->adaptive_latency.next_try_time_ns)
++        {
++            chain->adaptive_latency.extra_frame = true;
++            chain->adaptive_latency.calm_windows = 0;
++            chain->adaptive_latency.base_interval_ns =
++                    (retire_time_ns - chain->adaptive_latency.window_start_time_ns) / miss_window_size;
++
++            /* If we took it back too early last time, be much slower to do so again. A frame also waits to be shown
++             * without a head start, which cannot be seen with one, so this happens every time for some loads. */
++            if (chain->adaptive_latency.last_retract_time_ns &&
++                    retire_time_ns - chain->adaptive_latency.last_retract_time_ns < retry_time_ns)
++            {
++                chain->adaptive_latency.calm_windows_required =
++                        min(chain->adaptive_latency.calm_windows_required * 8, max_calm_windows);
++            }
++            else
++                chain->adaptive_latency.calm_windows_required = 1;
++
++            if (chain->adaptive_latency.message_count++ < max_messages)
++            {
++                INFO("Frames take %.1lf ms on the CPU and %.1lf ms on the GPU, more than the %.1lf ms of a refresh. "
++                        "Letting the application start one frame early.\n", 1.0e-6 * app_time_ns,
++                        1.0e-6 * gpu_time_ns, 1.0e-6 * chain->adaptive_latency.target_interval_ns);
++            }
++        }
++
++        chain->adaptive_latency.window_start_time_ns = retire_time_ns;
++        chain->adaptive_latency.frame_count = 0;
++        chain->adaptive_latency.late_count = 0;
++        return chain->adaptive_latency.extra_frame ? 2 : 1;
++    }
++
++    chain->adaptive_latency.last_present_time_ns = entry->present_time_ns;
++
++    /* The application was allowed to start this frame when the one before the previous one was released.
++     * If the GPU is done with it at the time the previous one is released, it took less than an interval overall,
++     * and would have made it without the head start. */
++    if (!complete_in_advance)
++        chain->adaptive_latency.late_count++;
++
++    if (++chain->adaptive_latency.frame_count < calm_window_size)
++        return 1;
++
++    if (chain->adaptive_latency.late_count <= calm_window_size / 32)
++        chain->adaptive_latency.calm_windows++;
++    else
++        chain->adaptive_latency.calm_windows = 0;
++
++    /* Something else may hold the frames back, a compositor slower than the rate we were given for instance.
++     * All the extra frame does then is to wait in a queue. */
++    if (chain->adaptive_latency.base_interval_ns)
++    {
++        interval_ns = (retire_time_ns - chain->adaptive_latency.window_start_time_ns) / calm_window_size;
++        limit_ns = chain->adaptive_latency.target_interval_ns;
++        limit_ns += limit_ns / 50;
++
++        useless = interval_ns > limit_ns &&
++                interval_ns > chain->adaptive_latency.base_interval_ns - chain->adaptive_latency.base_interval_ns / 20;
++        chain->adaptive_latency.base_interval_ns = 0;
++
++        if (!useless)
++            chain->adaptive_latency.useless_tries = 0;
++    }
++
++    chain->adaptive_latency.window_start_time_ns = retire_time_ns;
++    chain->adaptive_latency.frame_count = 0;
++    chain->adaptive_latency.late_count = 0;
++
++    if (useless)
++    {
++        chain->adaptive_latency.next_try_time_ns =
++                retire_time_ns + (1000000000ull << min(chain->adaptive_latency.useless_tries, 5u));
++        chain->adaptive_latency.useless_tries++;
++    }
++    else if (chain->adaptive_latency.calm_windows < chain->adaptive_latency.calm_windows_required)
++        return 1;
++    else
++        chain->adaptive_latency.last_retract_time_ns = retire_time_ns;
++
++    if (chain->adaptive_latency.message_count++ < max_messages)
++        INFO("%s, taking the extra frame of latency back.\n",
++                useless ? "Frames come no sooner for it" : "Frames fit in a refresh again");
++
++    chain->adaptive_latency.extra_frame = false;
++    return 0;
++}
++
+ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+ {
+     struct dxgi_vk_swap_chain *chain = chain_;
+@@ -3677,6 +3848,8 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+     const struct vkd3d_vk_device_procs *vk_procs = &chain->queue->device->vk_procs;
+     struct vkd3d_queue_timeline_trace_cookie cookie;
+     struct present_wait_entry entry;
++    unsigned int latency_release_count;
++    bool complete_in_advance = false;
+     uint64_t end_frame_time_ns = 0;
+     int previous_semaphore;
+ 
+@@ -3694,6 +3867,9 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+         if (!entry.present_count)
+             break;
+ 
++        if (chain->adaptive_latency.extra_frame)
++            complete_in_advance = dxgi_vk_swap_chain_gpu_has_completed(chain, entry.present_count);
++
+         if (entry.id)
+         {
+             cookie = vkd3d_queue_timeline_trace_register_present_wait(timeline_trace, entry.id);
+@@ -3726,9 +3902,19 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+ 
+         end_frame_time_ns = vkd3d_get_current_time_ns();
+ 
++        latency_release_count = 1;
++        if (chain->adaptive_latency.target_interval_ns)
++        {
++            latency_release_count = dxgi_vk_swap_chain_adapt_frame_latency(chain, &entry,
++                    complete_in_advance, end_frame_time_ns);
++        }
++
+         if (chain->present.wait && !entry.present_timing_enabled)
+             dxgi_vk_swap_chain_delay_next_frame(chain, end_frame_time_ns);
+ 
++        if (chain->adaptive_latency.target_interval_ns)
++            chain->adaptive_latency.last_release_time_ns = vkd3d_get_current_time_ns();
++
+         /* If we're rendering with IMMEDIATE, we ignore present timing. */
+         if (chain->present.timing && entry.id)
+         {
+@@ -3746,9 +3932,10 @@ static void *dxgi_vk_swap_chain_wait_worker(void *chain_)
+ 
+         dxgi_vk_swap_chain_update_frame_statistics(chain, entry.present_count, entry.id);
+ 
+-        if (vkd3d_native_sync_handle_is_valid(chain->frame_latency_event))
++        if (vkd3d_native_sync_handle_is_valid(chain->frame_latency_event) && latency_release_count)
+         {
+-            if ((previous_semaphore = vkd3d_native_sync_handle_release(chain->frame_latency_event, 1)) >= 0)
++            if ((previous_semaphore = vkd3d_native_sync_handle_release(chain->frame_latency_event,
++                    latency_release_count)) >= 0)
+             {
+                 /* Some applications can keep using MaxLatency of 1,
+                  * but just avoid acquiring the semaphore a few times to achieve higher latency.
+@@ -3972,6 +4159,26 @@ static HRESULT dxgi_vk_swap_chain_init_frame_rate_limiter(struct dxgi_vk_swap_ch
+     return hr;
+ }
+ 
++static void dxgi_vk_swap_chain_init_adaptive_latency(struct dxgi_vk_swap_chain *chain)
++{
++    double refresh_rate;
++    char env[16];
++
++    /* Without a waitable object, the application is not held back by the frame latency we could adapt. */
++    if (!vkd3d_native_sync_handle_is_valid(chain->frame_latency_event) ||
++            !vkd3d_get_env_var("VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE", env, sizeof(env)))
++        return;
++
++    refresh_rate = strtod(env, NULL);
++
++    if (refresh_rate > 0.0)
++    {
++        INFO("Allowing one more frame of latency while frames miss a rate of %.2lf Hz.\n", refresh_rate);
++        chain->adaptive_latency.target_interval_ns = (uint64_t)(1.0e9 / refresh_rate);
++        chain->adaptive_latency.calm_windows_required = 1;
++    }
++}
++
+ static HRESULT dxgi_vk_swap_chain_init(struct dxgi_vk_swap_chain *chain, IDXGIVkSurfaceFactory *pFactory,
+         const DXGI_SWAP_CHAIN_DESC1 *pDesc, struct d3d12_command_queue *queue)
+ {
+@@ -3998,6 +4205,8 @@ static HRESULT dxgi_vk_swap_chain_init(struct dxgi_vk_swap_chain *chain, IDXGIVk
+     if (FAILED(hr = dxgi_vk_swap_chain_init_sync_objects(chain)))
+         goto cleanup_surface;
+ 
++    dxgi_vk_swap_chain_init_adaptive_latency(chain);
++
+     if (FAILED(hr = dxgi_vk_swap_chain_init_waiter_thread(chain)))
+         goto cleanup_sync_objects;
+ 

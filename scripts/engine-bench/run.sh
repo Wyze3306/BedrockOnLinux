@@ -17,17 +17,36 @@ dnf -y -q --setopt=install_weak_deps=False install \
   libX11-devel libXcomposite-devel libXcursor-devel libXext-devel \
   libXfixes-devel libXi-devel libXinerama-devel libXrandr-devel \
   libXrender-devel libXxf86vm-devel mesa-libGL-devel mesa-libEGL-devel \
-  gnome-shell mutter xorg-x11-server-Xwayland mesa-vulkan-drivers \
+  gnome-shell mutter python3-gobject xprop xwininfo \
+  xorg-x11-server-Xwayland mesa-vulkan-drivers \
   mesa-dri-drivers dbus-daemon glib2 python3-pillow google-noto-sans-fonts \
+  python3 \
   > /out/dnf.log 2>&1 || { tail -30 /out/dnf.log; exit 1; }
 rpm -q gnome-shell mutter xorg-x11-server-Xwayland mesa-vulkan-drivers
 
+case " ${CHECKS:-} " in
+  *" pace "*)
+    dnf -y -q --setopt=install_weak_deps=False install \
+      weston gcc-c++ mingw64-gcc-c++ mingw64-winpthreads-static mingw-w64-tools \
+      meson ninja-build glslang python3-mako python3-pyyaml python3-packaging \
+      llvm-devel libdrm-devel wayland-devel wayland-protocols-devel \
+      libxcb-devel libX11-devel libxshmfence-devel xcb-util-keysyms-devel \
+      libXrandr-devel libdisplay-info-devel libzstd-devel zlib-ng-compat-devel \
+      expat-devel elfutils-libelf-devel \
+      >> /out/dnf.log 2>&1 || { tail -30 /out/dnf.log; exit 1; }
+    bash "$HERE/lavapipe.sh" "$WORK" || exit 1
+    bash "$HERE/vkd3d.sh" "$WORK" || exit 1 ;;
+esac
+
 bash "$HERE/build.sh" "$WORK" || exit 1
 cd "$WORK" || exit 1
+mkdir -p pfx
 
 status=0
 for check in ${CHECKS:-mapped gnome}; do
   for wine in wine-published wine-patched; do
+    # pace compares a setting, not two Wines.
+    [ "$check $wine" = "pace wine-published" ] && continue
     echo "== $check on $wine"
     case $check in
       mapped) timeout 600 python3 "$HERE/mapped.py" "$WORK/$wine" mapped.exe ;;
@@ -35,9 +54,19 @@ for check in ${CHECKS:-mapped gnome}; do
         export XDG_RUNTIME_DIR=/run/user/0
         mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /run/dbus /tmp/.X11-unix
         chmod 1777 /tmp/.X11-unix
+        # No logind runs here; without this folder GNOME Shell does not ask.
+        rm -rf /run/systemd/seats
+        # Nothing here needs a portal, and its start waits for 25 seconds.
+        rm -f /usr/share/dbus-1/services/org.freedesktop.portal.*
         [ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork
         timeout 1200 dbus-run-session -- python3 "$HERE/gnome.py" \
-          "$WORK/$wine" gamewin.exe "/out/$wine" ;;
+          "$WORK/$wine" gamewin.exe "/out/$wine" 2> "/out/$wine.log" ;;
+      pace)
+        export XDG_RUNTIME_DIR=/run/user/0
+        mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /tmp/.X11-unix
+        chmod 1777 /tmp/.X11-unix
+        timeout 1200 python3 "$HERE/pace.py" "$WORK/$wine" pace/pace.exe \
+          "/out/pace" ;;
       *) echo "no such check: $check"; false ;;
     esac
     result=$?

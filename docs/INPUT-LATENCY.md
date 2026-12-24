@@ -303,6 +303,58 @@ What is Intel's (ANV, Mesa) and what is not:
 - XWayland stays the default, and its pace (#202) as it was. Mailbox is not
   for XWayland: on NVIDIA it hangs the swap chain there (above).
 
+## A GPU that cannot keep up (#494, 2026-12-24)
+
+The report stayed open after 3.0.4: 48 to 52 FPS on an Iris Xe at 60 Hz, vsync
+off, and "huge" latency on either window. The rows above with a loaded GPU
+hide why, since their test application gives the CPU next to nothing to do.
+
+With a frame latency of 1, the game starts a frame once the GPU is done with
+the one before. The CPU then works while the GPU waits, and the GPU while the
+CPU waits: a frame costs the sum of the two. While that sum fits in a refresh
+there is nothing better, since the frame shows the newest input. When it does
+not, 6 ms of CPU and 14 ms of GPU make 47 FPS where the GPU alone could do 70.
+Minecraft is hurt twice, because its input goes through a pipeline counted in
+frames (above): longer frames also show older input.
+
+`scripts/engine-bench/pace.py` measures that with two threads like the game's,
+Fedora's Wine setup of the engine bench, vkd3d-proton with this project's
+patches, and Mesa's software Vulkan as the slow card. Input age is from the
+simulation reading it to the GPU finishing the frame that shows it.
+
+Three phases of five seconds each: 6 ms of CPU and 14 ms of GPU a frame, 3 and
+4 ms, then the first again. The virtual display is at 60 Hz; the game is paced
+at 60 with vsync off, as the launcher does.
+
+| 6 ms CPU + 14 ms GPU | FPS before | FPS after | input before | input after |
+|---|---|---|---|---|
+| vsync off, XWayland | 48 | 60 | 62 ms | 54 ms |
+| vsync off, Wayland | 48 | 60 | 61 ms | 54 ms |
+| vsync on, Wayland | 25 | 39 | 99 ms | 71 ms |
+
+| 3 ms CPU + 4 ms GPU | FPS before | FPS after | input before | input after |
+|---|---|---|---|---|
+| vsync off, XWayland | 60 | 60 | 41 ms | 41 ms |
+| vsync off, Wayland | 60 | 60 | 41 ms | 41 ms |
+| vsync on, Wayland | 38 | 52 | 60 ms | 46 ms |
+
+In the lighter phase the extra frame is gone again, so nothing is shown later
+than it was. With vsync on, this compositor's own delay makes even those
+frames miss every other refresh, and starting early gets most of them back.
+
+The change is in two halves. vkd3d-proton lets the game start one frame early
+while frames miss the rate they are wanted at, takes that back once they fit
+again, and also when it gained nothing, which is what a compositor slower than
+the display's rate looks like: an earlier form of this bench ran at 38 Hz, and
+the frame only waited in the queue there, 20 ms
+(`third_party/vkd3d-proton-universal/pending/`). The launcher tells it that
+rate, `VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE`: the display's, or the pace when
+that is lower. Set it to 0 to keep the latency at 1 whatever happens.
+
+Not measured: an Iris Xe, KDE, and the game itself on them. A software driver
+shares the processor with the game, so the gain on a real card may be larger
+or smaller than here.
+
 ## How it was measured
 
 - `tools/inputlat/inputlat_layer.c` — a Vulkan layer. At each

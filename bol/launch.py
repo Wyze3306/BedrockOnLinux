@@ -900,6 +900,46 @@ def _pace_under_own_limit(env, own):
     return rate
 
 
+def _let_late_frames_overlap(env, settings=None, environ=None,
+                             refresh_probe=None):
+    """Tell vkd3d-proton the rate this display wants frames at (#494).
+
+    Minecraft waits for each frame to leave the GPU before it starts the next
+    one (it asks DXGI for a frame latency of one). That shows the mouse
+    soonest while a frame fits in a refresh, but on a GPU that cannot keep up
+    the processor and the GPU then take turns, and the frame rate falls well
+    below what either can do. Told this rate, the engine's vkd3d-proton lets
+    the game start one frame early while its frames take longer than that,
+    and takes it back once they fit.
+
+    The rate is the display's, or the pace the launcher or the player set
+    when that is lower. An engine without that change ignores the variable,
+    and one set by hand is left alone. Returns the rate, or None.
+    """
+    source = os.environ if environ is None else environ
+    name = "VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE"
+    if (name in env or str(source.get(name, "")).strip()
+            or _renders_through_wined3d(settings, env)):
+        return None
+    rates = []
+    probe = _screen_refresh_hz if refresh_probe is None else refresh_probe
+    try:
+        rates.append(float(probe() or 0))
+    except Exception:
+        # A display that cannot be measured leaves the pace, if there is one.
+        pass
+    try:
+        rates.append(float(env.get("VKD3D_FRAME_RATE")
+                           or source.get("VKD3D_FRAME_RATE") or 0))
+    except ValueError:
+        pass
+    rates = [rate for rate in rates if math.isfinite(rate) and rate > 0]
+    if not rates:
+        return None
+    env[name] = "%.2f" % min(rates)
+    return min(rates)
+
+
 def _deliver_frame_rate_limit(env, prefix=None):
     """Hand vkd3d-proton a frame-rate limit with decimals intact.
 
@@ -2249,6 +2289,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                      **custom_env_map(s.get("custom_env") or "")},
             xwayland=_draws_through_xwayland(backend, wl, use_gamescope),
             winewayland=backend == "wayland" and bool(wl))
+        _let_late_frames_overlap(
+            env, s, environ={**os.environ,
+                             **custom_env_map(s.get("custom_env") or "")})
     _configure_graphics_cache(env, managed_engine=not custom_proton(),
                               community=_community_engine_in_use())
     _configure_gpu(env, s, environ={**os.environ,

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,
+  then stopped at a black window: the page is drawn by a second program of the
+  game's, which is encrypted on disk like the first, and Wine could not start
+  it. It takes the copy the launcher already prepares for it now. Needs the
+  next engine.
+- **A GPU that cannot keep up gives more frames, and shows the mouse sooner
+  (#494).** With 6 ms of processor and 14 ms of GPU work a frame, a test
+  program went from 48 to 60 FPS on a 60 Hz display and showed its input 8 ms
+  sooner; with vsync on, from 25 to 39 FPS and 28 ms sooner. The processor and
+  the GPU took turns, because the game asks for the lowest latency. It may
+  start one frame early now while frames miss the display's rate, and no
+  longer once they fit. Needs the next engine. Not measured on an Intel GPU or
+  in the game itself.
+
 ## 3.0.4 — 2026-12-23
 
 Minecraft: Java Edition joins the list of games, and GDK-Proton-CachyOS can

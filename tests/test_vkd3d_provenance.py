@@ -49,6 +49,33 @@ class VendoredBundleTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(lock[key], _sha256(BUNDLE / name))
 
+    def test_a_pending_patch_is_described_and_not_built(self):
+        """pending/ waits for the next engine: no build may name a patch
+        there, and one that moved up leaves nothing behind."""
+        built = "".join(path.read_text(encoding="utf-8") for path in (
+            BUILD_RECIPE, PACKAGE_ENGINE, BUNDLE / "provenance.env",
+            ROOT / "scripts/build-vkd3d-arm64x.sh",
+            ROOT / "scripts/package-engine-arm64.sh"))
+        pending = sorted((BUNDLE / "pending").glob("*.patch"))
+        readme = ((BUNDLE / "pending/README.md").read_text(encoding="utf-8")
+                  if pending else "")
+        for path in pending:
+            with self.subTest(patch=path.name):
+                self.assertNotIn(path.name, built)
+                self.assertIn(f"## {path.name} (#", readme)
+                self.assertNotIn(b"\r", path.read_bytes())
+                self.assertFalse((BUNDLE / path.name).exists())
+
+    def test_the_launcher_names_the_variable_the_patch_reads(self):
+        # #494: the engine's half does nothing until the launcher gives it
+        # the display's rate.
+        name = "VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE"
+        patches = "".join(path.read_text(encoding="utf-8")
+                          for path in BUNDLE.rglob("*.patch"))
+        self.assertIn(f'vkd3d_get_env_var("{name}"', patches)
+        self.assertIn(f'name = "{name}"',
+                      (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
+
     def test_packager_pins_the_same_bundle_the_recipe_builds(self):
         script = PACKAGE_ENGINE.read_text(encoding="utf-8")
         body = script[script.index("verify_reviewed_provenance() {"):]

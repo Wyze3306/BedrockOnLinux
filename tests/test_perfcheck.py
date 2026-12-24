@@ -1130,6 +1130,66 @@ class FrameRateDeliveryTests(unittest.TestCase):
         self.assertLess(deliver, started)
 
 
+class LateFramesOverlapTests(unittest.TestCase):
+    """The rate vkd3d-proton lets frames overlap under (#494)."""
+
+    NAME = "VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE"
+
+    def _apply(self, env, refresh_hz=60.0, settings=None, environ=None):
+        rate = launch._let_late_frames_overlap(
+            env, settings or {}, environ=environ or {},
+            refresh_probe=lambda: refresh_hz)
+        return rate, env.get(self.NAME)
+
+    def test_it_is_the_displays_rate(self):
+        self.assertEqual(self._apply({}, 143.85), (143.85, "143.85"))
+
+    def test_a_lower_pace_wins_over_the_display(self):
+        self.assertEqual(self._apply({"VKD3D_FRAME_RATE": "59.88"}, 144.0),
+                         (59.88, "59.88"))
+
+    def test_a_cap_above_the_display_does_not_raise_it(self):
+        # A frame that makes the display is on time, whatever the cap.
+        self.assertEqual(self._apply({"VKD3D_FRAME_RATE": "240"}, 60.0),
+                         (60.0, "60.00"))
+
+    def test_a_pace_set_by_hand_counts(self):
+        self.assertEqual(
+            self._apply({}, 60.0, environ={"VKD3D_FRAME_RATE": "30"}),
+            (30.0, "30.00"))
+
+    def test_an_unmeasured_display_leaves_the_pace(self):
+        self.assertEqual(self._apply({"VKD3D_FRAME_RATE": "75"}, None),
+                         (75.0, "75.00"))
+
+    def test_nothing_known_changes_nothing(self):
+        self.assertEqual(self._apply({}, None), (None, None))
+
+    def test_a_probe_that_raises_costs_nothing(self):
+        def boom():
+            raise OSError("no display")
+        env = {}
+        self.assertIsNone(launch._let_late_frames_overlap(
+            env, {}, environ={}, refresh_probe=boom))
+        self.assertEqual(env, {})
+
+    def test_a_value_set_by_hand_is_left_alone(self):
+        self.assertEqual(self._apply({self.NAME: "0"}), (None, "0"))
+        self.assertEqual(self._apply({}, environ={self.NAME: "0"}),
+                         (None, None))
+
+    def test_the_legacy_renderer_has_no_use_for_it(self):
+        self.assertEqual(self._apply({}, settings={"renderer": "opengl"}),
+                         (None, None))
+
+    def test_the_launch_sets_it_once_the_pace_is_known(self):
+        source = inspect.getsource(launch._launch_once)
+        self.assertLess(source.index("_configure_frame_rate_limit("),
+                        source.index("_let_late_frames_overlap("))
+        self.assertLess(source.index("_let_late_frames_overlap("),
+                        source.index("_deliver_frame_rate_limit(env)"))
+
+
 class LaunchWiringTests(unittest.TestCase):
     def _warn_once(self, environ, problems=("something costs frames",)):
         with mock.patch.object(launch, "performance_problems",

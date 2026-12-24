@@ -2,13 +2,16 @@
 #
 # Compiles the Unix halves of ntdll and winex11 with every patch of
 # third_party/winegdk-native5, the ones waiting in pending/ included, puts them
-# on the published WineGDK prefix, and runs two checks on it and on the
-# published one:
+# on the published WineGDK prefix, and runs these checks on it and on the
+# published one, each in a job of its own:
 #
 # - mapped: a title whose executables are ciphertext on disk, as the Microsoft
 #   Store keeps them, starts another of its own (Minecraft Dungeons' browser).
 # - gnome: a window that goes fullscreen and back the way Minecraft does, under
 #   a real GNOME Shell on a virtual monitor, judged on screenshots (#324).
+# - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
+#   vkd3d-proton and its pending patches, for its frame rate and the age of
+#   the input it shows (#494).
 #
 # It publishes nothing: engines come from build-winegdk.yml and
 # build-engine.yml. By hand, "changes" takes a gzipped and base64-encoded
@@ -21,6 +24,7 @@ on:
     paths:
       - "scripts/engine-bench/**"
       - "third_party/winegdk-native5/pending/**"
+      - "third_party/vkd3d-proton-universal/pending/**"
       - ".github/workflows/engine-bench.yml"
   workflow_dispatch:
     inputs:
@@ -29,9 +33,9 @@ on:
         type: string
         default: ""
       checks:
-        description: "mapped, gnome or both"
+        description: "Any of mapped, gnome and pace"
         type: string
-        default: "mapped gnome"
+        default: "mapped gnome pace"
       environment:
         description: "NAME=value ... for the checks (BENCH_WINEDEBUG, BENCH_ROUNDS...)"
         type: string
@@ -42,21 +46,29 @@ concurrency:
   group: engine-bench-${{ github.run_id }}
 jobs:
   bench:
+    name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [mapped, gnome, pace]
+    env:
+      WANTED: ${{ contains(inputs.checks || 'mapped gnome pace', matrix.check) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
       - name: Apply the changes to try
-        if: ${{ inputs.changes != '' }}
+        if: ${{ env.WANTED == 'true' && inputs.changes != '' }}
         env:
           CHANGES: ${{ inputs.changes }}
         run: |
           printf '%s' "$CHANGES" | base64 -d | gunzip | git apply -v
       - name: Run the bench in Fedora
+        if: ${{ env.WANTED == 'true' }}
         env:
-          CHECKS: ${{ inputs.checks || 'mapped gnome' }}
+          CHECKS: ${{ matrix.check }}
           BENCH_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           mkdir -p out
@@ -65,10 +77,10 @@ jobs:
             -v "$PWD:/repo:ro" -v "$PWD/out:/out" \
             quay.io/fedora/fedora:43 bash /repo/scripts/engine-bench/run.sh
       - name: Keep the pictures and logs
-        if: ${{ always() }}
+        if: ${{ always() && env.WANTED == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: engine-bench
+          name: engine-bench-${{ matrix.check }}
           path: out
           if-no-files-found: ignore
           retention-days: 7

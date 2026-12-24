@@ -34,7 +34,9 @@ git -C source remote add origin https://github.com/Weather-OS/WineGDK
 git -C source fetch -q --depth 1 origin "$(pin WINEGDK_SOURCE_COMMIT)"
 git -C source checkout -q FETCH_HEAD
 shopt -s nullglob
-for patch in "$ROOT"/third_party/winegdk-r12/*.patch "$DELTA"/0*.patch "$DELTA"/pending/0*.patch; do
+# The pinned commit is the r12 delta and 0001 already.
+for patch in "$DELTA"/0*.patch "$DELTA"/pending/0*.patch; do
+  case $patch in */0001-*) continue ;; esac
   echo "   $(basename "$patch")"
   git -C source apply "$patch"
 done
