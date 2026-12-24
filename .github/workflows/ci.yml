@@ -22,7 +22,7 @@ jobs:
       # plugin instead of trying to open a real X11/Wayland connection.
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Qt runtime libraries
@@ -42,13 +42,13 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --quiet --disable-pip-version-check \
-            pytest 'cryptography==43.0.3' 'PySide6-Essentials==6.9.3'
+            pytest 'cryptography==51.0.1' 'PySide6-Essentials==6.9.3'
           .venv/bin/python -m pytest -q
   static:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Byte-compile the package
@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run scripts/test-cryptbase.sh in a pinned Trixie container
@@ -109,7 +109,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify XODUS_REV names the patches the binary is built with
