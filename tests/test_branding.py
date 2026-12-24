@@ -240,8 +240,10 @@ class Splashes(unittest.TestCase):
         vanilla = {"splashes": ["Made by Mojang!"],
                    "conditional": [{"requires": {"trialMode": True},
                                     "splashes": ["Try for free"]}]}
-        off = {"splash_text": False}
-        for before in ({}, off):  # a game played before, and a new one
+        # Without the server browser, which fetches and pings its list.
+        on = {"server_browser": False}
+        off = dict(on, splash_text=False)
+        for before in (on, off):  # a game played before, and a new one
             with self.subTest(before=before), TemporaryDirectory() as tmp:
                 path = self._game(tmp, vanilla)
                 kept = path.with_name("splashes.json.bol-orig")
@@ -253,7 +255,7 @@ class Splashes(unittest.TestCase):
                     self.assertEqual(json.loads(path.read_text()),
                                      {"canMerge": False, "splashes": []})
                     self.assertEqual(json.loads(kept.read_text()), vanilla)
-                branding.apply_branding(tmp, {})
+                branding.apply_branding(tmp, on)
                 now = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(now, dict(
                     vanilla, splashes=list(branding.LINUX_SPLASHES)))
