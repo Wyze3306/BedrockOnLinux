@@ -27,12 +27,12 @@ from .log import info, ok, warn
 # in-game login fails with a connection-reset (0x80072746). `requests` was
 # dropped in favour of urllib, so cryptography is the only hard dependency.
 #   import-name -> pip distribution name
-# 43.0.3 is the newest upstream wheel line built on manylinux_2_28.  Starting
-# with 44, x86-64 wheels require glibc 2.34, so installing the floating latest
-# breaks the portable .pyz on Debian 11/12 and Ubuntu 22.04. Distribution-
-# packaged cryptography remains accepted at any version; this pin applies only
-# to the best-effort pip bootstrap when the module is absent.
-LOGIN_DEPS = {"cryptography": "cryptography==43.0.3"}
+# Pinned to a release that has wheels for glibc 2.17 and 2.28 next to the 2.34
+# one, so pip finds one on Debian 11/12 and Ubuntu 22.04 too: check that before
+# moving it. Distribution-packaged cryptography remains accepted at any
+# version; this pin applies only to the best-effort pip bootstrap when the
+# module is absent.
+LOGIN_DEPS = {"cryptography": "cryptography==51.0.1"}
 
 
 def have(mod):
@@ -188,7 +188,7 @@ def xcb_plugin_missing_library():
 
 
 # What the Xbox Live pre-auth imports (bol.auth.xbl_preauth). A package that
-# is on the path is not enough: cryptography 43 loads cffi's compiled
+# is on the path is not enough: cryptography loads cffi's compiled
 # _cffi_backend when it is imported, and a cryptography left without one, or
 # pip-installed for another Python, fails only then.
 _LOGIN_IMPORTS = ("cryptography.hazmat.primitives.asymmetric.ec",
@@ -319,7 +319,7 @@ def ensure_login_deps(install=True):
 # under `PySide6.*`. 6.9.3 is also the newest PySide6 line still built on the
 # manylinux_2_28 (glibc 2.28) baseline; 6.10+ wheels require glibc 2.34 and
 # would break the same Debian 11/Ubuntu 22.04/Steam Runtime targets the
-# cryptography==43.0.3 pin above exists to protect. But 6.9.3 declares
+# cryptography pin above exists to protect. But 6.9.3 declares
 # Python < 3.14, and the distributions on 3.14 or 3.15 (Fedora 45, Arch) are
 # exactly the ones with a glibc far past 2.34, so they get 6.12.0, the first
 # line that accepts 3.15.
@@ -428,14 +428,14 @@ PRIVATE_WHEELS = {
 
 # cryptography for the Xbox Live pre-auth, the same way, for a .pyz on a
 # system whose package manager and pip provide none (#507). The bytes are
-# the AppImage's (third_party/requirements-appimage.txt): cryptography 43.0.3
+# the AppImage's (third_party/requirements-appimage.txt): cryptography 51.0.1
 # is one abi3 wheel for every CPython on glibc 2.28. Its cffi backend is
 # compiled for one CPython each; 2.1.1 is the first line with a wheel for
 # 3.15, and the oldest these wheels ask for is glibc 2.17.
 CRYPTOGRAPHY_WHEEL = (
-    _PYPI + "ac/25/e715fa0bc24ac2114ed69da33adf451a38abb6f3f24ec207908112e9"
-    "ba53/cryptography-43.0.3-cp39-abi3-manylinux_2_28_x86_64.whl",
-    "c2e6fc39c4ab499049df3bdf567f768a723a5e8464816e8f009f121a5a9f4405")
+    _PYPI + "f8/2e/418665987656f48f2cb2085095a7381f53b278f2f1b93061cfdcc921"
+    "25bf/cryptography-51.0.1-cp39-abi3-manylinux_2_28_x86_64.whl",
+    "a9ce87e3b7c2c61e1372b350b2456e8944704f816fb1d9c16e884e783bf013e3")
 PYCPARSER_WHEEL = (
     _PYPI + "0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe"
     "98e3/pycparser-3.0-py3-none-any.whl",
@@ -477,7 +477,7 @@ def login_wheel_set(version_info=None, machine=None, free_threaded=None):
     line = tuple(version_info[:2])
     if machine != "x86_64" or free_threaded or line not in CFFI_WHEELS:
         return None
-    return (f"cryptography-43.0.3-cp{line[0]}{line[1]}", (2, 28),
+    return (f"cryptography-51.0.1-cp{line[0]}{line[1]}", (2, 28),
             (CRYPTOGRAPHY_WHEEL, CFFI_WHEELS[line], PYCPARSER_WHEEL))
 
 

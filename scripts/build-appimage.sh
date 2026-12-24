@@ -471,9 +471,9 @@ from importlib.metadata import version
 from PySide6 import __version__ as pyside6_version
 from PySide6.QtCore import QLibraryInfo
 expected = {
-    "cryptography": "43.0.3",
-    "certifi": "2026.6.17",
-    "cffi": "2.0.0",
+    "cryptography": "51.0.1",
+    "certifi": "2026.11.20",
+    "cffi": "2.1.1",
     "pycparser": "3.0",
     "shiboken6": "6.9.3",
     "pyside6_essentials": "6.9.3",

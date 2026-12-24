@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- **The package that signs in to Xbox Live is up to date.** cryptography goes
+  from 43.0.3 to 51.0.1 in the AppImage and in what the portable launcher
+  fetches, and from 49.0.0 in the Flatpak, with the security fixes made since.
+  The AppImage's list of trusted certificates is the current one too. The
+  same old distributions are supported, and the sign-in made before the
+  update is kept.
+
 ### Fixed
 
 - **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,

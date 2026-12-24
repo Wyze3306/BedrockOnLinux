@@ -7,26 +7,20 @@
 # Regenerate the hashes from PyPI (pypi.org/pypi/<pkg>/<ver>/json) when a version
 # bumps; keep versions in step with build-deb.sh and the Flatpak manifest.
 
-# cryptography signs the MSA login; kept <44 for the glibc-2.31 baseline. abi3
-# wheels, so one set covers every CPython >= 3.7 on this base.
-cryptography==43.0.3 \
-    --hash=sha256:7e1ce50266f4f70bf41a2c6dc4358afadae90e2a1e5342d3c08883df1675374f \
-    --hash=sha256:74f57f24754fe349223792466a709f8e0c093205ff0dca557af51072ff47ab18 \
-    --hash=sha256:81ef806b1fef6b06dcebad789f988d3b37ccaee225695cf3e07648eee0fc6b73 \
-    --hash=sha256:0f996e7268af62598f2fc1204afa98a3b5712313a55c4c9d434aef49cadc91d4 \
-    --hash=sha256:c2e6fc39c4ab499049df3bdf567f768a723a5e8464816e8f009f121a5a9f4405 \
-    --hash=sha256:df6b6c6d742395dd77a23ea3728ab62f98379eff8fb61be2744d4679ab678f73 \
-    --hash=sha256:281c945d0e28c92ca5e5930664c1cefd85efe80e5c0d2bc58dd63383fda29f83 \
-    --hash=sha256:1ec0bcf7e17c0c5669d881b1cd38c4972fade441b27bda1051665faaa89bdcaa
+# cryptography signs the MSA login. Its glibc 2.34 wheel is left out on purpose:
+# the glibc-2.31 baseline needs one of these two. abi3 wheels, so one set covers
+# every CPython >= 3.9.
+cryptography==51.0.1 \
+    --hash=sha256:a9ce87e3b7c2c61e1372b350b2456e8944704f816fb1d9c16e884e783bf013e3 \
+    --hash=sha256:b5490f60ed5d4f30ac82248c09ed32fbf9c6db71d1bf71037063e4bbd7fce94f
 
-certifi==2026.6.17 \
-    --hash=sha256:2227dcbaafe0d2f59279d1762ddddc37783ed4354594f194ffc31d20f41fc3db
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
 
 # cffi/pycparser back cryptography's FFI; cffi is compiled, so its wheels are
 # CPython-3.12 + linux/x86_64 specific.
-cffi==2.0.0 \
-    --hash=sha256:3e17ed538242334bf70832644a32a7aae3d83b57567f9fd60a26257e992b79ba \
-    --hash=sha256:2c8f814d84194c9ea681642fd164267891702542f028a15fc97d4674b6206187
+cffi==2.1.1 \
+    --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
 pycparser==3.0 \
     --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
 
@@ -36,7 +30,7 @@ pycparser==3.0 \
 # QtWidgets under the `PySide6.*` namespace. Pinned to 6.9.3: the newest
 # PySide6 line still built on manylinux_2_28 (glibc 2.28); 6.10+ wheels
 # require glibc 2.34 and would break the same Bullseye/Ubuntu 22.04/Steam
-# Runtime baseline the cryptography==43.0.3 pin above protects.
+# Runtime baseline the cryptography pin above protects.
 shiboken6==6.9.3 \
     --hash=sha256:f3f5337a3a8fc660ba1462265bd9a2bdda9588f8d90fbc3d5ac4ce3134c11e59
 pyside6-essentials==6.9.3 \

@@ -38,10 +38,10 @@ class LoginWheelSetTests(unittest.TestCase):
                 line, machine="x86_64", free_threaded=False)
             names = [url.rsplit("/", 1)[-1] for url, _sha in wheels]
             cp = f"cp{line[0]}{line[1]}"
-            self.assertEqual(tag, f"cryptography-43.0.3-{cp}")
+            self.assertEqual(tag, f"cryptography-51.0.1-{cp}")
             self.assertEqual(glibc, (2, 28))
             self.assertIn(
-                "cryptography-43.0.3-cp39-abi3-manylinux_2_28_x86_64.whl",
+                "cryptography-51.0.1-cp39-abi3-manylinux_2_28_x86_64.whl",
                 names)
             self.assertIn(f"cffi-2.1.1-{cp}-{cp}-manylinux2014_x86_64."
                           "manylinux_2_17_x86_64.whl", names)

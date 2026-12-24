@@ -35,7 +35,7 @@ class ApplicationPackagingPolicyTests(unittest.TestCase):
         reqs = (ROOT / "third_party/requirements-appimage.txt").read_text(
             encoding="utf-8")
         for requirement in (
-                "cryptography==43.0.3", "cffi==2.0.0", "pycparser==3.0",
+                "cryptography==51.0.1", "cffi==2.1.1", "pycparser==3.0",
                 "shiboken6==6.9.3", "pyside6-essentials==6.9.3",
                 "python-xlib==0.33"):
             self.assertIn(requirement, reqs)
