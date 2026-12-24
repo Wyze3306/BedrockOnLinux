@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Thu, 24 Dec 2026 00:40:00 +0100
+Subject: [PATCH] winex11: keep a maximized window maximized while it is
+ fullscreen
+
+A window that goes fullscreen from maximized sent two requests, one after
+the answer to the other: add _NET_WM_STATE_FULLSCREEN, then remove
+_NET_WM_STATE_MAXIMIZED. GNOME Shell animates either: it holds back what
+the window shows (_XWAYLAND_ALLOW_COMMITS = 0) until Mutter has moved or
+resized it. The first request does. The second one often does too, as
+Mutter only then takes the title bar's room out of the frame; when that
+is done already, it changes nothing and nothing ends the hold. Minecraft
+started in fullscreen kept the picture from before: black, or a grey
+title bar above it and a strip of the desktop below, until F11.
+
+Leave the maximized state as it is for as long as the window is
+fullscreen, which is what other toolkits do, and what brings the window
+back maximized in one step rather than two.
+---
+ dlls/winex11.drv/window.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+index 24a39ad..321de94 100644
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1530,7 +1530,16 @@ static void update_net_wm_states( struct x11drv_win_data *data )
+         if ((style & WS_MAXIMIZE) && (style & WS_CAPTION) == WS_CAPTION)
+             new_state |= (1 << NET_WM_STATE_MAXIMIZED);
+         else if (!(style & WS_MINIMIZE))
++        {
+             new_state |= (1 << NET_WM_STATE_FULLSCREEN);
++            /* A maximized window stays so for the window manager while it is fullscreen, as other
++             * applications' do. Taking the state away would be a second request, once the window
++             * covers the monitor: GNOME Shell holds back what a window shows from such a request
++             * to its next change of size, and this one may not bring any, so the window would keep
++             * the picture it had before it went fullscreen. */
++            if (data->pending_state.wm_state != WithdrawnState)
++                new_state |= data->pending_state.net_wm_state & (1 << NET_WM_STATE_MAXIMIZED);
++        }
+     }
+     else if (style & WS_MAXIMIZE)
+         new_state |= (1 << NET_WM_STATE_MAXIMIZED);
+-- 
+2.47.3
+

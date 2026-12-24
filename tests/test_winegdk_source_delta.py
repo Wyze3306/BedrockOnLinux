@@ -1777,6 +1777,17 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         # Only the title takes what the launcher staged.
         self.assertIn("if (!used || entry == used) continue;", added)
 
+    def test_going_fullscreen_leaves_the_window_maximized(self):
+        # #324: GNOME Shell stops showing a window from a change of state to
+        # its next change of size. Taking the maximized state away once the
+        # window covers the monitor is a change of state only.
+        found = list(DELTA.glob("**/*-maximized-while-it-is-fullscreen"
+                                ".patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn("new_state |= data->pending_state.net_wm_state & "
+                      "(1 << NET_WM_STATE_MAXIMIZED);", added)
+
 
 if __name__ == "__main__":
     unittest.main()

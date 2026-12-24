@@ -14,6 +14,9 @@
  * does when its settings say Fullscreen: maximized first, a swap chain at
  * that size, then fullscreen.
  *
+ * GAMEWIN_BUSY=MS: after the window went fullscreen, its thread only looks at
+ * its messages every so many milliseconds, five times, as a game that loads.
+ *
  * Build: x86_64-w64-mingw32-gcc -O2 -I <vulkan headers> gamewin.c -o gamewin.exe -lgdi32
  */
 #define WIN32_LEAN_AND_MEAN
@@ -49,6 +52,7 @@ static HANDLE first_swapchain;
 static BOOL fullscreen;
 static WINDOWPLACEMENT placement = { sizeof(placement) };
 static LONG windowed_style;
+static DWORD busy;
 
 static VkInstance instance;
 static VkPhysicalDevice gpu;
@@ -276,6 +280,14 @@ static void enter_fullscreen(void)
     AdjustWindowRectEx( &rect, style, FALSE, GetWindowLongW( window, GWL_EXSTYLE ) );
     SetWindowPos( window, 0, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                   SWP_NOZORDER | SWP_FRAMECHANGED );
+    /* A game that loads gets around to its messages now and then. */
+    for (int i = 0; busy && i < 5; i++)
+    {
+        MSG msg;
+
+        while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE )) DispatchMessageW( &msg );
+        Sleep( busy );
+    }
 }
 
 static void leave_fullscreen(void)
@@ -295,10 +307,11 @@ static void print_state(void)
     GetClientRect( window, &client );
     ClientToScreen( window, &origin );
     printf( "state %s style %08lx window %ld,%ld %ldx%ld client %ld,%ld %ldx%ld swapchain %ldx%ld frames %ld "
-            "zoomed %d iconic %d foreground %d\n", fullscreen ? "fullscreen" : "windowed",
+            "zoomed %d iconic %d foreground %d screen %dx%d\n", fullscreen ? "fullscreen" : "windowed",
             GetWindowLongW( window, GWL_STYLE ), rect.left, rect.top, rect.right - rect.left,
             rect.bottom - rect.top, origin.x, origin.y, client.right, client.bottom, swap_width, swap_height,
-            frames, IsZoomed( window ), IsIconic( window ), GetForegroundWindow() == window );
+            frames, IsZoomed( window ), IsIconic( window ), GetForegroundWindow() == window,
+            GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ) );
     fflush( stdout );
 }
 
@@ -342,11 +355,12 @@ static DWORD WINAPI commands( void *arg )
 
 int main(void)
 {
-    const char *start = getenv( "GAMEWIN_START" );
+    const char *start = getenv( "GAMEWIN_START" ), *wait = getenv( "GAMEWIN_BUSY" );
     WNDCLASSW class = { 0 };
     MSG msg;
 
     if (!start) start = "windowed";
+    if (wait) busy = atoi( wait );
     SetProcessDPIAware();
     class.style = CS_HREDRAW | CS_VREDRAW;
     class.lpfnWndProc = proc;

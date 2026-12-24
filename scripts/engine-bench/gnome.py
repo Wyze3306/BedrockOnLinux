@@ -10,6 +10,7 @@ Run it under dbus-run-session. Exit status: the number of failed checks.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -18,10 +19,14 @@ from pathlib import Path
 
 from PIL import Image
 
-WIDTH, HEIGHT = (int(n) for n in
-                 os.environ.get("BENCH_MONITOR", "1600x900").split("x"))
+# "3840x2160@2" is a 4K monitor at 200 %: BENCH_MONITOR takes several.
+MONITORS = os.environ.get("BENCH_MONITOR", "1600x900,3840x2160@2").split(",")
 ROUNDS = int(os.environ.get("BENCH_ROUNDS", "6"))
-STARTS = int(os.environ.get("BENCH_STARTS", "5"))
+STARTS = int(os.environ.get("BENCH_STARTS", "10"))
+# Milliseconds between two looks at its messages, longer than the 250 ms of
+# GNOME's animation: Minecraft's window is that slow while it starts.
+BUSY = 400
+PREFIX = Path("/work/pfx")
 CORNERS = {"top left": (255, 0, 0), "top right": (0, 255, 0),
            "bottom left": (0, 0, 255), "bottom right": (255, 255, 0)}
 BODY = (32, 112, 64)
@@ -55,26 +60,76 @@ def screenshot(path):
 
 
 WINDOWS = """
-JSON.stringify(global.get_window_actors().map(a => {
+global.get_window_actors().map(a => {
   const w = a.meta_window, r = w.get_frame_rect(), b = w.get_buffer_rect();
   return {title: w.title, fullscreen: w.fullscreen,
-          maximized: w.is_maximized ? w.is_maximized() : w.maximized_vertically,
+          maximized: w.maximized_vertically ?? w.is_maximized(),
           frame: [r.x, r.y, r.width, r.height],
           buffer: [b.x, b.y, b.width, b.height],
-          minimized: w.minimized, focus: w.has_focus()};
-}))"""
+          minimized: w.minimized, focus: w.has_focus(),
+          held: a.__animationInfo?.frozen ?? false};
+})"""
+
+
+# GNOME Shell's own account of its animations: it holds a window's picture back
+# in the first of these functions, and lets it go in one of the others.
+TRACE = """
+(() => {
+  const wm = Main.wm, lines = global.benchTrace = [], since = Date.now();
+  const say = (what, a) => lines.push([Date.now() - since, what,
+    ...['_mapping', '_resizing', '_resizePending'].filter(s => wm[s].has(a)),
+    a.__animationInfo ? (a.__animationInfo.frozen ? 'held' : 'shown') : '-',
+    a.mapped ? 'mapped' : 'unmapped',
+    ...['opacity', 'scale-x', 'scale-y', 'translation-y'].filter(
+      p => a.get_transition(p))].join(' '));
+  for (const name of ['_prepareAnimationInfo', '_clearAnimationInfo',
+                      '_sizeChangeWindowDone', '_mapWindowDone']) {
+    const real = wm[name];
+    wm[name] = function (...args) {
+      const actor = args.find(a => a?.meta_window);
+      if (actor) say('> ' + name, actor);
+      const answer = real.apply(this, args);
+      if (actor) say('< ' + name, actor);
+      return answer;
+    };
+  }
+  for (const name of ['map', 'size-change', 'size-changed'])
+    wm._shellwm.connect(name, (_, actor) => say('= ' + name, actor));
+  return lines.length;
+})()"""
+
+
+def x_state(env):
+    """What the X server knows of the window and of the frame GNOME drew."""
+    def run(*command):
+        return subprocess.run(command, env=env, capture_output=True,
+                              text=True).stdout
+    tree = run("xwininfo", "-root", "-tree").splitlines()
+    for line in tree:
+        print("         x    :", line)
+    for line in tree:
+        if '"Minecraft"' not in line and "mutter-x11-frames" not in line:
+            continue
+        window = line.split()[0]
+        for prop in run("xprop", "-id", window).splitlines():
+            if re.match(r"_XWAYLAND|_NET_WM_(STATE|SYNC|FRAME|OPAQUE)|"
+                        r"_NET_FRAME|_MOTIF|WM_STATE|\s+window state", prop):
+                print(f"         {window}:", prop[:200])
 
 
 def near(a, b):
     return all(abs(x - y) <= 12 for x, y in zip(a, b))
 
 
-def check(image, rect):
-    """What is wrong with the picture that should fill rect, or None."""
-    x, y, w, h = rect
-    points = {"top left": (x + 12, y + 12), "top right": (x + w - 13, y + 12),
-              "bottom left": (x + 12, y + h - 13),
-              "bottom right": (x + w - 13, y + h - 13)}
+def check(image, rect, scale):
+    """What is wrong with the picture that should fill rect, or None.
+
+    rect is in the X server's pixels, of which each is scale on the screen."""
+    x, y, w, h = (int(n * scale) for n in rect)
+    d = int(12 * scale)
+    points = {"top left": (x + d, y + d), "top right": (x + w - 1 - d, y + d),
+              "bottom left": (x + d, y + h - 1 - d),
+              "bottom right": (x + w - 1 - d, y + h - 1 - d)}
     wrong = []
     for name, point in points.items():
         inside = 0 <= point[0] < image.width and 0 <= point[1] < image.height
@@ -88,13 +143,15 @@ def check(image, rect):
 
 
 class Game:
-    def __init__(self, wine, program, env, start, log):
+    def __init__(self, wine, program, env, start, log, rounds, busy=0):
+        self.rounds = rounds
         self.log = open(log, "w")
         self.states, self.lines = [], []
         self.process = subprocess.Popen(
             [str(wine / "bin" / "wine"), str(program)],
-            env=dict(env, GAMEWIN_START=start), stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=self.log, text=True, bufsize=1)
+            env=dict(env, GAMEWIN_START=start, GAMEWIN_BUSY=str(busy)),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+            text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -121,7 +178,14 @@ class Game:
             time.sleep(0.1)
         return False
 
-    def quit(self):
+    def __enter__(self):
+        if self.drawing():
+            return self
+        print("  FAILED it never drew")
+        self.rounds.failures += 1
+        return None
+
+    def __exit__(self, *_):
         try:
             self.process.stdin.write("quit\n")
             self.process.wait(20)
@@ -131,8 +195,9 @@ class Game:
 
 
 class Bench:
-    def __init__(self, out):
-        self.out, self.failures, self.checks = out, 0, 0
+    def __init__(self, out, env):
+        self.out, self.env = out, env
+        self.failures, self.checks = 0, 0
 
     def look(self, game, label, fullscreen):
         """Compare the screen with what the window should show, 2 s after."""
@@ -152,31 +217,39 @@ class Bench:
             at = state.index("client")
             x, y = (int(n) for n in state[at + 1].split(","))
             w, h = (int(n) for n in state[at + 2].split("x"))
-            if fullscreen and (x, y, w, h) != (0, 0, WIDTH, HEIGHT):
+            screen = [int(n) for n in
+                      state[state.index("screen") + 1].split("x")]
+            if fullscreen and [x, y, w, h] != [0, 0, *screen]:
                 wrong = f"client area {x},{y} {w}x{h}"
             elif fullscreen and not window.get("fullscreen"):
                 wrong = "GNOME does not have it fullscreen"
             elif not fullscreen and window.get("fullscreen"):
                 wrong = "GNOME still has it fullscreen"
             else:
-                wrong = check(image, (x, y, w, h))
+                wrong = check(image, (x, y, w, h), image.width / screen[0])
         print(f"  {'FAILED' if wrong else 'ok':6} {label}"
               + (f": {wrong}" if wrong else ""), flush=True)
         if wrong:
             self.failures += 1
             print("         wine :", " ".join(state or []))
-            print("         gnome:", json.dumps(window), flush=True)
+            print("         gnome:", json.dumps(window))
+            for line in shell("global.benchTrace") or []:
+                print("         shell:", line)
+            x_state(self.env)
+            time.sleep(3.0)
+            screenshot(self.out / f"{name}-later.png")
         else:
             path.unlink()
 
 
-def main():
-    wine, program, out = (Path(a).resolve() for a in sys.argv[1:4])
+def bench(monitor, wine, program, out):
+    """Every round on one monitor; the Bench, or None without a desktop."""
+    size, _, scale = monitor.partition("@")
     out.mkdir(parents=True, exist_ok=True)
     log = open(out / "gnome-shell.log", "w")
     desktop = subprocess.Popen(
         ["gnome-shell", "--headless", "--unsafe-mode", "--virtual-monitor",
-         f"{WIDTH}x{HEIGHT}"], stdout=log, stderr=log)
+         size], stdout=log, stderr=log)
     try:
         for _ in range(120):
             if shell("1 + 1") == 2:
@@ -184,59 +257,92 @@ def main():
             time.sleep(0.5)
         else:
             print("GNOME Shell did not start")
-            return 250
-        shell("Main.overview.hide(); Main.welcomeDialog?.close(); 0")
-        env = dict(os.environ, WINEPREFIX=str(out.parent / f"pfx-{wine.name}"),
+            return None
+        if scale:
+            subprocess.run(["gdctl", "set", "--logical-monitor", "--primary",
+                            "--scale", scale, "--monitor", "Meta-0"],
+                           check=True)
+            time.sleep(2)
+        shell("Main.messageTray.bannerBlocked = true;"
+              "Main.welcomeDialog?.close(); 0")
+        for _ in range(60):
+            if shell("!Main.layoutManager._startingUp &&"
+                     "!Main.overview.visible") is True:
+                break
+            shell("Main.overview.hide(); 0")
+            time.sleep(0.5)
+        print("tracing GNOME Shell:", shell(TRACE))
+        env = dict(os.environ, WINEPREFIX=str(PREFIX / wine.name),
                    WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=d",
                    WINEDEBUG=os.environ.get("BENCH_WINEDEBUG", "-all"))
         for name in ("DISPLAY", "XAUTHORITY"):
             env[name] = str(shell(f"imports.gi.GLib.getenv('{name}')"))
         env.pop("WAYLAND_DISPLAY", None)
-        print(f"{wine.name} on", call("org.gnome.Shell", "/org/gnome/Shell",
-              "org.freedesktop.DBus.Properties.Get", "org.gnome.Shell",
-              "ShellVersion"), env["DISPLAY"], env["XAUTHORITY"], flush=True)
-        subprocess.run([str(wine / "bin" / "wine"), "wineboot", "-i"], env=env,
-                       timeout=300, check=True, stdout=subprocess.DEVNULL)
-        bench = Bench(out)
-        for start in ("windowed", "maximized"):
-            print(f"started {start}, then {ROUNDS} times fullscreen and back")
-            game = Game(wine, program, env, start, out / f"{start}.log")
-            if not game.drawing():
-                print("  FAILED it never drew")
-                bench.failures += 1
-                game.quit()
-                continue
-            bench.look(game, f"{start} 0 start", False)
-            for n in range(1, ROUNDS + 1):
-                game.ask("fs")
-                bench.look(game, f"{start} {n} fullscreen", True)
-                game.ask("win")
-                bench.look(game, f"{start} {n} back", False)
-            game.quit()
-        print(f"started in fullscreen, {STARTS} times")
+        print(f"{wine.name} on a {monitor} monitor", flush=True)
+        if not Path(env["WINEPREFIX"]).is_dir():
+            subprocess.run([str(wine / "bin" / "wine"), "wineboot", "-i"],
+                           env=env, timeout=300, check=True,
+                           stdout=subprocess.DEVNULL)
+        rounds = Bench(out, env)
+        for start, busy in (("windowed", 0), ("maximized", 0),
+                            ("maximized", BUSY)) if ROUNDS else ():
+            slow = " and busy" if busy else ""
+            print(f"started {start}{slow}, then {ROUNDS} times fullscreen "
+                  "and back")
+            with Game(wine, program, env, start,
+                      out / f"{start}{slow}.log".replace(" ", "-"), rounds,
+                      busy) as game:
+                if not game:
+                    continue
+                rounds.look(game, f"{start}{slow} 0 start", False)
+                for n in range(1, ROUNDS + 1):
+                    game.ask("fs")
+                    rounds.look(game, f"{start}{slow} {n} fullscreen", True)
+                    game.ask("win")
+                    rounds.look(game, f"{start}{slow} {n} back", False)
+        print(f"started in fullscreen, {STARTS} times, half of them busy")
         for n in range(1, STARTS + 1):
-            game = Game(wine, program, env, "fullscreen",
-                        out / f"fullscreen-{n}.log")
-            if not game.drawing():
-                print("  FAILED it never drew")
-                bench.failures += 1
-                game.quit()
-                continue
-            bench.look(game, f"start {n} fullscreen", True)
-            game.ask("win")
-            bench.look(game, f"start {n} back", False)
-            game.ask("fs")
-            bench.look(game, f"start {n} again", True)
-            game.quit()
+            busy = 0 if n % 2 else BUSY
+            shell("global.benchTrace.length = 0")
+            name = f"start {n}{' busy' if busy else ''}"
+            with Game(wine, program, env, "fullscreen",
+                      out / f"{name}.log".replace(" ", "-"), rounds,
+                      busy) as game:
+                if not game:
+                    continue
+                rounds.look(game, f"{name} fullscreen", True)
+                if n == 1:
+                    # What a failure is to be compared with.
+                    for line in shell("global.benchTrace") or []:
+                        print("         shell:", line)
+                if n > 4:
+                    continue
+                game.ask("win")
+                rounds.look(game, f"{name} back", False)
+                game.ask("fs")
+                rounds.look(game, f"{name} again", True)
         subprocess.run([str(wine / "bin" / "wineserver"), "-k"], env=env)
-        print(f"{wine.name}: {bench.failures} of {bench.checks} checks failed")
-        return min(bench.failures, 249)
+        return rounds
     finally:
         desktop.terminate()
         try:
             desktop.wait(10)
         except subprocess.TimeoutExpired:
             desktop.kill()
+
+
+def main():
+    wine, program, out = (Path(a).resolve() for a in sys.argv[1:4])
+    failures, summary = 0, []
+    for monitor in MONITORS:
+        rounds = bench(monitor, wine, program, out / monitor)
+        if rounds is None:
+            return 250
+        failures += rounds.failures
+        summary.append(f"{wine.name} on {monitor}: {rounds.failures} of "
+                       f"{rounds.checks} checks failed")
+    print("\n".join(summary))
+    return min(failures, 249)
 
 
 if __name__ == "__main__":

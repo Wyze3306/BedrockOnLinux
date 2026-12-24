@@ -35,6 +35,29 @@ instance, inherits none of them.
 are scrambled on disk starts the second one directly, by a path in another
 case, and from the second one itself.
 
+## 0035: keep a maximized window maximized while it is fullscreen
+
+Minecraft that starts in fullscreen on GNOME stays black, or shows a title bar
+over a black window that ends above the bottom of the screen, until F11 (#324).
+
+Wine asked the window manager for two things there, one after the other: make
+the window fullscreen, then no longer maximized. GNOME Shell animates both. It
+takes a picture of the window, stops taking new ones from Xwayland
+(`_XWAYLAND_ALLOW_COMMITS = 0` on its frame), and goes on once Mutter has
+moved or resized the window. The first request always does that. The second
+one does when Mutter still had to take the title bar's room out of the frame,
+which is most of the time; when it had not, nothing lets the picture go.
+
+The maximized state now stays as it is while the window is fullscreen, which
+is also what other applications do. Going fullscreen and back is one request
+each way.
+
+`scripts/engine-bench/gnome.py` starts the test window in fullscreen on a real
+GNOME Shell 49, half of the time with a thread that looks at its messages
+every 400 ms, as a game that loads. With the published engine 2 of 100 starts
+stayed black, and GNOME's own trace ends in both on the second request
+(`held`); with this patch none of 100 did, and no start sends that request.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:

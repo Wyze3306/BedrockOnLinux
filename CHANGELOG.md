@@ -8,7 +8,14 @@
   then stopped at a black window: the page is drawn by a second program of the
   game's, which is encrypted on disk like the first, and Wine could not start
   it. It takes the copy the launcher already prepares for it now. Needs the
-  next engine.
+  next engine. Tried with test programs, not in the game itself.
+- **Minecraft started in fullscreen on GNOME no longer stays black until F11
+  (#324).** Nor does it show a title bar over a picture that ends above the
+  bottom of the screen. Wine asked GNOME to make the window fullscreen, then no
+  longer maximized, and GNOME stops showing a window at each request until its
+  size changes. The second one did not always change it. The window stays
+  maximized behind the fullscreen now, so there is one request each way. Needs
+  the next engine.
 - **A GPU that cannot keep up gives more frames, and shows the mouse sooner
   (#494).** With 6 ms of processor and 14 ms of GPU work a frame, a test
   program went from 48 to 60 FPS on a 60 Hz display and showed its input 8 ms
