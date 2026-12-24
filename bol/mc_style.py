@@ -566,21 +566,6 @@ def _load_asset_icon(
     return pm
 
 
-_EDITION_MASCOT_FILES = {
-    "dungeons": "mascot-dungeons.png",
-}
-
-
-def make_edition_mascot_pixmap(
-    edition_id: str, max_w: int = 56, max_h: int = 104
-) -> Optional[QPixmap]:
-    """Load an edition's overview mascot artwork (e.g. Dungeons Gold Key Golem)."""
-    fname = _EDITION_MASCOT_FILES.get(str(edition_id or "").lower())
-    if not fname:
-        return None
-    return _load_asset_icon(fname, max_w, max_h, smooth=True)
-
-
 _EDITION_ICON_FILES = {
     "java": "icon-java.png",
     "dungeons2": "icon-dungeons2.png",
@@ -893,6 +878,14 @@ def _draw_rail_glyph(p: QPainter, rect: QRect, kind: str, color: QColor):
         p.drawRect(ox + 2, oy + 6, 2, 2)
         p.drawRect(ox, oy + 8, 2, 2)
         p.drawRect(ox + 8, oy + 8, 8, 2)
+    elif kind == "editor":
+        # A block between the four corners of a selection.
+        ox, oy = cx - 9, cy - 8
+        for x, y in ((0, 0), (12, 0), (0, 16), (12, 16)):
+            p.drawRect(ox + x, oy + y, 6, 2)
+        for x, y in ((0, 0), (16, 0), (0, 12), (16, 12)):
+            p.drawRect(ox + x, oy + y, 2, 6)
+        p.drawRect(ox + 5, oy + 5, 8, 8)
     elif kind in ("chevron_down", "chevron_up"):
         up = kind == "chevron_up"
         for step in range(4):
@@ -1413,6 +1406,8 @@ class McIconToggleButton(_HoverAnimMixin, QPushButton):
                                 active=self._open_state)
             fg = QColor(t.accent).lighter(120) if self._open_state else _lerp_color(
                 QColor("#d4d4d4" if t.dark else t.fg), QColor("#ffffff" if t.dark else t.fg), self._hover_t)
+            if not self.isEnabled():
+                fg.setAlpha(90)
             _draw_rail_glyph(p, self.rect().adjusted(0, -1, 0, -1), self._glyph, fg)
             return
         _paint_ore_button(p, self.rect(), t,
@@ -3975,19 +3970,27 @@ class OreInputDialog(QDialog):
 
 
 class OreHelpBadge(_HoverAnimMixin, QWidget):
-    """Square 0px Ore-UI '?' tile that displays a rich wrapped tooltip on hover."""
+    """Square 0px Ore-UI '?' tile holding an explanation too long for the page.
+
+    The pointer resting on it shows the text, and so does pressing it: a
+    click, a tap, Enter or Space once Tab is on it, and A on a controller,
+    which stops on it as on any other control. Without a ``theme`` it takes
+    its window's.
+    """
+
+    #: A stop of its own for the controller, inside a switch row too.
+    _nav_own_stop = True
 
     def __init__(self, tip: str, theme=None, title: str = "", parent=None):
         super().__init__(parent)
         self._theme = theme
-        self._tip_text = tip
         self._title = title
-        self._tip_html = self._format_html(tip, title)
         self.setFixedSize(18, 18)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setFocusPolicy(Qt.TabFocus)
         self.setCursor(Qt.WhatsThisCursor)
         self.setAttribute(Qt.WA_Hover, True)
-        self.setToolTip(self._tip_html)
+        self.setAccessibleName(title)
+        self.set_tip(tip)
         self._init_hover_anim(150)
 
         self._tip_timer = QTimer(self)
@@ -4005,14 +4008,45 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
             )
         return f"<p style='margin:0;'>{body}</p>"
 
+    def set_tip(self, tip: str):
+        self._tip_text = tip
+        self._tip_html = self._format_html(tip, self._title)
+        self.setToolTip(self._tip_html)
+        self.setAccessibleDescription(tip)
+
     def set_theme(self, theme):
         self._theme = theme
         self.update()
 
     def _show_tip(self):
         if self.underMouse():
-            pos = self.mapToGlobal(QPoint(self.width() // 2, self.height() + 2))
-            QToolTip.showText(pos, self._tip_html, self, self.rect(), 15000)
+            self.show_help()
+
+    def show_help(self):
+        """The text, until something else is pressed or moved to."""
+        pos = self.mapToGlobal(QPoint(self.width() // 2, self.height() + 2))
+        QToolTip.showText(pos, self._tip_html, self, self.rect(), 60000)
+
+    def mousePressEvent(self, event):
+        event.setAccepted(event.button() == Qt.LeftButton)
+
+    def mouseReleaseEvent(self, event):
+        # Qt takes a tooltip off at every press and release, so it comes up
+        # once this one is through.
+        if (event.button() == Qt.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            QTimer.singleShot(0, self, self.show_help)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.show_help()
+        else:
+            super().keyPressEvent(event)
+
+    def set_nav_focused(self, focused: bool):
+        super().set_nav_focused(focused)
+        if not focused:
+            QToolTip.hideText()
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -4027,8 +4061,9 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, False)
         w, h = self.width(), self.height()
-        dark = getattr(self._theme, "dark", True)
-        accent = QColor(getattr(self._theme, "accent", "#3c8527"))
+        theme = self._theme or getattr(self.window(), "theme", None)
+        dark = getattr(theme, "dark", True)
+        accent = QColor(getattr(theme, "accent", "#3c8527"))
         ht = self._hover_t
 
         # 1px crisp dark outer border (0px corners)

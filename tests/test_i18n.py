@@ -76,8 +76,6 @@ def dynamic_sources():
     from bol import games, gui, mc_style  # noqa: PLC0415 - Qt import
 
     texts = set()
-    for title, desc, tags, _installs in gui.MainWindow._EDITION_INFO_META.values():
-        texts.update((title, desc, *tags))
     for entry in games.list_editions():
         texts.add(entry.get("short") or entry["name"])
     texts.update(msg for _needle, msg in gui.MainWindow._FRIENDLY if msg)

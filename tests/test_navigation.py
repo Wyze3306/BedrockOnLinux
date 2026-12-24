@@ -175,7 +175,9 @@ class MovementTests(RingTestCase):
         window = self.window()
         self.assertIs(self.press(window, "down"), window.play_btn)
         self.assertTrue(window.nav.is_showing())
+        self.assertIs(self.press(window, "left"), window.editor_btn)
         self.assertIs(self.press(window, "left"), window.ver_field)
+        self.assertIs(self.press(window, "right"), window.editor_btn)
         self.assertIs(self.press(window, "right"), window.play_btn)
         self.assertIs(self.press(window, "right"), window.prof_card)
         self.assertIs(self.press(window, "right"), window.details_btn)
@@ -185,7 +187,8 @@ class MovementTests(RingTestCase):
         # checked on the version field next to it — a control that still
         # relies on the ring.
         window = self.window()
-        self.assertIs(self.press(window, "down", "left"), window.ver_field)
+        self.assertIs(self.press(window, "down", "left", "left"),
+                      window.ver_field)
         ring = window.nav._ring
         self.assertTrue(ring.isVisible())
         field = window.ver_field.geometry()

@@ -24,16 +24,18 @@ class SteamSwitchTests(unittest.TestCase):
                     self.show(window, edition_id)
                     self.assertFalse(window._steam_card.isHidden())
                     self.assertFalse(window._steam_switch.isChecked())
-                    note = window._steam_note.text()
-                    self.assertIn(f"steam://rungameid/{number}", note)
+                    # What it means is behind the "?", for that game.
+                    self.assertLess(len(window._steam_note.text()), 40)
+                    said = window._steam_switch.help_badge.toolTip()
+                    self.assertIn(f"steam://rungameid/{number}", said)
                     for promise in ("KILL", "presence", "session",
                                     "not installed"):
-                        self.assertIn(promise, note)
-            for edition_id in ("education", "release"):
+                        self.assertIn(promise, said)
+                    self.assertTrue(window._edition_notice.isHidden())
+            for edition_id in ("education", "release", "uwp"):
                 with self.subTest(edition=edition_id):
                     self.show(window, edition_id)
-                    self.assertTrue(window.edition_info_band.isHidden()
-                                    or window._steam_card.isHidden())
+                    self.assertTrue(window.edition_info_band.isHidden())
 
     def test_turning_it_on_is_saved_for_that_game_alone(self):
         saved = []

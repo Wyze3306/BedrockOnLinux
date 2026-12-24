@@ -9,36 +9,41 @@ PLAY with one flag set rather than as a separate install.
 import unittest
 from unittest import mock
 
-from PySide6.QtWidgets import QPushButton
-
 from bol import gui
 from tests.guiharness import headless_window, qt_app
 
 
-def _editor_button(window):
-    for button in window.findChildren(QPushButton):
-        if button.text() == gui.tr("Open Bedrock Editor"):
-            return button
-    return None
-
-
 class EditorButtonTests(unittest.TestCase):
     def setUp(self):
-        qt_app()
+        self.app = qt_app()
 
-    def test_tools_offer_the_editor(self):
+    def test_it_is_beside_the_version_of_the_games_that_have_it(self):
         with headless_window() as window:
-            _ = window.settings_page   # the Tools tab builds lazily
-            self.assertIsNotNone(_editor_button(window))
+            for edition, there in (("preview", True), ("dungeons", False),
+                                   ("java", False), ("uwp", False),
+                                   ("education", False), ("release", True)):
+                with self.subTest(edition=edition):
+                    window.select_edition(edition)
+                    self.app.processEvents()
+                    self.assertEqual(not window.editor_btn.isHidden(), there)
+            # Drawn as an icon: its name is what a screen reader says, and
+            # the tip has it with what the Editor is.
+            self.assertEqual(window.editor_btn.text(), "Open Bedrock Editor")
+            self.assertIn("Open Bedrock Editor", window.editor_btn.toolTip())
+            self.assertIn("world-building", window.editor_btn.toolTip())
 
     def test_the_button_plays_with_the_editor_flag(self):
         with headless_window() as window:
-            window.toggle_settings()
             with mock.patch.object(window, "do_play") as play:
-                _editor_button(window).click()
+                window.editor_btn.click()
             play.assert_called_once_with(editor=True)
-            # Back on the hero page, where the launch shows its progress.
-            self.assertIs(window.stack.currentWidget(), window.hero_page)
+
+    def test_it_waits_while_a_game_runs(self):
+        with headless_window() as window:
+            window._set_busy(True)
+            self.assertFalse(window.editor_btn.isEnabled())
+            window._set_busy(False)
+            self.assertTrue(window.editor_btn.isEnabled())
 
     def test_the_launch_thread_carries_the_flag(self):
         worker = gui.LaunchWorker({"edition": "release", "tag": "1"},

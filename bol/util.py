@@ -106,7 +106,7 @@ _SWITCHES = frozenset((
     "confine_cursor", "controller_nav", "diagnostics", "discord_presence",
     "home_featured", "injector_auto_enable", "injector_early", "light_theme",
     "limit_frame_rate", "rail_collapsed", "ray_tracing", "server_browser",
-    "show_betas", "show_changelog_on_startup", "splash_text", "ui_is_beta",
+    "show_betas", "show_changelog_on_startup", "ui_is_beta",
     "warn_offline_play", "xbl_presence", "xbl_sign_in",
 ))
 _WORDS = frozenset((
@@ -115,7 +115,7 @@ _WORDS = frozenset((
     "injector_dll_path", "injector_dll_type", "injector_dll_url",
     "input_backend", "mc_edition", "mc_version", "network_updates", "proton",
     "proton_dir", "proton_source", "proton_tag", "proton_url", "renderer",
-    "ui_accent", "ui_edition", "update_channel",
+    "splash_text", "ui_accent", "ui_edition", "update_channel",
 ))
 # The longest the injector waits before it puts the DLL in, in seconds: as
 # far as the spin box in Settings goes.
@@ -139,6 +139,9 @@ def _setting_as_kept(key, value):
         if isinstance(value, str) and value.strip().lower() in _SWITCH_WORDS:
             return _SWITCH_WORDS[value.strip().lower()]
         return _MISSING
+    if key == "splash_text" and isinstance(value, bool):
+        # An on/off switch in the nightly builds of 2026-12-24.
+        return "linux" if value else "none"
     if key in _WORDS:
         return value if isinstance(value, str) else _MISSING
     if key == "injector_delay":

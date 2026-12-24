@@ -96,10 +96,9 @@ class PageTests(_Window):
             self.assertTrue(window.ver_caret.isHidden())
             window.open_picker()
             self.assertFalse(window.version_popup.isVisible())
-            self.assertIn("nothing goes through Wine",
-                          window._edition_info_desc.text())
-            self.assertTrue(window._edition_info_installs_btn.isHidden())
-            self.assertTrue(window._steam_card.isHidden())
+            # Nothing under the Play bar: the key art goes down to it.
+            self.assertTrue(window.edition_info_band.isHidden())
+            self.assertTrue(window._hero_fills)
             self.assertEqual(window.status_label.text(), "Ready to play.")
             # And Bedrock's gets its list back.
             window._on_edition_rail_clicked("release")
@@ -111,12 +110,16 @@ class PageTests(_Window):
             self.open(window)
             self.assertEqual(window.ver_sub_label.text(),
                              "Not available here")
-            self.assertEqual(window._edition_info_title.text(),
+            self.assertFalse(window.edition_info_band.isHidden())
+            self.assertFalse(window._edition_notice.isHidden())
+            self.assertEqual(window._edition_notice_title.text(),
                              "Not available here")
-            self.assertEqual(window._edition_info_desc.text(), self.problem)
-            tags = window._edition_info_tags_row
-            self.assertFalse([i for i in range(tags.count())
-                              if tags.itemAt(i).widget()])
+            self.assertEqual(window._edition_notice_text.text(), self.problem)
+            self.assertTrue(window._steam_card.isHidden())
+            # It is about this game, not the next one looked at.
+            window._on_edition_rail_clicked("dungeons")
+            self.assertTrue(window._edition_notice.isHidden())
+            self.open(window)
             self.assertNotEqual(window.status_label.text(), "Ready to play.")
 
 

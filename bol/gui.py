@@ -122,10 +122,13 @@ from .auth import (
     xbl_sign_in_enabled,
 )
 from .branding import (
-    LINUX_SPLASHES,
+    SPLASH_LINUX,
+    SPLASH_MINECRAFT,
+    SPLASH_NONE,
     SPLASH_SETTING,
+    game_splashes,
     launcher_splashes,
-    splash_enabled,
+    splash_choice,
 )
 from .config import (
     APP,
@@ -150,6 +153,7 @@ from .games import (
     list_editions,
     list_versions,
     remove_build,
+    version_dir,
     version_label,
 )
 from .gamesetup import setup_or_join
@@ -195,7 +199,6 @@ from .mc_style import (
     make_block_pixmap,
     make_chest_pixmap,
     make_edition_fallback_pixmap,
-    make_edition_mascot_pixmap,
     make_instant_press,
     make_news_pixmap,
     make_settings_pixmap,
@@ -2661,8 +2664,13 @@ def tool_row(text, cmd, tip=None, danger=False) -> QPushButton:
     return btn(text, cmd, kind="toolrow-danger" if danger else "toolrow", h=44, tip=tip)
 
 
-def card_section(parent_layout, title, desc=None) -> QVBoxLayout:
-    """A titled settings card, mirroring ``_settings_card`` from the Tk GUI."""
+def card_section(parent_layout, title, desc=None, about=None) -> QVBoxLayout:
+    """A titled settings card, mirroring ``_settings_card`` from the Tk GUI.
+
+    ``desc`` is a line under the title, for a few words anyone should read.
+    ``about`` is for the longer kind, which says how the thing works: it waits
+    behind the "?" beside the title (#559).
+    """
     card = QFrame()
     card.setObjectName("CardFlat")
     v = QVBoxLayout(card)
@@ -2671,7 +2679,13 @@ def card_section(parent_layout, title, desc=None) -> QVBoxLayout:
     head = QLabel(title)
     head.setObjectName("Title")
     head.setStyleSheet("font-size:13px;")
-    v.addWidget(head)
+    top = QHBoxLayout()
+    top.setSpacing(8)
+    top.addWidget(head)
+    if about:
+        top.addWidget(OreHelpBadge(about, title=title), 0, Qt.AlignVCenter)
+    top.addStretch(1)
+    v.addLayout(top)
     if desc:
         d = QLabel(desc)
         d.setObjectName("Sub")
@@ -2887,8 +2901,9 @@ class SwitchRow(QWidget):
         self.label = label
         lay.addWidget(label)
         self.help_badge = None
-        if show_help and tip:
-            self.help_badge = OreHelpBadge(tip, theme=theme, title=text, parent=self)
+        if show_help:
+            self.help_badge = OreHelpBadge(tip or "", theme=theme, title=text,
+                                           parent=self)
             lay.addWidget(self.help_badge, 0, Qt.AlignVCenter)
         lay.addStretch(1)
         self.switch = ToggleSwitch(theme or Theme())
@@ -2901,10 +2916,14 @@ class SwitchRow(QWidget):
         label.setBuddy(self.switch)
         lay.addWidget(self.switch)
         if tip:
-            self.setToolTip(tip)
-            label.setToolTip(tip)
-            self.switch.setToolTip(tip)
-            self.switch.setAccessibleDescription(tip)
+            self.set_tip(tip)
+
+    def set_tip(self, tip: str):
+        for widget in (self, self.label, self.switch):
+            widget.setToolTip(tip)
+        self.switch.setAccessibleDescription(tip)
+        if self.help_badge is not None:
+            self.help_badge.set_tip(tip)
 
     def set_nav_focused(self, focused: bool):
         self.switch.set_nav_focused(focused)
@@ -4110,9 +4129,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.setMinimumSize(*_WINDOW_MIN)
         self._fill_single_window_screen()
         self._maximize_on_a_small_screen()
-        self._splash_pool = list(launcher_splashes(i18n.get_language()))
-        random.shuffle(self._splash_pool)
-        self._splash_index = 0
+        self._fill_splash_pool()
         self._artwork_req_id = 0
         self._artwork_last_key = None
         self._artwork_pixmap_cache: dict[tuple, QPixmap] = {}
@@ -4494,7 +4511,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 if getattr(row, "help_badge", None) is not None:
                     row.help_badge.set_theme(self.theme)
         for attr in (
-            "hero_stage", "ver_field", "play_btn", "ver_caret",
+            "hero_stage", "ver_field", "editor_btn", "play_btn", "ver_caret",
         ) + ((
             "acct_card", "whats_new_btn", "settings_btn", "prof_card",
             "details_btn", "acct_caret", "prof_caret",
@@ -5005,13 +5022,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         # 1 + 2. Official Minecraft Launcher hero artwork + PlayBar composite
         # where the PLAY button straddles the top seam of #PlayBar (half in hero, half in dock).
-        init_splash = (
-            self._splash_pool[0] if getattr(self, "_splash_pool", None)
-            else LINUX_SPLASHES[0]
-        )
-        if not splash_enabled(self.settings):
-            init_splash = ""
-        self.hero_stage = MinecraftStage(self.theme, splash_text=init_splash)
+        self.hero_stage = MinecraftStage(
+            self.theme,
+            splash_text=self._splash_pool[0] if self._splash_pool else "")
         self.hero_stage.setFixedHeight(_HERO_HEIGHT)
         self.hero_stage.splash_clicked.connect(self._cycle_splash)
         # Kept hidden for test compatibility; version is already shown in the Play bar below.
@@ -5055,9 +5068,11 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         self._hero_play_wrap = _HeroPlayComposite(self.hero_stage, dock, self.play_btn)
         col.addWidget(self._hero_play_wrap)
-        # Tab as the bar reads: the version, PLAY, the profile, the log.
+        # Tab as the bar reads: the version, the Editor, PLAY, the profile,
+        # the log.
         # Made last and laid over the bar, PLAY came after the log.
-        QWidget.setTabOrder(self.ver_field, self.play_btn)
+        QWidget.setTabOrder(self.ver_field, self.editor_btn)
+        QWidget.setTabOrder(self.editor_btn, self.play_btn)
         QWidget.setTabOrder(self.play_btn, self.prof_card)
         QWidget.setTabOrder(self.prof_card, self.details_btn)
         self._play_col = col
@@ -5083,143 +5098,55 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.featured.hide()
             self.featured_band.hide()
 
-        # 5. Focused Ore-UI game overview band shown below PlayBar for
-        #    non-Bedrock / UWP editions (Dungeons, Legends, Education, UWP).
+        # 5. Under the Play bar of a game other than Bedrock, and only where
+        #    there is something to say or to set.
         self.edition_info_band = QFrame()
         self.edition_info_band.setObjectName("FeaturedBand")
         eb = QVBoxLayout(self.edition_info_band)
-        eb.setContentsMargins(24, 18, 24, 18)
+        eb.setContentsMargins(24, 14, 24, 14)
         eb.setSpacing(12)
 
-        info_card = QFrame()
-        info_card.setObjectName("Card")
-        icl = QHBoxLayout(info_card)
-        icl.setContentsMargins(20, 14, 20, 14)
-        icl.setSpacing(16)
-
-        self._edition_info_icon = QLabel()
-        self._edition_info_icon.setAlignment(Qt.AlignCenter)
-        self._edition_info_icon.setFixedSize(48, 48)
-        icl.addWidget(self._edition_info_icon, 0, Qt.AlignVCenter)
-
-        info_text = QVBoxLayout()
-        info_text.setContentsMargins(0, 0, 0, 0)
-        info_text.setSpacing(6)
-        self._edition_info_title = QLabel("")
-        self._edition_info_title.setStyleSheet("font-size:16px; font-weight:800;")
-        info_text.addWidget(self._edition_info_title)
-        self._edition_info_desc = QLabel("")
-        self._edition_info_desc.setObjectName("Sub")
-        self._edition_info_desc.setWordWrap(True)
-        self._edition_info_desc.setStyleSheet("font-size:12.5px;")
-        info_text.addWidget(self._edition_info_desc)
-
-        self._edition_info_tags_row = QHBoxLayout()
-        self._edition_info_tags_row.setContentsMargins(0, 4, 0, 0)
-        self._edition_info_tags_row.setSpacing(8)
-        info_text.addLayout(self._edition_info_tags_row)
-        icl.addLayout(info_text, 1)
-
-        info_actions = QVBoxLayout()
-        info_actions.setContentsMargins(0, 0, 0, 0)
-        info_actions.setSpacing(8)
-        self._edition_info_installs_btn = btn(
-            tr("Installations"), self.open_installations, kind="flat", h=32
-        )
-        self._edition_info_installs_btn.setMinimumWidth(132)
-        info_actions.addWidget(self._edition_info_installs_btn)
-        info_actions.addWidget(
-            btn(tr("Profiles"), self.open_profiles, kind="flat", h=32)
-        )
-        info_actions.addWidget(
-            btn(tr("Shortcuts"), self.open_shortcuts, kind="flat", h=32)
-        )
-        info_actions.addStretch(1)
-        icl.addLayout(info_actions, 0)
-
-        eb.addWidget(info_card)
+        # Why this computer cannot play it.
+        self._edition_notice = QFrame()
+        self._edition_notice.setObjectName("Card")
+        nl = QVBoxLayout(self._edition_notice)
+        nl.setContentsMargins(20, 12, 20, 12)
+        nl.setSpacing(4)
+        self._edition_notice_title = QLabel(tr("Not available here"))
+        self._edition_notice_title.setStyleSheet(
+            "font-size:14px; font-weight:800;")
+        nl.addWidget(self._edition_notice_title)
+        self._edition_notice_text = QLabel("")
+        self._edition_notice_text.setObjectName("Sub")
+        self._edition_notice_text.setWordWrap(True)
+        self._edition_notice_text.setStyleSheet("font-size:12.5px;")
+        nl.addWidget(self._edition_notice_text)
+        eb.addWidget(self._edition_notice)
 
         # Launch through Steam (#467), for the games Steam sells too.
         self._steam_card = QFrame()
         self._steam_card.setObjectName("Card")
         scl = QVBoxLayout(self._steam_card)
-        scl.setContentsMargins(20, 12, 20, 12)
-        scl.setSpacing(6)
-        self._steam_switch = self._switch(tr("Launch through Steam"))
+        scl.setContentsMargins(20, 10, 20, 10)
+        scl.setSpacing(2)
+        self._steam_switch = self._switch(tr("Launch through Steam"),
+                                          show_help=True)
         self._steam_switch.toggled.connect(self._set_steam_launch)
         scl.addWidget(self._steam_switch)
-        self._steam_note = QLabel("")
+        self._steam_note = QLabel(tr("For a copy you own on Steam"))
         self._steam_note.setObjectName("Sub")
         self._steam_note.setWordWrap(True)
         self._steam_note.setStyleSheet("font-size:11.5px;")
         scl.addWidget(self._steam_note)
-        self._steam_card.hide()
         eb.addWidget(self._steam_card)
-        eb.addStretch(1)
         self.edition_info_band.hide()
-        col.addWidget(self.edition_info_band, 1)
+        col.addWidget(self.edition_info_band)
 
         scroll.setWidget(content)
         scroll.viewport_resized.connect(
             lambda size: self.featured.sync_to_width(max(1, size.width() - 48))
         )
         return scroll
-
-    _EDITION_INFO_META = {
-        "java": (
-            "Java Edition is at home on Linux",
-            "PLAY opens Mojang's official Linux launcher and fetches it the "
-            "first time. Your account, versions, skins and mods are managed "
-            "there; nothing goes through Wine.",
-            ("Mojang's launcher", "Native Linux", "No Wine"),
-            False,
-        ),
-        "dungeons": (
-            "Where is the play button!?",
-            "Right above your head! Mojang said Minecraft Dungeons \"isn't available on Linux — play it on PC instead.\" "
-            "Turns out your Linux box IS a PC (Direct3D 11 via DXVK, Microsoft Store licence required).",
-            ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
-            False,
-        ),
-        "dungeons2": (
-            "The Sift isn't the only realm breached!",
-            "Illagers pried open a portal to invade the Sift; meanwhile Linux breached Microsoft's Windows-only wall "
-            "and walked off with Minecraft Dungeons II via WineGDK and DXVK (Microsoft Store licence required).",
-            ("Microsoft Store", "Direct3D 11 · DXVK", "Yes, Linux is a PC"),
-            False,
-        ),
-        "legends": (
-            "Where is the play button!?",
-            "Right where Mojang swore it couldn't be! \"Minecraft Legends isn't available on Linux, play it on PC.\" "
-            "Surprise — Linux runs it anyway through WineGDK (Microsoft Store licence required).",
-            ("Microsoft Store", "WineGDK", "Yes, Linux is a PC"),
-            False,
-        ),
-        "education": (
-            "School's in — on Linux!",
-            "No Windows laptop or Chromebook required. Downloads the free Windows Update build directly — "
-            "sign in inside the game with your school or work Microsoft account.",
-            ("Windows Update", "Free download", "School / Work sign-in"),
-            True,
-        ),
-        "uwp": (
-            "Back when Bedrock was UWP!",
-            "Microsoft moved on from UWP, yet here you are running classic Bedrock (≤ 1.21.114) on Linux "
-            "inside an isolated wine-uwp prefix — or importing local .appx/.msixvc packages.",
-            ("wine-uwp", "≤ 1.21.114", "Isolated prefix"),
-            True,
-        ),
-    }
-
-    def _apply_edition_info_icon(self, eid: str):
-        mascot = make_edition_mascot_pixmap(eid, max_w=44, max_h=74)
-        if mascot is not None and not mascot.isNull():
-            self._edition_info_icon.setFixedSize(max(48, mascot.width() + 4),
-                                                 mascot.height())
-            self._edition_info_icon.setPixmap(mascot)
-        else:
-            self._edition_info_icon.setFixedSize(48, 48)
-            self._edition_info_icon.setPixmap(self.edition_logo(eid, 48))
 
     def _sync_home_for_edition(self, edition_id: str, force: bool = False):
         eid = str(edition_id or "release").lower()
@@ -5241,40 +5168,20 @@ class MainWindow(TabShowsFocus, QMainWindow):
             if (show_feat and getattr(self, "_network_started", False)
                     and not self.featured.shelves and not self.featured._loading):
                 QTimer.singleShot(120, self.featured.load)
-        meta = self._EDITION_INFO_META.get(eid)
-        self._set_hero_fills_page(
-            not show_feat and (is_bedrock_ed or meta is None))
+        self._set_hero_fills_page(not show_feat)
+        if _alive(getattr(self, "editor_btn", None)):
+            self.editor_btn.setVisible(is_bedrock_ed)
+            self.ver_field.setMinimumWidth(
+                _DOCK_WING_MIN - (8 + 46 if is_bedrock_ed else 28))
+            self.ver_field.setMaximumWidth(204 if is_bedrock_ed else 232)
         info_band = getattr(self, "edition_info_band", None)
         if not _alive(info_band):
             return
-        if is_bedrock_ed or meta is None:
-            if not info_band.isHidden():
-                info_band.hide()
-            return
-        title, desc, tags, show_installs = meta
         why = javaedition.problem() if eid == javaedition.ID else None
-        if why:
-            title, tags = "Not available here", ()
-        self._apply_edition_info_icon(eid)
-        self._edition_info_title.setText(tr(title))
-        self._edition_info_desc.setText(why or tr(desc))
-        self._edition_info_installs_btn.setVisible(show_installs)
-        while self._edition_info_tags_row.count():
-            item = self._edition_info_tags_row.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-        for tag in tags:
-            chip = QLabel(tr(tag))
-            chip.setStyleSheet(
-                "background:#2e2e2e; color:#d4d2cf; border:1px solid #141414;"
-                "border-radius:0px; padding:3px 8px; font-size:11px; font-weight:700;"
-            )
-            self._edition_info_tags_row.addWidget(chip)
-        self._edition_info_tags_row.addStretch(1)
+        self._edition_notice_text.setText(why or "")
+        self._edition_notice.setVisible(bool(why))
         self._sync_steam_card(eid)
-        if info_band.isHidden():
-            info_band.show()
+        info_band.setVisible(bool(why) or steamlaunch.app_id(eid) is not None)
 
     def _sync_steam_card(self, eid: str):
         """The "Launch through Steam" switch of a game Steam sells (#467)."""
@@ -5289,7 +5196,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._steam_switch.switch.setChecked(
             steamlaunch.enabled(self.settings, eid))
         self._steam_switch.switch.blockSignals(False)
-        self._steam_note.setText(tr(
+        self._steam_switch.set_tip(tr(
             "For a copy you own on Steam: PLAY opens it in Steam "
             "(steam://rungameid/{app_id}), with no Microsoft Store download "
             "and no Microsoft licence. Steam runs the game from there, so "
@@ -5329,30 +5236,39 @@ class MainWindow(TabShowsFocus, QMainWindow):
         tile.mousePressEvent = lambda e: slot() if e.button() == Qt.LeftButton else None
         return tile
 
-    def _save_splash_text(self, on):
-        self._save_setting(SPLASH_SETTING, on)
-        if on:
-            self._cycle_splash()
+    def _fill_splash_pool(self):
+        """The yellow lines the banner takes turns through, shuffled."""
+        choice = splash_choice(self.settings)
+        if choice == SPLASH_NONE:
+            pool = ()
+        elif choice == SPLASH_MINECRAFT:
+            pool = game_splashes(
+                [self.settings.get("game_dir"),
+                 *(version_dir("release", build) for build in
+                   sorted(installed_versions("release"), reverse=True))])
         else:
-            self.hero_stage.set_splash("")
+            pool = launcher_splashes(i18n.get_language())
+        self._splash_pool = list(pool)
+        random.shuffle(self._splash_pool)
+        self._splash_index = 0
+
+    def _save_splash_choice(self, _index=0):
+        self._save_setting(SPLASH_SETTING, self.splash_combo.currentData())
+        self._fill_splash_pool()
+        self.hero_stage.set_splash(
+            self._splash_pool[0] if self._splash_pool else "")
 
     def _cycle_splash(self):
-        if not splash_enabled(self.settings):
-            return
-        pool = getattr(self, "_splash_pool", None)
+        pool = self._splash_pool
         if not pool:
-            pool = list(launcher_splashes(i18n.get_language()))
+            return
+        self._splash_index += 1
+        if self._splash_index >= len(pool):
+            last = pool[-1]
             random.shuffle(pool)
-            self._splash_pool = pool
+            if len(pool) > 1 and pool[0] == last:
+                pool[0], pool[-1] = pool[-1], pool[0]
             self._splash_index = 0
-        else:
-            self._splash_index += 1
-            if self._splash_index >= len(pool):
-                last = pool[-1] if pool else None
-                random.shuffle(pool)
-                if len(pool) > 1 and pool[0] == last:
-                    pool[0], pool[-1] = pool[-1], pool[0]
-                self._splash_index = 0
         self.hero_stage.set_splash(pool[self._splash_index])
 
     def _hero_stage_target_size(self) -> tuple[int, int]:
@@ -5671,7 +5587,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         left_wing.setMaximumWidth(_DOCK_WING)
         lw = QHBoxLayout(left_wing)
         lw.setContentsMargins(0, 0, 0, 0)
-        lw.setSpacing(0)
+        lw.setSpacing(8)
         lw.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         self.ver_field = McClickableBox(self.theme, flat=True, accent_bar=True)
@@ -5701,6 +5617,20 @@ class MainWindow(TabShowsFocus, QMainWindow):
         vfl.addWidget(self.ver_caret)
         self.ver_field.clicked.connect(self.open_picker)
         lw.addWidget(self.ver_field, 1)
+
+        # Bedrock Editor, which is the version beside it started another way:
+        # shown for the games that have it (_sync_home_for_edition), and the
+        # wing then reads as the right one does.
+        self.editor_btn = McIconToggleButton(
+            tr("Open Bedrock Editor"), "editor", self.theme, flat=True)
+        self.editor_btn.setFixedSize(46, 46)
+        self.editor_btn.setToolTip(OreHelpBadge._format_html(
+            tr("Mojang's world-building tool, part of the game you already have: projects, brushes and scripted extensions instead of survival."),
+            tr("Open Bedrock Editor")))
+        self.editor_btn.setAccessibleDescription(
+            tr("Start the selected Minecraft version in Editor mode instead of the game."))
+        self.editor_btn.clicked.connect(self._do_open_editor)
+        lw.addWidget(self.editor_btn, 0, Qt.AlignVCenter)
         h.addWidget(left_wing, 0)
 
         # Center reserve below the straddling PLAY button (expands across full center gap)
@@ -5810,10 +5740,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                     if rb is not None and hasattr(rb, "set_icon_pixmap"):
                         rb.set_icon_pixmap(pixmap)
         self.edition_menu.repaint_logos()
-        cur_eid = self._checked_edition_id()
-        if _alive(getattr(self, "edition_info_band", None)) and self.edition_info_band.isVisible():
-            self._apply_edition_info_icon(cur_eid)
-        self._paint_edition_field(cur_eid)
+        self._paint_edition_field(self._checked_edition_id())
 
     _EDITION_HEADER_TITLES = {
         "release": "MINECRAFT: BEDROCK EDITION",
@@ -8428,6 +8355,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.play_btn.setText(tr("PLAY"))
             self.play_btn.clicked.disconnect()
             self.play_btn.clicked.connect(self.do_play)
+        self.editor_btn.setEnabled(not on)
         self.play_btn.style().unpolish(self.play_btn)
         self.play_btn.style().polish(self.play_btn)
         self.play_btn.update()
@@ -8723,16 +8651,28 @@ class MainWindow(TabShowsFocus, QMainWindow):
             lambda on: self._save_setting("server_browser", on))
         in_game.addWidget(browser_row)
 
-        splash_row = self._switch(
-            tr("Show the yellow text next to the logo"),
-            splash_enabled(self.settings),
-            tr("The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there."))
-        splash_row.toggled.connect(self._save_splash_text)
-        self._splash_text_switch = splash_row
-        in_game.addWidget(splash_row)
+        splash_tip = tr("The short joke beside the Minecraft logo, in this launcher and on the game's title screen. The game follows at the next PLAY. Preview always shows its own text there.")
+        splash_row = QHBoxLayout()
+        splash_row.setSpacing(8)
+        splash_label = QLabel(tr("Yellow text next to the logo:"))
+        splash_label.setToolTip(splash_tip)
+        splash_row.addWidget(splash_label)
+        self.splash_combo = SettingComboBox()
+        splash_label.setBuddy(self.splash_combo)
+        self.splash_combo.setToolTip(splash_tip)
+        for choice, name in ((SPLASH_LINUX, tr("Linux jokes")),
+                             (SPLASH_MINECRAFT, tr("Minecraft's own")),
+                             (SPLASH_NONE, tr("None"))):
+            self.splash_combo.addItem(name, choice)
+        self.splash_combo.setCurrentIndex(
+            self.splash_combo.findData(splash_choice(self.settings)))
+        self.splash_combo.currentIndexChanged.connect(self._save_splash_choice)
+        splash_row.addWidget(self.splash_combo)
+        splash_row.addStretch(1)
+        in_game.addLayout(splash_row)
 
         controller = card_section(v, tr("Controller"),
-            tr("Move a highlight around the launcher with a gamepad, for Steam Game Mode and any other couch setup with no mouse in reach."))
+            about=tr("Move a highlight around the launcher with a gamepad, for Steam Game Mode and any other couch setup with no mouse in reach."))
         controller_row = self._switch(
             tr("Navigate with a controller"),
             self.settings.get("controller_nav", True),
@@ -8746,7 +8686,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._refresh_controller_status()
 
         accounts = card_section(v, tr("Accounts"),
-            tr("Minecraft is downloaded from the Microsoft Store with the account that owns it — a separate, device-bound session from the in-game sign-in above."))
+            about=tr("Minecraft is downloaded from the Microsoft Store with the account that owns it — a separate, device-bound session from the in-game sign-in above."))
         store_row = QHBoxLayout()
         self.store_label = QLabel(tr("Store account: …"))
         store_row.addWidget(self.store_label)
@@ -9472,7 +9412,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         one the player chooses (bol.engine_arch.chosen_rev)."""
         card = card_section(
             v, tr("Game engine"),
-            tr("Automatic plays with the engine this version of BedrockOnLinux was made with, and moves to the next one with each update. Choose another published engine to try a newer one before it is the default, or to go back to an older one. It is downloaded at the next PLAY and checked against the SHA-256 published with it."))
+            about=tr("Automatic plays with the engine this version of BedrockOnLinux was made with, and moves to the next one with each update. Choose another published engine to try a newer one before it is the default, or to go back to an older one. It is downloaded at the next PLAY and checked against the SHA-256 published with it."))
         row = QHBoxLayout()
         engine_label = QLabel(tr("Engine:"))
         row.addWidget(engine_label)
@@ -9678,8 +9618,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # ``hard`` is bol.engine_arch's own words, which the command line
         # says too.
         engine = card_section(
-            v, tr("ARM engine"),
-            hard or tr(
+            v, tr("ARM engine"), hard,
+            about=None if hard else tr(
                 "With the ARM engine, Wine and the graphics run natively on "
                 "this ARM computer, and FEX-Emu translates only the game. "
                 "With the x86-64 engine, all of it runs through the x86-64 "
@@ -9775,7 +9715,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _build_storage_card(self, v):
         storage = card_section(v, tr("Storage"),
-            tr("Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart."))
+            about=tr("Everything the launcher keeps is in this folder: its settings and logs, the engine, the Minecraft versions it downloaded and your worlds. Changing it requires a restart."))
 
         path_row = QHBoxLayout()
         path_row.setSpacing(8)
@@ -10065,16 +10005,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         self._update_injector_settings_ui()
 
-        editor = card_section(
-            v, tr("Bedrock Editor"),
-            tr("Mojang's world-building tool, part of the game you already have: projects, brushes and scripted extensions instead of survival."))
-        editor.addWidget(tool_row(tr("Open Bedrock Editor"),
-                                  self._do_open_editor,
-                                  tip=tr("Start the selected Minecraft version in Editor mode instead of the game.")))
-
         brtx = card_section(
             v, "BetterRTX",
-            tr("Community ray tracing shaders, installed into the selected Minecraft version. Only presets made for that version are installed; the original shaders are kept and can be restored."))
+            about=tr("Community ray tracing shaders, installed into the selected Minecraft version. Only presets made for that version are installed; the original shaders are kept and can be restored."))
         brtx.addWidget(tool_row(tr("Install a BetterRTX preset…"),
                                 self._do_betterrtx_install,
                                 tip=tr("Pick a preset published on bedrock.graphics.")))
@@ -10126,9 +10059,6 @@ class MainWindow(TabShowsFocus, QMainWindow):
         return w
 
     def _do_open_editor(self):
-        if (self._settings_page is not None
-                and self.stack.currentWidget() is self._settings_page):
-            self.toggle_settings()
         self.do_play(editor=True)
 
     def _betterrtx_job(self, name, work, finished):
@@ -10932,7 +10862,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         updates = card_section(
             v, tr("Updates and data fixes"),
-            tr("The launcher can look for its own updates and for a small signed data file: fixes for new Minecraft builds, replacement components and incident notices, without a new release."))
+            about=tr("The launcher can look for its own updates and for a small signed data file: fixes for new Minecraft builds, replacement components and incident notices, without a new release."))
         row = QHBoxLayout()
         check_label = QLabel(tr("Check for updates:"))
         row.addWidget(check_label)
@@ -10994,7 +10924,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         proxy_sec = card_section(
             v, tr("Network proxy"),
-            tr("Automatically detect and use a local network proxy for downloads, sign-in and online requests. Improves access speed in network-restricted regions."))
+            about=tr("Automatically detect and use a local network proxy for downloads, sign-in and online requests. Improves access speed in network-restricted regions."))
         self.auto_proxy_switch = self._switch(
             tr("Auto-detect and use local network proxy"),
             proxy.enabled(self.settings),

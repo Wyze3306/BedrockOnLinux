@@ -79,6 +79,7 @@ class DockKeyboardTests(unittest.TestCase):
                 "settings": window.settings_btn,
                 "header tab": window.rail_buttons["home"],
                 "version": window.ver_field,
+                "Bedrock Editor": window.editor_btn,
                 "PLAY": window.play_btn,
                 "profile": window.prof_card,
                 "log": window.details_btn,

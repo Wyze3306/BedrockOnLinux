@@ -51,8 +51,8 @@ class PlayBarTests(unittest.TestCase):
             window.go_home()
             _pump()
             viewport = window.findChild(QWidget, "PlayScroll").viewport()
-            for widget in (window.ver_field, window.prof_card,
-                           window.details_btn):
+            for widget in (window.ver_field, window.editor_btn,
+                           window.prof_card, window.details_btn):
                 rect = _rect_in(widget, viewport)
                 self.assertGreaterEqual(rect.left(), 0)
                 self.assertLess(rect.right(), viewport.width())
@@ -61,6 +61,8 @@ class PlayBarTests(unittest.TestCase):
             self.assertLessEqual(
                 abs(play.center().x() - viewport.width() // 2), 1)
             self.assertGreater(play.left(),
+                               _rect_in(window.editor_btn, viewport).right())
+            self.assertGreater(_rect_in(window.editor_btn, viewport).left(),
                                _rect_in(window.ver_field, viewport).right())
             self.assertLess(play.right(),
                             _rect_in(window.prof_card, viewport).left())
@@ -72,10 +74,18 @@ class PlayBarTests(unittest.TestCase):
             _pump()
             wings = (window.ver_field.parentWidget(),
                      window.prof_card.parentWidget())
+            # A box and a button on either side of PLAY.
             self.assertEqual([wing.width() for wing in wings], [258, 258])
-            self.assertEqual(window.ver_field.width(), 232)
+            self.assertEqual(window.ver_field.width(), 204)
+            self.assertEqual(window.editor_btn.width(), 46)
             self.assertEqual(window.prof_card.width(), 204)
             self.assertEqual(window.details_btn.width(), 46)
+            # The version has the room of the Editor's button in the games
+            # that have no Editor.
+            window.select_edition("education")
+            _pump()
+            self.assertEqual(wings[0].width(), 258)
+            self.assertEqual(window.ver_field.width(), 232)
 
 
 def _unreachable(*_args, **_kwargs):

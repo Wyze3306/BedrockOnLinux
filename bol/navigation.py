@@ -663,6 +663,8 @@ class ControllerNav(QObject):
             return False        # chrome: the ring reaches what it scrolls to
         if getattr(widget, "_nav_skip", False):
             return False
+        if getattr(widget, "_nav_own_stop", False):
+            return True
         if isinstance(widget, (QAbstractButton, QLineEdit, QComboBox,
                                QListView, QTabBar)):
             return True
@@ -718,12 +720,14 @@ class ControllerNav(QObject):
                 continue
             found.append(widget)
         # A switch row holds a switch, a combo box holds a line edit: keep the
-        # outer control so one thing on screen is one stop on the ring.
+        # outer control so one thing on screen is one stop on the ring. The
+        # "?" beside a switch says something the switch does not, and stays.
         outer = []
         for widget in found:
             parent = widget.parentWidget()
             nested = False
-            while parent is not None and parent is not scope:
+            while (parent is not None and parent is not scope
+                   and not getattr(widget, "_nav_own_stop", False)):
                 if parent in found:
                     nested = True
                     break

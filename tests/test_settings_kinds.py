@@ -22,7 +22,7 @@ WRONG = {
     "show_changelog_on_startup": "maybe", "ray_tracing": [],
     "controller_nav": {"x": 1}, "light_theme": 7,
     "injector_delay": "10", "dismissed_notices": "all",
-    "edition_versions": ["release"],
+    "edition_versions": ["release"], "splash_text": 3,
 }
 
 
@@ -51,6 +51,13 @@ class _TempSettings:
 
 
 class SettingsKindsTests(_TempSettings, unittest.TestCase):
+    def test_the_yellow_text_was_a_switch_for_a_day(self):
+        for on, choice in ((True, "linux"), (False, "none")):
+            with self.subTest(on=on):
+                self.write({"splash_text": on})
+                settings, said = self.load()
+                self.assertEqual((settings["splash_text"], said), (choice, ""))
+
     def test_values_of_the_wrong_kind_are_left_out(self):
         self.write({**WRONG, "mc_edition": "release", "my_own_key": [1, 2]})
         settings, said = self.load()

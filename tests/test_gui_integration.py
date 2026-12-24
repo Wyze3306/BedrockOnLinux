@@ -784,7 +784,6 @@ class TestOtherTitlesInThePicker:
         assert MainWindow._edition_sub_label("dungeons2") == "Microsoft Store"
         assert MainWindow._EDITION_HEADER_TITLES["dungeons2"] == \
             "MINECRAFT: DUNGEONS II"
-        assert "dungeons2" in MainWindow._EDITION_INFO_META
         # Its pixel icon is its own, not Dungeons' one.
         two = main_window.edition_logo("dungeons2", 16).toImage()
         one = main_window.edition_logo("dungeons", 16).toImage()

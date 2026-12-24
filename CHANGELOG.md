@@ -4,13 +4,25 @@
 
 ### Added
 
-- **The yellow text next to the Minecraft logo can be turned off.** Settings ▸
-  General ▸ In the game has a switch for it. It goes from the launcher at once,
-  and from the game's title screen at the next PLAY. Minecraft Preview writes
-  its own there and keeps it.
+- **You choose the yellow text next to the Minecraft logo (#559).** Settings ▸
+  General ▸ In the game offers the Linux jokes, Minecraft's own lines, or
+  none. The launcher follows at once, and the game's title screen at the next
+  PLAY. Minecraft Preview writes its own there and keeps it.
 
 ### Changed
 
+- **The pages of the other games go straight to the point (#559).** The card
+  under PLAY that joked about each game is gone from Java Edition, Dungeons,
+  Dungeons II, Legends, Education and Bedrock UWP: its buttons were the tabs at
+  the top of the page over again. "Launch through Steam" is one line, with what
+  it means behind a "?".
+- **Settings are shorter to read (#559).** The long explanations of the engine,
+  the controller, the accounts, the storage, BetterRTX, the updates and the
+  proxy are behind a "?" beside each title. It opens with the pointer resting
+  on it, a click or a tap, and with the keyboard or a controller too, which
+  could not reach the ones there were.
+- **Bedrock Editor opens from the Bedrock Edition page (#559).** Its button is
+  beside the version it starts, and no longer in Settings ▸ Tools.
 - **The package that signs in to Xbox Live is up to date.** cryptography goes
   from 43.0.3 to 51.0.1 in the AppImage and in what the portable launcher
   fetches, and from 49.0.0 in the Flatpak, with the security fixes made since.
