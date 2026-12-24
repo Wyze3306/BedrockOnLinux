@@ -17,6 +17,12 @@
   The AppImage's list of trusted certificates is the current one too. The
   same old distributions are supported, and the sign-in made before the
   update is kept.
+- **The Windows programs the launcher carries can be checked (#560).** Four
+  small ones are in the repository already built, and nothing said where they
+  came from. GitHub now builds them again from their sources on every change
+  and before every package, and stops if one byte differs. docs/BUILD.md says
+  what each is for and how to do the same check at home. The Nix flake builds
+  its own from the sources.
 
 ### Fixed
 

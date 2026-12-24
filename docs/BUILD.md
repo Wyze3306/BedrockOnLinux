@@ -40,6 +40,7 @@ SHA-256 yourself.
 | Managed engine | `build-engine.yml` | public base + WineGDK + vkd3d | `WINEGDK_ARCHIVE_SHA256` |
 | xodus-cli | `build-xodus.yml` | `xodus-gaming/xodus` (pinned commit), Debian 13 (Trixie) container | `XODUS_ARCHIVE_SHA256` |
 | WebKitGTK runtime | `build-xodus.yml` | the WebKitGTK/GTK closure of that binary, Trixie at `XODUS_WEBVIEW_SNAPSHOT` | `XODUS_WEBVIEW_SHA256` |
+| Windows programs in `bol/` | `ci.yml`, `build-app.yml` | `src/desktop-bridge.c`, `src/fullscreen-nudge.c`, `src/injector.c`, `src/levi-loader.c`, pinned Debian 13 (Trixie) mingw toolchain | the committed files themselves ([below](#the-windows-programs-in-the-repository)) |
 | App (4 formats) | `build-app.yml` | the launcher + attested engine/xcurl | per-artifact attestation |
 
 Notes:
@@ -80,6 +81,44 @@ Notes:
   baseline, then cached for the host build. The AppImage also gets update
   information and a `.zsync` sidecar for delta updates; the sidecar describes
   one exact AppImage, so it is published, checksummed and attested with it.
+
+## The Windows programs in the repository
+
+Four files in `bol/` are compiled Windows programs. They are the launcher's own,
+from this repository, and nothing else in it is compiled:
+
+| File | Source | What the launcher uses it for |
+|---|---|---|
+| `bol/desktop-bridge.exe` | `src/desktop-bridge.c` | with "Keep the mouse inside the window" on, reports when the game is minimized and where its picture sits |
+| `bol/fullscreen-nudge.exe` | `src/fullscreen-nudge.c` | makes a game started in fullscreen redraw at the size of the screen |
+| `bol/injector.exe` | `src/injector.c` | loads the client `.dll` picked on the Injector page into the running game |
+| `bol/levi-loader.dll` | `src/levi-loader.c` | starts LeviLamina's mod loader with the game |
+
+They run inside the game's Wine prefix, next to the game, so they have to be
+Windows programs. They are committed built because the launcher also runs
+straight from a checkout, from pip and from distribution packages, where there
+is no Windows compiler.
+
+Nobody has to trust them. `scripts/build-windows-helpers.sh` builds the four
+from `src/`, and with `--check` it fails unless each committed file is the same,
+byte for byte. CI does that on every push and pull request, and again before the
+application is packaged. The Nix flake does not use the committed files at all:
+it compiles its own from the same sources.
+
+To check them, or to build them again after changing a source, with Docker:
+
+```
+docker run --rm -v "$PWD:/repo" -w /repo \
+  debian:trixie@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28aa50c09fd5ed7a4 \
+  bash -euc '
+    bash scripts/pin-apt-snapshot.sh trixie
+    apt-get update -qq
+    apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+    scripts/build-windows-helpers.sh --check'
+```
+
+Without `--check` it writes the new files to `bol/`. A change to one of the
+sources needs the rebuilt file in the same commit, or CI stops it.
 
 ## Bootstrap order
 

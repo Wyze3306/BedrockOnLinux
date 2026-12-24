@@ -97,6 +97,53 @@ jobs:
                 wine wine64 gcc-mingw-w64-x86-64
               scripts/test-cryptbase.sh
             '
+  windows-helpers:
+    # The four Windows programs committed in bol/ have to be what src/ builds,
+    # byte for byte: nobody should have to take a binary in the repository on
+    # trust (#560).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rebuild them in a pinned Trixie container and compare
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            debian:trixie@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28aa50c09fd5ed7a4 \
+            bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              bash scripts/pin-apt-snapshot.sh trixie
+              apt-get update -qq
+              apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+              scripts/build-windows-helpers.sh --check helpers-rebuilt
+            '
+      - name: Keep the rebuilt files when they differ
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-helpers-rebuilt
+          path: helpers-rebuilt/
+          if-no-files-found: ignore
+  flake:
+    # nix flake users build the launcher themselves, and nothing else here
+    # reads flake.nix. The whole launcher pulls gigabytes from the cache, so
+    # its build is only planned; the Windows programs are really compiled.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the flake's Windows programs, plan the launcher
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            nixos/nix@sha256:0d27df6117ca4a3d8cf24ff931746dcaa0f3a3f1da7daab07e5599df34b30a6a \
+            sh -euc '
+              export NIX_CONFIG="experimental-features = nix-command flakes"
+              nix build --no-link --print-build-logs path:/repo#windows-helpers
+              nix build --no-link --dry-run path:/repo
+            '
   pins:
     # Guards against exactly the class of bug in #54's aftermath: bol/config.py
     # can commit a SHA-256 pin for a release asset that was never actually

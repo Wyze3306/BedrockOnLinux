@@ -23,8 +23,7 @@
  * Wine made for the game's window, and where the client area starts in it.
  * The launcher moves the X windows inside it there.
  *
- * Build: x86_64-w64-mingw32-gcc -O2 -municode -s -Wl,--no-insert-timestamp \
- *            desktop-bridge.c -o ../bol/desktop-bridge.exe
+ * Build: scripts/build-windows-helpers.sh
  */
 #include <windows.h>
 #include <stdio.h>

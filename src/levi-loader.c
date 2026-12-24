@@ -28,9 +28,7 @@
  * methods, which is all such a probe looks at. Real composition (a swap
  * chain with no window, for a compositor) does not exist under Wine anyway.
  *
- * Build: x86_64-w64-mingw32-gcc -O2 -shared -s -nostartfiles \
- *            -Wl,--no-insert-timestamp -Wl,-e,DllMain levi-loader.c \
- *            -o ../bol/levi-loader.dll -lkernel32 -luser32
+ * Build: scripts/build-windows-helpers.sh
  */
 #include <windows.h>
 #include <dxgi1_2.h>

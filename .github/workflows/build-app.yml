@@ -89,6 +89,19 @@ jobs:
             verify_asset "xodus-webview-${webview_rev}.tar.xz" "$webview_pin"
           fi
 
+      - name: Verify the Windows programs in bol/ are what src/ builds
+        run: |
+          # Every package takes them from bol/ as they are committed.
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            debian:trixie@sha256:fac46bff2e02f51425b6e33b0e1169f55dfb053d83511ca28aa50c09fd5ed7a4 \
+            bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              bash scripts/pin-apt-snapshot.sh trixie
+              apt-get update -qq
+              apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+              scripts/build-windows-helpers.sh --check
+            '
+
       - name: Install the packaging toolchain
         run: |
           sudo apt-get update

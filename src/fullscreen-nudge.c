@@ -20,8 +20,7 @@
  * frame is the game's own windowed style, so the game is asked to switch the
  * way a player would, with F11; its own switch resizes its buffers.
  *
- * Build: x86_64-w64-mingw32-gcc -O2 -municode -s -Wl,--no-insert-timestamp \
- *            fullscreen-nudge.c -o ../bol/fullscreen-nudge.exe
+ * Build: scripts/build-windows-helpers.sh
  * Exit: 0 resized or switched, 1 not fullscreen, 2 no Minecraft window,
  * 3 no monitor.
  */

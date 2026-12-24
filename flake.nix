@@ -7,6 +7,7 @@
 
   outputs = { self, nixpkgs }:
     let
+      version = "3.0.4";
       pkgs = import nixpkgs {
         system = "x86_64-linux";
         config.allowUnfree = true;
@@ -20,11 +21,40 @@
       steam-run = pkgs.steam-run.override (prev: {
         targetPkgs = pkgs: prev.targetPkgs pkgs ++ [ pkgs.libxcomposite ];
       });
+      # The Windows programs the launcher runs inside the game's Wine prefix.
+      # The repository carries them built, for installs with no compiler; here
+      # they come from src/, with nixpkgs' own.
+      windowsHelpers = pkgs.pkgsCross.mingwW64.stdenv.mkDerivation {
+        pname = "bedrock-on-linux-windows-helpers";
+        inherit version;
+
+        src = ./.;
+
+        # The flags the script passes are the ones they are tested with.
+        hardeningDisable = [ "all" ];
+        dontConfigure = true;
+        dontFixup = true;
+
+        buildPhase = ''
+          runHook preBuild
+          bash scripts/build-windows-helpers.sh built
+          runHook postBuild
+        '';
+
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out
+          cp built/* $out/
+          runHook postInstall
+        '';
+      };
     in
     {
+      packages.x86_64-linux.windows-helpers = windowsHelpers;
+
       packages.x86_64-linux.default = pkgs.stdenv.mkDerivation {
         pname = "bedrock-on-linux";
-        version = "3.0.4";
+        inherit version;
 
         src = ./.;
 
@@ -34,6 +64,8 @@
           mkdir -p $out/lib/bedrock-on-linux $out/bin $out/share/applications $out/share/icons/hicolor/256x256/apps
 
           cp -r bol $out/lib/bedrock-on-linux/
+          rm -f $out/lib/bedrock-on-linux/bol/*.exe $out/lib/bedrock-on-linux/bol/*.dll
+          cp ${windowsHelpers}/* $out/lib/bedrock-on-linux/bol/
           cp bedrock-on-linux $out/lib/bedrock-on-linux/
 
           cp data/bedrock-on-linux.desktop $out/share/applications/
