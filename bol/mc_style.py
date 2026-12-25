@@ -879,13 +879,15 @@ def _draw_rail_glyph(p: QPainter, rect: QRect, kind: str, color: QColor):
         p.drawRect(ox, oy + 8, 2, 2)
         p.drawRect(ox + 8, oy + 8, 8, 2)
     elif kind == "editor":
+        editor_icon = QPixmap(str(_ASSETS_DIR) + str("/icon-editor.png"))
         # A block between the four corners of a selection.
-        ox, oy = cx - 9, cy - 8
-        for x, y in ((0, 0), (12, 0), (0, 16), (12, 16)):
-            p.drawRect(ox + x, oy + y, 6, 2)
-        for x, y in ((0, 0), (16, 0), (0, 12), (16, 12)):
-            p.drawRect(ox + x, oy + y, 2, 6)
-        p.drawRect(ox + 5, oy + 5, 8, 8)
+        ox, oy = cx - 11, cy - 12
+        # for x, y in ((0, 0), (12, 0), (0, 16), (12, 16)):
+        #     p.drawRect(ox + x, oy + y, 6, 2)
+        # for x, y in ((0, 0), (16, 0), (0, 12), (16, 12)):
+        #     p.drawRect(ox + x, oy + y, 2, 6)
+        # p.drawRect(ox + 5, oy + 5, 8, 8)
+        p.drawPixmap(ox, oy, editor_icon.scaled(24, 24))
     elif kind in ("chevron_down", "chevron_up"):
         up = kind == "chevron_up"
         for step in range(4):

@@ -5625,7 +5625,6 @@ class MainWindow(TabShowsFocus, QMainWindow):
             tr("Open Bedrock Editor"), "editor", self.theme, flat=True)
         self.editor_btn.setFixedSize(46, 46)
         self.editor_btn.setToolTip(OreHelpBadge._format_html(
-            tr("Mojang's world-building tool, part of the game you already have: projects, brushes and scripted extensions instead of survival."),
             tr("Open Bedrock Editor")))
         self.editor_btn.setAccessibleDescription(
             tr("Start the selected Minecraft version in Editor mode instead of the game."))
