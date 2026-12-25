@@ -133,8 +133,7 @@ sponsor shows up here and on the [website](https://wyze3306.github.io/BedrockOnL
 
 BedrockOnLinux ships no Minecraft files: the game comes from Microsoft, under
 your own licence, so you need to own Minecraft. MIT licensed
-([`LICENSE`](LICENSE)). Not affiliated with Mojang or Microsoft. How it is
-built: [`docs/BUILD.md`](docs/BUILD.md).
+([`LICENSE`](LICENSE)). How it is built: [`docs/BUILD.md`](docs/BUILD.md).
 
 Thanks to the projects BedrockOnLinux is built on:
 
@@ -157,3 +156,7 @@ Thanks to the projects BedrockOnLinux is built on:
   for the lists of Minecraft versions.
 - [GaGaDown](https://github.com/shuakami/gagadown) for inspiring the
   multi-segment work-stealing downloader and local network proxy detection.
+
+---
+
+*Disclaimer: This launcher is not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.*
