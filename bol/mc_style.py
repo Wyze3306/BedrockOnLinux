@@ -1168,10 +1168,11 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
     """Compact left-rail game edition tile (Bedrock / Preview / Java / Dungeons /
     Dungeons II / Legends / Education / UWP)."""
 
-    def __init__(self, edition_title: str, preview: bool, theme, parent=None,
+    def __init__(self, minecraft_title: str, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
                  icon_pixmap: Optional[QPixmap] = None):
         super().__init__(parent)
+        self._minecraft_title = minecraft_title
         self._edition_title = edition_title
         self._preview = preview
         self._edition_id = (
@@ -1260,7 +1261,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, _latin("MINECRAFT:"))
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._minecraft_title))
 
         f_bot = ui_font(self.font(), 13, bold=True)
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)

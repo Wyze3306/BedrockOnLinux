@@ -4612,12 +4612,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # Preview and UWP are channels of BEDROCK EDITION's, picked in the
         # version list beside PLAY (#495): no tile of their own.
         _RAIL_LABELS = {
-            "release": tr("BEDROCK EDITION"),
-            "java": tr("JAVA EDITION"),
-            "dungeons": tr("DUNGEONS"),
-            "dungeons2": tr("DUNGEONS II"),
-            "legends": tr("LEGENDS"),
-            "education": tr("EDUCATION"),
+            "release": (tr("MINECRAFT:"), tr("BEDROCK EDITION")),
+            "java": (tr("MINECRAFT:"), tr("JAVA EDITION")),
+            "dungeons": (tr("MINECRAFT"), tr("DUNGEONS")),
+            "dungeons2": (tr("MINECRAFT"), tr("DUNGEONS II")),
+            "legends": (tr("MINECRAFT"), tr("LEGENDS")),
+            "education": (tr("MINECRAFT"), tr("EDUCATION")),
         }
         self._rail_edition_group = QButtonGroup(self)
         self._rail_edition_group.setExclusive(True)
@@ -4637,7 +4637,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 eid, str(entry.get("short") or entry.get("name") or eid).upper()
             )
             rb = McRailEditionButton(
-                label, preview=(eid == "preview"), theme=self.theme,
+                label[0], label[1], preview=(eid == "preview"), theme=self.theme,
                 edition_id=eid,
             )
             self._rail_edition_group.addButton(rb)
@@ -5745,10 +5745,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         "release": "MINECRAFT: BEDROCK EDITION",
         "preview": "MINECRAFT: PREVIEW",
         "java": "MINECRAFT: JAVA EDITION",
-        "dungeons": "MINECRAFT: DUNGEONS",
-        "dungeons2": "MINECRAFT: DUNGEONS II",
-        "legends": "MINECRAFT: LEGENDS",
-        "education": "MINECRAFT: EDUCATION",
+        "dungeons": "MINECRAFT DUNGEONS",
+        "dungeons2": "MINECRAFT DUNGEONS II",
+        "legends": "MINECRAFT LEGENDS",
+        "education": "MINECRAFT EDUCATION",
         "uwp": "MINECRAFT: BEDROCK UWP",
     }
 
