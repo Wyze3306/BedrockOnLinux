@@ -24,7 +24,7 @@
       # The Windows programs the launcher runs inside the game's Wine prefix.
       # The repository carries them built, for installs with no compiler; here
       # they come from src/, with nixpkgs' own.
-      windowsHelpers = pkgs.pkgsCross.mingwW64.stdenv.mkDerivation {
+      windowsHelpers = pkgs.pkgsCross.mingw-msvcrt-x86_64.stdenv.mkDerivation {
         pname = "bedrock-on-linux-windows-helpers";
         inherit version;
 
