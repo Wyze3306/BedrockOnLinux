@@ -25,6 +25,7 @@ from . import (
     packcache,
     radvguard,
     saves,
+    sessionkeeper,
     slr_locales,
     supervision,
     uwp,
@@ -1892,6 +1893,7 @@ def _launch_uwp(lock_fds, edition_entry, gd, exe, on_started=None,
         instance = _open_instance(proc, env, exe, gd, edition_entry, title,
                                   hidden, False, prefix=prefix,
                                   version=mc_version_str(Path(gd)))
+        sessionkeeper.start(proc, prefix)
         if on_started is not None:
             try:
                 on_started()
@@ -2494,6 +2496,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # look the session up straight away.
         instance = _open_instance(proc, env, exe, gd, edition_entry, title,
                                   hidden, use_gamescope)
+        # In a Flatpak, for the launcher opened after this one has gone.
+        sessionkeeper.start(proc, active_prefix())
         if on_started is not None:
             # The caller owns a window that may have to step aside for the
             # game's own; never let that bookkeeping abort a running launch.

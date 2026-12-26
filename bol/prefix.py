@@ -21,6 +21,7 @@ from .config import (
     CACHE,
     COMPAT,
     DATA,
+    FLATPAK_APP_ID,
     GAMES,
     HOME,
     LOGS,
@@ -48,6 +49,7 @@ from .util import (
     sha256_file,
     steam_app_id,
 )
+from .xdg_migration import is_flatpak
 
 # Records the engine revision a managed prefix was last built/refreshed with,
 # so an engine upgrade can refresh the prefix's cached Windows system DLLs
@@ -687,7 +689,13 @@ def _launcher_description(pid, proc=Path("/proc")):
 def _launcher_label(pids):
     """The holder as the player can find it, as in
     PID 5878: BedrockOnLinux-2.3.1-x86_64.AppImage, started at 13:46
+
+    Without its PID in a Flatpak, where it is the sandbox's own: outside, it
+    is another program's.
     """
+    if is_flatpak():
+        described = _launcher_description(pids[0]) if len(pids) == 1 else ""
+        return described or "in this Flatpak"
     who = ", ".join(str(pid) for pid in pids)
     if len(pids) == 1:
         described = _launcher_description(pids[0])
@@ -697,8 +705,29 @@ def _launcher_label(pids):
 
 
 def _end_it_advice(pids):
+    if is_flatpak():
+        return ("If none of its windows is open, end it with "
+                f"'{_FLATPAK_KILL}' in a terminal, which closes this window "
+                "too.")
     return ("If none of its windows is open, end it with 'kill "
             f"{' '.join(str(pid) for pid in pids)}' in a terminal.")
+
+
+# Ends every sandbox of the launcher, from outside them.
+_FLATPAK_KILL = f"flatpak kill {FLATPAK_APP_ID}"
+
+
+def unseen_session_message(operation):
+    """What a lock held by another Flatpak sandbox is said as, when nothing
+    there answers for it: a session of a launcher from before
+    :mod:`bol.sessionkeeper`, or one that no longer runs properly. 'Force
+    stop Minecraft' reaches no other sandbox, so it is no way out here."""
+    return (f"Cannot {operation}: a BedrockOnLinux started earlier still has "
+            "this profile open, in a Flatpak sandbox this window cannot see "
+            "into. Close Minecraft, or the other BedrockOnLinux window, if "
+            "one is open. If there is none, run "
+            f"'{_FLATPAK_KILL}' in a terminal, which closes this window too, "
+            "then open BedrockOnLinux again.")
 
 
 def profile_lock_holder(path=None, **probes):
@@ -827,6 +856,11 @@ def _game_running_in_prefixes(scan=None, image=None):
     return bool(_game_images(pids, image or _process_image))
 
 
+def _settled_elsewhere(operation, busy):
+    from . import sessionkeeper
+    return sessionkeeper.settle(operation, busy)
+
+
 def _other_window_shown(ask=None):
     """Whether a launcher window open for this profile, in another process,
     was asked to come to the front and did."""
@@ -841,7 +875,7 @@ def _other_window_shown(ask=None):
 
 def profile_session_problem(operation="start Minecraft", path=None,
                             holder=None, stop=None, running=None,
-                            show_window=None):
+                            show_window=None, elsewhere=None):
     """Why this profile cannot be locked now, or None when it can.
 
     A session that has ended but is still held by what its game left behind
@@ -850,7 +884,9 @@ def profile_session_problem(operation="start Minecraft", path=None,
     other holder is named, with the way out that fits it. A launcher window
     of this profile that is busy with it is brought to the front, where
     the player sees what it is doing: in a Flatpak it is the only way to
-    find it, as each sandbox sees no other's processes (#440).
+    find it, as each sandbox sees no other's processes (#440). A game's
+    session in another sandbox is settled by the keeper that runs beside it
+    (:mod:`bol.sessionkeeper`, #580).
     """
     path = Path(path) if path is not None else DATA / ".launch.lock"
     if not _lock_busy(path):
@@ -864,6 +900,11 @@ def profile_session_problem(operation="start Minecraft", path=None,
                     f"not be stopped ({failed}). Use 'Force stop Minecraft', "
                     "then try again.")
         return None
+    if kind == "unknown":
+        settled = (elsewhere or _settled_elsewhere)(
+            operation, lambda: _lock_busy(path))
+        if settled is not None:
+            return settled[1]
     game = (running or _game_running_in_prefixes)()
     if kind == "self":
         if game:
@@ -895,6 +936,8 @@ def profile_session_problem(operation="start Minecraft", path=None,
         return (f"Cannot {operation}: Minecraft is still running, from a "
                 "launcher that has since closed. Close the game, or use "
                 "'Force stop Minecraft', then try again.")
+    if is_flatpak():
+        return unseen_session_message(operation)
     return busy_message(operation)
 
 
@@ -2684,6 +2727,15 @@ def kill_wine():
     if stopped:
         ok(f"Stopped {stopped} BedrockOnLinux process(es)"
            + (f" ({forced} forced)." if forced else "."))
+        return stopped
+    # In a Flatpak, the game of a launcher that has since closed runs in a
+    # sandbox of its own, out of reach from here (#580).
+    from . import sessionkeeper
+    if (sessionkeeper.ask("stop") or {}).get("stopped"):
+        ok("Stopped the Minecraft session of another Flatpak sandbox.")
+    elif is_flatpak() and _lock_busy(DATA / ".launch.lock") \
+            and profile_lock_holder()[0] == "unknown":
+        warn(unseen_session_message("stop Minecraft"))
     else:
         info("No BedrockOnLinux Wine process is running.")
     return stopped

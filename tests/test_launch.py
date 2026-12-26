@@ -894,6 +894,17 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
 
         self.assertEqual(observed["pass_fds"], (71, 72))
 
+    def test_a_session_keeper_is_started_beside_the_game(self):
+        # #580: in a Flatpak, what is left to answer for the game once its
+        # launcher has gone.
+        wrapper = mock.Mock(**{"wait.return_value": 0})
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch.sessionkeeper, "start") as started:
+            self._exercise_ready_launch(
+                Path(td), lambda *_a, **_k: wrapper, lambda: "owned-token",
+                lambda _token: True)
+        started.assert_called_once_with(wrapper, mock.ANY)
+
     def test_managed_launch_passes_persistent_graphics_cache(self):
         observed = {}
 
