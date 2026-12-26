@@ -95,7 +95,7 @@ class HelpBadgeTests(RingTestCase):
                              "controller's focus outline."), shown)
 
     def test_tooltip_anchor_clears_badge_above_and_below(self):
-        badge = self.settings_badge()
+        badge = self.controller_badge()
         captured = []
         with mock.patch("bol.mc_style.QToolTip.showText",
                         side_effect=lambda *args: captured.append(args)):
@@ -110,7 +110,7 @@ class HelpBadgeTests(RingTestCase):
         self.assertLess(local.y() - 8, 0)
 
     def test_native_tooltip_event_uses_show_help(self):
-        badge = self.settings_badge()
+        badge = self.controller_badge()
         with mock.patch.object(badge, "show_help") as show_help:
             ev = QHelpEvent(
                 QEvent.ToolTip, QPoint(4, 4), badge.mapToGlobal(QPoint(4, 4)),
@@ -119,7 +119,7 @@ class HelpBadgeTests(RingTestCase):
         show_help.assert_called_once_with()
 
     def test_leave_while_pointer_stays_on_badge_does_not_flicker_hide(self):
-        badge = self.settings_badge()
+        badge = self.controller_badge()
         inside = badge.mapToGlobal(badge.rect().center())
         outside = badge.mapToGlobal(QPoint(-20, -20))
         with mock.patch("bol.mc_style.QToolTip.isVisible", return_value=True), \
@@ -134,7 +134,7 @@ class HelpBadgeTests(RingTestCase):
                 QApplication.sendEvent(badge, QEvent(QEvent.Leave))
             hide_text.assert_called_once_with()
 
-    def settings_badge(self):
+    def controller_badge(self):
         window = self.window()
         self.addCleanup(QToolTip.hideText)
         window.toggle_settings()
