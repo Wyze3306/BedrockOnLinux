@@ -82,14 +82,18 @@ def headless_window(store_signed_in=False, **settings):
         mock.patch.object(storeart, "logos", return_value={}),
         mock.patch.object(catalog, "image", return_value=None),
         mock.patch.object(catalog, "installed_slugs", return_value=set()),
+        mock.patch.object(mods, "logo", return_value=None),
         mock.patch.object(gui.MainWindow, "refresh_hero_artwork",
                           return_value=None),
     ]
     with ExitStack() as stack:
         # Isolate the mods cache per window so an earlier test's fetch (or a
         # developer's own cache) cannot leak catalogue.json into a later test
-        # that patches mods._get to simulate being offline.
-        mod_cache = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        # that patches mods._get to simulate being offline. Ignore cleanup
+        # errors in case a slow background worker outlives worker.wait(5000)
+        # and writes into the temp dir while it is being removed.
+        mod_cache = Path(stack.enter_context(
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         stack.enter_context(mock.patch.object(mods, "MOD_CACHE", mod_cache))
         for patch in patches:
             stack.enter_context(patch)
