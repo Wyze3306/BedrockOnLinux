@@ -15,3 +15,4 @@ result-*
 xodus-cli-*.tar.gz
 xodus-src-*.tar.gz
 xodus-webview-*.tar.xz
+.venv/
