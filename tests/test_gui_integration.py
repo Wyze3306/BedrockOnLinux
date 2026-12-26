@@ -783,12 +783,27 @@ class TestOtherTitlesInThePicker:
         assert "dungeons2" in rail
         assert MainWindow._edition_sub_label("dungeons2") == "Microsoft Store"
         assert MainWindow._EDITION_HEADER_TITLES["dungeons2"] == \
-            "MINECRAFT: DUNGEONS II"
+            "MINECRAFT DUNGEONS II"
         # Its pixel icon is its own, not Dungeons' one.
         two = main_window.edition_logo("dungeons2", 16).toImage()
         one = main_window.edition_logo("dungeons", 16).toImage()
         assert not two.isNull()
         assert two != one
+
+    def test_edition_titles_omit_colon_on_standalone_titles(self, main_window):
+        from bol.gui import MainWindow
+        rail = main_window.rail_edition_buttons
+        for eid in ("release", "java"):
+            assert rail[eid]._brand_caption == "MINECRAFT:"
+            assert MainWindow._EDITION_HEADER_TITLES[eid].startswith(
+                "MINECRAFT: "
+            )
+        for eid in ("dungeons", "dungeons2", "legends", "education"):
+            assert rail[eid]._brand_caption == "MINECRAFT"
+            assert MainWindow._EDITION_HEADER_TITLES[eid].startswith(
+                "MINECRAFT "
+            )
+            assert ":" not in MainWindow._EDITION_HEADER_TITLES[eid]
 
     def test_the_saved_title_is_offered_again(self, main_window):
         with mock.patch("bol.gui.load_settings",

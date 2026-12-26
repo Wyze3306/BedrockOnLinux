@@ -1162,19 +1162,28 @@ _EDITION_BAR_COLORS = {
 }
 
 
+_NO_COLON_EDITIONS = frozenset({"dungeons", "dungeons2", "legends", "education"})
+
+
 class McRailEditionButton(_HoverAnimMixin, QPushButton):
     """Compact left-rail game edition tile (Bedrock / Preview / Java / Dungeons /
     Dungeons II / Legends / Education / UWP)."""
 
     def __init__(self, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
-                 icon_pixmap: Optional[QPixmap] = None):
+                 icon_pixmap: Optional[QPixmap] = None,
+                 brand_caption: Optional[str] = None):
         super().__init__(parent)
         self._edition_title = edition_title
         self._preview = preview
         self._edition_id = (
             str(edition_id).lower() if edition_id
             else ("preview" if preview else "release")
+        )
+        self._brand_caption = (
+            brand_caption if brand_caption is not None
+            else ("MINECRAFT" if self._edition_id in _NO_COLON_EDITIONS
+                  else "MINECRAFT:")
         )
         self._icon_pixmap: Optional[QPixmap] = icon_pixmap
         self._theme = theme
@@ -1258,7 +1267,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, _latin("MINECRAFT:"))
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._brand_caption))
 
         f_bot = ui_font(self.font(), 13, bold=True)
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)

@@ -5746,10 +5746,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         "release": "MINECRAFT: BEDROCK EDITION",
         "preview": "MINECRAFT: PREVIEW",
         "java": "MINECRAFT: JAVA EDITION",
-        "dungeons": "MINECRAFT: DUNGEONS",
-        "dungeons2": "MINECRAFT: DUNGEONS II",
-        "legends": "MINECRAFT: LEGENDS",
-        "education": "MINECRAFT: EDUCATION",
+        "dungeons": "MINECRAFT DUNGEONS",
+        "dungeons2": "MINECRAFT DUNGEONS II",
+        "legends": "MINECRAFT LEGENDS",
+        "education": "MINECRAFT EDUCATION",
         "uwp": "MINECRAFT: BEDROCK UWP",
     }
 
