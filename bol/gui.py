@@ -2992,6 +2992,14 @@ class Popup(QFrame):
         return super().eventFilter(obj, event)
 
     def hideEvent(self, event):
+        veil = getattr(self, "_ore_fade_veil", None)
+        if veil is not None:
+            self._ore_fade_veil = None
+            try:
+                veil._anim.stop()
+                veil._done()
+            except RuntimeError:
+                pass
         self._clear_anchor_watch()
         super().hideEvent(event)
         self.closed.emit()
@@ -3036,6 +3044,7 @@ class Popup(QFrame):
         self._watch_anchor(anchor, "below", gap)
         self.move(self._anchor_pos(anchor, "below", gap))
         self.show()
+        fade_in_widget(self, duration=120)
 
     def show_beside(self, anchor: QWidget, gap=8):
         """To the right of ``anchor``, bottom edges level, kept on screen:
@@ -3044,11 +3053,13 @@ class Popup(QFrame):
         self._watch_anchor(anchor, "beside", gap)
         self.move(self._anchor_pos(anchor, "beside", gap))
         self.show()
+        fade_in_widget(self, duration=120)
 
     def show_above(self, anchor: QWidget, gap=0):
         self._watch_anchor(anchor, "above", gap)
         self.move(self._anchor_pos(anchor, "above", gap))
         self.show()
+        fade_in_widget(self, duration=120)
 
 
 # ======================================================================
