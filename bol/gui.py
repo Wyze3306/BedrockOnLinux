@@ -263,16 +263,16 @@ BAR_STEPS = 1000
 # text without {pct} is a step with nothing to count: it is said with the bar
 # sweeping.
 NAMED_PROGRESS = {
-    "xodus-cli": "Downloading the sign-in helper (xodus-cli)…  {pct}%",
-    "engine": "Downloading the game engine…  {pct}%",
-    "java-launcher": "Downloading Mojang's launcher…  {pct}%",
-    "update": "Downloading the launcher update…  {pct}%",
-    "wine-uwp": "Downloading the UWP engine (wine-uwp)…  {pct}%",
-    "windows-files": "Downloading the Windows files for wine-uwp…  {pct}%",
-    "d3d-runtime": "Downloading the DirectX runtimes…  {pct}%",
-    "symbols": "Downloading the debug symbols for wine-uwp…  {pct}%",
-    "store-engagement": "Downloading the Microsoft Store framework…  {pct}%",
-    "prefix": "Building the Wine prefix for the UWP builds (a few minutes)…",
+    "xodus-cli": "Downloading the sign-in helper...  {pct}%",
+    "engine": "Downloading the game engine...  {pct}%",
+    "java-launcher": "Downloading Minecraft Launcher...  {pct}%",
+    "update": "Downloading Minecraft Launcher...  {pct}%",
+    "wine-uwp": "Downloading UWP support...  {pct}%",
+    "windows-files": "Downloading the Windows files for UWP...  {pct}%",
+    "d3d-runtime": "Downloading DirectX...  {pct}%",
+    "symbols": "Downloading the debug symbols for UWP...  {pct}%",
+    "store-engagement": "Downloading the Microsoft Store framework...  {pct}%",
+    "prefix": "Preparing UWP support...",
 }
 
 
@@ -4612,12 +4612,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # Preview and UWP are channels of BEDROCK EDITION's, picked in the
         # version list beside PLAY (#495): no tile of their own.
         _RAIL_LABELS = {
-            "release": tr("BEDROCK EDITION"),
-            "java": tr("JAVA EDITION"),
-            "dungeons": tr("DUNGEONS"),
-            "dungeons2": tr("DUNGEONS II"),
-            "legends": tr("LEGENDS"),
-            "education": tr("EDUCATION"),
+            "release": (tr("MINECRAFT:"), tr("BEDROCK EDITION")),
+            "java": (tr("MINECRAFT:"), tr("JAVA EDITION")),
+            "dungeons": (tr("MINECRAFT"), tr("DUNGEONS")),
+            "dungeons2": (tr("MINECRAFT"), tr("DUNGEONS II")),
+            "legends": (tr("MINECRAFT"), tr("LEGENDS")),
+            "education": (tr("MINECRAFT"), tr("EDUCATION")),
         }
         self._rail_edition_group = QButtonGroup(self)
         self._rail_edition_group.setExclusive(True)
@@ -4637,7 +4637,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 eid, str(entry.get("short") or entry.get("name") or eid).upper()
             )
             rb = McRailEditionButton(
-                label, preview=(eid == "preview"), theme=self.theme,
+                label[0], label[1], preview=(eid == "preview"), theme=self.theme,
                 edition_id=eid,
             )
             self._rail_edition_group.addButton(rb)
@@ -5625,7 +5625,6 @@ class MainWindow(TabShowsFocus, QMainWindow):
             tr("Open Bedrock Editor"), "editor", self.theme, flat=True)
         self.editor_btn.setFixedSize(46, 46)
         self.editor_btn.setToolTip(OreHelpBadge._format_html(
-            tr("Mojang's world-building tool, part of the game you already have: projects, brushes and scripted extensions instead of survival."),
             tr("Open Bedrock Editor")))
         self.editor_btn.setAccessibleDescription(
             tr("Start the selected Minecraft version in Editor mode instead of the game."))
@@ -5746,10 +5745,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         "release": "MINECRAFT: BEDROCK EDITION",
         "preview": "MINECRAFT: PREVIEW",
         "java": "MINECRAFT: JAVA EDITION",
-        "dungeons": "MINECRAFT: DUNGEONS",
-        "dungeons2": "MINECRAFT: DUNGEONS II",
-        "legends": "MINECRAFT: LEGENDS",
-        "education": "MINECRAFT: EDUCATION",
+        "dungeons": "MINECRAFT DUNGEONS",
+        "dungeons2": "MINECRAFT DUNGEONS II",
+        "legends": "MINECRAFT LEGENDS",
+        "education": "MINECRAFT EDUCATION",
         "uwp": "MINECRAFT: BEDROCK UWP",
     }
 
@@ -5841,26 +5840,26 @@ class MainWindow(TabShowsFocus, QMainWindow):
     # ------------------------------------------------------------ logging
     _FRIENDLY = (
         ("downloading minecraft", None),
-        ("building winegdk", "Setting up the game engine — first run, this can take a while…"),
-        ("cloning winegdk", "Setting up the game engine — first run, this can take a while…"),
-        ("updating winegdk", "Setting up the game engine — first run, this can take a while…"),
-        ("installing minecraft", "Installing Minecraft…"),
-        ("reinstalling minecraft", "Installing Minecraft…"),
-        ("preparing gdk-proton", "Preparing the engine…"),
-        ("extracting", "Preparing the engine…"),
-        ("pre-auth", "Signing in to Xbox Live…"),
-        ("signing in", "Signing in to Xbox Live…"),
-        ("offline mode", "Starting Minecraft in offline mode…"),
-        ("starting minecraft", "Starting Minecraft…"),
-        ("launching minecraft", "Starting Minecraft…"),
+        ("building winegdk", "Setting up the game engine..."),
+        ("cloning winegdk", "Setting up the game engine..."),
+        ("updating winegdk", "Setting up the game engine..."),
+        ("installing minecraft", "Installing Minecraft..."),
+        ("reinstalling minecraft", "Installing Minecraft..."),
+        ("preparing gdk-proton", "Preparing the engine..."),
+        ("extracting", "Preparing the engine..."),
+        ("pre-auth", "Signing in..."),
+        ("signing in", "Signing in..."),
+        ("offline mode", "Starting Minecraft in offline mode..."),
+        ("starting minecraft", "Starting Minecraft..."),
+        ("launching minecraft", "Starting Minecraft..."),
     )
 
     def _friendly(self, line: str):
         low = line.lower()
         if "minecraft is running" in low:
-            return tr("Minecraft is running — close the game to come back here."), True
+            return tr("Minecraft is running"), True
         if "game closed" in low:
-            return tr("Minecraft closed."), True
+            return tr("Minecraft exits."), True
         for needle, msg in self._FRIENDLY:
             if needle in low:
                 return (tr(msg) if msg else None), False
@@ -5890,6 +5889,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if not _alive(label) or self.ui_state.get("busy"):
             return
         ready = tr("Ready to play.")
+        if self.theme._effective_edition == "java":
+            ready = tr("Opens Minecraft Launcher.")
         if not force and label.text() not in ("", ready):
             return
         playable = self.selected_version() is not None and not (
@@ -6234,17 +6235,17 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if eid == javaedition.ID:
             return (tr("Not available here")
                     if javaedition.problem()
-                    else tr("Mojang's official launcher"))
+                    else tr("Official Minecraft Launcher"))
         if eid == "dungeons":
-            return tr("Microsoft Store · Dungeons")
+            return tr("Microsoft Store")
         if eid == "dungeons2":
             # The picker is too narrow for "· Dungeons II", and the line
             # above it already names the game.
             return tr("Microsoft Store")
         if eid == "legends":
-            return tr("Microsoft Store · Legends")
+            return tr("Microsoft Store")
         if eid == "education":
-            return tr("Education edition")
+            return tr("")
         if eid == "uwp":
             return tr("UWP build")
         return tr("Bedrock release")
@@ -6821,14 +6822,14 @@ class MainWindow(TabShowsFocus, QMainWindow):
             if online_in and download_account_differs():
                 # The game plays as the Xbox Live account above; this one
                 # only downloads it and fetches its licence (#463).
-                status = tr("Another Microsoft account · Ready to download")
+                status = tr("Another Microsoft account, Ready to download")
             elif online_in:
-                status = tr("Signed in · Ready to download")
+                status = tr("Signed in, ready to download")
             else:
-                status = tr("Owned · Ready to download")
+                status = tr("Owned, ready to download")
             return self.theme.green, status, None, None
         if online_in:
-            return (self.theme.gold, tr("Not owned (Store not verified)"),
+            return (self.theme.gold, tr("Not owned"),
                     tr("Verify"), None)
         return self.theme.sub, tr("Offline"), None, None
 
@@ -8018,7 +8019,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         if self.ui_state.get("window_gone"):
             QApplication.instance().quit()
             return
-        self.set_status(tr("Minecraft closed."))
+        self.set_status(tr("Minecraft exited."))
         self.end_progress()
         self._set_busy(False)
         self._show_refused_sign_in()
@@ -8347,7 +8348,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.ui_state["busy"] = on
         if on:
             self.play_btn.setObjectName("Kill")
-            self.play_btn.setText(tr("KILL"))
+            self.play_btn.setText(tr("STOP"))
             self.play_btn.clicked.disconnect()
             self.play_btn.clicked.connect(self._kill_clicked)
         else:

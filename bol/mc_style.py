@@ -879,13 +879,15 @@ def _draw_rail_glyph(p: QPainter, rect: QRect, kind: str, color: QColor):
         p.drawRect(ox, oy + 8, 2, 2)
         p.drawRect(ox + 8, oy + 8, 8, 2)
     elif kind == "editor":
+        editor_icon = QPixmap(str(_ASSETS_DIR) + str("/icon-editor.png"))
         # A block between the four corners of a selection.
-        ox, oy = cx - 9, cy - 8
-        for x, y in ((0, 0), (12, 0), (0, 16), (12, 16)):
-            p.drawRect(ox + x, oy + y, 6, 2)
-        for x, y in ((0, 0), (16, 0), (0, 12), (16, 12)):
-            p.drawRect(ox + x, oy + y, 2, 6)
-        p.drawRect(ox + 5, oy + 5, 8, 8)
+        ox, oy = cx - 11, cy - 12
+        # for x, y in ((0, 0), (12, 0), (0, 16), (12, 16)):
+        #     p.drawRect(ox + x, oy + y, 6, 2)
+        # for x, y in ((0, 0), (16, 0), (0, 12), (16, 12)):
+        #     p.drawRect(ox + x, oy + y, 2, 6)
+        # p.drawRect(ox + 5, oy + 5, 8, 8)
+        p.drawPixmap(ox, oy, editor_icon.scaled(24, 24))
     elif kind in ("chevron_down", "chevron_up"):
         up = kind == "chevron_up"
         for step in range(4):
@@ -1166,10 +1168,11 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
     """Compact left-rail game edition tile (Bedrock / Preview / Java / Dungeons /
     Dungeons II / Legends / Education / UWP)."""
 
-    def __init__(self, edition_title: str, preview: bool, theme, parent=None,
+    def __init__(self, minecraft_title: str, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
                  icon_pixmap: Optional[QPixmap] = None):
         super().__init__(parent)
+        self._minecraft_title = minecraft_title
         self._edition_title = edition_title
         self._preview = preview
         self._edition_id = (
@@ -1258,7 +1261,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, _latin("MINECRAFT:"))
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._minecraft_title))
 
         f_bot = ui_font(self.font(), 13, bold=True)
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)

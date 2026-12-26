@@ -7,10 +7,10 @@
 # PySide6-Essentials, not the PySide6 meta-package: the meta-package also
 # pulls PySide6-Addons (~167 MB of Qt modules this app never uses). Essentials
 # alone provides QtCore/QtGui/QtWidgets under the `PySide6.*` namespace.
-shiboken6==6.9.3 \
-    --hash=sha256:f3f5337a3a8fc660ba1462265bd9a2bdda9588f8d90fbc3d5ac4ce3134c11e59
-pyside6-essentials==6.9.3 \
-    --hash=sha256:c70d5544e892b201a677b615156fab6a0fef865e7fc287f55a0eae00a682e83f
+shiboken6==6.10.1 \
+    --hash=sha256:f4221a52dfb81f24a0d20cc4f8981cb6edd810d5a9fb28287ce10d342573a0e4
+pyside6-essentials==6.10.1 \
+    --hash=sha256:e9ccbfb58c03911a0bce1f2198605b02d4b5ca6276bfc0cbcf7c6f6393ffb856
 python-xlib==0.33 \
     --hash=sha256:c3534038d42e0df2f1392a1b30a15a4ff5fdc2b86cfa94f072bf11b10a164398
 six==1.17.0 \
