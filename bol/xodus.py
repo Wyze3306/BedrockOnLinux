@@ -720,6 +720,21 @@ def home():
     return XODUS_HOME
 
 
+def _write_keyring(keyring, blob):
+    """Put ``blob`` in place as a keyring, whole and private."""
+    keyring.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, staged = tempfile.mkstemp(prefix=".keyring-", dir=keyring.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(blob)
+        # The tokens are the account. mkstemp() already makes the copy 0600;
+        # say so, since Xodus itself writes the file 0644 (#379).
+        os.chmod(staged, 0o600)
+        os.replace(staged, keyring)
+    finally:
+        Path(staged).unlink(missing_ok=True)
+
+
 def _adopt_legacy_keyring():
     """Take along a keyring written before the launcher owned Xodus's home.
 
@@ -737,18 +752,7 @@ def _adopt_legacy_keyring():
     if XODUS_KEYRING.exists() or not LEGACY_XODUS_KEYRING.is_file():
         return False
     try:
-        blob = LEGACY_XODUS_KEYRING.read_bytes()
-        XODUS_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd, staged = tempfile.mkstemp(prefix=".keyring-", dir=XODUS_HOME)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(blob)
-            # The tokens are the account. mkstemp() already makes the copy
-            # 0600; say so, since Xodus itself writes the file 0644 (#379).
-            os.chmod(staged, 0o600)
-            os.replace(staged, XODUS_KEYRING)
-        finally:
-            Path(staged).unlink(missing_ok=True)
+        _write_keyring(XODUS_KEYRING, LEGACY_XODUS_KEYRING.read_bytes())
     except OSError as exc:
         # Once per run, like home(): this is asked again at every refresh.
         if not _WARNED.get("adopt"):
@@ -856,6 +860,60 @@ def device_registered():
         return _DEVICE_ENTRY in XODUS_KEYRING.read_bytes()
     except OSError:
         return False
+
+
+# That entry whole, as keyring-core's file store writes it: its key, and the
+# one credential under it.
+_DEVICE_CREDENTIAL = re.compile(
+    rb'\(\s*service:\s*"[^"]*"\s*,\s*user:\s*"dev_license"\s*,?\s*\)\s*:\s*'
+    rb'\{\s*"[^"]*"\s*:\s*\(\s*secret:\s*\[[\d,\s]*\][^{}]*\}')
+
+
+def _xodus_homes():
+    """Every Xodus home of this installation: the download's and the Xbox
+    Live sign-in's, here, then in the main installation and its profiles."""
+    from . import auth, profiles
+    yield XODUS_HOME
+    yield auth.XBL_XODUS_HOME
+    base = profiles._profile_base()
+    for root in (base, *(p["path"] for p in profiles.list_profiles(base))):
+        yield Path(root) / XODUS_HOME.name
+        yield Path(root) / auth.XBL_XODUS_HOME.name
+
+
+def share_device(target):
+    """Have a first sign-in in ``target`` use the device this PC already is.
+
+    A device is the PC, not the account: Windows registers one for everybody
+    who signs in to it. xodus-cli registers one wherever it finds none, so
+    the same PC was one device for the download, another for Xbox Live when
+    that was signed in to second, and new ones in each profile, whose
+    downloads each took one more of the ten an account may hold (#553). What
+    is written is what `xodus-cli logout` leaves: the device and no account,
+    which a sign-in goes on from.
+
+    Best effort: with nothing to copy, the sign-in registers one as before.
+    """
+    keyring = Path(target) / ".xodus-keyring.ron"
+    _adopt_legacy_keyring()
+    if keyring.exists():
+        return False
+    try:
+        for other in _xodus_homes():
+            try:
+                blob = (other / ".xodus-keyring.ron").read_bytes()
+            except OSError:
+                continue
+            device = _DEVICE_CREDENTIAL.search(blob)
+            if device:
+                _write_keyring(keyring, b"{\n    " + device.group() + b",\n}\n")
+                info("This PC is already registered with the Microsoft "
+                     "Store; the sign-in uses that registration.")
+                return True
+    except (OSError, BolError) as exc:
+        warn(f"Could not reuse this PC's Microsoft Store registration "
+             f"({exc}); the sign-in makes a new one.")
+    return False
 
 
 def _announce_device_registration(env):
@@ -1190,6 +1248,7 @@ def _prepare_login_window():
     # A sign-in stopped by now must not wipe the state of the next one.
     stop_if_cancelled()
     reset_webview_state()
+    share_device(XODUS_HOME)
     return binary, _env(binary)
 
 
@@ -1697,9 +1756,10 @@ _LICENSE_UNREADABLE_MESSAGE = (
 
 _DEVICE_LIMIT_MESSAGE = (
     "Microsoft will not license Minecraft to this machine: the account has "
-    "reached its limit of ten Microsoft Store download devices. Remove the "
-    "ones you no longer use at https://account.microsoft.com/devices/content, "
-    "then try again.")
+    "reached its limit of ten Microsoft Store download devices. They have a "
+    "list of their own, apart from the devices your account shows first: "
+    "remove the ones you no longer use at "
+    "https://account.microsoft.com/devices/content, then try again.")
 
 
 DOWNLOAD_LOG = LOGS / "store-download.log"

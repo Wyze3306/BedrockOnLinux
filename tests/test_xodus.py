@@ -4,6 +4,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 import shutil
 import struct
@@ -17,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import xodus
+from bol import auth, profiles, xodus
 from bol.log import is_fixable
 
 # The sign-in stand-ins are shell scripts that really run. A build sandbox
@@ -367,12 +368,15 @@ SIGNED_IN = (b'(service: "Xodus Service", user: "device-tokens")'
 def pretty_keyring(**entries):
     """A keyring as keyring-core's file store writes it: RON, pretty-printed,
     each secret a list of byte values one to a line. ``entries`` maps an
-    entry name (dashes as underscores) to its secret."""
+    entry name (dashes as underscores, but for "dev_license", which has
+    one) to its secret."""
     lines = ["{"]
     for name, secret in entries.items():
+        if name != "dev_license":
+            name = name.replace("_", "-")
         lines += ["    (",
                   '        service: "Xodus Service",',
-                  f'        user: "{name.replace("_", "-")}",',
+                  f'        user: "{name}",',
                   "    ): {",
                   '        "6f1d0c2e-3b9a-4c1e-8d2f-0a5b7c9e1f34": (',
                   "            secret: ["]
@@ -2759,6 +2763,105 @@ class DeviceRegistrationNoticeTests(unittest.TestCase):
             keyring.write_bytes(
                 b'(service: "Xodus Service", user: "dev_license")')
             self.assertTrue(xodus.device_registered())
+
+
+class SharedDeviceTests(unittest.TestCase):
+    """#553: xodus-cli registers the PC wherever it finds no device, so each
+    profile, and the second of the two sign-ins, made it one more."""
+
+    DEVICE = b'{"puid":"9","username":"02device"}'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.said = []
+        for patch in (mock.patch.object(profiles, "DATA", self.base),
+                      mock.patch.object(xodus, "info", self.said.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @contextlib.contextmanager
+    def _running_in(self, root):
+        with _own_home(root), \
+                mock.patch.object(auth, "XBL_XODUS_HOME",
+                                  Path(root) / "xbl-xodus-home"):
+            yield
+
+    def _registered(self, home):
+        home.mkdir(parents=True)
+        (home / ".xodus-keyring.ron").write_bytes(pretty_keyring(
+            device_tokens=b"{}", dev_license=self.DEVICE,
+            user_tokens=b"{}", user_DA=b'{"puid":"42","username":"a@b.c"}'))
+
+    def _profile(self, name):
+        path = self.base / "profiles" / name.lower()
+        path.mkdir(parents=True)
+        (path / "profile.json").write_text(
+            json.dumps({"name": name, "slug": name.lower()}), encoding="utf-8")
+        return path
+
+    def _read(self, home):
+        return (home / ".xodus-keyring.ron").read_bytes()
+
+    def test_xbox_live_signs_in_on_the_downloads_device(self):
+        self._registered(self.base / "xodus-home")
+        target = self.base / "xbl-xodus-home"
+        with self._running_in(self.base):
+            self.assertTrue(xodus.share_device(target))
+        # What `xodus-cli logout` leaves: the device, and nobody's account.
+        self.assertEqual(self._read(target).split(),
+                         pretty_keyring(dev_license=self.DEVICE).split())
+        self.assertIsNone(xodus.keyring_account(
+            target / ".xodus-keyring.ron"))
+        self.assertEqual(len(self.said), 1)
+
+    def test_the_download_signs_in_on_xbox_lives_device(self):
+        self._registered(self.base / "xbl-xodus-home")
+        with self._running_in(self.base):
+            self.assertTrue(xodus.share_device(self.base / "xodus-home"))
+            self.assertTrue(xodus.device_registered())
+            self.assertFalse(xodus.signed_in())
+
+    def test_a_profile_is_the_same_pc(self):
+        self._registered(self.base / "xodus-home")
+        alt = self._profile("Alt")
+        with mock.patch.object(profiles, "DATA", alt), self._running_in(alt):
+            self.assertTrue(xodus.share_device(alt / "xodus-home"))
+            self.assertTrue(xodus.device_registered())
+            self.assertFalse(xodus.signed_in())
+
+    def test_the_main_installation_is_the_pc_of_its_profiles(self):
+        alt = self._profile("Alt")
+        self._registered(alt / "xodus-home")
+        with self._running_in(self.base):
+            self.assertTrue(xodus.share_device(self.base / "xodus-home"))
+
+    def test_a_keyring_already_there_is_left_alone(self):
+        self._registered(self.base / "xodus-home")
+        target = self.base / "xbl-xodus-home"
+        target.mkdir()
+        (target / ".xodus-keyring.ron").write_bytes(b"{}")
+        with self._running_in(self.base):
+            self.assertFalse(xodus.share_device(target))
+        self.assertEqual(self._read(target), b"{}")
+
+    def test_a_pc_that_was_never_registered_registers(self):
+        with self._running_in(self.base):
+            self.assertFalse(xodus.share_device(self.base / "xodus-home"))
+        self.assertFalse((self.base / "xodus-home").exists())
+        self.assertEqual(self.said, [])
+
+    def test_both_sign_ins_ask_for_it_before_their_window(self):
+        with self._running_in(self.base), \
+                mock.patch.object(xodus, "ensure_cli", return_value="x"), \
+                mock.patch.object(xodus, "_env", return_value={}), \
+                mock.patch.object(xodus, "reset_webview_state"), \
+                mock.patch.object(xodus, "share_device") as shared:
+            xodus._prepare_login_window()
+            auth._prepare_xbl_window()
+        self.assertEqual([call.args[0].name for call in shared.mock_calls],
+                         ["xodus-home", "xbl-xodus-home"])
 
 
 class StallWatchTests(unittest.TestCase):

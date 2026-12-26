@@ -434,9 +434,10 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
 # the launch reports it as its failure rather than only listing it (#280).
 LICENCE_REFUSED = (
     "Microsoft refused the game licence: this account has reached its limit "
-    "of ten Microsoft Store download devices. Remove the ones you no longer "
-    "use at https://account.microsoft.com/devices/content, then click PLAY "
-    "again.")
+    "of ten Microsoft Store download devices. They have a list of their own, "
+    "apart from the devices your account shows first: remove the ones you no "
+    "longer use at https://account.microsoft.com/devices/content, then click "
+    "PLAY again.")
 
 
 # The same kind of failure, reached without a network. A Store build stays
