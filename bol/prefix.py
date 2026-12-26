@@ -1693,6 +1693,106 @@ def _runtime_download_failure(section):
     return reason
 
 
+# The least the Steam Linux Runtime can be installed with. umu-launcher moves
+# the archive (186 MiB) into UMU_DIR and unpacks it beside itself (843 MiB,
+# December 2026): short of both together, so no smaller one is ever refused.
+RUNTIME_MIN_ROOM = 900 << 20
+# A drive with less than this left is full, whatever was written there.
+_FULL_DRIVE = 32 << 20
+_NO_ROOM = re.compile(r"No space left on device|\[Errno 28\]")
+_NO_QUOTA = re.compile(r"Disk quota exceeded|\[Errno 122\]")
+# What Wine's first start leaves on the drive, in GiB: its Windows folder,
+# and the runtime when that is still to come.
+_PREFIX_GIB = 2
+_RUNTIME_GIB = 1
+
+
+def _free_room(path):
+    """Bytes free where ``path`` is, or is about to be made; None when the
+    drive cannot be asked."""
+    path = Path(path)
+    for place in (path, *path.parents):
+        try:
+            return shutil.disk_usage(str(place)).free
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return None
+
+
+def _full_drive_sentence(where, free):
+    pending = runtime_setup_pending()
+    needed = _PREFIX_GIB + (_RUNTIME_GIB if pending else 0)
+    what = ("the container Wine runs in and its Windows folder" if pending
+            else "Wine's Windows folder")
+    return (f"The drive holding {where} is full: {free // (1 << 20)} MiB is "
+            f"free, and the first start needs about {needed} GiB there for "
+            f"{what}.")
+
+
+def _runtime_room_problem():
+    """Why the Steam Linux Runtime cannot be installed for want of room, or
+    "": known before it is downloaded, not once it does not fit (#557)."""
+    free = _free_room(UMU_DIR)
+    if free is None or free + _runtime_download_saved() >= RUNTIME_MIN_ROOM:
+        return ""
+    return _full_drive_sentence(UMU_DIR, free)
+
+
+def _full_drive_problem(pfx, section):
+    """Why this attempt could not write what it had to, or "".
+
+    ``section`` is its part of the log. umu-launcher logs a full drive and
+    still exits with status 0, so all that was said was that the prefix is
+    incomplete, over the traceback of the runtime that was not there (#557).
+    """
+    if _NO_QUOTA.search(section):
+        return "This account's disk quota is used up."
+    rooms = [(_free_room(place), place) for place in (UMU_DIR, pfx)]
+    # The download goes through one of these two, and only that: they are to
+    # blame when they are full, not when they are small.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+    rooms += [(free, place) for free, place in (
+                  (_free_room(place), place)
+                  for place in (cache / "umu", Path(tempfile.gettempdir())))
+              if free is not None and free < _FULL_DRIVE]
+    rooms = [room for room in rooms if room[0] is not None]
+    if not rooms:
+        return ""
+    free, where = min(rooms, key=lambda room: room[0])
+    # The same words also stand for a system limit that ran out, on a drive
+    # with all the room in the world.
+    short = free < (_PREFIX_GIB + _RUNTIME_GIB) << 30
+    if free < _FULL_DRIVE or (short and _NO_ROOM.search(section)):
+        return _full_drive_sentence(where, free)
+    return ""
+
+
+def _drop_unfinished_runtimes():
+    """Remove what an interrupted install of the Steam Linux Runtime left.
+
+    umu-launcher unpacks it in a hidden folder of UMU_DIR, which it removes
+    itself unless it is killed -- the computer turned off, the launcher
+    closed during the first start -- and which nothing reads again: up to a
+    gigabyte for each time. An install that is running holds umu's lock.
+    """
+    try:
+        left = [folder for folder in UMU_DIR.glob(".*")
+                if folder.is_dir() and not folder.is_symlink()
+                and any(folder.glob("SteamLinuxRuntime_*"))]
+        if not left:
+            return
+        with (UMU_DIR / "umu.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for folder in left:
+                shutil.rmtree(folder, ignore_errors=True)
+    except OSError:
+        return
+    info("Removed what an interrupted install of the Steam Linux Runtime "
+         "had left.")
+
+
 # The hives wineserver loads when it starts. It leaves one it cannot parse
 # out of the hives it saves, so Wine never writes that file again: the prefix
 # stays unfinished at every launch, however often wineboot runs (#470).
@@ -1887,6 +1987,16 @@ def _community_runtime_pending():
     return eng is not None and eng.community and runtime_setup_pending()
 
 
+def _boot_stopped_by_full_drive(problem):
+    """Record a full drive as why boot_prefix() returns False."""
+    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
+    LAST_BOOT_PROBLEM = problem
+    LAST_BOOT_FIXABLE = True
+    LAST_BOOT_ACTION = "Free some space, then click PLAY again."
+    warn(f"Wine prefix initialisation stopped: {problem}")
+    return False
+
+
 def boot_prefix(prefix=None):
     """Ensure Wine created system32 and its persistent registry hives."""
     global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
@@ -1935,6 +2045,12 @@ def boot_prefix(prefix=None):
         _set_aside_invalid_hives(pfx)
     LOGS.mkdir(parents=True, exist_ok=True)
     log_path = LOGS / "native-login.log"
+    full = ""
+    if runtime_setup_pending():
+        _drop_unfinished_runtimes()
+        full = _runtime_room_problem()
+    if full:
+        return _boot_stopped_by_full_drive(full)
     retried = False
     rng_abort = False
     runtime_retries = 0
@@ -1942,8 +2058,10 @@ def boot_prefix(prefix=None):
     while True:
         attempt_offset = _log_size(log_path)
         failure = _run_wineboot(pfx, log_path, native_cryptbase)
-        runtime_failure = _runtime_download_failure(
-            _attempt_log(log_path, attempt_offset))
+        section = _attempt_log(log_path, attempt_offset)
+        full = _full_drive_problem(pfx, section)
+        runtime_failure = (None if full
+                           else _runtime_download_failure(section))
         if runtime_failure:
             saved = _runtime_download_saved()
             if saved > runtime_furthest:
@@ -1973,6 +2091,8 @@ def boot_prefix(prefix=None):
                 _record_prefix_maker_if_managed(pfx)
                 repair_managed_prefix_user32(pfx)
                 return True
+        if full:
+            return _boot_stopped_by_full_drive(full)
         rng_abort = _wineboot_hit_rng_abort(log_path, attempt_offset)
         if retried or not rng_abort:
             break

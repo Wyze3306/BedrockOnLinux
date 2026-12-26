@@ -2431,6 +2431,190 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
             "Read timed out\n"))
 
 
+# What umu-launcher 1.4.3 logs when the runtime does not fit on the drive,
+# cut down from the #557 report. It then exits with status 0.
+_UMU_NO_ROOM = (
+    "INFO: umu-launcher version 1.4.3\n"
+    "INFO: Downloading steamrt3 (3.0.20261209.273065), please wait...\n"
+    "INFO: SteamLinuxRuntime_sniper.tar.xz: SHA256 is OK\n"
+    "ERROR: [Errno 28] No space left on device\n"
+    "Traceback (most recent call last):\n"
+    "OSError: [Errno 28] No space left on device\n"
+    "ERROR: [Errno 2] No such file or directory: "
+    "'/data/umu/steamrt3/toolmanifest.vdf'\n")
+_GIB = 1 << 30
+
+
+class FullDriveTests(unittest.TestCase):
+    """The Steam Linux Runtime did not fit on the drive, and the launcher
+    said that the prefix is incomplete, over a traceback (#557)."""
+
+    def _boot(self, td, *, free, log="", pending=True, status=0):
+        """boot_prefix() with ``free`` bytes left at each look at the drive;
+        the last one stays."""
+        pfx, umu = Path(td) / "pfx", Path(td) / "umu"
+        runs, free = [], list(free)
+
+        def fake_run(_cmd, **kwargs):
+            runs.append(1)
+            kwargs["stdout"].write(log)
+            if not log:
+                _make_ready_prefix(pfx)
+            return SimpleNamespace(returncode=status)
+
+        def disk_usage(_path):
+            return SimpleNamespace(
+                free=free.pop(0) if len(free) > 1 else free[0])
+
+        with mock.patch.dict(prefix.os.environ,
+                             {"XDG_CACHE_HOME": str(Path(td) / "cache")}), \
+                mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                mock.patch.object(prefix, "UMU_DIR", umu), \
+                mock.patch.object(prefix.shutil, "disk_usage", disk_usage), \
+                mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
+                mock.patch.object(prefix, "proton_umu_cmd",
+                                  return_value=(["umu", "wineboot"], {})), \
+                mock.patch.object(prefix, "seed_managed_bootstrap_cryptbase",
+                                  return_value=False), \
+                mock.patch.object(prefix, "runtime_setup_pending",
+                                  return_value=pending), \
+                mock.patch.object(prefix, "repair_managed_prefix_user32"), \
+                mock.patch.object(prefix.subprocess, "run",
+                                  side_effect=fake_run), \
+                mock.patch.object(prefix, "stop_prefix_procs"), \
+                mock.patch.object(prefix.time, "sleep"), \
+                mock.patch.object(prefix.time, "time",
+                                  side_effect=itertools.count(0, 5)), \
+                mock.patch.object(prefix, "info"), \
+                mock.patch.object(prefix, "warn"):
+            booted = prefix.boot_prefix(pfx)
+            said = prefix.boot_failure_message("Minecraft was not started")
+        return booted, len(runs), said
+
+    def _assert_names_the_full_drive(self, said, *, free, needed):
+        self.assertIn("is full: ", said)
+        self.assertIn(f"{free} MiB is free", said)
+        self.assertIn(f"needs about {needed} GiB", said)
+        self.assertIn("Free some space, then click PLAY again.", said)
+        self.assertNotIn("still incomplete", said)
+        self.assertNotIn("Traceback", said)
+        self.assertNotIn("Report a problem", said)
+        self.assertTrue(prefix.LAST_BOOT_FIXABLE)
+
+    def test_a_drive_the_runtime_cannot_fit_on_is_named_before_the_download(
+            self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, said = self._boot(td, free=[834 << 20])
+        self.assertFalse(booted)
+        self.assertEqual(runs, 0)
+        self._assert_names_the_full_drive(said, free=834, needed=3)
+
+    def test_a_runtime_that_did_not_fit_after_all_is_named_too(self):
+        # Enough at first look: something else wrote there meanwhile, or the
+        # runtime has grown.
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, said = self._boot(
+                td, free=[950 << 20], log=_UMU_NO_ROOM)
+        self.assertFalse(booted)
+        self.assertEqual(runs, 1)
+        self._assert_names_the_full_drive(said, free=950, needed=3)
+
+    def test_wine_s_own_folder_not_fitting_is_named(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, said = self._boot(
+                td, free=[300 << 20], pending=False, status=1,
+                log="OSError: [Errno 28] No space left on device: 'x.dll'\n")
+        self.assertFalse(booted)
+        self.assertEqual(runs, 1)
+        self._assert_names_the_full_drive(said, free=300, needed=2)
+
+    def test_a_drive_with_nothing_left_is_named_without_a_word_in_the_log(
+            self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, _runs, said = self._boot(
+                td, free=[0], pending=False, log="wine: something else\n")
+        self.assertFalse(booted)
+        self._assert_names_the_full_drive(said, free=0, needed=2)
+
+    def test_the_same_words_on_a_drive_with_room_are_another_limit(self):
+        # inotify and others answer ENOSPC too: the drive is not to blame.
+        with tempfile.TemporaryDirectory() as td:
+            booted, _runs, said = self._boot(
+                td, free=[80 * _GIB], pending=False, status=1,
+                log="inotify_add_watch: No space left on device\n")
+        self.assertFalse(booted)
+        self.assertNotIn("is full", said)
+        self.assertIn("wineboot exited with status 1", said)
+
+    def test_a_quota_is_named_whatever_the_drive_has(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, _runs, said = self._boot(
+                td, free=[80 * _GIB], pending=False, status=1,
+                log="OSError: [Errno 122] Disk quota exceeded: 'x.dll'\n")
+        self.assertFalse(booted)
+        self.assertIn("disk quota is used up", said)
+        self.assertIn("Free some space", said)
+
+    def test_a_start_that_works_is_never_stopped_for_the_room_left(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, _said = self._boot(
+                td, free=[950 << 20, 0])
+        self.assertTrue(booted)
+        self.assertEqual(runs, 1)
+
+    def test_what_was_downloaded_already_counts_as_room(self):
+        with tempfile.TemporaryDirectory() as td:
+            kept = Path(td) / "cache/umu"
+            kept.mkdir(parents=True)
+            with (kept / "SteamLinuxRuntime_sniper.tar.xz.3.parts").open(
+                    "wb") as part:
+                part.truncate(100 << 20)
+            booted, runs, _said = self._boot(td, free=[850 << 20])
+        self.assertTrue(booted)
+        self.assertEqual(runs, 1)
+
+
+class UnfinishedRuntimeTests(unittest.TestCase):
+    """umu-launcher killed while it unpacks the runtime leaves up to a
+    gigabyte in a hidden folder that nothing reads again."""
+
+    def _drop(self, umu):
+        with mock.patch.object(prefix, "UMU_DIR", umu), \
+                mock.patch.object(prefix, "info") as said:
+            prefix._drop_unfinished_runtimes()
+        return said
+
+    def _folders(self, td):
+        umu = Path(td) / "umu"
+        (umu / ".a1b2c3d4/SteamLinuxRuntime_sniper/files").mkdir(parents=True)
+        (umu / ".a1b2c3d4/SteamLinuxRuntime_sniper.tar.xz").write_bytes(b"x")
+        (umu / ".keep").mkdir()
+        (umu / "steamrt3/files").mkdir(parents=True)
+        return umu
+
+    def test_it_is_removed_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as td:
+            umu = self._folders(td)
+            said = self._drop(umu)
+            self.assertEqual(sorted(p.name for p in umu.iterdir()),
+                             [".keep", "steamrt3", "umu.lock"])
+            self.assertEqual(said.call_count, 1)
+            self.assertEqual(self._drop(umu).call_count, 0)
+
+    def test_an_install_that_is_running_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as td:
+            umu = self._folders(td)
+            with mock.patch.object(prefix.fcntl, "flock",
+                                   side_effect=BlockingIOError):
+                said = self._drop(umu)
+            self.assertTrue((umu / ".a1b2c3d4").is_dir())
+            said.assert_not_called()
+
+    def test_no_folder_at_all_is_no_problem(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._drop(Path(td) / "umu").assert_not_called()
+
+
 class InvalidHiveTests(unittest.TestCase):
     """wineserver never loads nor rewrites a hive without its header, so
     the prefix stayed unfinished at every PLAY (#470)."""

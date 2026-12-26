@@ -118,6 +118,10 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
             prefix_mod.LAST_BOOT_PROBLEM = " ".join(
                 part for part in (prefix_mod.LAST_BOOT_PROBLEM, hint) if part)
         return False
+    if prefix_mod.LAST_BOOT_ACTION:
+        # A full drive, or no network for the container: not the engine's
+        # doing, and the other one would only need more of both.
+        return False
     reason = prefix_mod.LAST_BOOT_PROBLEM or "wineboot failed."
     engine_arch.remember_arm_failure(eng.build_rev, reason)
     warn(f"The ARM engine ({eng.build_rev}) could not create the Wine "
