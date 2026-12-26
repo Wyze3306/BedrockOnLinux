@@ -19,6 +19,7 @@ from bol import (
     cli,
     config,
     engine_arch,
+    games,
     gamesetup,
     hostarch,
     inject,
@@ -64,7 +65,7 @@ def release(tag, *assets, date="2026-12-21T16:12:00Z", **fields):
 
 
 def engine_archive(marker="one", root=ROOT, manifest=TOOLMANIFEST, drop=(),
-                   extra=()):
+                   extra=(), loader=b"\x7fELF GLIBC_2.17\0"):
     """The bytes of a release's archive, with only what the launcher looks
     at: ``marker`` makes two of them differ."""
     files = {
@@ -73,7 +74,7 @@ def engine_archive(marker="one", root=ROOT, manifest=TOOLMANIFEST, drop=(),
         "version": b"1797453517 cachyos-11.0-20261204-slr\n",
         "files/bin/wine": b"\x7fELF GLIBC_2.34\0",
         "files/bin/wineserver": b"\x7fELF GLIBC_2.2.5\0GLIBC_2.38\0",
-        "files/lib/wine/x86_64-unix/ntdll.so": b"\x7fELF GLIBC_2.17\0",
+        "files/lib/wine/x86_64-unix/ntdll.so": loader,
         "files/lib/wine/x86_64-windows/ntdll.dll": b"MZ ntdll",
         "files/lib/wine/x86_64-windows/user32.dll": b"MZ user32",
         "files/lib/wine/x86_64-windows/xgameruntime.dll": b"MZ xgameruntime",
@@ -518,6 +519,47 @@ class ChoiceTests(InstallHarness):
                       "time", said)
         # The choice stays, for the next launch.
         self.assertEqual(self.settings["engine_rev"], "cachyos")
+
+    def _play_store_game(self, exe=b"\x9c\x1f ciphertext"):
+        """Choose a Dungeons build whose executable starts with ``exe``."""
+        game = self.base / "games/dungeons/1.17.0.0"
+        target = game / "Dungeons/Binaries/Win64/Dungeons.exe"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(exe)
+        self.settings["game_dir"] = str(game)
+        for name, value in (
+                ("selected_edition", {"name": "Minecraft Dungeons"}),
+                ("game_executable", target)):
+            patch = mock.patch.object(games, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_game_the_store_keeps_encrypted_starts_on_ours(self):
+        # #565: "ShellExecuteEx failed: File not found", at every PLAY.
+        self._publish(NEW, engine_archive())
+        self._play_store_game()
+        path, (eng,) = self._ensure_winegdk()
+        self.assertEqual(path, self.pinned_out)
+        self.assertEqual((eng.build_rev, eng.reviewed), (PINNED, True))
+        said = [line for line in self.said if "is not used" in str(line)]
+        self.assertEqual(len(said), 1)
+        self.assertIn("it cannot start Minecraft Dungeons, whose executable "
+                      "the Microsoft Store keeps encrypted. Playing with the "
+                      f"recommended one ({PINNED}) this time", said[0])
+        # Neither the choice nor the engine is lost to the other games.
+        self.assertEqual(self.settings["engine_rev"], "cachyos")
+        self.assertEqual(self._marker(), "one")
+
+    def test_a_game_that_is_not_encrypted_starts_on_it(self):
+        self._publish(NEW, engine_archive())
+        self._play_store_game(exe=b"MZ")
+        self.assertEqual(self._ensure_winegdk(), (self.out, []))
+
+    def test_a_release_whose_loader_reads_the_map_starts_both(self):
+        self._publish(NEW, engine_archive(
+            loader=b"\x7fELF GLIBC_2.17\0WINE_DLL_FILE_MAP\0"))
+        self._play_store_game()
+        self.assertEqual(self._ensure_winegdk(), (self.out, []))
 
     def test_a_player_who_stops_the_download_starts_nothing_else(self):
         from bol.log import Cancelled

@@ -16,9 +16,10 @@ made from one Proton-CachyOS version carry the same file names and the same
 ``version`` file over different bytes.
 
 It lives in a folder of its own, so the two engines never replace each other
-and going back to Automatic downloads nothing. When it cannot be had, or
-cannot make the Wine prefix, the launch goes on with this launcher's own
-engine, which says so (bol.winegdk.ensure_winegdk).
+and going back to Automatic downloads nothing. When it cannot be had, cannot
+make the Wine prefix or cannot start a game the Store keeps encrypted, the
+launch goes on with this launcher's own engine, which says so
+(bol.winegdk.ensure_winegdk).
 """
 # SPDX-License-Identifier: MIT
 
@@ -94,6 +95,9 @@ _LISTED = ("files/bin", "files/lib/wine")
 # What the launcher runs on this system, outside the runtime container.
 _RUN_HERE = ("files/bin/wine", "files/bin/wineserver",
              "files/lib/wine/x86_64-unix/ntdll.so")
+# Its Wine loader, and what one that starts an encrypted game has in it.
+_LOADER = "files/lib/wine/x86_64-unix/ntdll.so"
+_FILE_MAP = b"WINE_DLL_FILE_MAP"
 _GLIBC_RE = re.compile(rb"GLIBC_2\.(\d{1,3})(?!\d)")
 
 # Why the next ensure() steps aside, once: see pass_over().
@@ -525,6 +529,35 @@ def pass_over(reason):
     _passed_over = reason
 
 
+def _cannot_start(settings):
+    """Why the game about to be played cannot start on the copy in place, in
+    a sentence, or None.
+
+    A Microsoft Store package keeps the game's executable encrypted on disk.
+    Xodus decrypts it into memory and names that copy to Wine's loader in
+    WINE_DLL_FILE_MAP (bol.xodus.wrap_encrypted_launch), which only a patched
+    Wine reads: any other opens the ciphertext and says "ShellExecuteEx
+    failed: File not found" (#565). The loader is asked, not the release's
+    name, so a release that learns to read it is played with.
+    """
+    from .games import game_executable, selected_edition
+    from .xodus import exe_is_encrypted
+
+    game_dir = settings.get("game_dir")
+    edition = selected_edition(settings) if game_dir else None
+    exe = game_executable(game_dir, edition) if game_dir else None
+    if exe is None or not exe_is_encrypted(exe):
+        return None
+    try:
+        if _FILE_MAP in (OUT / _LOADER).read_bytes():
+            return None
+    except OSError:
+        return None
+    name = (edition or {}).get("name") or "this Minecraft build"
+    return (f"it cannot start {name}, whose executable the Microsoft Store "
+            "keeps encrypted.")
+
+
 def _may_check(settings):
     """Whether PLAY may ask GitHub for a newer release by itself: it is an
     update check, which the player allowed or not (bol.netpolicy)."""
@@ -584,6 +617,9 @@ def ensure(settings=None, force=False, progress=None):
             return None, reason or (
                 f"No release of {REPO} that this launcher can check was "
                 "found.")
+    reason = _cannot_start(settings)
+    if reason:
+        return None, reason
     info(f"Game engine chosen in Settings: {have.rev}, a community build "
          "without this launcher's own Wine patches.")
     return winegdk._wire_winegdk(engine(have)), None
