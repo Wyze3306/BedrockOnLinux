@@ -15,10 +15,39 @@ Linux distributions.
   pull request.
 - Include unit or headless GUI regression tests under `tests/` when fixing a bug
   or adding behavior.
+- Write code comments, commit messages and pull requests in English. Commit
+  subjects read `area: what changed`, such as `gui: keep the popup on screen`.
+- Leave `CHANGELOG.md` and the `VERSION` of `bol/config.py` alone: the maintainer
+  writes the changelog entry when merging, and versions move with releases.
+
+## AI Tools
+
+You may use AI tools here, for code, tests, translations or text. Say so in the
+pull request, so that whoever reviews it knows what they are reading:
+
+- whether AI was used at all;
+- if it was, which tool or model, and for what. One line is enough, such as
+  "AI used for the tests and the German strings (name of the tool), the fix is
+  mine".
+
+Using AI does not count against a pull request. The change is yours either way:
+read it, run it, and be ready to explain it in review. Say plainly what you
+could not test.
 
 ## Local Setup and Verification
 
-Run the same checks that CI runs on every pull request:
+Set up an environment once, with the versions CI uses:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install pytest 'cryptography==51.0.1' 'PySide6-Essentials==6.9.3' 'ruff==0.14.3'
+```
+
+PySide6 6.9.3 has no build for Python 3.14 and newer; take 6.12.0 there, as
+`bol/deps.py` does.
+
+Then run the checks that CI runs on every pull request:
 
 ```bash
 # 1. Headless unit and GUI test suite
@@ -90,11 +119,14 @@ design system:
 
 - The four Windows helper binaries in `bol/` are compiled reproducibly from
   `src/*.c` and verified byte-for-byte in CI via
-  `scripts/build-windows-helpers.sh --check`. Any edit under `src/` must include
-  the deterministically rebuilt binary as documented in [`docs/BUILD.md`](docs/BUILD.md).
-- Engine, `xodus-cli`, and `vkd3d-proton` revisions and SHA-256 pins in
-  `bol/config.py` are verified against published, attested artifacts in CI. Do
-  not alter `XODUS_REV` or archive hashes without publishing the corresponding
+  `scripts/build-windows-helpers.sh --check`. A change to one of their four
+  sources must include the rebuilt binary, as documented in
+  [`docs/BUILD.md`](docs/BUILD.md).
+- The engine, OpenSSL-XCurl, `xodus-cli` and WebKitGTK runtime revisions and
+  SHA-256 pins in `bol/config.py` are verified against the published files in
+  CI, and the `vkd3d-proton` ones live in `bol/vkd3d.py` and
+  `third_party/vkd3d-proton-universal/`. Do not change any of them in a pull
+  request without agreeing on it in an issue first: each one needs a new
   attested build; see [`docs/BUILD.md`](docs/BUILD.md).
 - GitHub Actions workflows under `.github/workflows/` must pin actions by full
   commit SHA, pin containers by `@sha256:` digest, grant least-privilege

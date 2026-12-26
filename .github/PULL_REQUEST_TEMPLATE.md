@@ -2,7 +2,16 @@
 
 <!-- Briefly describe what this change does and why. For visual UI changes, attach a screenshot or short screen recording. -->
 
+## AI use
+
+<!-- AI is welcome here, just say so. Tick one line; for the second, name the tool or model and what it did (code, tests, translations, text). -->
+
+- [ ] No AI was used
+- [ ] AI was used: 
+
 ## Checklist
+
+<!-- The details are in CONTRIBUTING.md. Leave a box empty when it does not apply. -->
 
 - [ ] Opened from a dedicated topic branch rather than `main`, covering a single focused change
 - [ ] Passed `QT_QPA_PLATFORM=offscreen python3 -m pytest -q` and `ruff check --select F,E401,I bol/ tests/ tools/ scripts/ relay/`
