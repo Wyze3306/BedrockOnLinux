@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Väljs i Mojangs startprogram",
   "What {host} sent is not Mojang's launcher. Try again later.": "Det {host} skickade är inte Mojangs startprogram. Försök igen senare.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} ligger på en enhet som inte låter program köras, så Mojangs startprogram kan inte starta därifrån. Installera Mojangs startprogram på datorn: då använder SPELA det.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Den här kopian kommer från ett Flatpak-förråd, dit v{version} kommer en tid efter utgivningen. Uppdatera den i ditt programcenter eller i en terminal med:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Den här kopian installerades från .flatpak-filen till en utgåva, så ”flatpak update” hittar inget till den. Ladda ner {file} från {url}, öppna sedan en terminal i mappen där den ligger och kör:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Behåll --user: utan det lägger Flatpak till en andra kopia för hela systemet, och det är fortfarande den här som startar.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Vill du ha en kopia som ”flatpak update” håller aktuell, ta bort den här och installera startprogrammet från FlatPark. Dina världar och inställningar finns kvar. {url}",
+  "The launcher was not updated": "Startprogrammet uppdaterades inte",
+  "How to update this copy": "Så uppdaterar du den här kopian"
 }

@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Vybírá se v launcheru Mojangu",
   "What {host} sent is not Mojang's launcher. Try again later.": "To, co poslal {host}, není launcher Mojangu. Zkuste to později.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} je na disku, který nedovoluje spouštět programy, takže z něj launcher Mojangu nelze spustit. Nainstalujte launcher Mojangu do tohoto počítače: HRÁT pak použije ten.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Tato kopie pochází z repozitáře Flatpak, kam v{version} dorazí nějakou dobu po vydání. Aktualizujte ji v centru softwaru, nebo v terminálu příkazem:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Tato kopie byla nainstalována ze souboru .flatpak některého vydání, takže pro ni „flatpak update“ nic nenajde. Stáhněte {file} z {url}, pak otevřete terminál ve složce, kde je, a spusťte:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Ponechte --user: bez něj Flatpak přidá druhou kopii pro celý systém a spouštět se bude dál tato.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Chcete-li kopii, kterou „flatpak update“ udržuje aktuální, odeberte tuto a nainstalujte launcher z FlatParku. Vaše světy a nastavení zůstanou. {url}",
+  "The launcher was not updated": "Launcher nebyl aktualizován",
+  "How to update this copy": "Jak aktualizovat tuto kopii"
 }

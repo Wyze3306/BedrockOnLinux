@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Chọn trong trình khởi chạy của Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Thứ {host} gửi về không phải trình khởi chạy của Mojang. Hãy thử lại sau.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} nằm trên ổ đĩa không cho chạy chương trình, nên trình khởi chạy của Mojang không thể mở từ đó. Hãy cài trình khởi chạy của Mojang trên máy này: khi đó CHƠI sẽ dùng bản ấy.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Bản này đến từ một kho Flatpak, nơi v{version} xuất hiện một thời gian sau khi phát hành. Hãy cập nhật trong trung tâm phần mềm, hoặc trong terminal bằng lệnh:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Bản này được cài từ tệp .flatpak của một bản phát hành, nên “flatpak update” không tìm thấy gì cho nó. Hãy tải {file} từ {url}, rồi mở terminal trong thư mục chứa tệp đó và chạy:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Giữ --user: nếu không có, Flatpak sẽ thêm một bản thứ hai cho toàn hệ thống, và bản này vẫn là bản khởi động.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Để có một bản luôn được “flatpak update” cập nhật, hãy gỡ bản này và cài trình khởi chạy từ FlatPark. Thế giới và cài đặt của bạn vẫn còn. {url}",
+  "The launcher was not updated": "Trình khởi chạy chưa được cập nhật",
+  "How to update this copy": "Cách cập nhật bản này"
 }

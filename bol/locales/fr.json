@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Choisie dans le lanceur de Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Ce que {host} a envoyé n'est pas le lanceur de Mojang. Réessayez plus tard.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} est sur un disque qui ne laisse exécuter aucun programme : le lanceur de Mojang ne peut pas démarrer de là. Installez le lanceur de Mojang sur cet ordinateur : JOUER utilisera alors celui-là.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Cette copie vient d'un dépôt Flatpak, où la v{version} arrive quelque temps après sa sortie. Mettez-la à jour dans votre logithèque, ou dans un terminal avec :\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Cette copie a été installée avec le fichier .flatpak d'une version, donc « flatpak update » ne trouve rien pour elle. Téléchargez {file} depuis {url}, puis ouvrez un terminal dans le dossier où il se trouve et lancez :\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Gardez --user : sans lui, Flatpak ajoute une deuxième copie pour tout le système, et c'est toujours celle-ci qui démarre.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Pour une copie que « flatpak update » tient à jour, supprimez celle-ci et installez le lanceur depuis FlatPark. Vos mondes et vos réglages restent. {url}",
+  "The launcher was not updated": "Le lanceur n'a pas été mis à jour",
+  "How to update this copy": "Comment mettre à jour cette copie"
 }

@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Dipilih di peluncur Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Yang dikirim {host} bukan peluncur Mojang. Coba lagi nanti.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} berada di drive yang tidak mengizinkan program dijalankan, sehingga peluncur Mojang tidak dapat dimulai dari sana. Pasang peluncur Mojang di komputer ini: MAIN akan memakai yang itu.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Salinan ini berasal dari repositori Flatpak, tempat v{version} tiba beberapa waktu setelah dirilis. Perbarui di pusat perangkat lunak, atau di terminal dengan:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Salinan ini dipasang dari berkas .flatpak sebuah rilis, jadi “flatpak update” tidak menemukan apa pun untuknya. Unduh {file} dari {url}, lalu buka terminal di folder tempat berkas itu berada dan jalankan:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Pertahankan --user: tanpanya Flatpak menambahkan salinan kedua untuk seluruh sistem, dan yang tetap berjalan adalah salinan ini.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Untuk salinan yang selalu diperbarui oleh “flatpak update”, hapus yang ini dan pasang peluncur dari FlatPark. Dunia dan pengaturan Anda tetap ada. {url}",
+  "The launcher was not updated": "Peluncur tidak diperbarui",
+  "How to update this copy": "Cara memperbarui salinan ini"
 }

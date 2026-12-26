@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Вибирається в лаунчері Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Те, що надіслав {host}, — не лаунчер Mojang. Спробуйте пізніше.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} міститься на диску, де запуск програм заборонено, тож лаунчер Mojang не може звідти запуститися. Установіть лаунчер Mojang на цей комп'ютер: тоді ГРАТИ використовуватиме його.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Ця копія походить зі сховища Flatpak, куди v{version} потрапляє через деякий час після виходу. Оновіть її в центрі програм або в терміналі командою:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Цю копію встановлено з файлу .flatpak одного з випусків, тому «flatpak update» нічого для неї не знаходить. Завантажте {file} з {url}, потім відкрийте термінал у теці, де він лежить, і виконайте:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Залиште --user: без нього Flatpak додасть другу копію для всієї системи, а запускатиметься й далі ця.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Щоб «flatpak update» оновлював лаунчер, видаліть цю копію та встановіть його з FlatPark. Ваші світи й налаштування залишаться. {url}",
+  "The launcher was not updated": "Лаунчер не оновлено",
+  "How to update this copy": "Як оновити цю копію"
 }

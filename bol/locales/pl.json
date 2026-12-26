@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Wybierana w launcherze Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "To, co przysłał {host}, nie jest launcherem Mojang. Spróbuj ponownie później.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} leży na dysku, który nie pozwala uruchamiać programów, więc launcher Mojang nie może stamtąd wystartować. Zainstaluj launcher Mojang na tym komputerze: GRAJ użyje wtedy jego.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Ta kopia pochodzi z repozytorium Flatpak, do którego v{version} trafia jakiś czas po wydaniu. Zaktualizuj ją w centrum oprogramowania albo w terminalu poleceniem:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Ta kopia została zainstalowana z pliku .flatpak wydania, więc „flatpak update” nic dla niej nie znajduje. Pobierz {file} z {url}, potem otwórz terminal w folderze, w którym się znajduje, i uruchom:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Zostaw --user: bez tego Flatpak doda drugą kopię dla całego systemu, a uruchamiać się będzie nadal ta.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Aby mieć kopię, którą „flatpak update” utrzymuje aktualną, usuń tę i zainstaluj launcher z FlatParka. Twoje światy i ustawienia zostaną. {url}",
+  "The launcher was not updated": "Launcher nie został zaktualizowany",
+  "How to update this copy": "Jak zaktualizować tę kopię"
 }

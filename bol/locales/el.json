@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Επιλέγεται στον εκκινητή της Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Αυτό που έστειλε το {host} δεν είναι ο εκκινητής της Mojang. Δοκιμάστε ξανά αργότερα.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "Ο φάκελος {folder} είναι σε δίσκο που δεν αφήνει προγράμματα να εκτελεστούν, οπότε ο εκκινητής της Mojang δεν μπορεί να ξεκινήσει από εκεί. Εγκαταστήστε τον εκκινητή της Mojang σε αυτόν τον υπολογιστή: το ΠΑΙΞΕ θα χρησιμοποιεί τότε εκείνον.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Αυτό το αντίγραφο προέρχεται από αποθετήριο Flatpak, όπου η v{version} φτάνει λίγο καιρό μετά την κυκλοφορία της. Ενημερώστε το από το κέντρο λογισμικού σας ή σε τερματικό με:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Αυτό το αντίγραφο εγκαταστάθηκε από το αρχείο .flatpak μιας έκδοσης, οπότε το «flatpak update» δεν βρίσκει τίποτα για αυτό. Κατεβάστε το {file} από {url}, μετά ανοίξτε τερματικό στον φάκελο όπου βρίσκεται και εκτελέστε:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Κρατήστε το --user: χωρίς αυτό το Flatpak προσθέτει δεύτερο αντίγραφο για όλο το σύστημα, και συνεχίζει να ξεκινά αυτό εδώ.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Για ένα αντίγραφο που το «flatpak update» κρατά ενημερωμένο, αφαιρέστε αυτό και εγκαταστήστε τον εκκινητή από το FlatPark. Οι κόσμοι και οι ρυθμίσεις σας παραμένουν. {url}",
+  "The launcher was not updated": "Ο εκκινητής δεν ενημερώθηκε",
+  "How to update this copy": "Πώς να ενημερώσετε αυτό το αντίγραφο"
 }

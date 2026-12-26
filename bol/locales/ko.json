@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Mojang 런처에서 선택",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host}에서 보낸 것은 Mojang 런처가 아닙니다. 나중에 다시 시도하세요.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder}은(는) 프로그램 실행을 허용하지 않는 드라이브에 있어 그곳에서 Mojang 런처를 시작할 수 없습니다. 이 컴퓨터에 Mojang 런처를 설치하세요. 그러면 플레이가 그것을 사용합니다.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "이 사본은 Flatpak 저장소에서 설치되었으며, v{version}은(는) 출시 후 얼마 지나서 그곳에 올라옵니다. 소프트웨어 센터에서 업데이트하거나 터미널에서 다음을 실행하세요:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "이 사본은 릴리스의 .flatpak 파일로 설치되어 “flatpak update”로는 업데이트를 찾을 수 없습니다. {url}에서 {file}을(를) 다운로드한 다음, 파일이 있는 폴더에서 터미널을 열고 실행하세요:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "--user를 그대로 두세요. 없으면 Flatpak이 시스템 전체용 사본을 하나 더 추가하고, 계속 이 사본이 실행됩니다.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "“flatpak update”로 최신 상태가 유지되는 사본을 원하면 이 사본을 제거하고 FlatPark에서 런처를 설치하세요. 월드와 설정은 그대로 남습니다. {url}",
+  "The launcher was not updated": "런처가 업데이트되지 않았습니다",
+  "How to update this copy": "이 사본을 업데이트하는 방법"
 }

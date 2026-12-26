@@ -39,7 +39,8 @@ from pathlib import Path
 
 from . import rollback
 from .config import CACHE, FLATPAK_APP_ID, PRETTY, SELF_REPO, VERSION
-from .log import BolError
+from .i18n import tr
+from .log import BolError, info
 from .util import DownloadFailed, asset_url, download, gh_latest, gh_releases
 from .xdg_migration import is_flatpak
 
@@ -181,6 +182,9 @@ def flatpak_branch(info_path=Path("/.flatpak-info")):
     return match.group(1).strip() if match else None
 
 
+FLATPARK_PAGE = f"https://flatpark.org/apps/{FLATPAK_APP_ID}"
+
+
 def _flatpak_update_message(rel, installation, branch=None):
     """How to install release `rel` over the Flatpak that is running.
 
@@ -193,21 +197,33 @@ def _flatpak_update_message(rel, installation, branch=None):
     --user, flatpak installs a second, system-wide copy beside a per-user
     one, and every launch keeps starting the per-user one: it comes first
     (#315).
+
+    A bundle has no repository behind it, and Flatpak does not say so:
+    `flatpak update` answers "Nothing to do", release after release (#568).
     """
     flag = {"user": "--user ", "system": "--system "}.get(installation, "")
     if branch and branch != "master":
-        return (f"Installed from a Flatpak repository — v{rel['version']} "
-                "arrives there, then update with: "
-                f"flatpak update {flag}{FLATPAK_APP_ID}")
+        return tr("This copy comes from a Flatpak repository, where "
+                  "v{version} arrives some time after its release. Update it "
+                  "in your software center, or in a terminal with:\n\n"
+                  "{command}", version=rel["version"],
+                  command=f"flatpak update {flag}{FLATPAK_APP_ID}")
     _url, name, _size = asset_url(rel,
                                   lambda n: n.lower().endswith(".flatpak"))
     bundle = name or f"BedrockOnLinux-{rel['version']}-x86_64.flatpak"
-    msg = (f"Installed as a Flatpak — download {bundle} from {rel['url']} "
-           f"and install it with: flatpak install {flag}./{bundle}")
+    parts = [tr("This copy was installed from the .flatpak file of a "
+                "release, so “flatpak update” finds nothing for it. Download "
+                "{file} from {url}, then open a terminal in the folder it is "
+                "in and run:\n\n{command}", file=bundle, url=rel["url"],
+                command=f"flatpak install {flag}./{bundle}")]
     if installation == "user":
-        msg += (" (keep --user: without it Flatpak adds a second, system-wide"
-                " copy, and this one keeps starting instead)")
-    return msg
+        parts.append(tr("Keep --user: without it Flatpak adds a second, "
+                        "system-wide copy, and this one keeps starting "
+                        "instead."))
+    parts.append(tr("For a copy that “flatpak update” keeps current, remove "
+                    "this one and install the launcher from FlatPark. Your "
+                    "worlds and settings stay. {url}", url=FLATPARK_PAGE))
+    return "\n\n".join(parts)
 
 
 def update_kind():
@@ -883,6 +899,10 @@ def self_update(rel, progress=None):
     show the message."""
     kind = update_kind()
     plan = PLANS.get(kind, PLANS["system"])
+    # In the activity log a report carries: one of an update that failed held
+    # no trace of the attempt (#566).
+    info(f"Updating the launcher from v{VERSION} to v{rel['version']} "
+         f"({kind}) …")
     try:
         if plan.how == "swap":
             return _swap_update(rel, kind, progress)

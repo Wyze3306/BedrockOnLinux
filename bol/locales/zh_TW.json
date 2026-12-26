@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "在 Mojang 啟動器中選擇",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} 傳來的不是 Mojang 啟動器。請稍後再試。",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} 所在的磁碟不允許執行程式，因此無法從那裡啟動 Mojang 啟動器。請在這台電腦上安裝 Mojang 啟動器：之後「開始遊戲」會使用它。",
-  "Java Edition": "Java 版"
+  "Java Edition": "Java 版",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "此副本來自 Flatpak 套件庫，v{version} 會在發布一段時間後到達那裡。請在軟體中心更新，或在終端機中執行：\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "此副本是用某個版本的 .flatpak 檔案安裝的，因此「flatpak update」找不到它的更新。請從 {url} 下載 {file}，然後在其所在資料夾中開啟終端機並執行：\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "請保留 --user：沒有它，Flatpak 會另外新增一個系統層級的副本，而啟動的仍是這一個。",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "若想讓「flatpak update」保持更新，請移除此副本，並從 FlatPark 安裝啟動器。你的世界和設定會保留。{url}",
+  "The launcher was not updated": "啟動器未更新",
+  "How to update this copy": "如何更新此副本"
 }

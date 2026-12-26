@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Escolhida no iniciador da Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "O que {host} enviou não é o iniciador da Mojang. Tente novamente mais tarde.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} está numa unidade que não deixa executar programas, por isso o iniciador da Mojang não pode arrancar de lá. Instale o iniciador da Mojang neste computador: JOGAR passará a usar esse.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Esta cópia vem de um repositório Flatpak, onde a v{version} chega algum tempo depois do lançamento. Atualize-a no seu centro de software ou num terminal com:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Esta cópia foi instalada a partir do ficheiro .flatpak de uma versão, por isso “flatpak update” não encontra nada para ela. Transfira {file} de {url}, depois abra um terminal na pasta onde está e execute:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Mantenha --user: sem ele, o Flatpak adiciona uma segunda cópia para todo o sistema, e continua a ser esta a arrancar.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Para ter uma cópia que “flatpak update” mantém atualizada, remova esta e instale o iniciador a partir do FlatPark. Os seus mundos e definições ficam. {url}",
+  "The launcher was not updated": "O iniciador não foi atualizado",
+  "How to update this copy": "Como atualizar esta cópia"
 }

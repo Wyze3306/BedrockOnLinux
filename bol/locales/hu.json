@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "A Mojang indítójában választható",
   "What {host} sent is not Mojang's launcher. Try again later.": "Amit a(z) {host} küldött, nem a Mojang indítója. Próbáld újra később.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "A(z) {folder} olyan meghajtón van, amely nem enged programot futtatni, ezért a Mojang indítója onnan nem tud elindulni. Telepítsd a Mojang indítóját erre a gépre: a JÁTÉK akkor azt használja.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Ez a példány egy Flatpak-tárolóból származik, ahová a v{version} a kiadása után valamivel érkezik meg. Frissítsd a szoftverközpontban, vagy terminálban ezzel:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Ez a példány egy kiadás .flatpak fájljából lett telepítve, ezért a „flatpak update” semmit sem talál hozzá. Töltsd le innen: {url} a(z) {file} fájlt, majd nyiss terminált abban a mappában, ahol van, és futtasd:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Hagyd meg a --user kapcsolót: nélküle a Flatpak egy második, rendszerszintű példányt ad hozzá, és továbbra is ez indul el.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Ha olyan példányt szeretnél, amelyet a „flatpak update” naprakészen tart, távolítsd el ezt, és telepítsd az indítót a FlatParkról. A világaid és a beállításaid megmaradnak. {url}",
+  "The launcher was not updated": "Az indító nem frissült",
+  "How to update this copy": "Hogyan frissítsd ezt a példányt"
 }

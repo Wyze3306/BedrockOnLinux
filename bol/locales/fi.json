@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Valitaan Mojangin käynnistimessä",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} ei lähettänyt Mojangin käynnistintä. Yritä myöhemmin uudelleen.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} on asemalla, joka ei salli ohjelmien suorittamista, joten Mojangin käynnistin ei voi käynnistyä sieltä. Asenna Mojangin käynnistin tähän tietokoneeseen: PELAA käyttää silloin sitä.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Tämä kopio on peräisin Flatpak-ohjelmistolähteestä, johon v{version} saapuu jonkin ajan kuluttua julkaisusta. Päivitä se sovelluskeskuksessa tai päätteessä komennolla:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Tämä kopio asennettiin julkaisun .flatpak-tiedostosta, joten ”flatpak update” ei löydä sille mitään. Lataa {file} osoitteesta {url}, avaa sitten pääte kansiossa, jossa se on, ja suorita:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Säilytä --user: ilman sitä Flatpak lisää toisen, koko järjestelmän kopion, ja tämä kopio käynnistyy silti edelleen.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Jos haluat kopion, jonka ”flatpak update” pitää ajan tasalla, poista tämä ja asenna käynnistin FlatParkista. Maailmasi ja asetuksesi säilyvät. {url}",
+  "The launcher was not updated": "Käynnistintä ei päivitetty",
+  "How to update this copy": "Näin päivität tämän kopion"
 }

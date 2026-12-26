@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "يُختار في مشغّل Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "ما أرسله {host} ليس مشغّل Mojang. حاول مجددًا لاحقًا.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} على قرص لا يسمح بتشغيل البرامج، لذا لا يمكن تشغيل مشغّل Mojang منه. ثبّت مشغّل Mojang على هذا الجهاز: سيستخدمه العب عندئذٍ.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "جاءت هذه النسخة من مستودع Flatpak، وتصل إليه v{version} بعد صدورها بمدة. حدّثها من مركز البرامج لديك، أو في الطرفية بالأمر:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "ثُبّتت هذه النسخة من ملف ‎.flatpak الخاص بأحد الإصدارات، لذلك لا يجد لها الأمر “flatpak update” أي تحديث. نزّل {file} من {url}، ثم افتح الطرفية في المجلد الموجود فيه ونفّذ:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "أبقِ ‎--user: من دونه يضيف Flatpak نسخة ثانية على مستوى النظام، وتبقى هذه النسخة هي التي تعمل.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "للحصول على نسخة يُبقيها “flatpak update” محدّثة، أزل هذه النسخة وثبّت المشغّل من FlatPark. تبقى عوالمك وإعداداتك. {url}",
+  "The launcher was not updated": "لم يُحدَّث المشغّل",
+  "How to update this copy": "كيفية تحديث هذه النسخة"
 }

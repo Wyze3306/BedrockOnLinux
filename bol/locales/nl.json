@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Te kiezen in de launcher van Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Wat {host} stuurde, is niet de launcher van Mojang. Probeer het later opnieuw.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} staat op een schijf waarop geen programma's mogen draaien, dus de launcher van Mojang kan daar niet starten. Installeer de launcher van Mojang op deze computer: SPELEN gebruikt dan die.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Deze kopie komt uit een Flatpak-pakketbron, waar v{version} enige tijd na de uitgave verschijnt. Werk haar bij in je softwarecentrum, of in een terminal met:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Deze kopie is geïnstalleerd met het .flatpak-bestand van een uitgave, dus “flatpak update” vindt er niets voor. Download {file} van {url}, open dan een terminal in de map waar het staat en voer uit:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Laat --user staan: zonder voegt Flatpak een tweede kopie voor het hele systeem toe, en blijft deze starten.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Wil je een kopie die “flatpak update” bijhoudt, verwijder dan deze en installeer de launcher van FlatPark. Je werelden en instellingen blijven. {url}",
+  "The launcher was not updated": "De launcher is niet bijgewerkt",
+  "How to update this copy": "Zo werk je deze kopie bij"
 }

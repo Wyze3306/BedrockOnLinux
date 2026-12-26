@@ -174,6 +174,7 @@ from .log import (
     Cancelled,
     desktop_notify,
     failure_message,
+    info,
     is_fixable,
     warn,
 )
@@ -11414,11 +11415,23 @@ class MainWindow(TabShowsFocus, QMainWindow):
         def done(result):
             state, msg = result
             self.end_progress()
-            self.set_status(
-                msg, self.theme.green if state == "ok"
-                else (self.theme.red if state == "error" else None))
+            (warn if state == "error" else info)(
+                "Launcher update: " + " ".join(msg.split()))
             if state == "ok":
+                self.set_status(msg, self.theme.green)
                 self._restart_prompt()
+                return
+            # Why, and what to do about it, in full: the status line has room
+            # for its first words, and the banner was gone, so the update
+            # looked like a button that does nothing (#566, #568).
+            if state == "error":
+                failed = tr("The launcher was not updated")
+                self.set_status(failed, self.theme.red)
+                self._show_update_banner(rel)
+                self.error_box(failed, msg)
+            else:
+                self._show_idle_status(force=True)
+                self.info_box(tr("How to update this copy"), msg)
 
         w.done.connect(done)
         self._start_worker("update", w)

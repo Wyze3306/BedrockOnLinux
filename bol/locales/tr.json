@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Mojang'ın başlatıcısında seçilir",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} adresinin gönderdiği şey Mojang'ın başlatıcısı değil. Daha sonra yeniden dene.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder}, program çalıştırmaya izin vermeyen bir sürücüde; Mojang'ın başlatıcısı oradan başlayamaz. Mojang'ın başlatıcısını bu bilgisayara kur: OYNA o zaman onu kullanır.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Bu kopya bir Flatpak deposundan geliyor; v{version} oraya yayımlandıktan bir süre sonra ulaşır. Yazılım merkezinden ya da bir terminalde şununla güncelle:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Bu kopya bir sürümün .flatpak dosyasından kuruldu, bu yüzden “flatpak update” onun için bir şey bulmaz. {file} dosyasını {url} adresinden indir, sonra bulunduğu klasörde bir terminal aç ve çalıştır:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "--user kalsın: o olmadan Flatpak sistem geneli için ikinci bir kopya ekler ve başlayan yine bu kopya olur.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "“flatpak update” ile güncel kalan bir kopya için bunu kaldır ve başlatıcıyı FlatPark'tan kur. Dünyaların ve ayarların kalır. {url}",
+  "The launcher was not updated": "Başlatıcı güncellenmedi",
+  "How to update this copy": "Bu kopya nasıl güncellenir"
 }

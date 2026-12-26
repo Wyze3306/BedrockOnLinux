@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Se alege în lansatorul Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Ce a trimis {host} nu este lansatorul Mojang. Încearcă din nou mai târziu.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} este pe o unitate care nu lasă programele să ruleze, așa că lansatorul Mojang nu poate porni de acolo. Instalează lansatorul Mojang pe acest calculator: JOACĂ îl va folosi pe acela.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Această copie provine dintr-un depozit Flatpak, unde v{version} ajunge la ceva timp după lansare. Actualizeaz-o din centrul de software sau într-un terminal cu:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Această copie a fost instalată din fișierul .flatpak al unei versiuni, așa că „flatpak update” nu găsește nimic pentru ea. Descarcă {file} de la {url}, apoi deschide un terminal în dosarul în care se află și rulează:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Păstrează --user: fără el, Flatpak adaugă o a doua copie, pentru tot sistemul, și pornește în continuare aceasta.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Pentru o copie pe care „flatpak update” o ține la zi, elimină-o pe aceasta și instalează lansatorul de pe FlatPark. Lumile și setările tale rămân. {url}",
+  "The launcher was not updated": "Lansatorul nu a fost actualizat",
+  "How to update this copy": "Cum actualizezi această copie"
 }

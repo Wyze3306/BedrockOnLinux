@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "Vælges i Mojangs launcher",
   "What {host} sent is not Mojang's launcher. Try again later.": "Det, {host} sendte, er ikke Mojangs launcher. Prøv igen senere.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} ligger på et drev, hvor programmer ikke må køre, så Mojangs launcher kan ikke starte derfra. Installer Mojangs launcher på computeren: så bruger SPIL den.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Denne kopi kommer fra et Flatpak-arkiv, hvor v{version} ankommer et stykke tid efter udgivelsen. Opdater den i dit softwarecenter eller i en terminal med:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Denne kopi blev installeret fra .flatpak-filen til en udgivelse, så “flatpak update” finder intet til den. Hent {file} fra {url}, åbn derefter en terminal i mappen, hvor den ligger, og kør:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Behold --user: uden det tilføjer Flatpak en ekstra kopi til hele systemet, og det er stadig denne, der starter.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Vil du have en kopi, som “flatpak update” holder opdateret, så fjern denne og installer launcheren fra FlatPark. Dine verdener og indstillinger bliver. {url}",
+  "The launcher was not updated": "Launcheren blev ikke opdateret",
+  "How to update this copy": "Sådan opdaterer du denne kopi"
 }

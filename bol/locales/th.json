@@ -1097,5 +1097,11 @@
   "Picked in Mojang's launcher": "เลือกในตัวเปิดเกมของ Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "สิ่งที่ {host} ส่งมาไม่ใช่ตัวเปิดเกมของ Mojang โปรดลองอีกครั้งภายหลัง",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} อยู่บนไดรฟ์ที่ไม่อนุญาตให้โปรแกรมทำงาน ตัวเปิดเกมของ Mojang จึงเริ่มจากที่นั่นไม่ได้ ให้ติดตั้งตัวเปิดเกมของ Mojang ในเครื่องนี้ แล้ว เล่น จะใช้ตัวนั้น",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "สำเนานี้มาจากคลัง Flatpak ซึ่ง v{version} จะมาถึงหลังจากเปิดตัวไปสักระยะ อัปเดตได้ในศูนย์ซอฟต์แวร์ของคุณ หรือในเทอร์มินัลด้วยคำสั่ง:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "สำเนานี้ติดตั้งจากไฟล์ .flatpak ของรุ่นที่เผยแพร่ “flatpak update” จึงไม่พบอะไรสำหรับสำเนานี้ ดาวน์โหลด {file} จาก {url} แล้วเปิดเทอร์มินัลในโฟลเดอร์ที่ไฟล์อยู่และรัน:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "คง --user ไว้: หากไม่มี Flatpak จะเพิ่มสำเนาที่สองสำหรับทั้งระบบ และสำเนานี้จะยังคงเป็นตัวที่เริ่มทำงาน",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "หากต้องการสำเนาที่ “flatpak update” อัปเดตให้ ให้ลบสำเนานี้แล้วติดตั้งตัวเปิดเกมจาก FlatPark โลกและการตั้งค่าของคุณจะยังอยู่ {url}",
+  "The launcher was not updated": "ตัวเปิดเกมไม่ได้รับการอัปเดต",
+  "How to update this copy": "วิธีอัปเดตสำเนานี้"
 }

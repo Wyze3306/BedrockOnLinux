@@ -242,7 +242,7 @@ ignored, which is how a later launcher can read more out of the same file.
 | `.pyz` | replaces its own file once no launcher runs from it (6 below) |
 | `.deb` | downloads the package, hands it to `apt` through `pkexec` |
 | `.rpm` | downloads the package, hands it to `dnf` / `zypper` / `rpm` through `pkexec` |
-| Flatpak | the release's `.flatpak` file (branch `master`): tells the player the `flatpak install` command, keeping `--user`; any other branch (FlatPark, Flathub): tells them to run `flatpak update` |
+| Flatpak | the release's `.flatpak` file (branch `master`): tells the player the `flatpak install` command, keeping `--user`, and that `flatpak update` finds nothing for a copy installed from a file; any other branch (FlatPark, Flathub): tells them to run `flatpak update` |
 | Nix | tells the player to update the flake input |
 | git checkout, distribution package | left to git or the package manager |
 
