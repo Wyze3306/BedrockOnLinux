@@ -25,13 +25,16 @@ class HelpBadgeTests(RingTestCase):
                 return badge
         self.fail(f"no ? beside {title!r}")
 
-    def steam(self):
-        """The Dungeons page, whose Steam switch has one."""
+    def settings_badge(self):
+        """Settings > General, whose Controller card carries a '?' badge."""
         window = self.window()
         self.addCleanup(QToolTip.hideText)
-        window.select_edition("dungeons")
+        window.toggle_settings()
         self.app.processEvents()
-        return window, window._steam_switch.help_badge
+        badge = self.badge(window, "Controller")
+        window.nav._reveal(badge)
+        self.app.processEvents()
+        return window, badge
 
     def assertSays(self, text):
         self.app.processEvents()
@@ -39,33 +42,31 @@ class HelpBadgeTests(RingTestCase):
         self.assertIn(text, QToolTip.text())
 
     def test_a_press_shows_it(self):
-        _window, badge = self.steam()
+        _window, badge = self.settings_badge()
         QTest.mouseClick(badge, Qt.LeftButton)
-        self.assertSays("steam://rungameid/1672970")
+        self.assertSays("Steam Game Mode")
 
     def test_the_keyboard_shows_it(self):
-        window, badge = self.steam()
+        _window, badge = self.settings_badge()
         self.assertTrue(badge.focusPolicy() & Qt.TabFocus)
         for key in (Qt.Key_Return, Qt.Key_Space):
             with self.subTest(key=key):
                 QToolTip.hideText()
                 QTest.keyClick(badge, key)
-                self.assertSays("steam://rungameid/1672970")
-        self.assertIn("steam://", badge.accessibleDescription())
-        self.assertFalse(window._steam_switch.isChecked())
+                self.assertSays("Steam Game Mode")
+        self.assertIn("Steam Game Mode", badge.accessibleDescription())
 
     def test_a_controller_stops_on_it_and_a_shows_it(self):
-        window, badge = self.steam()
+        window, badge = self.settings_badge()
         items, _rects = window.nav._items()
         self.assertIn(badge, items)
-        self.assertIn(window._steam_switch, items)
 
-        window.nav.show_ring(window._steam_switch)
-        self.assertIs(self.press(window, "left"), badge)
+        window.nav.show_ring(badge)
         self.press(window, "accept")
-        self.assertSays("steam://rungameid/1672970")
+        self.assertSays("Steam Game Mode")
         # It is the text of what is lit up, so it goes when that moves on.
-        self.assertIs(self.press(window, "right"), window._steam_switch)
+        moved = self.press(window, "down")
+        self.assertIsNot(moved, badge)
         QTest.qWait(400)        # Qt takes a tip off after a moment
         self.assertFalse(QToolTip.isVisible())
 

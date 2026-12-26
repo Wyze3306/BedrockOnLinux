@@ -619,6 +619,7 @@ class TestOneTileForMinecraftForWindows:
                 + [entry("preview", tag, beta=True)
                    for tag in ("1.26.80.21", "1.26.80.20")]
                 + [entry("dungeons", "current", build="1.17.0.0")]
+                + [entry("education", "1.21.90.0")]
                 + [entry("uwp", tag)
                    for tag in ("1.21.51.1", "1.20.81.1", "1.16.100.4")])
 
@@ -684,15 +685,27 @@ class TestOneTileForMinecraftForWindows:
             main_window.version_popup.close()
 
     def test_another_game_lists_its_own_builds_alone(self, main_window):
+        from bol.gui import _VersionRowDelegate
         main_window._on_versions_loaded(self._versions())
+        main_window._on_edition_rail_clicked("education")
+        main_window.open_picker()
+        try:
+            listing = main_window.version_popup.list
+            edu_texts = [listing.item(i).text() for i in range(listing.count())]
+        finally:
+            main_window.version_popup.close()
+        assert edu_texts == ["1.21.90  ·  EDU"]
+
         main_window._on_edition_rail_clicked("dungeons")
         main_window.open_picker()
         try:
             listing = main_window.version_popup.list
             texts = [listing.item(i).text() for i in range(listing.count())]
+            store_sub = listing.item(0).data(_VersionRowDelegate.ROLE_SUBTITLE)
         finally:
             main_window.version_popup.close()
-        assert texts == ["Dungeons  ·  1.17.0.0"]
+        assert texts == [tr("Microsoft Store"), "Steam"]
+        assert store_sub == "Dungeons  ·  1.17.0.0"
 
     def test_the_offer_takes_every_channel_s_newest(self):
         from bol.gui import _play_bar_choices

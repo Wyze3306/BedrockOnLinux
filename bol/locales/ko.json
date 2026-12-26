@@ -497,7 +497,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steam에서 보유한 사본용: 플레이를 누르면 Steam에서 엽니다(steam://rungameid/{app_id}). Microsoft Store 다운로드나 Microsoft 라이선스가 필요 없습니다. 이후에는 Steam이 게임을 실행하므로 런처는 세션을 추적하지 않습니다. 강제 종료 버튼, Discord 또는 Xbox 상태 표시가 없으며 런처의 엔진 및 그래픽 설정도 적용되지 않습니다. Steam이 설치되어 있지 않으면 플레이를 누를 때 알려 줍니다. Flatpak에서는 링크를 열 수 있는 앱이 없다고 데스크톱이 알려 줍니다.",
   "Through Steam": "Steam으로",
   "Steam is not available": "Steam을 사용할 수 없습니다",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam이 설치되어 있지 않거나 이 컴퓨터에 steam:// 링크를 여는 앱이 없습니다. Steam을 설치하거나, 이 게임 페이지에서 'Steam으로 실행'을 끄고 Microsoft Store 사본을 플레이하세요.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam이 설치되어 있지 않거나 이 컴퓨터에 steam:// 링크를 여는 앱이 없습니다. Steam을 설치하거나, '플레이' 옆의 목록에서 'Microsoft Store'를 선택해 Microsoft Store 사본을 플레이하세요.",
   "Steam was asked to start {game}.": "Steam에 {game} 실행을 요청했습니다.",
   "Downloading what the sign-in needs… {done} of {size} MB": "로그인에 필요한 파일 다운로드 중… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "로그인에 필요한 파일 다운로드 중… {done} MB",

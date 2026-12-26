@@ -532,6 +532,93 @@ def make_block_pixmap(size: int = 30, preview: bool = False) -> QPixmap:
     )
 
 
+# 22x22 colored pixel-art Steam emblem derived from HackerNoon's
+# pixel-icon-library: 'B' = Steam navy-to-cyan vertical stepped pixel
+# gradient, 'W' = white piston. Its licence, here because no package carries
+# third_party/pixel-icon-library/LICENSE:
+#
+# MIT License, Copyright (c) 2023 HackerNoon
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+_STEAM_22X22 = (
+    "........BBBBBB........",
+    "......BBBBBBBBBB......",
+    "....BBBBBBBBBBBBBB....",
+    "...BBBBBBBBBBBBBBBB...",
+    "..BBBBBBBBBBBWWWBBBB..",
+    "..BBBBBBBBBWWWWWWWBB..",
+    ".BBBBBBBBBBWWBBBWWBBB.",
+    ".BBBBBBBBBWWBWWWBWWBB.",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "WBBBBBBBBWWWWBBBWWBBBB",
+    "WWWBBBBBWWWWWWWWWWBBBB",
+    "WWWWWBWWWWWWWWWWBBBBBB",
+    "WWWWWWWBBWWWWWBBBBBBBB",
+    ".BWWWWWWWBWWBBBBBBBBB.",
+    ".BBBWWWWWBWBBBBBBBBBB.",
+    "..BBBBWWWBWBBBBBBBBB..",
+    "..BBBWBBBWBBBBBBBBBB..",
+    "...BBBWWWBBBBBBBBBB...",
+    "....BBBBBBBBBBBBBB....",
+    "......BBBBBBBBBB......",
+    "........BBBBBB........",
+)
+
+_STEAM_BAND_COLORS = (
+    "#101d2e", "#101d2e", "#101d2e",
+    "#122d52", "#122d52", "#122d52",
+    "#144075", "#144075", "#144075",
+    "#165799", "#165799", "#165799",
+    "#1872bd", "#1872bd", "#1872bd",
+    "#198fd9", "#198fd9", "#198fd9",
+    "#1ca6ec", "#1ca6ec", "#1ca6ec", "#1ca6ec",
+)
+
+
+def make_steam_pixmap(size: int = 32) -> QPixmap:
+    """Crisp colored pixel-art Steam emblem (22x22 stepped pixel sprite)."""
+    key = ("steam_emblem", size)
+    cached = _PIXEL_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    n = len(_STEAM_22X22)
+    grid = QPixmap(n, n)
+    grid.fill(Qt.transparent)
+    gp = QPainter(grid)
+    gp.setRenderHint(QPainter.Antialiasing, False)
+    white = QColor("#ffffff")
+    for ry, row in enumerate(_STEAM_22X22):
+        blue = QColor(_STEAM_BAND_COLORS[ry])
+        for rx, ch in enumerate(row):
+            if ch == "B":
+                gp.fillRect(rx, ry, 1, 1, blue)
+            elif ch == "W":
+                gp.fillRect(rx, ry, 1, 1, white)
+    gp.end()
+
+    pm = grid.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    _PIXEL_ICON_CACHE[key] = pm
+    return pm
+
+
 def _load_asset_icon(
     filename: str,
     target_w: int,
