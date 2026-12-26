@@ -4215,6 +4215,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._changelog_req_id = 0
         self._page_nav_gen = 0
         self._kill_stopping = False
+        self._kill_had_focus = False
+        self._kill_done.connect(self._on_kill_done)
         self._kill_retry_timer = QTimer(self)
         self._kill_retry_timer.setSingleShot(True)
         self._kill_retry_timer.setInterval(self._KILL_RETRY_MS)
@@ -8238,6 +8240,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self._refresh_account_row("in" if msa_signed_in() else "out")
 
     _KILL_RETRY_MS = 10_000
+    # How many processes kill_wine() stopped, from the thread it ran on.
+    _kill_done = Signal(object)
 
     def _set_kill_stopping(self, on: bool):
         self._kill_stopping = bool(on)
@@ -8249,22 +8253,50 @@ class MainWindow(TabShowsFocus, QMainWindow):
             btn_play.set_sunk(True)
             # Clear focus before disabling so Qt does not advance Tab focus
             # onto prof_card and trigger its keyboard focus outline.
-            if btn_play.hasFocus():
+            self._kill_had_focus = btn_play.hasFocus()
+            if self._kill_had_focus:
                 btn_play.clearFocus()
             btn_play.setEnabled(False)
             self._kill_retry_timer.start(self._KILL_RETRY_MS)
         else:
-            self._kill_retry_timer.stop()
-            btn_play.set_sunk(False)
-            btn_play.setEnabled(True)
+            self._kill_button_back()
             if self.ui_state.get("busy"):
                 btn_play.setText(tr("KILL"))
             btn_play.update()
+
+    def _kill_button_back(self):
+        """Out of STOPPING…: the button can be pressed again, and has the
+        focus it gave up for it unless the player has gone elsewhere since."""
+        self._kill_retry_timer.stop()
+        self._kill_stopping = False
+        self.play_btn.set_sunk(False)
+        self.play_btn.setEnabled(True)
+        if self._kill_had_focus and self.focusWidget() is None:
+            self.play_btn.setFocus(Qt.OtherFocusReason)
+        self._kill_had_focus = False
 
     def _on_kill_retry_timeout(self):
         if not _alive(self) or not self.ui_state.get("busy"):
             return
         self._set_kill_stopping(False)
+
+    def _kill_wine(self):
+        """kill_wine() off the window's thread: it waits for Wine to end."""
+        try:
+            stopped = kill_wine()
+        except Exception as exc:
+            warn(f"Could not stop Minecraft: {exc}")
+            stopped = 0
+        try:
+            self._kill_done.emit(stopped)
+        except RuntimeError:
+            pass            # the window closed meanwhile
+
+    def _on_kill_done(self, stopped):
+        # Nothing was running yet, so nothing will report its end: without
+        # this the button said STOPPING… for ten seconds and stopped nothing.
+        if stopped == 0 and self._kill_stopping and self.ui_state.get("busy"):
+            self._set_kill_stopping(False)
 
     def _kill_clicked(self):
         """KILL: stop the download PLAY is still on, or else the game (#202)."""
@@ -8280,7 +8312,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 and worker.cancel():
             self.set_status(tr("Stopping the download…"), self.theme.gold)
             return
-        threading.Thread(target=kill_wine, daemon=True).start()
+        threading.Thread(target=self._kill_wine, daemon=True).start()
 
     def _play_cancelled(self, message):
         self.ui_state["launch_active"] = False
@@ -8382,10 +8414,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _set_busy(self, on):
         self.ui_state["busy"] = on
-        self._kill_retry_timer.stop()
-        self._kill_stopping = False
-        self.play_btn.set_sunk(False)
-        self.play_btn.setEnabled(True)
+        self._kill_button_back()
         if on:
             self.play_btn.setObjectName("Kill")
             self.play_btn.setText(tr("KILL"))

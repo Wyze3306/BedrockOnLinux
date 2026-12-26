@@ -2550,7 +2550,10 @@ def headless_setup_env(env, native_cryptbase=False):
 
 def kill_wine():
     """Explicit GUI action: stop only this application's Wine prefixes --
-    the GDK engine's and the one the UWP builds run in (bol.uwp)."""
+    the GDK engine's and the one the UWP builds run in (bol.uwp).
+
+    Returns how many processes it stopped.
+    """
     stopped, forced = stop_prefix_procs(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         more, more_forced = stop_prefix_procs(WINE_UWP_PREFIX)
@@ -2561,6 +2564,7 @@ def kill_wine():
            + (f" ({forced} forced)." if forced else "."))
     else:
         info("No BedrockOnLinux Wine process is running.")
+    return stopped
 
 
 # What Minecraft keeps inside the prefix for the player: every world, pack,
