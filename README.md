@@ -157,5 +157,3 @@ Thanks to the projects BedrockOnLinux is built on:
   for the lists of Minecraft versions.
 - [GaGaDown](https://github.com/shuakami/gagadown) for inspiring the
   multi-segment work-stealing downloader and local network proxy detection.
-- [Pixel Icon Library](https://github.com/hackernoon/pixel-icon-library) by
-  HackerNoon for the pixel Steam icon.
