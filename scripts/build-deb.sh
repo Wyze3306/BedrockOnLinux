@@ -33,15 +33,15 @@ cp -r "$SRC/bol"                       "$PKG/usr/lib/bedrock-on-linux/bol"
 # unavailable.
 # Hash-pinned, wheels only, no sdist builds: closure + SHA-256s live in
 # third_party/requirements-deb.txt (--require-hashes rejects any mismatch).
-python3 -m pip install --quiet --no-cache-dir --no-compile --no-deps \
+python3 -m pip install --no-cache-dir --no-compile --no-deps \
   --require-hashes --only-binary=:all: --target \
   "$PKG/usr/lib/bedrock-on-linux" \
   -r "$SRC/third_party/requirements-deb.txt"
 rm -rf "$PKG/usr/lib/bedrock-on-linux"/bin 2>/dev/null || true
 find "$PKG/usr/lib/bedrock-on-linux" -name __pycache__ -type d -exec rm -rf {} +
 for metadata in \
-  "$PKG/usr/lib/bedrock-on-linux/shiboken6-6.9.3.dist-info" \
-  "$PKG/usr/lib/bedrock-on-linux/pyside6_essentials-6.9.3.dist-info" \
+  "$PKG/usr/lib/bedrock-on-linux/shiboken6-6.10.1.dist-info" \
+  "$PKG/usr/lib/bedrock-on-linux/pyside6_essentials-6.10.1.dist-info" \
   "$PKG/usr/lib/bedrock-on-linux/python_xlib-0.33.dist-info" \
   "$PKG/usr/lib/bedrock-on-linux/six-1.17.0.dist-info"; do
   [[ -d "$metadata" ]] || {

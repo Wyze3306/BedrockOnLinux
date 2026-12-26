@@ -54,7 +54,7 @@ cp -r "$SRC/bol"                       "$PKG/usr/lib/bedrock-on-linux/bol"
 # Hash-pinned, wheels only, no sdist builds. The closure is the same one the
 # .deb installs, so both distribution packages share its SHA-256 list in
 # third_party/requirements-deb.txt (--require-hashes rejects any mismatch).
-python3 -m pip install --quiet --no-cache-dir --no-compile --no-deps \
+python3 -m pip install --no-cache-dir --no-compile --no-deps \
   --require-hashes --only-binary=:all: --target \
   "$PKG/usr/lib/bedrock-on-linux" \
   -r "$SRC/third_party/requirements-deb.txt"
