@@ -10060,8 +10060,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         maintenance.addWidget(tool_row(tr("Force stop Minecraft"), kill_wine, danger=True,
                                    tip=tr("Immediately terminate Minecraft and any Wine processes for this profile.")))
 
-        self.tools_status_label = QLabel("")
+        self.tools_status_label = _ChipLabel("")
         self.tools_status_label.setStyleSheet(f"color:{self.theme.gold};")
+        self.tools_status_label.hide()
         v.addWidget(self.tools_status_label)
         v.addStretch(1)
         return w
