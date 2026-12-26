@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTextBrowser,
     QTextEdit,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -3314,6 +3315,7 @@ class VersionPicker(Popup):
     def __init__(self, parent):
         super().__init__(parent, width=280, height=220)
         self._source_mode = False
+        self._source_edition = None
         self.setStyleSheet(
             "#Popup { background: #222222; border: none; border-radius: 0px; }"
         )
@@ -3337,6 +3339,7 @@ class VersionPicker(Popup):
         )
         self.list.setItemDelegate(_VersionRowDelegate(self.list))
         self.list.itemPressed.connect(self._emit_item)
+        self.list.installEventFilter(self)
         v.addWidget(self.list, 1)
 
         self._footer_div = QFrame()
@@ -3369,6 +3372,32 @@ class VersionPicker(Popup):
             self._border_overlay.setGeometry(self.rect())
             self._border_overlay.raise_()
 
+    def eventFilter(self, obj, event):
+        # The arrows, a controller's too, stay in the list. A row's
+        # explanation is a tooltip, which neither of them can rest on.
+        if (obj is self.list and event.type() == QEvent.KeyRelease
+                and event.key() in (Qt.Key_Up, Qt.Key_Down,
+                                    Qt.Key_Home, Qt.Key_End)):
+            self._show_row_tip()
+        return super().eventFilter(obj, event)
+
+    def _show_row_tip(self):
+        item = self.list.currentItem()
+        tip = item.toolTip() if item is not None else ""
+        if not tip:
+            QToolTip.hideText()
+            return
+        view = self.list.viewport()
+        row = self.list.visualItemRect(item)
+        # Beside the list, not over it: Qt puts a tip 16 px under the point.
+        QToolTip.showText(
+            view.mapToGlobal(QPoint(view.width() + 4, row.top() - 16)),
+            tip, view, row, 60000)
+
+    def hideEvent(self, event):
+        QToolTip.hideText()
+        super().hideEvent(event)
+
     def _emit_item(self, item):
         source = item.data(_VersionRowDelegate.ROLE_SOURCE)
         if source:
@@ -3385,6 +3414,7 @@ class VersionPicker(Popup):
                            steam_tip: str = ""):
         """Populate Microsoft Store vs Steam launch sources for single-build Store titles."""
         self._source_mode = True
+        self._source_edition = edition_id
         self.list.clear()
 
         store_item = QListWidgetItem(tr("Microsoft Store"))
@@ -3406,6 +3436,7 @@ class VersionPicker(Popup):
             steam_item.setToolTip(
                 OreHelpBadge._format_html(steam_tip, tr("Launch through Steam"))
             )
+            steam_item.setData(Qt.AccessibleDescriptionRole, steam_tip)
         self.list.addItem(steam_item)
 
         self.list.setCurrentItem(steam_item if steam_active else store_item)
@@ -6178,7 +6209,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
     def _on_launch_source_picked(self, source: str):
         self.version_popup.close()
-        self._set_steam_launch(source == "steam")
+        # A shortcut can turn the page to another game under an open list.
+        if self.version_popup._source_edition == self._checked_edition_id():
+            self._set_steam_launch(source == "steam")
 
     def set_version(self, label):
         self.version_popup.close()
@@ -8016,8 +8049,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.warn_box(
                 tr("Steam is not available"),
                 tr("Steam is not installed, or nothing on this computer "
-                   "opens steam:// links. Install Steam, or turn off "
-                   "“Launch through Steam” on this game's page to play the "
+                   "opens steam:// links. Install Steam, or pick "
+                   "“Microsoft Store” in the list beside PLAY to play the "
                    "Microsoft Store copy."))
             return True
         except BolError as exc:

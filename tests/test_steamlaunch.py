@@ -112,7 +112,8 @@ class OpenGameTests(unittest.TestCase):
                       else f"/usr/bin/{name}")
         popen.assert_not_called()
         self.assertIn("Steam is not installed", str(caught.exception))
-        self.assertIn("Launch through Steam", str(caught.exception))
+        self.assertIn('pick "Microsoft Store" beside PLAY',
+                      str(caught.exception))
 
     def test_steams_own_command_takes_a_link_nothing_is_registered_for(self):
         # A Steam unpacked by hand, or a window manager with no MIME

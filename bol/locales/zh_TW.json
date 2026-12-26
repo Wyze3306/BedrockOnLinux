@@ -496,7 +496,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "適用於你在 Steam 上擁有的副本：開始遊戲會在 Steam 中開啟它（steam://rungameid/{app_id}），不需從 Microsoft Store 下載，也不需要 Microsoft 授權。之後由 Steam 執行遊戲，因此啟動器不會追蹤這次工作階段：沒有「停止執行」按鈕，沒有 Discord 或 Xbox 狀態，啟動器的引擎與圖形設定也不會套用。若未安裝 Steam，開始遊戲會提示；在 Flatpak 中，桌面會顯示沒有應用程式能開啟此連結。",
   "Through Steam": "透過 Steam",
   "Steam is not available": "無法使用 Steam",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "未安裝 Steam，或這台電腦上沒有程式能開啟 steam:// 連結。請安裝 Steam，或在此遊戲頁面關閉「透過 Steam 啟動」，以遊玩 Microsoft Store 版本。",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "未安裝 Steam，或這台電腦上沒有程式能開啟 steam:// 連結。請安裝 Steam，或在「開始遊戲」旁邊的清單中選擇「Microsoft Store」，以遊玩 Microsoft Store 版本。",
   "Steam was asked to start {game}.": "已要求 Steam 啟動 {game}。",
   "Downloading what the sign-in needs… {done} of {size} MB": "正在下載登入所需的檔案… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "正在下載登入所需的檔案… {done} MB",
