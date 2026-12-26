@@ -257,8 +257,8 @@ bedrock-on-linux</code></pre>
             <p>Download it in Desktop Mode, then add it to Steam. Game Mode is handled.</p>
             <p class="cmd-label">Once, in Desktop Mode</p>
             <ol>
-              <li>Run the AppImage and sign in.</li>
-              <li>In the launcher: <span class="kbd">Tools</span> then <span class="kbd">Create direct launch shortcut</span>.</li>
+              <li>Run the AppImage, sign in and press PLAY once.</li>
+              <li>In the launcher: <span class="kbd">Settings</span>, <span class="kbd">Tools</span>, then <span class="kbd">Create direct launch shortcut</span>.</li>
               <li>In Steam: <span class="kbd">Add a Non-Steam Game</span>, pick <i>Minecraft Bedrock</i>.</li>
             </ol>
             <div class="pane-foot">
@@ -325,8 +325,8 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
           <div class="news-body"><span class="chip">New</span><h3>Discord shows what you play</h3></div>
         </a>
         <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
-          <div class="news-art art e-uwp"><img src="img/ic-dungeons.png" alt="" width="96" height="96" loading="lazy"></div>
-          <div class="news-body"><span class="chip chip-green">Fix</span><h3>Dungeons starts again</h3></div>
+          <div class="news-art art e-uwp"><img src="img/ic-release.png" alt="" width="96" height="96" loading="lazy"></div>
+          <div class="news-body"><span class="chip">New</span><h3>The old UWP versions</h3></div>
         </a>
         <a class="news-card" href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">
           <div class="news-art art e-release"><img src="img/ic-chest.png" alt="" width="96" height="96" loading="lazy"></div>
@@ -343,7 +343,7 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
       <div class="faq">
         <details open>
           <summary>Do I need to own Minecraft?</summary>
-          <p>Yes. The game is downloaded from the Microsoft Store under your own account's licence, so that account has to own Minecraft Bedrock Edition. You can also point the launcher at a copy you already have.</p>
+          <p>Yes. The game is downloaded from the Microsoft Store under your own account's licence, so that account has to own Minecraft Bedrock Edition. An old UWP package you kept (.appx or .msix) can be imported, with the same check.</p>
         </details>
         <details>
           <summary>Is this piracy? Does it ship Minecraft files?</summary>
@@ -351,7 +351,7 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
         </details>
         <details>
           <summary>Which Linux distributions work?</summary>
-          <p>Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark.</p>
+          <p>Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark. 64-bit ARM is experimental and runs from the source code.</p>
         </details>
         <details>
           <summary>Do Realms, servers and Xbox friends work?</summary>
@@ -359,7 +359,7 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
         </details>
         <details>
           <summary>Where does my Microsoft password go?</summary>
-          <p>Not through the launcher. Xbox sign-in uses Microsoft's device-code page in your browser, and the Store sign-in opens Microsoft's own page in a webview. Only the resulting tokens are stored, in the launcher's private data folder.</p>
+          <p>To Microsoft only. The launcher opens Microsoft's own sign-in page in a window, and one sign-in covers both the download and Xbox Live. Only the resulting tokens are stored, in the launcher's private data folder.</p>
         </details>
       </div>
 
@@ -446,11 +446,11 @@ flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux</code></pre>
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    { "@type": "Question", "name": "Do I need to own Minecraft?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The game is downloaded from the Microsoft Store under your own account's licence, so that account has to own Minecraft Bedrock Edition. You can also point the launcher at a copy you already have." } },
+    { "@type": "Question", "name": "Do I need to own Minecraft?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The game is downloaded from the Microsoft Store under your own account's licence, so that account has to own Minecraft Bedrock Edition. An old UWP package you kept (.appx or .msix) can be imported, with the same check." } },
     { "@type": "Question", "name": "Is this piracy? Does it ship Minecraft files?", "acceptedAnswer": { "@type": "Answer", "text": "No. BedrockOnLinux ships no Minecraft files and redistributes none by proxy either. It is a compatibility launcher: it fetches the real package from Microsoft's CDN with your licence, then runs it on Wine." } },
-    { "@type": "Question", "name": "Which Linux distributions work?", "acceptedAnswer": { "@type": "Answer", "text": "Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark." } },
+    { "@type": "Question", "name": "Which Linux distributions work?", "acceptedAnswer": { "@type": "Answer", "text": "Any x86-64 desktop with glibc: Ubuntu, Debian, Mint and LMDE, Fedora, Arch, openSUSE and their derivatives. Native packages for the Debian and Fedora families, an AppImage for everything else, a Flatpak for atomic systems, also on FlatPark. 64-bit ARM is experimental and runs from the source code." } },
     { "@type": "Question", "name": "Do Realms, servers and Xbox friends work?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Sign-in, friends, invitations, joining a friend's world, public servers and Realms all run on a real Microsoft identity, implemented natively in the engine rather than on a proxy or a relay." } },
-    { "@type": "Question", "name": "Where does my Microsoft password go?", "acceptedAnswer": { "@type": "Answer", "text": "Not through the launcher. Xbox sign-in uses Microsoft's device-code page in your browser, and the Store sign-in opens Microsoft's own page in a webview. Only the resulting tokens are stored, in the launcher's private data folder." } }
+    { "@type": "Question", "name": "Where does my Microsoft password go?", "acceptedAnswer": { "@type": "Answer", "text": "To Microsoft only. The launcher opens Microsoft's own sign-in page in a window, and one sign-in covers both the download and Xbox Live. Only the resulting tokens are stored, in the launcher's private data folder." } }
   ]
 }
 </script>

@@ -67,15 +67,15 @@
       <ul class="checks checks-2">
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>An x86-64 desktop with glibc.</b> Checked against a glibc 2.31 baseline. You do not need a 32-bit userspace. ARM and musl-only systems such as stock Alpine are out of scope.</p>
+          <p><b>An x86-64 desktop with glibc.</b> Checked against a glibc 2.31 baseline. You do not need a 32-bit userspace. ARM is experimental and <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/docs/ARM.md">has its own guide</a>. Musl-only systems such as stock Alpine are out of scope.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>A Vulkan 1.3 driver</b> exposing <code>VK_EXT_device_generated_commands</code>, or the older NVIDIA <code>VK_NV_device_generated_commands</code>. The bundled vkd3d-proton payload carries both.</p>
+          <p><b>A Vulkan 1.3 driver</b>, from Mesa 25.0 on for Intel. Where Minecraft uses Direct3D 12, it also needs <code>VK_EXT_device_generated_commands</code> or the older NVIDIA <code>VK_NV_device_generated_commands</code>.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>X11 or XWayland</b> for the launcher window. The game normally uses XWayland too. Native Wine Wayland exists behind <code>BOL_INPUT=wayland</code>, but it stays experimental.</p>
+          <p><b>X11, or Wayland with XWayland.</b> The launcher window runs on either. The game goes through XWayland; native Wayland for it is a choice in <b class="ui">Settings, Advanced</b>, still experimental.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
@@ -87,7 +87,7 @@
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>WebKitGTK</b> (<code>libwebkit2gtk-4.1-0</code>) for the Store sign-in window. The .deb and .rpm pull it in, and <code>doctor</code> reports it when missing.</p>
+          <p><b>WebKitGTK</b> (<code>libwebkit2gtk-4.1-0</code>) for the Microsoft sign-in window. The .deb and .rpm pull it in. Where it is missing, the launcher downloads its own copy.</p>
         </li>
       </ul>
     </div>
@@ -102,8 +102,8 @@
           <p class="muted">
             <a href="https://github.com/xodus-gaming/xodus">Xodus</a> signs in to your
             Microsoft account, asks Microsoft's licensing service for the title
-            licence, then streams the MSIXVC package straight from the Xbox CDN and
-            decrypts it on the way. This is the same path Windows takes.
+            licence, then installs the MSIXVC package straight from the Xbox CDN.
+            The game's executable stays encrypted on disk, as on Windows.
           </p>
           <p class="muted">
             The game then runs on a GDK-Proton engine built from a WineGDK fork. You
@@ -111,10 +111,10 @@
           </p>
           <div class="inset">
             <p>
-              <b>There is no version list.</b> The Xbox CDN serves only the current
-              build of each edition, so you get whatever Microsoft ships today,
-              exactly as on Windows. The launcher re-checks for a delta every twelve
-              hours and downloads only what changed.
+              <b>You choose the version.</b> The Installations page lists the builds
+              of Bedrock Edition and Preview since 1.21.120, and the older UWP ones.
+              You stay on the build you picked, unless you turn on
+              <b class="ui">Settings, General, Keep Minecraft up to date</b>.
             </p>
           </div>
         </div>
@@ -124,11 +124,11 @@
           <ul class="checks">
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-              <p>The engine is <b>not built on your computer</b>. The launcher accepts only the revision and archive SHA-256 recorded in <code>bol/config.py</code>.</p>
+              <p>The engine is <b>not built on your computer</b>. By default the launcher accepts only the revision and archive SHA-256 recorded in <code>bol/config.py</code>. Another engine you pick is checked against the SHA-256 published with it.</p>
             </li>
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-              <p>WineGDK is built in an unprivileged Debian 11 chroot. Any binary needing a glibc symbol newer than 2.31 is rejected.</p>
+              <p>WineGDK is built on GitHub in a pinned Debian 11 container. Any x86-64 binary needing a glibc symbol newer than 2.31 is rejected.</p>
             </li>
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
@@ -140,7 +140,7 @@
             </li>
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-              <p>Nothing touches Minecraft while it runs. Three files are adjusted on disk before launch, each behind a byte fingerprint that skips the edit when it no longer matches.</p>
+              <p>The engine never touches Minecraft while it runs. The launcher adjusts a few files before launch, and skips an edit whose place it cannot find.</p>
             </li>
           </ul>
         </div>
@@ -155,11 +155,11 @@
       <div class="cards">
         <article class="card">
           <h3>Stuck on Vulkan 1.2?</h3>
-          <p><b class="ui">Settings, Advanced, Legacy compatibility renderer</b> exists, but treat it as a last resort: it swaps the whole Direct3D stack to WineD3D. Minecraft renders purely through D3D12, so this replaces exactly the renderer it uses. Artifacts are common and performance may not improve.</p>
+          <p><b class="ui">Settings, Advanced, Legacy compatibility renderer</b> exists, but treat it as a last resort: it swaps the whole Direct3D stack to WineD3D, which is slower and has no ray tracing. The launcher turns to it by itself when the default renderer cannot use your graphics card.</p>
         </article>
         <article class="card">
           <h3>Achievements</h3>
-          <p>Your existing list loads. New ones do not unlock yet: Xbox awards those from in-game events, and that path is not implemented. Nothing is unlocked, emulated or forced.</p>
+          <p>Your existing list loads. Xbox awards new ones from in-game events, which the launcher sends. They have unlocked in our tests, but some players still get none: <a href="https://github.com/Wyze3306/BedrockOnLinux/issues/225">the issue is open</a>. Nothing is emulated or forced.</p>
         </article>
         <article class="card">
           <h3>Several players, one machine</h3>
@@ -191,8 +191,9 @@
             VPN observations.
           </p>
           <p>
-            Logs live in <code>~/.local/share/bedrock-on-linux/logs/</code>, and
-            <b class="ui">Settings, Open logs folder</b> opens them.
+            Logs live in <code>~/.local/share/bedrock-on-linux/logs/</code>, or
+            under <code>~/.var/app/</code> for the Flatpak.
+            <b class="ui">Settings, Tools, Open logs folder</b> opens them.
           </p>
           <p class="note">
             A bug report is far easier to act on with the launcher version, engine
@@ -212,7 +213,8 @@ bedrock-on-linux shortcut   <span class="hash"># desktop / Steam entry</span>
 bedrock-on-linux import world.mcworld</code></pre>
           <p class="note" style="margin-top: 1.1rem">
             On your <code>PATH</code> with the .deb and .rpm. The AppImage, .pyz and
-            Flatpak take the same commands through their own entry point.
+            Flatpak take the same commands through their own entry point. In the
+            Flatpak, make shortcuts from the launcher's Shortcuts page.
           </p>
         </div>
       </div>
@@ -230,23 +232,23 @@ bedrock-on-linux import world.mcworld</code></pre>
         </details>
         <details>
           <summary>Can I install an older Minecraft version?</summary>
-          <p>No. The Xbox CDN serves only the current build of each edition, so there is no way to match a server frozen on an older one. Updates arrive on their own.</p>
+          <p>Yes, for Bedrock Edition and Preview. The Installations page lists their builds since 1.21.120, and the UWP ones from 0.13 to 1.21.114, which need glibc 2.38; some of those still crash at start. You stay on the build you picked, to match a server that has not updated, unless you turn on Keep Minecraft up to date. The other games come in their current version only.</p>
         </details>
         <details>
           <summary>Does it work on Wayland?</summary>
-          <p>The launcher window needs X11 or XWayland, and the game normally uses XWayland too. Native Wine Wayland is available with BOL_INPUT=wayland, but it is experimental and does not remove the launcher's own requirement.</p>
+          <p>Yes. The launcher window runs on Wayland or X11, and the game goes through XWayland. Native Wayland for the game is available in Settings, Advanced, or with BOL_INPUT=wayland, but it is experimental.</p>
         </details>
         <details>
           <summary>Does it modify Minecraft?</summary>
-          <p>Not while it runs. The engine never scans or rewrites the Minecraft process, and packaging rejects any build that still contains that code. Before launch, three files on disk are adjusted: two Wine libraries and the game executable's stack size, which prevents a crash in the settings and pause menus. Every edit checks a byte fingerprint first and is skipped when the bytes no longer match.</p>
+          <p>Not while it runs, unless you add mods or inject a DLL yourself. The engine never scans or rewrites the Minecraft process, and packaging rejects any build that still contains that code. Before launch, the launcher adjusts two Wine libraries, the game's network libraries, a few menu files (sign-in, Servers tab, title screen) and the game executable's stack size, which prevents a crash in the settings and pause menus. An edit whose place it cannot find is skipped.</p>
         </details>
         <details>
           <summary>Can I bring my worlds, add-ons and skins?</summary>
-          <p>Yes. Files ending in .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin import from the command line, and nothing already installed is overwritten. Import World and custom-skin selection open your real desktop file chooser.</p>
+          <p>Yes. Drop .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin files on the launcher's add-ons page, or import them from the command line. Nothing already installed is overwritten. In the game, Import World and custom-skin selection open a file chooser.</p>
         </details>
         <details>
           <summary>Does it run on ARM, a Raspberry Pi or Alpine?</summary>
-          <p>No. Every build is x86-64 and glibc-based. ARM and musl-only systems are out of scope.</p>
+          <p>On ARM, yes, but it is experimental. There is no ARM package: you run the launcher from its source code, and the x86-64 game goes through FEX-Emu or Box64. Players have run it on Apple silicon and on a Snapdragon device; a Raspberry Pi 5 is not confirmed. Alpine and other musl-only systems are out of scope.</p>
         </details>
         <details>
           <summary>Is it free?</summary>
@@ -297,11 +299,11 @@ bedrock-on-linux import world.mcworld</code></pre>
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "Does it run on Steam Deck?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, Game Mode included. Add either the launcher or the generated Minecraft Bedrock shortcut as a non-Steam game. In Game Mode the launcher steps aside while the game runs, then comes back when you quit." } },
-    { "@type": "Question", "name": "Can I install an older Minecraft version?", "acceptedAnswer": { "@type": "Answer", "text": "No. The Xbox CDN serves only the current build of each edition, so there is no way to match a server frozen on an older one. Updates arrive on their own." } },
-    { "@type": "Question", "name": "Does it work on Wayland?", "acceptedAnswer": { "@type": "Answer", "text": "The launcher window needs X11 or XWayland, and the game normally uses XWayland too. Native Wine Wayland is available with BOL_INPUT=wayland, but it is experimental and does not remove the launcher's own requirement." } },
-    { "@type": "Question", "name": "Does it modify Minecraft?", "acceptedAnswer": { "@type": "Answer", "text": "Not while it runs. The engine never scans or rewrites the Minecraft process, and packaging rejects any build that still contains that code. Before launch, three files on disk are adjusted: two Wine libraries and the game executable's stack size, which prevents a crash in the settings and pause menus. Every edit checks a byte fingerprint first and is skipped when the bytes no longer match." } },
-    { "@type": "Question", "name": "Can I bring my worlds, add-ons and skins?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Files ending in .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin import from the command line, and nothing already installed is overwritten. Import World and custom-skin selection open your real desktop file chooser." } },
-    { "@type": "Question", "name": "Does it run on ARM, a Raspberry Pi or Alpine?", "acceptedAnswer": { "@type": "Answer", "text": "No. Every build is x86-64 and glibc-based. ARM and musl-only systems are out of scope." } },
+    { "@type": "Question", "name": "Can I install an older Minecraft version?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, for Bedrock Edition and Preview. The Installations page lists their builds since 1.21.120, and the UWP ones from 0.13 to 1.21.114, which need glibc 2.38; some of those still crash at start. You stay on the build you picked, to match a server that has not updated, unless you turn on Keep Minecraft up to date. The other games come in their current version only." } },
+    { "@type": "Question", "name": "Does it work on Wayland?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The launcher window runs on Wayland or X11, and the game goes through XWayland. Native Wayland for the game is available in Settings, Advanced, or with BOL_INPUT=wayland, but it is experimental." } },
+    { "@type": "Question", "name": "Does it modify Minecraft?", "acceptedAnswer": { "@type": "Answer", "text": "Not while it runs, unless you add mods or inject a DLL yourself. The engine never scans or rewrites the Minecraft process, and packaging rejects any build that still contains that code. Before launch, the launcher adjusts two Wine libraries, the game's network libraries, a few menu files (sign-in, Servers tab, title screen) and the game executable's stack size, which prevents a crash in the settings and pause menus. An edit whose place it cannot find is skipped." } },
+    { "@type": "Question", "name": "Can I bring my worlds, add-ons and skins?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Drop .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin files on the launcher's add-ons page, or import them from the command line. Nothing already installed is overwritten. In the game, Import World and custom-skin selection open a file chooser." } },
+    { "@type": "Question", "name": "Does it run on ARM, a Raspberry Pi or Alpine?", "acceptedAnswer": { "@type": "Answer", "text": "On ARM, yes, but it is experimental. There is no ARM package: you run the launcher from its source code, and the x86-64 game goes through FEX-Emu or Box64. Players have run it on Apple silicon and on a Snapdragon device; a Raspberry Pi 5 is not confirmed. Alpine and other musl-only systems are out of scope." } },
     { "@type": "Question", "name": "Is it free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. BedrockOnLinux is free and open source under the MIT licence. You still need to own the game." } }
   ]
 }
