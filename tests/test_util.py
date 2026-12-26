@@ -333,6 +333,58 @@ class DownloadOtherWaysTests(unittest.TestCase):
                 self._download(network, url)
             self.assertEqual(network.asked, [url] * 5)
 
+    def _mirrors(self, *hosts):
+        """An ``others`` naming ``hosts``, and the addresses it gave."""
+        given = []
+
+        def at(host):
+            given.append(f"http://{host}/f?new={len(given)}")
+            return given[-1]
+
+        return given, lambda: [
+            (f"another server, {host}", host, lambda host=host: at(host))
+            for host in hosts]
+
+    def test_a_refused_address_is_left_for_the_others_given(self):
+        # A signed address that ran out, or one server that answers "400 Bad
+        # Request" to what the others serve (#562): it was the end of it.
+        url = "http://one.invalid/f"
+        network = _Network(self.BODY, blocked=("one.invalid", "two.invalid"),
+                           error=urllib.error.HTTPError(
+                               url, 400, "Bad Request", {}, None))
+        given, others = self._mirrors("two.invalid", "three.invalid")
+        dest = self._download(network, url, held=self.BODY[:700],
+                              others=others)
+        self.assertEqual(dest.read_bytes(), self.BODY)
+        self.assertEqual(network.asked, [url, *given])
+        self.assertEqual(len(given), 2)
+        self.assertIn("refused (HTTP Error 400: Bad Request); trying another "
+                      "server, two.invalid in 2s", self.warned[0])
+
+    def test_a_file_every_server_refuses_is_a_refusal(self):
+        url = "http://one.invalid/f"
+        network = _Network(self.BODY, blocked=("one.invalid", "two.invalid"),
+                           error=urllib.error.HTTPError(
+                               url, 400, "Bad Request", {}, None))
+        with self.assertRaises(util.DownloadFailed) as failed:
+            self._download(network, url, others=self._mirrors("two.invalid")[1])
+        self.assertFalse(failed.exception.dropped)
+        self.assertEqual(failed.exception.answer,
+                         "HTTP Error 400: Bad Request")
+        self.assertEqual(len(network.asked), 5)
+
+    def test_another_address_that_cannot_be_had_is_one_more_failure(self):
+        def nowhere():
+            raise BolError("Windows Update could not be reached")
+
+        url = "http://one.invalid/f"
+        network = _Network(self.BODY, blocked=("one.invalid",))
+        with self.assertRaises(util.DownloadFailed) as failed:
+            self._download(network, url, others=lambda: [
+                ("a new address", "one.invalid", nowhere)])
+        self.assertTrue(failed.exception.dropped)
+        self.assertIn("WRONG_VERSION_NUMBER", failed.exception.answer)
+
     def _served(self):
         body = self.BODY
 

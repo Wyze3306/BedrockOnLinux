@@ -904,6 +904,18 @@ def _through_github_api(repo, tag, asset):
     return ask
 
 
+def _located(what, host, locate):
+    """A way for download()'s ``others``: ``locate()`` gives the address."""
+    def ask(headers):
+        try:
+            url = locate()
+        except BolError as exc:
+            # One more way that did not get through, not the last word.
+            raise http.client.HTTPException(str(exc)) from exc
+        return _ask(url, headers)
+    return what, host, ask
+
+
 def _other_ways(url):
     """The other ways to the file at ``url`` when its connections do not get
     through, as (what is tried, its host, how to ask) tuples.
@@ -928,7 +940,7 @@ def _other_ways(url):
 
 
 def download(url, dest: Path, label=None, progress=None, attempts=5,
-             missing_ok=False, refuse_empty=False):
+             missing_ok=False, refuse_empty=False, others=None):
     """Download `url` to `dest`, resuming and retrying a dropped connection.
 
     A connection that drops is resumed from the last byte saved, for as
@@ -942,6 +954,10 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     A connection that does not get through at all is not asked for the same
     way each time: after two in a row, the attempts left take turns with
     _other_ways() to the same file (#525). One that brings bytes is kept.
+    `others`, called when one is needed, lists more of them, as (what is
+    tried, its host, what gives its address) tuples. With it a server that
+    refuses the file does not end the download at once: a signed address
+    runs out, and another server of the same files may well serve it (#562).
 
     With `missing_ok`, a file the server does not have raises AssetMissing,
     quietly, for the caller to try another address (download_first). With
@@ -971,7 +987,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
     # How to ask for the file: at its own address, first, whose failure is
     # the one reported whatever the other ways answer.
     ways = [(None, host, lambda headers: _ask(url, headers))]
-    turn, others_known = 0, False
+    turn, others_known, turned_away = 0, False, False
     while True:
         made += 1
         stop_if_cancelled()
@@ -984,7 +1000,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         headers = {"User-Agent": APP}
         if have:
             headers["Range"] = f"bytes={have}-"
-        failure, blocked = None, False
+        failure, blocked, refused = None, False, False
         try:
             with ways[turn][2](headers) as r:
                 resuming = have > 0 and getattr(r, "status", 200) == 206
@@ -1039,12 +1055,15 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             if e.code == 416 and tmp.exists():
                 tmp.unlink(missing_ok=True)
             elif turn:
-                pass    # another way's refusal says nothing of the file
+                # another way's refusal says nothing of the file
+                refused = bool(others) and e.code < 500
             elif e.code == 404 and missing_ok:
                 raise AssetMissing(f"Not published: {url}") from e
             elif e.code < 500:
-                raise _download_failed(f"Download failed: {url}\n{e}",
-                                       False, str(e))
+                refused = True
+                if not others:
+                    raise _download_failed(f"Download failed: {url}\n{e}",
+                                           False, str(e))
         except _RETRYABLE as e:
             failure, blocked = e, True
         except OSError as e:
@@ -1057,7 +1076,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             raise not_saved from e
         stop_if_cancelled()
         if not turn or last_err is None:
-            last_err = failure
+            last_err, turned_away = failure, refused
         if reached > furthest:
             # Further than ever: this attempt does not count, and the next
             # one goes on from where it ended after the shortest wait.
@@ -1066,16 +1085,19 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
             idle += 1
             if idle >= attempts:
                 break
-            if idle >= min(2, attempts - 1):
-                if blocked and not others_known:
+            if idle >= min(2, attempts - 1) or refused:
+                if (blocked or refused) and not others_known:
                     ways += _other_ways(url)
+                    ways += [_located(*way) for way in others()] if others else []
                     others_known = True
                 turn = (turn + 1) % len(ways)
-        wait = min(2 ** max(idle, 1), 15)
+        # Waiting does not change a refusal.
+        wait = 2 if refused else min(2 ** max(idle, 1), 15)
         if idle:
             tried, asked, _way = ways[turn]
             trying = f"trying {tried}" if tried else "resuming"
-            warn(f"{label}: connection dropped ({failure}); {trying} in "
+            said = "refused" if refused else "connection dropped"
+            warn(f"{label}: {said} ({failure}); {trying} in "
                  f"{wait}s [{idle}/{attempts - 1}] …")
             if on_retry:
                 on_retry(asked, idle, attempts - 1)
@@ -1090,7 +1112,7 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         _pause(wait)
     raise _download_failed(
         f"Download failed after {made} attempts: {url}\n{last_err}",
-        True, str(last_err))
+        not turned_away, str(last_err))
 
 
 def _fetch_with_fallback(cache_file, url, ttl=3600):

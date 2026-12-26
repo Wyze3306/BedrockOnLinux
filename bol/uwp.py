@@ -805,13 +805,27 @@ def install(edition, entry, dest, progress=None):
     prepare(progress)
     ensure_store_engagement(progress)
 
+    from . import wustore
     package = install_data() / f"Minecraft.Windows_{version}.appx"
+    part = Path(str(package) + ".part")
+    # Of a build nobody came back for.
+    for left in install_data().glob("Minecraft.Windows_*.appx.part"):
+        if left != part:
+            left.unlink(missing_ok=True)
+    keep_part = False
     try:
-        digest, url = _package_url(update_id)
-        info(f"Downloading Minecraft {version} from Microsoft's Windows "
-             "Update servers …")
-        with download_said_plainly(f"Minecraft {version}", url):
-            download(url, package, f"Minecraft {version}", progress)
+        try:
+            digest, url = _package_url(update_id)
+            info(f"Downloading Minecraft {version} from Microsoft's Windows "
+                 "Update servers …")
+            wustore.fetch_package(
+                url, lambda: _package_url(update_id)[1], package,
+                f"Minecraft {version}", progress, download)
+        except Exception:
+            # The next try goes on from there: the address changes, the
+            # file it leads to does not.
+            keep_part = True
+            raise
         if _sha1_b64(package) != digest:
             raise UwpError(
                 f"The downloaded Minecraft {version} does not match the "
@@ -820,7 +834,8 @@ def install(edition, entry, dest, progress=None):
         _install_package(edition, package, version, dest, progress)
     finally:
         package.unlink(missing_ok=True)
-        Path(str(package) + ".part").unlink(missing_ok=True)
+        if not keep_part:
+            part.unlink(missing_ok=True)
     return dest
 
 
