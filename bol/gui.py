@@ -10248,7 +10248,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
         maintenance.addWidget(tool_row(tr("Repair (reset Wine prefix)"),
                                    lambda: threading.Thread(target=reset_prefix, daemon=True).start(),
                                    tip=tr("Reset the Wine prefix Minecraft runs in. Fixes most 'won't start' problems; worlds and settings are kept.")))
-        maintenance.addWidget(tool_row(tr("Force stop Minecraft"), kill_wine, danger=True,
+        maintenance.addWidget(tool_row(tr("Force stop Minecraft"),
+                                   lambda: threading.Thread(target=self._kill_wine, daemon=True).start(),
+                                   danger=True,
                                    tip=tr("Immediately terminate Minecraft and any Wine processes for this profile.")))
 
         self.tools_status_label = _ChipLabel("")

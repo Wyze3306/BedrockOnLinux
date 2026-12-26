@@ -19,8 +19,9 @@
   Dungeons II and Legends, the list beside PLAY offers both copies. It replaces
   the "Launch through Steam" switch, and a choice already made is kept.
 - **KILL says that it is stopping the game (#578).** The button reads
-  "STOPPING…" and the window no longer freezes while Wine ends. It can be
-  pressed again after ten seconds, or at once when nothing was running yet.
+  "STOPPING…" and the window no longer freezes while Wine ends, nor with
+  "Force stop Minecraft" in Settings ▸ Tools. KILL can be pressed again after
+  ten seconds, or at once when nothing was running yet.
 - **Small things in the window.** The lists beside PLAY fade in (#575), the
   titles of the other games lost a colon that did not belong there (#571), and
   Education's picture no longer shows a second logo (#577).

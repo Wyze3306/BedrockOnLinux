@@ -11,6 +11,7 @@ from unittest import mock
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
 
 from bol import gui, prefix
 from tests.guiharness import headless_window, qt_app
@@ -105,6 +106,24 @@ class KillButtonTests(unittest.TestCase):
         self.button.click()
         self.assertFalse(ended.is_set())
         self.assertStopping()
+
+    def test_force_stop_does_not_make_the_window_wait_either(self):
+        # In a Flatpak it may ask another sandbox, which can take seconds.
+        ended, ran_on = threading.Event(), []
+        self.addCleanup(ended.set)
+
+        def stop():
+            ran_on.append(threading.current_thread())
+            ended.wait(5)
+            return 1
+
+        self.kill(side_effect=stop)
+        self.window.toggle_settings()
+        row = next(button for button in self.window.findChildren(QPushButton)
+                   if button.text() == "Force stop Minecraft")
+        row.click()
+        self.assertTrue(self.until(lambda: ran_on))
+        self.assertIsNot(ran_on[0], threading.main_thread())
 
     def test_the_keyboard_stays_on_the_button(self):
         self.kill(return_value=3)
