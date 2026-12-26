@@ -1281,6 +1281,20 @@ class TestFullWorkflow:
         # Odd number of toggles should land on the settings page
         assert main_window.stack.currentWidget() is main_window.settings_page
 
+    def test_toggle_switch_resyncs_thumb_when_signals_blocked(self, main_window):
+        """Reverting a visible ToggleSwitch under blockSignals(True) must not leave its thumb stuck ON."""
+        from bol.gui import Theme, ToggleSwitch
+        sw = ToggleSwitch(Theme())
+        sw.show()
+        sw.setChecked(True)
+        sw._pos = 1.0
+        sw.blockSignals(True)
+        sw.setChecked(False)
+        sw.blockSignals(False)
+        assert not sw.isChecked()
+        assert sw._anim_end == 0.0
+        sw.close()
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
