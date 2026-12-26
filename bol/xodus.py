@@ -1997,6 +1997,28 @@ def _download_proxy(source):
             state.source in ("gnome", "kde", "probe"))
 
 
+def _stalled_advice(source):
+    """What to do once a download got nothing more from any server."""
+    via, detected = _download_proxy(source)
+    if not via:
+        return _STALLED_ADVICE
+    return (_STALLED_ADVICE + f" This session sends the download through the "
+            f"network proxy {via}: that is the first thing to try without."
+            + (" Settings ▸ Network turns it off." if detected else ""))
+
+
+def _kept_clause(held, whole):
+    """What a stopped download leaves for the next try, as a sentence.
+
+    By what is missing once that is the smaller part: a package short of its
+    last MiB was "1.9 GiB of 1.9 GiB", which reads as a finished one (#569).
+    """
+    missing = whole - held
+    have = (f"All but {_human(missing)} of the {_human(whole)}"
+            if missing < held else f"{_human(held)} of {_human(whole)}")
+    return f"{have} is already here, and the next try goes on from there."
+
+
 def _sinkhole(address):
     """Whether ``address`` is where a blocked name is sent: nowhere (0.0.0.0,
     ::) or this computer itself."""
@@ -2702,6 +2724,7 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
         # The most the part file has held, and what the streaming download
         # in between two goes of the fast one ended on.
         most_held, streaming_failed = 0, None
+        licensed = False
         while True:
             resumes = False
             if fast:
@@ -2709,8 +2732,9 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
                     return _install_via_fast_download(
                         binary, dest, http_sources, package_size, races_left,
                         needed, progress, log, cancel_event, exe=exe,
-                        title=title, licensed=streaming_failed is not None)
+                        title=title, licensed=licensed)
                 except fastdl.FastDownloadError as exc:
+                    licensed = True
                     _note(log, f"-- fast download fallback: {exc}")
                     # What the part holds is the next attempt's to resume: a
                     # network that went away mid-download fails the streaming
@@ -2725,15 +2749,36 @@ def install(product, dest: Path, progress=None, exe=BEDROCK_EXE, title=None,
                     held, whole = fastdl.kept(part)
                     resumes = resumes and isinstance(
                         exc, fastdl.DownloadStalled)
-                    if resumes and streaming_failed and held <= most_held:
-                        # Neither way got a byte further since the last go.
+                    # The streaming download starts over at the first byte.
+                    # With most of the package here that is the long way
+                    # round for the piece that is missing, over the same
+                    # connection: it kept a player waiting twenty minutes
+                    # more for the last MiB (#569). It still gets its go when
+                    # the servers cannot be reached or turn the request down:
+                    # it waits a busy one out, and names what is in the way.
+                    mostly = resumes and held > whole - held
+                    further = held > most_held
+                    if resumes and not further and (
+                            streaming_failed or mostly and exc.starved):
+                        failure = streaming_failed or _AllSourcesFailed(
+                            f"The {title or 'Minecraft'} download failed: "
+                            f"{str(exc).rstrip('.')}. "
+                            + _stalled_advice(http_sources[0]), network=True)
                         if held:
-                            streaming_failed.args = (
-                                f"{streaming_failed} {_human(held)} of "
-                                f"{_human(whole)} is already here, and the "
-                                "next try goes on from there.",)
-                        raise streaming_failed
+                            failure.args = (
+                                f"{failure} {_kept_clause(held, whole)}",)
+                        raise failure
                     most_held = max(most_held, held)
+                    if mostly and further:
+                        warn(f"The {title or 'Minecraft'} download stopped "
+                             f"with {_human(whole - held)} still to come. "
+                             f"{str(exc).rstrip('.')}. Asking for the rest "
+                             f"again in {_NETWORK_PAUSE} seconds …")
+                        _pause_download(_NETWORK_PAUSE)
+                        if _download_cancelled():
+                            raise Cancelled(
+                                DOWNLOAD_CANCELLED_MESSAGE) from None
+                        continue
                     warn("Fast multi-segment download unavailable "
                          f"({str(exc).rstrip('.')}); falling back to "
                          "streaming download …"
@@ -3003,7 +3048,7 @@ def _stream_until_installed(binary, dest, plan, races_left, needed, progress,
     elif turned_away:
         failure += "."
     elif stalled:
-        failure += " " + _STALLED_ADVICE
+        failure += " " + _stalled_advice(source)
     raise _AllSourcesFailed(
         failure, line, network=dns_failed or no_route or cut or stalled)
 

@@ -239,6 +239,52 @@ class StallRecoveryTests(_StallCase):
         self.assertTrue(serves.ranges)
 
 
+class LastPieceTests(_StallCase):
+    """All of a package but one hole too small for two workers (#569)."""
+
+    def _resume_with_a_hole(self, size=4 * MIB, hole=900 * KIB):
+        payload = os.urandom(size)
+        start = 2 * MIB
+        kept = bytearray(payload)
+        kept[start:start + hole] = bytes(hole)
+        self.part.write_bytes(kept)
+        fastdl._save_meta(fastdl._meta_path(self.part), size,
+                          [(start, start + hole)])
+        return payload
+
+    def test_the_last_hole_is_asked_for_in_smaller_pieces(self):
+        # One connection had it, and asked for the very same range until the
+        # download gave up: here a request that long never gets an answer.
+        payload = self._resume_with_a_hole()
+        server = self._serve(
+            payload, lambda _s, start, end: 0 if end - start >= 256 * KIB
+            else None)
+        self._download(server.url, payload, workers=8)
+        self.assertGreater(len({start for start, _end in server.ranges}), 3)
+
+    def test_the_others_stay_for_a_piece_one_of_them_cannot_get(self):
+        # They were gone once nothing was left to split, and the one worker
+        # that still had a piece waited out its own pauses by itself.
+        payload = self._resume_with_a_hole(hole=64 * KIB)
+        first = []
+
+        def plan(_server, start, _end):
+            first.append(start)
+            return 0 if len(first) == 1 else None
+
+        server = self._serve(payload, plan)
+        with mock.patch.object(fastdl, "BACKOFF", 20.0):
+            self._download(server.url, payload, within=5.0, workers=4)
+        self.assertEqual(len(server.ranges), 2)
+
+    def test_an_answer_that_takes_long_is_waited_for_in_the_end(self):
+        # Behind a proxy or a line this slow, every request timed out.
+        payload = self._resume_with_a_hole(hole=64 * KIB)
+        server = self._serve(payload, delay=0.7)
+        with mock.patch.multiple(fastdl, SOCKET_TIMEOUT=0.2, DRY_LIMIT=6.0):
+            self._download(server.url, payload, workers=2)
+
+
 class SpareMirrorTests(_StallCase):
     def test_spares_are_asked_when_the_mirrors_run_dry(self):
         payload = os.urandom(2 * MIB)
@@ -293,14 +339,20 @@ class DryDownloadTests(_StallCase):
         started = time.monotonic()
         with mock.patch.object(fastdl, "DRY_LIMIT_MOVING", 1.5), \
                 self.assertRaisesRegex(fastdl.DownloadStalled,
-                                       "Nothing arrived for"):
+                                       "Nothing arrived for") as raised:
             fastdl.download_segmented(
                 server.url, self.dest, workers=2, on_dry=told.append,
                 note=lines.append)
         self.assertLess(time.monotonic() - started, 8)
         self.assertEqual(len(told), 1, told)
+        self.assertTrue(raised.exception.starved)
         self.assertIn("timeouts", lines[0])
         held, size = fastdl.kept(self.part)
+        # What is missing, which "1.9 GiB of 1.9 GiB" does not say (#569),
+        # and from which servers.
+        self.assertIn(f"{fastdl._size_text(size - held)} still missing in ",
+                      lines[0])
+        self.assertRegex(lines[0], r"failures by server: 127\.0\.0\.1 \d+")
         self.assertEqual(size, len(payload))
         self.assertGreaterEqual(held, MIB)
 
@@ -313,8 +365,9 @@ class DryDownloadTests(_StallCase):
     def test_mirrors_that_never_answer_are_a_stall_too(self):
         server = self._serve(b"abc")
         server.close()
-        with self.assertRaises(fastdl.DownloadStalled):
+        with self.assertRaises(fastdl.DownloadStalled) as raised:
             fastdl.download_segmented(server.url, self.dest)
+        self.assertFalse(raised.exception.starved)
 
     def test_a_cancel_does_not_wait_for_a_connection_that_hangs(self):
         payload = os.urandom(2 * MIB)

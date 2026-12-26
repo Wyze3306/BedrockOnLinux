@@ -38,7 +38,8 @@ class InstallRecoveryTests(unittest.TestCase):
         (dest / xodus.PACKAGE_CACHE).write_bytes(b"cache")
         return 0, ["Complete"]
 
-    def _install(self, held=(), mirrors=_SILENCE, size=SIZE, sources=None):
+    def _install(self, held=(), mirrors=_SILENCE, size=SIZE, sources=None,
+                 starved=True, proxied=(None, False)):
         """Install a build whose fast download runs dry with each of
         ``held`` bytes in its part file in turn, then completes, and whose
         streaming download answers ``mirrors``; the exception, or None."""
@@ -56,8 +57,10 @@ class InstallRecoveryTests(unittest.TestCase):
             part.write_bytes(bytes(self.SIZE))
             fastdl._save_meta(fastdl._meta_path(part), self.SIZE,
                               [(held.pop(0), self.SIZE)])
-            raise fastdl.DownloadStalled(
+            stalled = fastdl.DownloadStalled(
                 "Nothing arrived for 75 seconds (timed out).")
+            stalled.starved = starved
+            raise stalled
 
         def stream(cmd, progress=None, record=None, **_kw):
             if cmd[2].startswith("file://"):
@@ -76,6 +79,8 @@ class InstallRecoveryTests(unittest.TestCase):
                                   return_value=20 << 30), \
                 mock.patch.object(xodus, "require_licence") as licence, \
                 mock.patch.object(xodus, "_pause_download"), \
+                mock.patch.object(xodus, "_download_proxy",
+                                  return_value=proxied), \
                 mock.patch.object(xodus, "warn", self.said.append), \
                 mock.patch.object(fastdl, "download_segmented", fast), \
                 mock.patch.object(xodus, "_run_streaming", stream):
@@ -92,31 +97,70 @@ class InstallRecoveryTests(unittest.TestCase):
                       if path.name.startswith(xodus._DOWNLOAD_STAGE))
 
     def test_a_silent_fallback_goes_back_to_what_was_downloaded(self):
-        self.assertIsNone(self._install(held=[600]))
+        self.assertIsNone(self._install(held=[400]))
         self.assertEqual(self.steps,
                          ["fast", *_MIRRORS, "fast", "unpack"])
         self.assertEqual(self.licences, 1)
         self.assertEqual(self._staged(), [])
         said = " ".join(self.said)
-        self.assertIn("The 600 B it has is kept.", said)
-        self.assertIn("goes on from 600 B", said)
+        self.assertIn("The 400 B it has is kept.", said)
+        self.assertIn("goes on from 400 B", said)
 
     def test_it_goes_on_for_as_long_as_it_gets_further(self):
         self.assertIsNone(self._install(held=[0, 200, 400, 900]))
         self.assertEqual(self.steps.count("fast"), 5)
 
     def test_it_ends_once_neither_way_gets_further(self):
-        raised = self._install(held=[600, 600, 600])
+        raised = self._install(held=[400, 400, 400])
         self.assertEqual(self.steps, ["fast", *_MIRRORS, "fast"])
         self.assertIn("Nothing came from any of Microsoft's download servers",
                       str(raised))
-        self.assertIn("600 B of 1000 B is already here", str(raised))
+        self.assertIn("400 B of 1000 B is already here", str(raised))
         self.assertEqual(self._staged(), [
             xodus._DOWNLOAD_STAGE + ".part",
             xodus._DOWNLOAD_STAGE + ".part.meta"])
 
+    def test_most_of_a_package_is_never_streamed_from_the_first_byte(self):
+        # 1.9 GiB of 1.9 GiB was here, and the streaming download spent
+        # twenty minutes on fetching all of it again (#569).
+        self.assertIsNone(self._install(held=[950, 990]))
+        self.assertEqual(self.steps, ["fast", "fast", "fast", "unpack"])
+        self.assertEqual(self.licences, 1)
+        self.assertIn("stopped with 50 B still to come", self.said[0])
+
+    def test_a_last_piece_that_never_comes_ends_with_what_is_missing(self):
+        raised = self._install(held=[990, 990])
+        self.assertEqual(self.steps, ["fast", "fast"])
+        said = str(raised)
+        self.assertIn("Nothing arrived for 75 seconds", said)
+        self.assertIn("Nothing came from any of Microsoft's download servers",
+                      said)
+        self.assertIn("All but 10 B of the 1000 B is already here", said)
+        self.assertNotIn("network proxy", said)
+        self.assertEqual(self._staged(), [
+            xodus._DOWNLOAD_STAGE + ".part",
+            xodus._DOWNLOAD_STAGE + ".part.meta"])
+
+    def test_a_proxy_the_download_goes_through_is_named(self):
+        said = str(self._install(held=[990, 990],
+                                 proxied=("127.0.0.1:2080", False)))
+        self.assertIn("through the network proxy 127.0.0.1:2080", said)
+        self.assertNotIn("Settings", said)
+        said = str(self._install(held=[990, 990],
+                                 proxied=("127.0.0.1:2080", True)))
+        self.assertIn("Settings ▸ Network turns it off", said)
+
+    def test_servers_that_cannot_be_reached_are_named_by_the_streaming_one(
+            self):
+        # It is over at once then, and says what is in the way: a name that
+        # does not resolve, a route that is not there, a busy server.
+        raised = self._install(held=[990, 990, 990], starved=False)
+        self.assertEqual(self.steps, ["fast", "fast", *_MIRRORS, "fast"])
+        self.assertIn("All but 10 B of the 1000 B is already here",
+                      str(raised))
+
     def test_a_refusal_of_the_streaming_download_is_final(self):
-        raised = self._install(held=[600], mirrors=(1, ["error: no such "
+        raised = self._install(held=[400], mirrors=(1, ["error: no such "
                                                         "package"]))
         self.assertEqual(self.steps, ["fast", *_MIRRORS])
         self.assertIsInstance(raised, xodus.XodusError)
