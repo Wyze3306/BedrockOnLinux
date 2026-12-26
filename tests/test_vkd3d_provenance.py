@@ -56,15 +56,41 @@ class VendoredBundleTests(unittest.TestCase):
             BUILD_RECIPE, PACKAGE_ENGINE, BUNDLE / "provenance.env",
             ROOT / "scripts/build-vkd3d-arm64x.sh",
             ROOT / "scripts/package-engine-arm64.sh"))
-        pending = sorted((BUNDLE / "pending").glob("*.patch"))
-        readme = ((BUNDLE / "pending/README.md").read_text(encoding="utf-8")
-                  if pending else "")
-        for path in pending:
+        # A folder in there holds what another vkd3d-proton version needs.
+        for path in sorted((BUNDLE / "pending").rglob("*.patch")):
             with self.subTest(patch=path.name):
                 self.assertNotIn(path.name, built)
-                self.assertIn(f"## {path.name} (#", readme)
+                self.assertIn(f"## {path.name} (#",
+                              (path.parent / "README.md").read_text(
+                                  encoding="utf-8"))
                 self.assertNotIn(b"\r", path.read_bytes())
                 self.assertFalse((BUNDLE / path.name).exists())
+
+    def test_the_port_to_the_next_version_can_replace_the_pinned_one(self):
+        # #539: v3.2 has the submodules v3.0.1 has, at commits of its own, so
+        # its lock takes the place of the other as it is.
+        lock, port = ([line.split(" ") for line in path.read_bytes().decode(
+            "ascii").removesuffix("\n").split("\n")] for path in (
+                BUNDLE / "submodules.lock",
+                BUNDLE / "pending/vkd3d-3.2/submodules.lock"))
+        self.assertEqual([name for _, name in port],
+                         [name for _, name in lock])
+        self.assertNotEqual(port, lock)
+        for commit, _ in port:
+            self.assertRegex(commit, r"\A[0-9a-f]{40}\Z")
+
+    def test_the_port_never_asks_for_memory_aligned_on_nothing(self):
+        # The NV extension's alignment is 0 on every driver without it, and
+        # vkd3d-proton asserts on that.
+        patch = (BUNDLE / "pending/vkd3d-3.2/restore-nv-dgc-3.2.patch"
+                 ).read_text(encoding="utf-8")
+        body = patch[patch.index(
+            "signature->state_template.dgc.stride,\n-"):]
+        self.assertIn("+            max(sizeof(uint32_t), "
+                      "list->device->device_info."
+                      "device_generated_commands_properties_nv."
+                      "minIndirectCommandsBufferOffsetAlignment),\n",
+                      body[:body.index("return E_OUTOFMEMORY;")])
 
     def test_the_launcher_names_the_variable_the_patch_reads(self):
         # #494: the engine's half does nothing until the launcher gives it
