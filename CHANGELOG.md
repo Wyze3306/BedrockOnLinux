@@ -14,8 +14,16 @@
 - **The pages of the other games go straight to the point (#559).** The card
   under PLAY that joked about each game is gone from Java Edition, Dungeons,
   Dungeons II, Legends, Education and Bedrock UWP: its buttons were the tabs at
-  the top of the page over again. "Launch through Steam" is one line, with what
-  it means behind a "?".
+  the top of the page over again.
+- **Steam or the Microsoft Store is picked beside PLAY (#576).** For Dungeons,
+  Dungeons II and Legends, the list beside PLAY offers both copies. It replaces
+  the "Launch through Steam" switch, and a choice already made is kept.
+- **KILL says that it is stopping the game (#578).** The button reads
+  "STOPPING…" and the window no longer freezes while Wine ends. It can be
+  pressed again after ten seconds, or at once when nothing was running yet.
+- **Small things in the window.** The lists beside PLAY fade in (#575), the
+  titles of the other games lost a colon that did not belong there (#571), and
+  Education's picture no longer shows a second logo (#577).
 - **Settings are shorter to read (#559).** The long explanations of the engine,
   the controller, the accounts, the storage, BetterRTX, the updates and the
   proxy are behind a "?" beside each title. It opens with the pointer resting
@@ -77,6 +85,56 @@
   start one frame early now while frames miss the display's rate, and no
   longer once they fit. Needs the next engine. Not measured on an Intel GPU or
   in the game itself.
+- **PLAY no longer refuses until a reboot because a video part of the graphics
+  chip did not stop (#564).** On Ryzen AI laptops the kernel can write "VPE
+  queue reset failed", most likely when the computer goes to sleep, and the
+  launcher took it for a crashed graphics driver. That line is passed over,
+  with four others about parts that draw nothing. A graphics, video or copy
+  engine the driver could not get back still stops PLAY.
+- **A Store game starts when GDK-Proton-CachyOS is the chosen engine (#565).**
+  Dungeons and the other games the Microsoft Store keeps encrypted ended on
+  "File not found" at each PLAY: that engine cannot read them. They start on
+  the recommended one, which the log says, and the choice stays for the games
+  it can start.
+- **Minecraft starts on systems with a C library for newer processors
+  (#561).** On Solus, an older processor stopped at "CPU ISA level is lower
+  than required". The game gets the ordinary library there. Not tried on
+  Solus itself.
+- **In the Flatpak, a game left behind by a launcher that closed no longer
+  blocks PLAY (#580).** The new window could not see it, and "Force stop
+  Minecraft" had nothing to stop. It now brings that game's window forward,
+  ends what is left of it, or stops it when asked to. A game started by 3.0.4
+  or older cannot be reached this way: the message gives the command that ends
+  it.
+- **Opening the launcher again finds the window of a profile with a long
+  name (#580).** It opened a second one that refused PLAY.
+- **A full drive is named (#557).** Setting up Wine on a drive with no room
+  left ended on "the prefix is still incomplete". The launcher says how much is
+  free and how much it needs, and removes what an interrupted setup had left
+  there, up to 1 GiB each time.
+- **A container the system's Flatpak cannot start is explained (#567).** PLAY
+  ended on "Game closed (exit 1)". The message says where that comes from and
+  what to try.
+- **A download short of its last piece gets it (#569).** One connection asked
+  for the same megabyte over and over, then everything started again from the
+  first byte. The piece is asked for in smaller parts, over several
+  connections and servers, and nothing already here is downloaded twice. When
+  it still does not come, the message says how much is missing and names the
+  network proxy in use.
+- **An older build refused by Microsoft's server is asked for elsewhere
+  (#562).** After "400 Bad Request" the launcher gets a new link, then tries
+  Microsoft's other servers. A download that was cut goes on where it stopped.
+- **A launcher update that fails says why (#566).** In full, in a box, with the
+  update offered again; the activity log keeps the attempt.
+- **The Flatpak installed from a release's file says how to update it (#568).**
+  "flatpak update" never finds anything for that copy. The launcher gives the
+  command that works, and names FlatPark for updates that come by themselves.
+- **A new profile no longer takes one more of the account's ten Microsoft Store
+  devices (#553).** Its first sign-in uses the one this PC already is. The
+  message about the limit says that those ten have a list of their own.
+- **The "?" no longer flickers under the pointer (#572)**, a switch that is
+  turned back is drawn as it is (#573), and Settings ▸ Tools has no empty gap
+  at the bottom (#574).
 
 ## 3.0.4 — 2026-12-23
 
