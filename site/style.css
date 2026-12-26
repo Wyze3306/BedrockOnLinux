@@ -163,7 +163,8 @@ pre .hash { color: var(--ink-3); }
 .btn-gold:hover { color: var(--bg); }
 .btn-sm { min-height: 44px; padding: .55rem 1.05rem; font-size: .92rem; }
 .btn .chev { width: 10px; height: 15px; flex: none; }
-.btn-size { font-family: var(--mono); font-size: .78rem; font-weight: 400; text-transform: none; opacity: .85; }
+.btn-size::before { content: "(" }
+.btn-size::after { content: ")" }
 .btn-size:empty { display: none; }
 
 /* ---------- top bar ---------- */

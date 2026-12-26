@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Details: requirements and how it works | BedrockOnLinux</title>
+<title>Details | BedrockOnLinux</title>
 <meta name="description" content="What your machine needs to run Minecraft Bedrock Edition on Linux, where the game comes from, how the engine is verified, and what to do when something misbehaves.">
 <link rel="canonical" href="https://wyze3306.github.io/BedrockOnLinux/details.html">
 <meta name="theme-color" content="#111112">
@@ -54,20 +54,22 @@
       <p class="crumbs"><a href="index.html">Home</a><span>/</span>Details</p>
       <h1>Everything the home page leaves out.</h1>
       <p class="lede">
-        What your machine needs, where the game actually comes from, and what to do
-        when something misbehaves.
+        What does your computer need?
+        Where does the game come from?
+        What if the game or launcher misbehaves?
+        This page should answer those questions and more!
       </p>
     </div>
   </section>
 
   <section class="band">
     <div class="wrap">
-      <h2 style="margin-bottom: 2.4rem">What you need</h2>
+      <h2 style="margin-bottom: 2.4rem">What does your computer need?</h2>
 
       <ul class="checks checks-2">
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>An x86-64 desktop with glibc.</b> Checked against a glibc 2.31 baseline. You do not need a 32-bit userspace. ARM and musl-only systems such as stock Alpine are out of scope.</p>
+          <p><b>A Linux desktop OS for 64-bit Intel/AMD processor.</b> Requires glibc 2.31 or newer. This means installing glibc on your Alpine Linux operating system if you use it.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
@@ -75,19 +77,19 @@
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>X11 or XWayland</b> for the launcher window. The game normally uses XWayland too. Native Wine Wayland exists behind <code>BOL_INPUT=wayland</code>, but it stays experimental.</p>
+          <p><b>X11 or <abbr title="The legacy windowing system for Wayland so old programs work on modern desktop operating systems.">XWayland</abbr></b> for the launcher window. The game normally uses XWayland too. The compatibility layer also supports Wayland, but don't expect it to run flawlessly.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>A Microsoft account that owns Minecraft.</b> Required to install at all, not only to play online.</p>
+          <p><b>A Microsoft account that has a copy of Minecraft,</b> only needed to download the game.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>Disk space</b> for the game, the compressed engine and a temporary extraction. Running out is harmless: free some space and press PLAY again.</p>
+          <p><b>Disk space</b> for the game, the compressed engine and a temporary extraction. If you're running out of disk space just free up some and press PLAY again.</p>
         </li>
         <li>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-          <p><b>WebKitGTK</b> (<code>libwebkit2gtk-4.1-0</code>) for the Store sign-in window. The .deb and .rpm pull it in, and <code>doctor</code> reports it when missing.</p>
+          <p><b>WebKitGTK</b> (package name: libwebkit2gtk-4.1-0) for the Store sign-in window. When installing the DEB or RPM it will be installed along, and <code>bedrock-on-linux doctor</code> command reports it when missing.</p>
         </li>
       </ul>
     </div>
@@ -95,40 +97,39 @@
 
   <section class="band band-alt">
     <div class="wrap">
-      <h2 style="margin-bottom: 2.4rem">Where the game comes from, and what runs it</h2>
+      <h2 style="margin-bottom: 2.4rem">Where does the game come from? How could it run on Linux?</h2>
 
       <div class="split">
         <div>
           <p class="muted">
-            <a href="https://github.com/xodus-gaming/xodus">Xodus</a> signs in to your
-            Microsoft account, asks Microsoft's licensing service for the title
-            licence, then streams the MSIXVC package straight from the Xbox CDN and
-            decrypts it on the way. This is the same path Windows takes.
+            <a href="https://github.com/xodus-gaming/xodus">Xodus</a>, a tool used to download Microsoft Store games, signs in to your
+            Microsoft account, asks Microsoft's licensing service for the title's
+            licence, then streams the game package straight from the Microsoft's servers and
+            decrypts it on the way. On Windows it works largely the same.
           </p>
           <p class="muted">
-            The game then runs on a GDK-Proton engine built from a WineGDK fork. You
-            never need a compiler, a Windows install or a second machine.
+            The game then runs on a compatibility layer called GDK-Proton, based on what makes Windows based games work on Steam Deck. You
+            never need to compile it yourself, a copy of Windows 10 or 11, or a second machine.
           </p>
           <div class="inset">
             <p>
-              <b>There is no version list.</b> The Xbox CDN serves only the current
-              build of each edition, so you get whatever Microsoft ships today,
-              exactly as on Windows. The launcher re-checks for a delta every twelve
-              hours and downloads only what changed.
+              <b>There is no version list.</b> The Microsoft's servers serve only the current
+              version of each edition, so you get whatever is shipped today,
+              just like on Windows. In case of an update, the launcher only downloads the updated files, not the whole thing again.
             </p>
           </div>
         </div>
 
         <div>
-          <h3 class="h-sub">Engine integrity</h3>
+          <h3 class="h-sub">The engine integrity</h3>
           <ul class="checks">
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-              <p>The engine is <b>not built on your computer</b>. The launcher accepts only the revision and archive SHA-256 recorded in <code>bol/config.py</code>.</p>
+              <p>The engine is <b>not built on your computer</b>. The launcher accepts only the revision and <abbr title="A long string identifying the exact copy of the archive. If the archive content changes, so does the hash.">archive hash</abbr> recorded in the launcher's code.</p>
             </li>
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
-              <p>WineGDK is built in an unprivileged Debian 11 chroot. Any binary needing a glibc symbol newer than 2.31 is rejected.</p>
+              <p>WineGDK is built in an unprivileged Debian 11 <abbr title="An advanced tool commonly used to run a program inside a separate root folder.">chroot</abbr> environment. Any program needing a glibc symbol newer than 2.31 is rejected.</p>
             </li>
             <li>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"></path></svg>
@@ -155,11 +156,11 @@
       <div class="cards">
         <article class="card">
           <h3>Stuck on Vulkan 1.2?</h3>
-          <p><b class="ui">Settings, Advanced, Legacy compatibility renderer</b> exists, but treat it as a last resort: it swaps the whole Direct3D stack to WineD3D. Minecraft renders purely through D3D12, so this replaces exactly the renderer it uses. Artifacts are common and performance may not improve.</p>
+          <p><b class="ui">Legacy compatibility renderer</b> exists in Settings page, under Tools, but treat it as a last resort. It changes the renderer to legacy WineD3D. Minecraft renders purely with DirectX 12, so this replaces exactly the renderer it uses. Unwanted visual artifacts are common and performance may not get better.</p>
         </article>
         <article class="card">
           <h3>Achievements</h3>
-          <p>Your existing list loads. New ones do not unlock yet: Xbox awards those from in-game events, and that path is not implemented. Nothing is unlocked, emulated or forced.</p>
+          <p>Your existing list loads. New ones do not unlock yet. Xbox awards those from what you do in the game, and that path is not implemented yet. Nothing is unlocked, emulated or forced.</p>
         </article>
         <article class="card">
           <h3>Several players, one machine</h3>
@@ -173,7 +174,7 @@
           <b>If your desktop froze, do not just retry.</b>
           Find out why the session died, then reboot. A fatal GPU event in the kernel
           log means fixing the driver first. Once the launcher can prove the incident
-          belongs to a previous boot, <b class="ui">Settings, Tools</b> offers to acknowledge it.
+          belongs to a previous boot, see its details in Settings page, under Tools.
         </p>
       </div>
     </div>
@@ -185,19 +186,19 @@
         <div>
           <h2>When something misbehaves</h2>
           <p>
-            Start with <code>bedrock-on-linux doctor</code>: host dependencies and
-            graphics safety, in plain words. Run
+            Try running <code>bedrock-on-linux doctor</code> in your terminal. It inspects your setup and
+            graphics safety. Run
             <code>bedrock-on-linux doctor --network</code> for DNS, TLS, clock and
             VPN observations.
           </p>
           <p>
             Logs live in <code>~/.local/share/bedrock-on-linux/logs/</code>, and
-            <b class="ui">Settings, Open logs folder</b> opens them.
+            Select <b class="ui">Open logs folder</b> in the Settings page to open them.
           </p>
           <p class="note">
-            A bug report is far easier to act on with the launcher version, engine
-            revision, Minecraft version, distribution, GPU and driver, plus the
-            relevant logs. Never include account tokens.
+            A bug report is far easier to act on if you tell the launcher version, engine
+            revision, Minecraft version, your distribution, GPU, and driver, plus the
+            relevant logs. NEVER EVER include account tokens for your online safety.
           </p>
           <p class="help-actions" style="margin-top: 1.5rem">
             <a class="btn btn-green" href="https://github.com/Wyze3306/BedrockOnLinux/issues">Report a bug</a>
@@ -206,13 +207,13 @@
         </div>
         <div>
           <h3 class="h-sub">From a terminal</h3>
-          <pre><code>bedrock-on-linux doctor     <span class="hash"># host deps + GPU safety</span>
+          <pre><code>bedrock-on-linux doctor     <span class="hash"># your setup + GPU safety</span>
 bedrock-on-linux play       <span class="hash"># launch right now</span>
-bedrock-on-linux shortcut   <span class="hash"># desktop / Steam entry</span>
-bedrock-on-linux import world.mcworld</code></pre>
+bedrock-on-linux shortcut   <span class="hash"># shortcut on desktop/Steam</span>
+bedrock-on-linux import world.mcworld <span class="hash"># imports world/pack</span></code></pre>
           <p class="note" style="margin-top: 1.1rem">
-            On your <code>PATH</code> with the .deb and .rpm. The AppImage, .pyz and
-            Flatpak take the same commands through their own entry point.
+            This assumes the DEB or RPM version. Commands for the AppImage, and
+            Flatpak differ slightly.
           </p>
         </div>
       </div>
@@ -230,27 +231,28 @@ bedrock-on-linux import world.mcworld</code></pre>
         </details>
         <details>
           <summary>Can I install an older Minecraft version?</summary>
-          <p>No. The Xbox CDN serves only the current build of each edition, so there is no way to match a server frozen on an older one. Updates arrive on their own.</p>
+          <p>No. Microsoft Store only serves the latest release and preview versions. What they ship is what you get. Updates arrive on their own.</p>
         </details>
         <details>
           <summary>Does it work on Wayland?</summary>
-          <p>The launcher window needs X11 or XWayland, and the game normally uses XWayland too. Native Wine Wayland is available with BOL_INPUT=wayland, but it is experimental and does not remove the launcher's own requirement.</p>
+          <p>In a nutshell, yes. See "What does your computer need?" above.</p>
         </details>
         <details>
           <summary>Does it modify Minecraft?</summary>
-          <p>Not while it runs. The engine never scans or rewrites the Minecraft process, and packaging rejects any build that still contains that code. Before launch, three files on disk are adjusted: two Wine libraries and the game executable's stack size, which prevents a crash in the settings and pause menus. Every edit checks a byte fingerprint first and is skipped when the bytes no longer match.</p>
+          <!-- <p>Not while it runs. The engine never scans or modifies the Minecraft process, and packaging rejects any build that still contains that code. Before launch, three files on disk are adjusted: two Wine libraries and the game executable's stack size, which prevents a crash in the settings and pause menus. Every edit checks a byte fingerprint first and is skipped when the bytes no longer match.</p> -->
+          <p>Not at all, not even when it runs. That is, unless you enable some LeviLamina mods. You may also download our source code in GitHub, inspect it, and run it yourself.</p>
         </details>
         <details>
           <summary>Can I bring my worlds, add-ons and skins?</summary>
-          <p>Yes. Files ending in .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin import from the command line, and nothing already installed is overwritten. Import World and custom-skin selection open your real desktop file chooser.</p>
+          <p>Yes. Files ending in .mcworld, .mcaddon, .mcpack, .mctemplate and .mcskin import from the command line, and nothing already installed is overwritten. Import World and custom-skin selection uses your desktop's file picker.</p>
         </details>
         <details>
           <summary>Does it run on ARM, a Raspberry Pi or Alpine?</summary>
-          <p>No. Every build is x86-64 and glibc-based. ARM and musl-only systems are out of scope.</p>
+          <p>No, Every build is for 64-bit Intel/AMD and glibc-based. Alpine Linux is not glibc-based.</p>
         </details>
         <details>
           <summary>Is it free?</summary>
-          <p>Yes. BedrockOnLinux is free and open source under the MIT licence. You still need to own the game.</p>
+          <p>Absolutely! BedrockOnLinux is free and open source under the MIT licence. You still need to own the game, however.</p>
         </details>
       </div>
 
@@ -265,14 +267,14 @@ bedrock-on-linux import world.mcworld</code></pre>
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand">
-      <a class="brand" href="index.html"><img src="icon.png" alt="" width="40" height="40"><span>BedrockOnLinux</span></a>
-      <p>An independent compatibility project. Not affiliated with, endorsed by or supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB.</p>
+      <a class="brand" href="./"><img src="icon.png" alt="" width="40" height="40"><span>BedrockOnLinux</span></a>
+      <p>This is not an official Minecraft product. Not affiliated with, endorsed by or supported by Mojang or Microsoft. Minecraft is a trademark of Mojang AB. Xbox and Xbox Live are trademarks of the Microsoft group of companies.</p>
     </div>
     <nav aria-label="Get it">
       <p class="foot-h">Get it</p>
-      <a href="index.html#get">Download</a>
+      <a href="#get">Download</a>
       <a href="https://github.com/Wyze3306/BedrockOnLinux/releases">All releases</a>
-      <a href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">FlatPark</a>
+      <a href="https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux">FlatPark page</a>
     </nav>
     <nav aria-label="Help">
       <p class="foot-h">Help</p>
@@ -284,6 +286,7 @@ bedrock-on-linux import world.mcworld</code></pre>
       <p class="foot-h">Project</p>
       <a href="https://github.com/Wyze3306/BedrockOnLinux">Source code</a>
       <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="#sponsors">Sponsors</a>
       <a href="https://github.com/Wyze3306/BedrockOnLinux/blob/main/LICENSE">Licence (MIT)</a>
       <a href="https://github.com/xodus-gaming/xodus">Xodus (GPL-3.0)</a>
       <a href="https://github.com/Wyze3306/BedrockOnLinux/tree/main/third_party">Third-party notices</a>
