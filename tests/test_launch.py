@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
-from bol import crashdump, launch
+from bol import container, crashdump, launch
 from bol import prefix as launch_prefix
 from tests.test_crashdump import minidump
 
@@ -1509,6 +1509,37 @@ class GamescopeSourceTests(ReadyLaunchHarness, unittest.TestCase):
             "empty the Gamescope arguments field in Settings ▸ Advanced")
         self.assertEqual(launch._gamescope_source({})[1],
                          "turn off BOL_GAMESCOPE")
+
+
+class ContainerNotStartedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """#567: PLAY ended on "Game closed (exit 1)", the cause in the log."""
+
+    LINE = b"bwrap: setting up uid map: Permission denied\n"
+
+    def _play(self, diagnosis):
+        def popen(_command, **kwargs):
+            os.write(kwargs["stdout"].fileno(), self.LINE)
+            proc = mock.Mock()
+            proc.wait.return_value = 1
+            return proc
+
+        with tempfile.TemporaryDirectory() as td:
+            return self._exercise_ready_launch(
+                Path(td), popen,
+                arm=lambda: "owned-token",
+                disarm=lambda _token: True,
+                diagnosis=diagnosis,
+            )
+
+    def test_the_cause_ends_the_launch(self):
+        said = container.problem(self.LINE.decode())
+        with self.assertRaises(launch.BolError) as raised:
+            self._play([said, "No Microsoft account linked — offline mode."])
+        self.assertEqual(str(raised.exception), said)
+        self.assertTrue(raised.exception.player_fixable)
+
+    def test_a_cause_the_diagnosis_did_not_keep_ends_nothing(self):
+        self.assertEqual(self._play([]), 1)
 
 
 class RefusedLicenceLaunchTests(ReadyLaunchHarness, unittest.TestCase):

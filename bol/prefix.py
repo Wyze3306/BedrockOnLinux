@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import engine_arch, filelock, hwcaps, selinux, userns
+from . import container, engine_arch, filelock, hwcaps, selinux
 from .archive import safe_extract_tar
 from .config import (
     CACHE,
@@ -2144,10 +2144,9 @@ def boot_prefix(prefix=None):
                      "advapi32.SystemFunction036 (RtlGenRandom → cryptbase) "
                      "forward, so the prefix could never finish.")
         else:
-            # Ubuntu 24.04's AppArmor keeps bubblewrap from building the
-            # runtime container before Wine runs at all (#384).
-            container_problem = (userns.problem(section)
-                                 or hwcaps.problem(section))
+            # What keeps bubblewrap from building the runtime container
+            # does so before Wine runs at all (#384, #561, #567).
+            container_problem = container.problem(section)
             # A stock openSUSE refuses Wine execmod, and Proton's first
             # process dies on it without a word (#380).
             selinux_problem = ("" if container_problem

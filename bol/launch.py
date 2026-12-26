@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import (
     cachyos,
+    container,
     crashdump,
     discord,
     engine_arch,
@@ -113,7 +114,7 @@ from .hidraw import keep_non_controllers_off_hidraw, playstation_pads_through_sd
 from .inject import start_auto_inject
 from .leftovers import LeftoverReaper
 from .locatepointer import ctrl_key_problem
-from .log import BolError, die, info, ok, warn
+from .log import BolError, die, fixable, info, ok, warn
 from .middlebutton import middle_button_problem
 from .ntsync import inproc_sync_problem
 from .perfcheck import (
@@ -2755,6 +2756,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # launcher-free shortcut as a desktop notification.
     if LICENCE_REFUSED in hits:
         raise BolError(LICENCE_REFUSED)
+    # Nor did it when its container could not be made (#567): PLAY had done
+    # nothing at all, and only the log said why.
+    stopped = container.launch_problem(LOGS / "minecraft.log")
+    if stopped and stopped in hits:
+        raise fixable(BolError(stopped))
     if LICENCE_UNREACHABLE in hits:
         raise BolError(LICENCE_UNREACHABLE)
     if STORE_SESSION_REFUSED in hits:

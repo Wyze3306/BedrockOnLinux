@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import (
     cachyos,
+    container,
     crashdump,
     engine_arch,
     hostarch,
@@ -1267,6 +1268,10 @@ def diagnose(quiet=False, launched=None):
     if missing:
         hits.insert(0, _missing_files_message(
             missing, _missing_files_repair(missing, launched)))
+    # Nor did Wine, when the container it runs in could not be made.
+    stopped = container.launch_problem(LOGS / "minecraft.log")
+    if stopped:
+        hits.insert(0, stopped)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which
