@@ -31,6 +31,11 @@ stands for. The descriptors are close-on-exec except across the start of
 another Wine process, so a native program the title opens, a browser for
 instance, inherits none of them.
 
+The browser's own log says `WSALookupServiceBegin failed with: 8` at the same
+moment (#565, #570). That is not the cause: Wine has only a stub of this
+function, which always answers so, and Chromium then counts the network as
+present. Its release builds write nothing when a helper cannot be started.
+
 `scripts/engine-bench/mapped.py` runs that case: a title whose two executables
 are scrambled on disk starts the second one directly, by a path in another
 case, and from the second one itself.
@@ -66,8 +71,8 @@ Minecraft Dungeons II stops while it loads, before it opens a window (#537,
 #555). It makes some of its system calls itself, with a `syscall` instruction
 in its own code and Windows' numbers, instead of going through `ntdll.dll`.
 Nothing in Wine 11.1 sees those: Linux runs them as its own. Number 0x18 is
-`NtAllocateVirtualMemory` on Windows and `pread64` on Linux, so the title was
-told nothing went wrong, got no memory, and read address 0.
+`NtAllocateVirtualMemory` on Windows and `sched_yield` on Linux, so the title
+was told nothing went wrong, got no memory, and read address 0.
 
 Wine 11.5 catches them with the kernel's Syscall User Dispatch (Linux 5.11).
 This is that work, on our base. It is on only with
