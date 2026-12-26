@@ -1281,6 +1281,47 @@ class TestFullWorkflow:
         # Odd number of toggles should land on the settings page
         assert main_window.stack.currentWidget() is main_window.settings_page
 
+    def test_kill_button_enters_sunk_stopping_state_and_recovers_after_timeout(
+        self, main_window,
+    ):
+        """Clicking KILL sinks/disables the button as STOPPING… and re-enables KILL if exit does not arrive."""
+        from bol import gui
+        called = []
+        done = []
+        def fake_kill():
+            called.append(True)
+            done.append(True)
+
+        with mock.patch.object(gui, "kill_wine", side_effect=fake_kill):
+            main_window._set_busy(True)
+            assert main_window.play_btn.isEnabled()
+            assert not main_window.play_btn._sunk
+            assert main_window.play_btn.text() == tr("KILL")
+
+            main_window.play_btn.setFocus()
+            main_window._kill_clicked()
+            assert not main_window.play_btn.isEnabled()
+            assert not main_window.prof_card.hasFocus()
+            assert main_window.play_btn._sunk
+            assert main_window.play_btn.text() == tr("STOPPING…")
+            assert main_window._kill_retry_timer.isActive()
+            assert main_window._kill_retry_timer.interval() == 10_000
+
+            # Timeout while still busy restores active KILL button for retry.
+            main_window._on_kill_retry_timeout()
+            assert main_window.play_btn.isEnabled()
+            assert not main_window.play_btn._sunk
+            assert main_window.play_btn.text() == tr("KILL")
+
+            # Normal exit while stopping restores PLAY and cancels the timer.
+            main_window._kill_clicked()
+            assert not main_window.play_btn.isEnabled()
+            main_window._set_busy(False)
+            assert main_window.play_btn.isEnabled()
+            assert not main_window.play_btn._sunk
+            assert main_window.play_btn.text() == tr("PLAY")
+            assert not main_window._kill_retry_timer.isActive()
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

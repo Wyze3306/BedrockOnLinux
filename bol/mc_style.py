@@ -1642,6 +1642,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
     def __init__(self, text: str, cmd, theme, w: int = 248, h: int = 54, tip: str = ""):
         super().__init__(text)
         self._theme = theme
+        self._sunk = False
         if cmd:
             self.clicked.connect(cmd)
         self.setFixedSize(w, h)
@@ -1656,6 +1657,12 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
     def set_theme(self, theme):
         self._theme = theme
         self.update()
+
+    def set_sunk(self, sunk: bool):
+        sunk = bool(sunk)
+        if self._sunk != sunk:
+            self._sunk = sunk
+            self.update()
 
     # Face colour of each edition's button; release uses _PLAY_RELEASE.
     _EDITION_FACES = {
@@ -1692,7 +1699,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         p.setPen(Qt.NoPen)
 
         ht = self._hover_t if self.isEnabled() else 0.0
-        down = self.isDown() and self.isEnabled()
+        down = self._sunk or (self.isDown() and self.isEnabled())
         hi, face_top, face_bot, side, lip, text_shadow = self._palette()
         if ht > 0:
             hi, face_top, face_bot, side, lip = (
@@ -1738,25 +1745,31 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         label = (self.text()
                  .replace("▶", "").replace("■", "").replace("⏹", "")
                  .strip() or self.text())
-        ten = load_minecraft_ten_font() if label.isascii() else ""
+        ascii_label = label.replace("…", "...")
+        use_pixel = ascii_label.isascii()
+        drawn_label = ascii_label if use_pixel else label
+        ten = load_minecraft_ten_font() if use_pixel else ""
         if ten:
             f = QFont(ten)
             f.setPixelSize(round(h * 0.44))
             f.setLetterSpacing(QFont.AbsoluteSpacing, 0.25)
-        elif label.isascii():
+        elif use_pixel:
             f = mc_font(self.font(), 22, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
         else:
             f = ui_font(self.font(), 19, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 0.8)
         f.setStyleStrategy(QFont.NoSubpixelAntialias)
+        max_text_w = max(40, iw - 12)
+        while f.pixelSize() > 12 and QFontMetrics(f).horizontalAdvance(drawn_label) > max_text_w:
+            f.setPixelSize(f.pixelSize() - 1)
         p.setFont(f)
 
         text_rect = QRect(ix, top + 1, iw, bottom - top)
         p.setPen(text_shadow)
-        p.drawText(text_rect.translated(0, 2), Qt.AlignCenter, label)
+        p.drawText(text_rect.translated(0, 2), Qt.AlignCenter, drawn_label)
         p.setPen(QColor("#ffffff" if self.isEnabled() else "#a8a8a8"))
-        p.drawText(text_rect, Qt.AlignCenter, label)
+        p.drawText(text_rect, Qt.AlignCenter, drawn_label)
 
 
 # ======================================================================
