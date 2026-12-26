@@ -6,10 +6,12 @@ says out of reach of a keyboard, a controller and a touchscreen.
 # SPDX-License-Identifier: MIT
 
 import unittest
+from unittest import mock
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QHelpEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QToolTip
+from PySide6.QtWidgets import QApplication, QLabel, QToolTip
 
 from bol import gui
 from bol.mc_style import OreHelpBadge
@@ -91,6 +93,53 @@ class HelpBadgeTests(RingTestCase):
                  in window.settings_page.findChildren(QLabel)]
         self.assertIn(gui.tr("Colour for buttons, selections and the "
                              "controller's focus outline."), shown)
+
+    def test_tooltip_anchor_clears_badge_above_and_below(self):
+        badge = self.controller_badge()
+        captured = []
+        with mock.patch("bol.mc_style.QToolTip.showText",
+                        side_effect=lambda *args: captured.append(args)):
+            badge.show_help()
+        self.assertEqual(len(captured), 1)
+        local = badge.mapFromGlobal(captured[0][0])
+        # Qt's QTipLabel::placeTip offsets pos by (+2, +16) below and puts
+        # the bottom edge at pos.y - 8 when flipped above; neither may
+        # intersect the badge's own rect.
+        self.assertGreater(local.x() + 2, badge.width())
+        self.assertGreater(local.y() + 16, badge.height())
+        self.assertLess(local.y() - 8, 0)
+
+    def test_native_tooltip_event_uses_show_help(self):
+        badge = self.controller_badge()
+        with mock.patch.object(badge, "show_help") as show_help:
+            ev = QHelpEvent(
+                QEvent.ToolTip, QPoint(4, 4), badge.mapToGlobal(QPoint(4, 4)),
+            )
+            self.assertTrue(QApplication.sendEvent(badge, ev))
+        show_help.assert_called_once_with()
+
+    def test_leave_while_pointer_stays_on_badge_does_not_flicker_hide(self):
+        badge = self.controller_badge()
+        inside = badge.mapToGlobal(badge.rect().center())
+        outside = badge.mapToGlobal(QPoint(-20, -20))
+        with mock.patch("bol.mc_style.QToolTip.isVisible", return_value=True), \
+                mock.patch("bol.mc_style.QToolTip.hideText") as hide_text:
+            with mock.patch("bol.mc_style.QCursor.pos", return_value=inside):
+                QApplication.sendEvent(badge, QEvent(QEvent.Leave))
+            hide_text.assert_not_called()
+
+            with mock.patch("bol.mc_style.QCursor.pos", return_value=outside), \
+                    mock.patch("bol.mc_style.QApplication.widgetAt",
+                               return_value=None):
+                QApplication.sendEvent(badge, QEvent(QEvent.Leave))
+            hide_text.assert_called_once_with()
+
+    def controller_badge(self):
+        window = self.window()
+        self.addCleanup(QToolTip.hideText)
+        window.toggle_settings()
+        self.app.processEvents()
+        return self.badge(window, "Controller")
 
 
 if __name__ == "__main__":

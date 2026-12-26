@@ -29,6 +29,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QFont,
     QFontDatabase,
     QFontMetrics,
@@ -4033,8 +4034,28 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
 
     def show_help(self):
         """The text, until something else is pressed or moved to."""
-        pos = self.mapToGlobal(QPoint(self.width() // 2, self.height() + 2))
+        # Qt's QTipLabel::placeTip shifts pos by (+2, +16) below, or by
+        # (+2, -8 - tip_h) when flipped above near the bottom of the screen.
+        # Anchoring at (width + 2, 4) keeps the popup clear of this 18x18
+        # badge in both directions so it does not open under the pointer and
+        # trigger a leave -> hide -> enter flicker loop.
+        pos = self.mapToGlobal(QPoint(self.width() + 2, 4))
         QToolTip.showText(pos, self._tip_html, self, self.rect(), 60000)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            self.show_help()
+            return True
+        return super().event(event)
+
+    def _pointer_occluded_by_tooltip(self) -> bool:
+        if not QToolTip.isVisible():
+            return False
+        global_pos = QCursor.pos()
+        if self.rect().contains(self.mapFromGlobal(global_pos)):
+            return True
+        under = QApplication.widgetAt(global_pos)
+        return under is not None and bool(under.windowFlags() & Qt.ToolTip)
 
     def mousePressEvent(self, event):
         event.setAccepted(event.button() == Qt.LeftButton)
@@ -4063,7 +4084,8 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
 
     def leaveEvent(self, event):
         self._tip_timer.stop()
-        QToolTip.hideText()
+        if not self._pointer_occluded_by_tooltip():
+            QToolTip.hideText()
         super().leaveEvent(event)
 
     def paintEvent(self, _event):
