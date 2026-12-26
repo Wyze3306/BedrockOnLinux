@@ -2267,6 +2267,36 @@ class BootFailureMessageTests(unittest.TestCase):
         self.assertIn("then click PLAY again", said)
 
 
+class ContainerCLibraryTests(unittest.TestCase):
+    def test_a_c_library_the_processor_cannot_run_is_named(self):
+        """wineboot "exited with status 127", and nothing said why (#561)."""
+        def fake_run(_cmd, **kwargs):
+            kwargs["stdout"].write(
+                "/usr/lib/pressure-vessel/overrides/lib/x86_64-linux-gnu/"
+                "libc.so.6: CPU ISA level is lower than required\n")
+            return SimpleNamespace(returncode=127)
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
+                mock.patch.object(prefix, "proton_umu_cmd",
+                                  return_value=(["umu", "wineboot"], {})), \
+                mock.patch.object(prefix, "seed_managed_bootstrap_cryptbase",
+                                  return_value=False), \
+                mock.patch.object(prefix, "runtime_setup_pending",
+                                  return_value=False), \
+                mock.patch.object(prefix.subprocess, "run",
+                                  side_effect=fake_run), \
+                mock.patch.object(prefix, "stop_prefix_procs"), \
+                mock.patch.object(prefix, "info"), \
+                mock.patch.object(prefix, "warn"):
+            self.assertFalse(prefix.boot_prefix(Path(td) / "pfx"))
+            said = prefix.boot_failure_message("Minecraft was not started")
+        self.assertIn("wineboot exited with status 127. The container Wine "
+                      "runs in was given", said)
+        self.assertNotIn("Report a problem", said)
+
+
 # What umu-launcher 1.4.3 logs when it cannot download the Steam Linux
 # Runtime, cut down from the #492 report. It then exits with status 0.
 _UMU_RUNTIME_FAILURE = (

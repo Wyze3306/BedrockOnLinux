@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import engine_arch, filelock, selinux, userns
+from . import engine_arch, filelock, hwcaps, selinux, userns
 from .archive import safe_extract_tar
 from .config import (
     CACHE,
@@ -1217,6 +1217,9 @@ def proton_umu_cmd(exe, prefix=None):
         register_fex_emulator(prefix)
         if engine_arch.runner(env) == engine_arch.DIRECT:
             return _proton_direct_cmd(exe, Path(env["PROTONPATH"]), env)
+    # Without this, a system with a second C library for newer processors
+    # has the container built with one this processor cannot run (#561).
+    hwcaps.configure(env)
     return [sys.executable, str(ensure_umu()), exe], env
 
 
@@ -2143,17 +2146,17 @@ def boot_prefix(prefix=None):
         else:
             # Ubuntu 24.04's AppArmor keeps bubblewrap from building the
             # runtime container before Wine runs at all (#384).
-            userns_problem = userns.problem(
-                _attempt_log(log_path, attempt_offset))
+            container_problem = (userns.problem(section)
+                                 or hwcaps.problem(section))
             # A stock openSUSE refuses Wine execmod, and Proton's first
             # process dies on it without a word (#380).
-            selinux_problem = ("" if userns_problem
+            selinux_problem = ("" if container_problem
                                else selinux.problem(failed=True))
-            if userns_problem:
-                cause = " " + userns_problem
+            if container_problem:
+                cause = " " + container_problem
             elif selinux_problem:
                 cause = " " + selinux_problem
-            LAST_BOOT_FIXABLE = bool(userns_problem or selinux_problem)
+            LAST_BOOT_FIXABLE = bool(container_problem or selinux_problem)
         LAST_BOOT_PROBLEM = f"wineboot {failure}.{cause}"
         warn(f"Wine prefix initialisation failed: wineboot {failure}.{cause} "
              f"Details: {log_path}")

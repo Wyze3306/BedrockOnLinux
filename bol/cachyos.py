@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import engine_arch, hostarch
+from . import engine_arch, hostarch, hwcaps
 from .config import CACHE, PROTON_DIR, VERSION
 from .engine_lock import managed_engine_lock
 from .log import BolError, info, ok, warn
@@ -69,12 +69,6 @@ _ASSET_RE = re.compile(
     r"GDK-Proton-cachyos-[A-Za-z0-9][A-Za-z0-9._-]{0,59}?-"
     r"(x86_64_v3|x86_64)\.tar\.gz")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
-
-# What /proc/cpuinfo calls the instructions of the x86-64-v3 level (psABI):
-# v2's, then v3's. LZCNT is "abm" there.
-_V3_FLAGS = frozenset((
-    "cx16", "lahf_lm", "popcnt", "pni", "sse4_1", "sse4_2", "ssse3",
-    "abm", "avx", "avx2", "bmi1", "bmi2", "f16c", "fma", "movbe", "xsave"))
 
 # What the launcher itself starts or replaces: a tree without one of these is
 # not an engine it can play with, whatever its archive's checksum says.
@@ -164,14 +158,7 @@ def problem():
 def cpu_is_v3(cpuinfo="/proc/cpuinfo"):
     """Whether every processor here runs x86-64-v3 code. False when the
     system does not say: the other archive runs on all of them."""
-    try:
-        text = Path(cpuinfo).read_text(encoding="ascii", errors="replace")
-    except OSError:
-        return False
-    flags = [set(line.partition(":")[2].split())
-             for line in text.splitlines()
-             if line.partition(":")[0].strip() == "flags"]
-    return bool(flags) and all(_V3_FLAGS <= found for found in flags)
+    return hwcaps.LEVELS["x86-64-v3"] <= hwcaps.processor_flags(cpuinfo)
 
 
 # ------------------------------------------------------------- releases
