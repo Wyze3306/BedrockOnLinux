@@ -58,8 +58,8 @@ if sys.path and os.path.isdir(os.path.join(sys.path[0], "bol")):
 try:
     from bol.__main__ import main
 except ModuleNotFoundError:
-    sys.exit("BedrockOnLinux: the 'bol' package is missing — reinstall the app "
-             "(https://github.com/Wyze3306/BedrockOnLinux).")
+    sys.exit("The 'bol' package is missing. Please install the app."
+             "For more info visit https://github.com/Wyze3306/BedrockOnLinux.")
 
 if __name__ == "__main__":
     main()
