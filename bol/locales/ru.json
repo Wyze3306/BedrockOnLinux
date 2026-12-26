@@ -138,6 +138,7 @@
   "Installed": "Установлено",
   "Installing Minecraft…": "Установка Minecraft…",
   "KILL": "ОСТАНОВИТЬ",
+  "STOPPING…": "ОСТАНОВКА…",
   "Keep the mouse inside the window": "Удерживать курсор в окне",
   "Language": "Язык",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "Резервный режим для GPU без Vulkan 1.3 (отключает DXVK/vkd3d).",

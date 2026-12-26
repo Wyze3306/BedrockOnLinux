@@ -138,6 +138,7 @@
   "Installed": "導入済み",
   "Installing Minecraft…": "Minecraft をインストール中…",
   "KILL": "強制終了",
+  "STOPPING…": "停止中…",
   "Keep the mouse inside the window": "カーソルをウィンドウ内に制限",
   "Language": "言語",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "Vulkan 1.3 非対応 GPU 向けの互換レンダラー（DXVK/vkd3d を無効化）。",

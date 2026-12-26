@@ -138,6 +138,7 @@
   "Installed": "已安裝",
   "Installing Minecraft…": "正在安裝 Minecraft…",
   "KILL": "停止執行",
+  "STOPPING…": "正在停止…",
   "Keep the mouse inside the window": "將滑鼠鎖定在視窗內",
   "Language": "語言",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "適用於不支援 Vulkan 1.3 顯示卡的相容後備模式（關閉 DXVK/vkd3d）。",
