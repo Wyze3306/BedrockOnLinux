@@ -202,6 +202,7 @@ from .mc_style import (
     make_instant_press,
     make_news_pixmap,
     make_settings_pixmap,
+    make_steam_pixmap,
     ui_font,
     wrap_ore_dialog,
 )
@@ -3167,6 +3168,7 @@ class _VersionRowDelegate(QStyledItemDelegate):
     ROLE_SUBTITLE = Qt.UserRole + 3 # str: "26.65"
     ROLE_PREVIEW = Qt.UserRole + 4  # bool: preview edition
     ROLE_EDITION = Qt.UserRole + 5  # str: edition id, for its own icon
+    ROLE_SOURCE = Qt.UserRole + 6   # str: launch source ("store" | "steam")
 
     ROW_H = 54
 
@@ -3192,8 +3194,12 @@ class _VersionRowDelegate(QStyledItemDelegate):
 
         is_preview = bool(index.data(self.ROLE_PREVIEW))
         edition_id = index.data(self.ROLE_EDITION)
-        pm = (make_edition_fallback_pixmap(edition_id, 28) if edition_id
-              else make_block_pixmap(28, preview=is_preview))
+        if edition_id == "steam":
+            pm = make_steam_pixmap(28)
+        elif edition_id:
+            pm = make_edition_fallback_pixmap(edition_id, 28)
+        else:
+            pm = make_block_pixmap(28, preview=is_preview)
         ix = rect.left() + 14
         iy = rect.top() + (rect.height() - 28) // 2
         painter.drawPixmap(ix, iy, pm)
@@ -3211,15 +3217,24 @@ class _VersionRowDelegate(QStyledItemDelegate):
         painter.setFont(f_title)
         painter.setPen(QColor("#ffffff" if dark else "#1a1a1a"))
         painter.drawText(QRect(tx, rect.top() + 8, tw, 20),
-                         Qt.AlignLeft | Qt.AlignVCenter, title)
+                         Qt.AlignLeft | Qt.AlignVCenter,
+                         painter.fontMetrics().elidedText(title, Qt.ElideRight, tw))
 
         f_sub = painter.font()
         f_sub.setBold(False)
         f_sub.setPointSizeF(8.5)
         painter.setFont(f_sub)
+        sub_avail = tw
+        if not installed:
+            f_tag = painter.font()
+            f_tag.setPointSizeF(8.0)
+            tag_text = tr("Not installed")
+            tag_w = QFontMetrics(f_tag).horizontalAdvance(tag_text)
+            sub_avail = max(40, tw - tag_w - 8)
         painter.setPen(QColor(getattr(theme, "sub", "#a0a0a0")))
-        painter.drawText(QRect(tx, rect.top() + 28, tw, 18),
-                         Qt.AlignLeft | Qt.AlignVCenter, subtitle)
+        painter.drawText(QRect(tx, rect.top() + 28, sub_avail, 18),
+                         Qt.AlignLeft | Qt.AlignVCenter,
+                         painter.fontMetrics().elidedText(subtitle, Qt.ElideRight, sub_avail))
 
         if not installed:
             # On the line of the number, which is short, and not beside the
@@ -3292,11 +3307,13 @@ class VersionPicker(Popup):
     """Official Minecraft Launcher-style installed-versions dropdown (no box-in-box)."""
 
     picked = Signal(str)
+    source_picked = Signal(str)
     refresh_requested = Signal()
     new_install_requested = Signal()
 
     def __init__(self, parent):
         super().__init__(parent, width=280, height=220)
+        self._source_mode = False
         self.setStyleSheet(
             "#Popup { background: #222222; border: none; border-radius: 0px; }"
         )
@@ -3319,13 +3336,13 @@ class VersionPicker(Popup):
             "QListWidget::item { padding: 0px; border: none; }"
         )
         self.list.setItemDelegate(_VersionRowDelegate(self.list))
-        self.list.itemPressed.connect(lambda it: self.picked.emit(it.text()))
+        self.list.itemPressed.connect(self._emit_item)
         v.addWidget(self.list, 1)
 
-        div = QFrame()
-        div.setFixedHeight(1)
-        div.setStyleSheet("background: #383838;")
-        v.addWidget(div)
+        self._footer_div = QFrame()
+        self._footer_div.setFixedHeight(1)
+        self._footer_div.setStyleSheet("background: #383838;")
+        v.addWidget(self._footer_div)
 
         self.new_install_btn = QPushButton("＋  " + tr("New installation…"))
         self.new_install_btn.setCursor(Qt.PointingHandCursor)
@@ -3352,9 +3369,50 @@ class VersionPicker(Popup):
             self._border_overlay.setGeometry(self.rect())
             self._border_overlay.raise_()
 
+    def _emit_item(self, item):
+        source = item.data(_VersionRowDelegate.ROLE_SOURCE)
+        if source:
+            self.source_picked.emit(source)
+        else:
+            self.picked.emit(item.text())
+
     def _on_new_install(self):
         self.close()
         self.new_install_requested.emit()
+
+    def set_launch_sources(self, edition_id: str, store_subtitle: str,
+                           store_installed: bool, steam_active: bool,
+                           steam_tip: str = ""):
+        """Populate Microsoft Store vs Steam launch sources for single-build Store titles."""
+        self._source_mode = True
+        self.list.clear()
+
+        store_item = QListWidgetItem(tr("Microsoft Store"))
+        store_item.setData(_VersionRowDelegate.ROLE, bool(store_installed))
+        store_item.setData(_VersionRowDelegate.ROLE_TITLE, tr("Microsoft Store"))
+        store_item.setData(_VersionRowDelegate.ROLE_SUBTITLE, store_subtitle)
+        store_item.setData(_VersionRowDelegate.ROLE_EDITION, edition_id)
+        store_item.setData(_VersionRowDelegate.ROLE_SOURCE, "store")
+        self.list.addItem(store_item)
+
+        steam_item = QListWidgetItem("Steam")
+        steam_item.setData(_VersionRowDelegate.ROLE, True)
+        steam_item.setData(_VersionRowDelegate.ROLE_TITLE, "Steam")
+        steam_item.setData(_VersionRowDelegate.ROLE_SUBTITLE,
+                           tr("For a copy you own on Steam"))
+        steam_item.setData(_VersionRowDelegate.ROLE_EDITION, "steam")
+        steam_item.setData(_VersionRowDelegate.ROLE_SOURCE, "steam")
+        if steam_tip:
+            steam_item.setToolTip(
+                OreHelpBadge._format_html(steam_tip, tr("Launch through Steam"))
+            )
+        self.list.addItem(steam_item)
+
+        self.list.setCurrentItem(steam_item if steam_active else store_item)
+        self._footer_div.hide()
+        self.new_install_btn.hide()
+        self.setFixedHeight(2 * _VersionRowDelegate.ROW_H + 2)
+        self._border_overlay.update()
 
     def set_labels(self, labels, current, installed=(), latest_label=None,
                    latest_labels=None):
@@ -3363,6 +3421,9 @@ class VersionPicker(Popup):
         ``latest_labels`` are the newest build of each channel the list
         holds (#495), ``latest_label`` the one newest of a list of one.
         """
+        self._source_mode = False
+        self._footer_div.show()
+        self.new_install_btn.show()
         installed = set(installed)
         latest = (set(latest_labels) if latest_labels is not None
                   else {latest_label} if latest_label is not None else None)
@@ -3406,12 +3467,12 @@ class VersionPicker(Popup):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
             current = self.list.currentItem()
             if current is not None and not current.isHidden():
-                self.picked.emit(current.text())
+                self._emit_item(current)
                 return
             for i in range(self.list.count()):
                 it = self.list.item(i)
                 if not it.isHidden():
-                    self.picked.emit(it.text())
+                    self._emit_item(it)
                     return
         elif e.key() == Qt.Key_Escape:
             self.close()
@@ -4528,7 +4589,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         for label, name in getattr(self, "_tile_icons", ()):
             label.setPixmap(icons.pixmap(name, self.theme.accent, 20))
         if getattr(self, "ver_icon_lbl", None) is not None:
-            self.ver_icon_lbl.setPixmap(self.edition_logo(cur_eid, 26))
+            self.ver_icon_lbl.setPixmap(self._ver_field_icon(cur_eid))
         if dark_changed and getattr(self, "edition_menu", None) is not None:
             self.edition_menu.repaint_logos()
             self._paint_edition_field(cur_eid)
@@ -5122,23 +5183,6 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._edition_notice_text.setStyleSheet("font-size:12.5px;")
         nl.addWidget(self._edition_notice_text)
         eb.addWidget(self._edition_notice)
-
-        # Launch through Steam (#467), for the games Steam sells too.
-        self._steam_card = QFrame()
-        self._steam_card.setObjectName("Card")
-        scl = QVBoxLayout(self._steam_card)
-        scl.setContentsMargins(20, 10, 20, 10)
-        scl.setSpacing(2)
-        self._steam_switch = self._switch(tr("Launch through Steam"),
-                                          show_help=True)
-        self._steam_switch.toggled.connect(self._set_steam_launch)
-        scl.addWidget(self._steam_switch)
-        self._steam_note = QLabel(tr("For a copy you own on Steam"))
-        self._steam_note.setObjectName("Sub")
-        self._steam_note.setWordWrap(True)
-        self._steam_note.setStyleSheet("font-size:11.5px;")
-        scl.addWidget(self._steam_note)
-        eb.addWidget(self._steam_card)
         self.edition_info_band.hide()
         col.addWidget(self.edition_info_band)
 
@@ -5174,29 +5218,21 @@ class MainWindow(TabShowsFocus, QMainWindow):
             self.ver_field.setMinimumWidth(
                 _DOCK_WING_MIN - (8 + 46 if is_bedrock_ed else 28))
             self.ver_field.setMaximumWidth(204 if is_bedrock_ed else 232)
+        self._sync_ver_field_tip(eid)
         info_band = getattr(self, "edition_info_band", None)
         if not _alive(info_band):
             return
         why = javaedition.problem() if eid == javaedition.ID else None
         self._edition_notice_text.setText(why or "")
         self._edition_notice.setVisible(bool(why))
-        self._sync_steam_card(eid)
-        info_band.setVisible(bool(why) or steamlaunch.app_id(eid) is not None)
+        info_band.setVisible(bool(why))
 
-    def _sync_steam_card(self, eid: str):
-        """The "Launch through Steam" switch of a game Steam sells (#467)."""
-        card = getattr(self, "_steam_card", None)
-        if not _alive(card):
-            return
+    @staticmethod
+    def _steam_tip_text(eid: str) -> str:
         number = steamlaunch.app_id(eid)
-        card.setVisible(number is not None)
         if number is None:
-            return
-        self._steam_switch.switch.blockSignals(True)
-        self._steam_switch.switch.setChecked(
-            steamlaunch.enabled(self.settings, eid))
-        self._steam_switch.switch.blockSignals(False)
-        self._steam_switch.set_tip(tr(
+            return ""
+        return tr(
             "For a copy you own on Steam: PLAY opens it in Steam "
             "(steam://rungameid/{app_id}), with no Microsoft Store download "
             "and no Microsoft licence. Steam runs the game from there, so "
@@ -5204,7 +5240,21 @@ class MainWindow(TabShowsFocus, QMainWindow):
             "Discord or Xbox presence, and its engine and graphics settings "
             "do not apply. If Steam is not installed, PLAY says so; in "
             "Flatpak, your desktop says no app can open the link."
-        ).format(app_id=number))
+        ).format(app_id=number)
+
+    def _sync_ver_field_tip(self, eid: str):
+        vf = getattr(self, "ver_field", None)
+        if not _alive(vf):
+            return
+        tip = self._steam_tip_text(eid) if steamlaunch.enabled(self.settings, eid) else ""
+        vf.setToolTip(
+            OreHelpBadge._format_html(tip, tr("Launch through Steam")) if tip else ""
+        )
+
+    def _ver_field_icon(self, edition_id: str) -> QPixmap:
+        if steamlaunch.enabled(self.settings, edition_id):
+            return make_steam_pixmap(26)
+        return self.edition_logo(edition_id, 26)
 
     def _set_steam_launch(self, on):
         eid = self._checked_edition_id()
@@ -5214,8 +5264,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.settings = load_settings()
         steamlaunch.set_enabled(self.settings, eid, bool(on))
         save_settings(self.settings)
+        if _alive(getattr(self, "ver_icon_lbl", None)):
+            self.ver_icon_lbl.setPixmap(self._ver_field_icon(eid))
         if _alive(getattr(self, "ver_sub_label", None)):
             self.ver_sub_label.setText(self._edition_sub_text(eid))
+        self._sync_ver_field_tip(eid)
+        self._show_idle_status()
 
     def _home_tile(self, glyph, name, hint, slot) -> QFrame:
         tile = QFrame(); tile.setObjectName("Tile")
@@ -5765,7 +5819,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self._sync_edition_tabs(eid)
         self._sync_home_for_edition(eid)
         if getattr(self, "ver_icon_lbl", None) is not None:
-            self.ver_icon_lbl.setPixmap(self.edition_logo(eid, 26))
+            self.ver_icon_lbl.setPixmap(self._ver_field_icon(eid))
             self.ver_caret.setVisible(eid != javaedition.ID)
         if getattr(self, "hero_stage", None) is not None:
             self.hero_stage.set_edition(eid)
@@ -5892,9 +5946,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         ready = tr("Ready to play.")
         if not force and label.text() not in ("", ready):
             return
-        playable = self.selected_version() is not None and not (
-            self._checked_edition_id() == javaedition.ID
-            and javaedition.problem())
+        eid = self._checked_edition_id()
+        playable = steamlaunch.enabled(self.settings, eid) or (
+            self.selected_version() is not None and not (
+                eid == javaedition.ID and javaedition.problem()))
         self.set_status(ready if playable else "")
 
     def _append_log_html(self, markup: str):
@@ -6040,6 +6095,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
     def _wire_version_picker(self):
         self.version_popup = VersionPicker(self)
         self.version_popup.picked.connect(self.set_version)
+        self.version_popup.source_picked.connect(self._on_launch_source_picked)
         self.version_popup.closed.connect(lambda: self.ver_field.set_open_state(False))
         self.version_popup.refresh_requested.connect(
             self._refresh_versions_from_picker)
@@ -6074,14 +6130,34 @@ class MainWindow(TabShowsFocus, QMainWindow):
         return marked
 
     def open_picker(self):
-        if self._checked_edition_id() == javaedition.ID:
+        eid = self._checked_edition_id()
+        if eid == javaedition.ID:
             return          # its versions are picked in Mojang's launcher
+        if steamlaunch.app_id(eid) is not None:
+            installed = self._installed_labels()
+            store_label = self.ver_label.text()
+            store_installed = store_label in installed
+            entry = self._edition_entries.get(eid) or {}
+            fallback_sub = store_label or (
+                entry.get("short") or entry.get("name") or eid
+            )
+            self.version_popup.set_launch_sources(
+                eid,
+                store_subtitle=fallback_sub,
+                store_installed=store_installed,
+                steam_active=steamlaunch.enabled(self.settings, eid),
+                steam_tip=self._steam_tip_text(eid),
+            )
+            self.version_popup.setFixedWidth(self.ver_field.width())
+            self.ver_field.set_open_state(True)
+            self.version_popup.show_above(self.ver_field, gap=1)
+            return
         listed = [(l, v) for l, v in zip(self.ui_state.get("labels") or [],
                                          self.ui_state.get("versions") or [])
                   if self._listed_beside_play(v)]
         all_labels = [l for l, _v in listed]
         if not all_labels:
-            if self._checked_edition_id() in _VERSION_LIST_ERRORS:
+            if eid in _VERSION_LIST_ERRORS:
                 # This game's list could not be read (offline at start,
                 # say), and PLAY's box sends the player here to read it
                 # again: the click did nothing, and the list stayed unread
@@ -6099,6 +6175,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.version_popup.setFixedWidth(self.ver_field.width())
         self.ver_field.set_open_state(True)
         self.version_popup.show_above(self.ver_field, gap=1)
+
+    def _on_launch_source_picked(self, source: str):
+        self.version_popup.close()
+        self._set_steam_launch(source == "steam")
 
     def set_version(self, label):
         self.version_popup.close()
@@ -6523,7 +6603,8 @@ class MainWindow(TabShowsFocus, QMainWindow):
         self.ui_state["versions"] = versions
         labels = [_version_label(v) for v in versions]
         self.ui_state["labels"] = labels
-        if _alive(self.version_popup) and self.version_popup.isVisible():
+        if (_alive(self.version_popup) and self.version_popup.isVisible()
+                and not self.version_popup._source_mode):
             current = self.version_popup.list.currentItem()
             current_label = current.text() if current else self.ver_label.text()
             listed = [(l, v) for l, v in zip(labels, versions)

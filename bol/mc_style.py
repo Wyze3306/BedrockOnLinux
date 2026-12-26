@@ -531,6 +531,72 @@ def make_block_pixmap(size: int = 30, preview: bool = False) -> QPixmap:
     )
 
 
+# 22x22 colored pixel-art Steam emblem derived from HackerNoon's
+# pixel-icon-library (MIT License, Copyright (c) 2023 HackerNoon):
+# 'B' = Steam navy-to-cyan vertical stepped pixel gradient, 'W' = white piston.
+_STEAM_22X22 = (
+    "........BBBBBB........",
+    "......BBBBBBBBBB......",
+    "....BBBBBBBBBBBBBB....",
+    "...BBBBBBBBBBBBBBBB...",
+    "..BBBBBBBBBBBWWWBBBB..",
+    "..BBBBBBBBBWWWWWWWBB..",
+    ".BBBBBBBBBBWWBBBWWBBB.",
+    ".BBBBBBBBBWWBWWWBWWBB.",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "WBBBBBBBBWWWWBBBWWBBBB",
+    "WWWBBBBBWWWWWWWWWWBBBB",
+    "WWWWWBWWWWWWWWWWBBBBBB",
+    "WWWWWWWBBWWWWWBBBBBBBB",
+    ".BWWWWWWWBWWBBBBBBBBB.",
+    ".BBBWWWWWBWBBBBBBBBBB.",
+    "..BBBBWWWBWBBBBBBBBB..",
+    "..BBBWBBBWBBBBBBBBBB..",
+    "...BBBWWWBBBBBBBBBB...",
+    "....BBBBBBBBBBBBBB....",
+    "......BBBBBBBBBB......",
+    "........BBBBBB........",
+)
+
+_STEAM_BAND_COLORS = (
+    "#101d2e", "#101d2e", "#101d2e",
+    "#122d52", "#122d52", "#122d52",
+    "#144075", "#144075", "#144075",
+    "#165799", "#165799", "#165799",
+    "#1872bd", "#1872bd", "#1872bd",
+    "#198fd9", "#198fd9", "#198fd9",
+    "#1ca6ec", "#1ca6ec", "#1ca6ec", "#1ca6ec",
+)
+
+
+def make_steam_pixmap(size: int = 32) -> QPixmap:
+    """Crisp colored pixel-art Steam emblem (22x22 stepped pixel sprite)."""
+    key = ("steam_emblem", size)
+    cached = _PIXEL_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    n = len(_STEAM_22X22)
+    grid = QPixmap(n, n)
+    grid.fill(Qt.transparent)
+    gp = QPainter(grid)
+    gp.setRenderHint(QPainter.Antialiasing, False)
+    white = QColor("#ffffff")
+    for ry, row in enumerate(_STEAM_22X22):
+        blue = QColor(_STEAM_BAND_COLORS[ry])
+        for rx, ch in enumerate(row):
+            if ch == "B":
+                gp.fillRect(rx, ry, 1, 1, blue)
+            elif ch == "W":
+                gp.fillRect(rx, ry, 1, 1, white)
+    gp.end()
+
+    pm = grid.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    _PIXEL_ICON_CACHE[key] = pm
+    return pm
+
+
 def _load_asset_icon(
     filename: str,
     target_w: int,

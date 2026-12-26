@@ -22,15 +22,24 @@ class SteamSwitchTests(unittest.TestCase):
             for edition_id, number in steamlaunch.APP_IDS.items():
                 with self.subTest(edition=edition_id):
                     self.show(window, edition_id)
-                    self.assertFalse(window._steam_card.isHidden())
-                    self.assertFalse(window._steam_switch.isChecked())
-                    # What it means is behind the "?", for that game.
-                    self.assertLess(len(window._steam_note.text()), 40)
-                    said = window._steam_switch.help_badge.toolTip()
+                    # No bottom band under PLAY: the key art fills the page,
+                    # and the Steam choice lives inside the Play bar's picker.
+                    self.assertTrue(window.edition_info_band.isHidden())
+                    window.open_picker()
+                    self.assertTrue(window.version_popup.isVisible())
+                    self.assertEqual(
+                        window.version_popup.width(), window.ver_field.width()
+                    )
+                    self.assertEqual(window.version_popup.list.count(), 2)
+                    self.assertTrue(
+                        window.version_popup.new_install_btn.isHidden()
+                    )
+                    said = window.version_popup.list.item(1).toolTip()
                     self.assertIn(f"steam://rungameid/{number}", said)
                     for promise in ("KILL", "presence", "session",
                                     "not installed"):
                         self.assertIn(promise, said)
+                    window.version_popup.close()
                     self.assertTrue(window._edition_notice.isHidden())
             for edition_id in ("education", "release", "uwp"):
                 with self.subTest(edition=edition_id):
@@ -44,16 +53,24 @@ class SteamSwitchTests(unittest.TestCase):
                                   lambda settings: saved.append(
                                       dict(settings))):
             self.show(window, "dungeons2")
-            window._steam_switch.switch.setChecked(True)
+            store_icon = window.ver_icon_lbl.pixmap().toImage()
+            window.open_picker()
+            window.version_popup._emit_item(window.version_popup.list.item(1))
             self.assertEqual(saved[-1]["steam_launch"], {"dungeons2": True})
             self.assertEqual(window.ver_sub_label.text(), "Through Steam")
+            self.assertNotEqual(
+                window.ver_icon_lbl.pixmap().toImage(), store_icon
+            )
             self.show(window, "legends")
-            self.assertFalse(window._steam_switch.isChecked())
+            self.assertFalse(steamlaunch.enabled(window.settings, "legends"))
             self.assertNotEqual(window.ver_sub_label.text(), "Through Steam")
             self.show(window, "dungeons2")
-            self.assertTrue(window._steam_switch.isChecked())
-            window._steam_switch.switch.setChecked(False)
+            self.assertTrue(steamlaunch.enabled(window.settings, "dungeons2"))
+            self.assertEqual(window.ver_sub_label.text(), "Through Steam")
+            window.open_picker()
+            window.version_popup._emit_item(window.version_popup.list.item(0))
             self.assertEqual(saved[-1]["steam_launch"], {})
+            self.assertNotEqual(window.ver_sub_label.text(), "Through Steam")
 
     def test_play_hands_the_game_to_steam_and_starts_nothing(self):
         with headless_window(steam_launch={"dungeons": True}) as window, \

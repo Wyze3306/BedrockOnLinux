@@ -115,7 +115,6 @@ class PageTests(_Window):
             self.assertEqual(window._edition_notice_title.text(),
                              "Not available here")
             self.assertEqual(window._edition_notice_text.text(), self.problem)
-            self.assertTrue(window._steam_card.isHidden())
             # It is about this game, not the next one looked at.
             window._on_edition_rail_clicked("dungeons")
             self.assertTrue(window._edition_notice.isHidden())
