@@ -2775,10 +2775,18 @@ class ToggleSwitch(QAbstractButton):
 
     def setChecked(self, checked: bool):
         super().setChecked(checked)
+        target = 1.0 if self.isChecked() else 0.0
         if not self.isVisible():
             self._slide_anim.stop()
-            self._pos = 1.0 if checked else 0.0
+            self._pos = target
+            self._anim_start = target
+            self._anim_end = target
             self.update()
+        elif self.signalsBlocked():
+            # Programmatic sync/revert with signals blocked suppresses
+            # self.toggled -> _animate_slide, leaving _pos stuck on the old
+            # side while the switch is visible.
+            self._animate_slide(self.isChecked())
 
     def enterEvent(self, event):
         self._hovered = True
