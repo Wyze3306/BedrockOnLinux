@@ -6375,14 +6375,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             return (tr("Not available here")
                     if javaedition.problem()
                     else tr("Mojang's official launcher"))
-        if eid == "dungeons":
-            return tr("Microsoft Store · Dungeons")
-        if eid == "dungeons2":
-            # The picker is too narrow for "· Dungeons II", and the line
-            # above it already names the game.
+        if eid in ("dungeons", "dungeons2", "legends"):
+            # The line above it already names the game.
             return tr("Microsoft Store")
-        if eid == "legends":
-            return tr("Microsoft Store · Legends")
         if eid == "education":
             return tr("Education edition")
         if eid == "uwp":

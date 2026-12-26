@@ -794,7 +794,8 @@ class TestOtherTitlesInThePicker:
         from bol.gui import MainWindow
         rail = main_window.rail_edition_buttons
         assert "dungeons2" in rail
-        assert MainWindow._edition_sub_label("dungeons2") == "Microsoft Store"
+        for edition_id in ("dungeons", "dungeons2", "legends"):
+            assert MainWindow._edition_sub_label(edition_id) == "Microsoft Store"
         assert MainWindow._EDITION_HEADER_TITLES["dungeons2"] == \
             "MINECRAFT DUNGEONS II"
         # Its pixel icon is its own, not Dungeons' one.
