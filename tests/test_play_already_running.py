@@ -130,6 +130,17 @@ class LauncherWindowTests(unittest.TestCase):
         self.assertEqual(launcherwindow.ask_to_show(self.data), "shown")
         launcherwindow._OWNED.append(window)
 
+    def test_a_profile_folder_longer_than_a_socket_path(self):
+        # ~/.var/app/<id>/data/bedrock-on-linux/profiles/<name> is, once
+        # the socket's name is added.
+        data = self.data / ("d" * 100)
+        window = launcherwindow.claim(data=data)
+        self.addCleanup(window.close)
+        self.assertTrue((data / launcherwindow.SOCKET_NAME).exists())
+        launcherwindow._OWNED.remove(window)
+        window.serve(lambda _start: None)
+        self.assertEqual(launcherwindow.ask_to_show(data), "shown")
+
     def test_a_closed_window_lets_the_next_start_open_its_own(self):
         window = launcherwindow.claim(data=self.data)
         window.close()

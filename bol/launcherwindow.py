@@ -25,6 +25,7 @@ import os
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import filelock
@@ -54,9 +55,25 @@ def _data():
     return Path(DATA)
 
 
-def _socket_path(data):
-    path = Path(data) / SOCKET_NAME
-    return path if len(os.fsencode(path)) < _SUN_PATH_MAX else None
+@contextmanager
+def socket_address(path):
+    """What to give bind() or connect() for a socket at ``path``.
+
+    The path itself, or, when that is longer than AF_UNIX takes, the same
+    file through a descriptor on its folder. A profile's folder in a Flatpak
+    (~/.var/app/io.github.wyze3306.BedrockOnLinux/data/bedrock-on-linux/
+    profiles/<name>) leaves no room for the name of a socket.
+    """
+    path = Path(path)
+    address = os.fsencode(path)
+    if len(address) < _SUN_PATH_MAX:
+        yield address
+        return
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        yield os.fsencode(f"/proc/self/fd/{folder}/{path.name}")
+    finally:
+        os.close(folder)
 
 
 class Window:
@@ -154,20 +171,20 @@ def _take(data):
     except OSError:
         os.close(fd)
         raise
-    path = _socket_path(data)
+    path = data / SOCKET_NAME
     server = None
-    if path is not None:
-        try:
-            # Whoever made it let go of the lock, so it is a leftover.
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        except OSError:
-            path = None
+    try:
+        # Whoever made it let go of the lock, so it is a leftover.
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        path = None
     if path is not None:
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            server.bind(os.fsencode(path))
+            with socket_address(path) as address:
+                server.bind(address)
             os.chmod(path, 0o600)
             server.listen(4)
         except OSError:
@@ -186,13 +203,12 @@ def ask_to_show(data=None, start="", timeout=ANSWER_TIMEOUT_S):
     """
     if _OWNED:
         return None
-    path = _socket_path(_data() if data is None else Path(data))
-    if path is None:
-        return None
+    path = (_data() if data is None else Path(data)) / SOCKET_NAME
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.settimeout(timeout)
     try:
-        client.connect(os.fsencode(path))
+        with socket_address(path) as address:
+            client.connect(address)
         client.sendall(f"show {start}".strip().encode() + b"\n")
         answer = b""
         while b"\n" not in answer and len(answer) < 64:
