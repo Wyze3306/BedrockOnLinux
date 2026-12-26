@@ -1332,6 +1332,20 @@ _AMDGPU_SOFT_RECOVERED = re.compile(
 # timeout follows held nothing up, and is no fault either: newer cards log
 # the same read as "[gfxhub] page fault", which was never one (#533).
 _AMDGPU_VM_FAULT = re.compile(r"\bamdgpu\b.*\bgpu fault detected\b")
+# Words of a failed reset about something that draws nothing, and whose
+# result the driver itself passes over. Whatever hung a ring is said by the
+# ring's own lines, so none of these is trouble, before a hang or after one.
+#   "VPE queue reset failed": vpe_hw_fini() stopping the video processing
+#   engine, which only scales and converts video, for a suspend, a shutdown
+#   or the full reset under way. A hung VPE ring is not reported with it but
+#   as "ring vpe timeout" then "Ring vpe reset failed", like VCN, JPEG and
+#   SDMA rings. On Ryzen AI laptops each suspend can log it (#564).
+#   "Failed to reset ACP": the audio co-processor of Carrizo and Stoney.
+#   "Failed to reset to default!": the clock levels of GCN 3 and 4 cards.
+#   "Failed to reset error counter", "... grace period": ECC counts, ROCm.
+_AMDGPU_NOT_A_HANG = re.compile(
+    r"\bamdgpu\b.*(?:\bvpe queue reset failed|failed to reset (?:acp\b|"
+    r"to default\b|error counter\b|grace period\b))")
 
 
 def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
@@ -1344,6 +1358,8 @@ def _amdgpu_hang_state(lines) -> tuple[Optional[str], Optional[str]]:
     pending_vm_fault = False
     recovered = None
     for line in lines:
+        if _AMDGPU_NOT_A_HANG.search(line):
+            continue
         if _AMDGPU_SOFT_RECOVERED.search(line):
             # Recovered as it was reported; an earlier hang still waiting
             # for its reset is not. A page fault before it is no hang, and
