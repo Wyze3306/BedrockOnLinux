@@ -29,7 +29,10 @@ class HelpBadgeTests(RingTestCase):
         self.addCleanup(QToolTip.hideText)
         window.toggle_settings()
         self.app.processEvents()
-        return window, self.badge(window, "Controller")
+        badge = self.badge(window, "Controller")
+        window.nav._reveal(badge)
+        self.app.processEvents()
+        return window, badge
 
     def assertSays(self, text):
         self.app.processEvents()
