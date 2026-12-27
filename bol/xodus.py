@@ -1179,23 +1179,39 @@ def sign_in_ended_without_account(output):
     return None
 
 
-def read_sign_in(proc, on_page, bounce=None):
+def sign_in_log(tail, env, watch):
+    """What a sign-in's log keeps of its window: how it was told to draw, what
+    it printed, and whether it was blank in the end."""
+    return [f"Sign-in window: {webview.drawing(env)}",
+            *(tail or ["(the sign-in printed nothing)"]), *watch.said()]
+
+
+def watch_window(proc, env):
+    """Look after a sign-in window that shows nothing of its page (#585)."""
+    return webview.WindowWatch(
+        proc.pid, env, lambda: _end_process_group(proc, 5)).start()
+
+
+def read_sign_in(proc, on_page, bounce=None, watch=None):
     """Everything a sign-in process prints, calling ``on_page`` once, when
     its window has loaded its first page (#413).
 
     With ``bounce`` (a SignInBounced), a sign-in that Microsoft's account
     site sends back to its first page is closed there: it would only loop.
+    ``watch`` (watch_window) is told of the pages that load.
     """
     lines, told = [], False
     for raw in proc.stdout:
         lines.append(raw)
-        if not told and SIGN_IN_PAGE_LOADED.search(_ANSI.sub("", raw)):
-            told = True
+        if SIGN_IN_PAGE_LOADED.search(_ANSI.sub("", raw)):
+            if watch is not None:
+                watch.page_loaded()
             try:
-                if on_page:
+                if on_page and not told:
                     on_page()
             except Exception:  # noqa: BLE001 - only a courtesy to the caller
                 pass
+            told = True
         if bounce is not None and bounce.feed(raw):
             _end_process_group(proc, 5)
             break
@@ -1275,6 +1291,16 @@ def _login(attempt, on_line, on_page, on_status):
         raise LoginCancelled(LOGIN_CANCELLED_MESSAGE)
     info("Sign in to the Microsoft account that owns Minecraft …")
     _announce_device_registration(env)
+    while not _login_window(attempt, binary, env, on_line, on_page,
+                            on_status):
+        # Its window showed nothing, and was closed to be opened again.
+        reset_webview_state()
+    return True
+
+
+def _login_window(attempt, binary, env, on_line, on_page, on_status):
+    """One window of _login(): True once the account is linked, False when it
+    showed nothing of its page and ``env`` now asks for the other renderer."""
     try:
         proc = subprocess.Popen(
             [str(binary), "login"], env=env,
@@ -1306,6 +1332,7 @@ def _login(attempt, on_line, on_page, on_status):
     tail = []
     blank = None
     bounce = SignInBounced()
+    watch = watch_window(proc, env)
     try:
         for raw in proc.stdout:
             line = _ANSI.sub("", raw).rstrip()
@@ -1321,10 +1348,12 @@ def _login(attempt, on_line, on_page, on_status):
                 break
             if on_line:
                 on_line(line)
-            if on_page and SIGN_IN_PAGE_LOADED.search(line):
+            if SIGN_IN_PAGE_LOADED.search(line):
+                watch.page_loaded()
                 page, on_page = on_page, None
                 try:
-                    page()
+                    if page:
+                        page()
                 except Exception:  # noqa: BLE001 - only a courtesy
                     pass
             drew_nothing = webview.EGL_ABORT.search(line)
@@ -1345,6 +1374,7 @@ def _login(attempt, on_line, on_page, on_status):
         _end_process_group(proc, 5)
         raise
     finally:
+        watch.stop()
         try:
             proc.stdout.close()
         except OSError:
@@ -1354,22 +1384,25 @@ def _login(attempt, on_line, on_page, on_status):
                 _LOGIN["proc"] = None
             cancelled = _LOGIN["cancelled"]
     output = "\n".join(tail)
+    said = sign_in_log(tail, env, watch)
     if cancelled:
-        _record_login_output(tail, "cancelled from the launcher")
+        _record_login_output(said, "cancelled from the launcher")
         raise LoginCancelled(LOGIN_CANCELLED_MESSAGE)
+    if watch.blank:
+        return False
     if blank:
-        _record_login_output(tail, f"blank window: {blank}")
+        _record_login_output(said, f"blank window: {blank}")
         raise XodusError(webview.egl_message(blank))
     if bounce.bounced:
-        _record_login_output(tail, "sent back to the start by account.live.com")
+        _record_login_output(said, "sent back to the start by account.live.com")
         raise fixable(XodusError(ACCOUNT_SITE_MESSAGE))
     if code == 0 and signed_in():
-        _record_login_output(finished_sign_in_lines(tail), "linked")
+        _record_login_output(finished_sign_in_lines(said), "linked")
         ok("Microsoft account linked for the Minecraft download.")
         _SESSION["refused"] = False
         _link_xbox_live_from_store()
         return True
-    _record_login_output(tail, f"not linked (exit {code})")
+    _record_login_output(said, f"not linked (exit {code})")
     refused = sign_in_ended_without_account(output)
     if refused:
         raise fixable(XodusError(refused))

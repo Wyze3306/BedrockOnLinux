@@ -30,7 +30,9 @@ that window alive on someone else's desktop: no DMABUF renderer, which is how it
 dies on a good many Wayland compositors (issue #186), no painting on the
 graphics card and no font cache another program wrote, which both leave it
 white (issue #550), and no accessibility bus, whose text interface aborts the
-web process outright (issue #236).
+web process outright (issue #236). No one renderer draws on every machine, so
+the window is also looked at once its page has loaded, and opened again with
+WebKitGTK's own choice when nothing of the page shows (issue #585).
 """
 # SPDX-License-Identifier: MIT
 
@@ -46,6 +48,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -148,6 +152,129 @@ _RENDERER = "WEBKIT_DISABLE_DMABUF_RENDERER"
 # distribution and desktop as #550). The processor paints a login page just
 # as well.
 _PAINT = "WEBKIT_SKIA_ENABLE_CPU_RENDERING"
+
+# Those two draw where WebKitGTK's own choice shows nothing, and two reports
+# read the other way round, both from Linux Mint on X11: a window that stays
+# white with its page loaded (#585), and one that showed the page as soon as
+# xodus-cli ran without the launcher's environment (#366). Nothing that can be
+# asked before the window opens tells the machines apart. What can be done is
+# to look: see WindowWatch, and draw_differently() for the change. It holds
+# for the rest of the session, so the next sign-in starts from the renderer
+# that drew.
+_DRAWING = {"webkit": False}
+
+# What is in the window of process argv[1], read from the X server the way a
+# screenshot is: "#ffffff" when one colour fills it, "drawn" when not. The
+# edges are left out, for a title bar or a border drawn by GTK itself. Any
+# other end than exit code 0 means it cannot be told: no X server, a Wayland
+# window, one that is minimized. It runs in a Python of its own because an X
+# error -- the window may close at any moment -- ends the process by default,
+# and the handler that prevents it is one per process.
+_WINDOW_PROBE = """
+import ctypes
+import sys
+from ctypes import POINTER, byref, c_char_p, c_int, c_long, c_uint, c_ulong
+from ctypes import c_void_p
+
+
+class Image(ctypes.Structure):
+    _fields_ = [("width", c_int), ("height", c_int), ("xoffset", c_int),
+                ("format", c_int), ("data", c_void_p), ("byte_order", c_int),
+                ("bitmap_unit", c_int), ("bitmap_bit_order", c_int),
+                ("bitmap_pad", c_int), ("depth", c_int),
+                ("bytes_per_line", c_int), ("bits_per_pixel", c_int)]
+
+
+HANDLER = ctypes.CFUNCTYPE(c_int, c_void_p, c_void_p)
+ignore = HANDLER(lambda display, event: 0)
+ints, uints, longs = POINTER(c_int), POINTER(c_uint), POINTER(c_ulong)
+x = ctypes.CDLL("libX11.so.6")
+x.XSetErrorHandler.argtypes = [HANDLER]
+x.XSetErrorHandler.restype = c_void_p
+x.XOpenDisplay.argtypes = [c_char_p]
+x.XOpenDisplay.restype = c_void_p
+x.XDefaultRootWindow.argtypes = [c_void_p]
+x.XDefaultRootWindow.restype = c_ulong
+x.XInternAtom.argtypes = [c_void_p, c_char_p, c_int]
+x.XInternAtom.restype = c_ulong
+x.XGetWindowProperty.argtypes = [
+    c_void_p, c_ulong, c_ulong, c_long, c_long, c_int, c_ulong, longs, ints,
+    longs, longs, POINTER(longs)]
+x.XGetGeometry.argtypes = [
+    c_void_p, c_ulong, longs, ints, ints, uints, uints, uints, uints]
+x.XTranslateCoordinates.argtypes = [
+    c_void_p, c_ulong, c_ulong, c_int, c_int, ints, ints, longs]
+x.XGetImage.argtypes = [
+    c_void_p, c_ulong, c_int, c_int, c_uint, c_uint, c_ulong, c_int]
+x.XGetImage.restype = POINTER(Image)
+
+
+def numbers(window, name):
+    kind, form, count, rest = c_ulong(), c_int(), c_ulong(), c_ulong()
+    data = longs()
+    failed = x.XGetWindowProperty(
+        display, window, x.XInternAtom(display, name, 0), 0, 4096, 0, 0,
+        byref(kind), byref(form), byref(count), byref(rest), byref(data))
+    if failed or not data or form.value != 32:
+        return []
+    return [data[i] & 0xffffffff for i in range(count.value)]
+
+
+def size(window):
+    parent, left, top = c_ulong(), c_int(), c_int()
+    wide, high, border, depth = c_uint(), c_uint(), c_uint(), c_uint()
+    if not x.XGetGeometry(display, window, byref(parent), byref(left),
+                          byref(top), byref(wide), byref(high),
+                          byref(border), byref(depth)):
+        return 0, 0
+    return wide.value, high.value
+
+
+def colour(window):
+    wide, high = size(window)
+    across, down = size(root)
+    left, top, child = c_int(), c_int(), c_ulong()
+    x.XTranslateCoordinates(display, window, root, 0, 0, byref(left),
+                            byref(top), byref(child))
+    # Only what is on the screen can be read.
+    x0 = max(wide * 5 // 100, -left.value)
+    x1 = min(wide * 95 // 100, across - left.value)
+    y0 = max(high * 15 // 100, -top.value)
+    y1 = min(high * 95 // 100, down - top.value)
+    if x1 - x0 < 100 or y1 - y0 < 100:
+        return None
+    image = x.XGetImage(display, window, x0, y0, x1 - x0, y1 - y0,
+                        0xffffffff, 2)
+    if not image:
+        return None
+    image = image.contents
+    if image.bits_per_pixel != 32 or image.byte_order or not image.data:
+        return None
+    line = image.bytes_per_line
+    pixels = ctypes.string_at(image.data, line * image.height)
+    for y in range(image.height):
+        row = pixels[y * line:y * line + image.width * 4]
+        # Blue, green, red; the fourth byte means nothing.
+        for part in range(3):
+            if row[part::4] != pixels[part:part + 1] * image.width:
+                return "drawn"
+    return "#%02x%02x%02x" % (pixels[2], pixels[1], pixels[0])
+
+
+x.XSetErrorHandler(ignore)
+display = x.XOpenDisplay(None)
+if not display:
+    sys.exit(1)
+root = x.XDefaultRootWindow(display)
+for window in numbers(root, b"_NET_CLIENT_LIST"):
+    if numbers(window, b"_NET_WM_PID") == [int(sys.argv[1])]:
+        found = colour(window)
+        if found:
+            print(found)
+            sys.exit(0)
+sys.exit(2)
+"""
+_FLAT_COLOUR = re.compile(r"#[0-9a-f]{6}")
 
 # A Flatpak runtime reads the font caches of the host's programs, which it
 # finds under /run/host. Its fontconfig refuses a cache older than its own
@@ -1108,18 +1235,161 @@ def runtime_env(env, root=None):
 
 
 def portable_renderer(env):
-    """Ask WebKitGTK for the renderer that survives every compositor and card.
+    """Ask WebKitGTK for the renderer that survives most compositors and cards.
 
     Returns what it replaced, in restore_env()'s shape, so the game can be
     handed back the environment it would have had. A value the session already
     set is left alone: that is how someone whose desktop is fine asks for the
-    accelerated path back.
+    accelerated path back. So is everything once a window here was seen to
+    stay blank with these settings (draw_differently).
     """
     previous = {name: env.get(name) for name in (_RENDERER, _PAINT)}
+    if _DRAWING["webkit"]:
+        return previous
     for name in previous:
         if not (env.get(name) or "").strip():
             env[name] = "1"
     return previous
+
+
+def _session_chose_renderer():
+    return any((os.environ.get(name) or "").strip()
+               for name in (_RENDERER, _PAINT))
+
+
+def draw_differently(env):
+    """Take portable_renderer()'s settings back out of ``env``, and out of
+    every later sign-in's, for a window that stayed blank with them. False
+    when there is nothing else to try: the session set the renderer itself,
+    or this window was WebKitGTK's own choice already. The next sign-in then
+    starts from the settings again."""
+    if _DRAWING["webkit"] or _session_chose_renderer():
+        _DRAWING["webkit"] = False
+        return False
+    _DRAWING["webkit"] = True
+    for name in (_RENDERER, _PAINT):
+        env.pop(name, None)
+    return True
+
+
+def drawing(env):
+    """Which WebKitGTK a sign-in window gets and how it is told to draw, for
+    the sign-in's log: a white window reported without either says nothing
+    (#585)."""
+    version = None if bundled(env) else host_webkit_version()
+    if bundled(env):
+        library = "bundled WebKitGTK"
+    elif version:
+        library = f"WebKitGTK {version[0]}.{version[1]}"
+    else:
+        library = "WebKitGTK (version unknown)"
+    settings = " ".join(f"{name}={env[name]}" for name in (_RENDERER, _PAINT)
+                        if (env.get(name) or "").strip())
+    return f"{library}, {settings or 'its own renderer'}"
+
+
+def window_colour(pid):
+    """What the window of process ``pid`` shows: a colour ("#ffffff") when
+    nothing else is in it, "" when something is, None when it cannot be told
+    -- which it can be on X11 alone, for a window that is not minimized."""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _WINDOW_PROBE, str(int(pid))],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            errors="replace", timeout=10)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    said = (proc.stdout or "").strip()
+    if said == "drawn":
+        return ""
+    return said if _FLAT_COLOUR.fullmatch(said) else None
+
+
+class WindowWatch:
+    """Looks at a sign-in window every few seconds, for one that stays blank.
+
+    xodus-cli says when a page has loaded, never whether any of it shows. A
+    page behind a white window is one the player can only close (#585), with
+    a log that reads like someone who changed their mind. So the window is
+    looked at while it is open. With its first page loaded, and no other
+    since, one that is a single colour for FLAT_LOOKS looks in a row is
+    closed through ``close``: nothing can have been typed into it. ``blank``
+    then tells the caller to open it again with ``env``, which now asks for
+    the other renderer.
+
+    After a second page it is left alone whatever it looks like. The page
+    that hands over the sign-in is itself empty, and closing it would throw
+    away a sign-in that is about to succeed. ``said()`` then keeps for the
+    log that the window was blank, and since when (#584).
+    """
+
+    EVERY = 8
+    FLAT_LOOKS = 3
+    # A Wayland window is never found, and a minimized one is not for now.
+    BLIND_LOOKS = 5
+
+    def __init__(self, pid, env, close):
+        self.blank = ""
+        self._pid = pid
+        self._env = env
+        self._close = close
+        self._pages = 0
+        self._colour = None
+        self._since = 0.0
+        self._flat_looks = 0
+        self._over = threading.Event()
+
+    def start(self):
+        if (os.environ.get("DISPLAY") or "").strip():
+            threading.Thread(target=self._run, daemon=True,
+                             name="sign-in-window").start()
+        return self
+
+    def page_loaded(self):
+        self._pages += 1
+
+    def stop(self):
+        """The window is gone; what was last seen in it stays."""
+        self._over.set()
+
+    def _run(self):
+        blind = 0
+        while blind < self.BLIND_LOOKS and not self._over.wait(self.EVERY):
+            pages = self._pages
+            colour = window_colour(self._pid)
+            if self._over.is_set():
+                return
+            blind = blind + 1 if colour is None else 0
+            if self._look(colour, pages):
+                return
+
+    def _look(self, colour, pages):
+        """Take in one look at the window; whether it was closed for it."""
+        if colour is not None and colour != self._colour:
+            self._colour, self._since = colour, time.monotonic()
+        self._flat_looks = self._flat_looks + 1 if colour and pages == 1 else 0
+        if self._flat_looks != self.FLAT_LOOKS or self._pages != pages \
+                or not draw_differently(self._env):
+            return False
+        self.blank = colour
+        info("The Microsoft sign-in window loaded its page and shows nothing "
+             f"of it ({colour} all over). Opening it again with WebKitGTK's "
+             "own renderer.")
+        self._close()
+        return True
+
+    def said(self):
+        """What there is to log about it, as a list of lines; none for a
+        window that could not be looked at."""
+        if self._colour is None:
+            return []
+        if not self._colour:
+            return ["Sign-in window was showing something when last looked at"]
+        seconds = int(time.monotonic() - self._since)
+        return [f"Sign-in window was blank ({self._colour} all over) for its "
+                f"last {seconds} s"]
 
 
 def _fonts_without_host_caches(conf, copy):

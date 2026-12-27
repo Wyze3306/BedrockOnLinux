@@ -686,6 +686,48 @@ class NativeAuth:
                                  "stop_event": stop_event},
                          daemon=True).start()
 
+    def _window(self, binary, env, stopped, on_window, on_page):
+        """One sign-in window, from its start to its end: the process, what
+        it printed, and what watched it."""
+        from . import xodus
+        try:
+            self._proc = subprocess.Popen(
+                [str(binary), "login"], env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, errors="replace",
+                # Its own session, so stop() can take the webview's
+                # children with it; and a private keyring, which Xodus
+                # writes with a plain fs::write (#379).
+                start_new_session=True, umask=0o077)
+        except OSError as exc:
+            failure = BolError(
+                f"Could not start the Microsoft sign-in: {exc}")
+            xodus.sign_in_never_opened(failure, _record_xbl_login)
+            raise failure from exc
+        proc = self._proc
+        if stopped():
+            # Stopped while the window started: close it at once.
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                proc.terminate()
+        elif on_window:
+            on_window()
+        bounce = xodus.SignInBounced()
+        watch = xodus.watch_window(proc, env)
+        try:
+            if on_page:
+                out = xodus.read_sign_in(proc, on_page, bounce=bounce,
+                                         watch=watch)
+            else:
+                out, _ = proc.communicate()
+                for line in (out or "").splitlines():
+                    bounce.feed(line)
+        finally:
+            watch.stop()
+            self._proc = None
+        return proc, out, bounce, watch
+
     def _flow(self, on_auth, on_online, account_epoch=None, on_window=None,
               on_failed=None, on_page=None, on_progress=None,
               stop_event=None):
@@ -722,39 +764,14 @@ class NativeAuth:
                 raise Cancelled("the sign-in was stopped before its window "
                                 "opened")
             info("Sign in to your Microsoft account for Xbox Live …")
-            try:
-                self._proc = subprocess.Popen(
-                    [str(binary), "login"], env=env,
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, text=True, errors="replace",
-                    # Its own session, so stop() can take the webview's
-                    # children with it; and a private keyring, which Xodus
-                    # writes with a plain fs::write (#379).
-                    start_new_session=True, umask=0o077)
-            except OSError as exc:
-                failure = BolError(
-                    f"Could not start the Microsoft sign-in: {exc}")
-                xodus.sign_in_never_opened(failure, _record_xbl_login)
-                raise failure from exc
-            proc = self._proc
-            if stopped():
-                # Stopped while the window started: close it at once.
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-                except (OSError, ProcessLookupError):
-                    proc.terminate()
-            elif on_window:
-                on_window()
-            bounce = xodus.SignInBounced()
-            try:
-                if on_page:
-                    out = xodus.read_sign_in(proc, on_page, bounce=bounce)
-                else:
-                    out, _ = proc.communicate()
-                    for line in (out or "").splitlines():
-                        bounce.feed(line)
-            finally:
-                self._proc = None
+            while True:
+                proc, out, bounce, watch = self._window(
+                    binary, env, stopped, on_window, on_page)
+                if stopped() or not watch.blank:
+                    break
+                # It showed nothing of its page, and was closed to be opened
+                # again with the other renderer (#585).
+                xodus.reset_webview_state(XBL_XODUS_HOME)
             rc = proc.returncode
             tail = [line for line in (out or "").splitlines()
                     if line.strip()][-40:]
@@ -762,7 +779,7 @@ class NativeAuth:
             # by hand, or a refusal, is no account either (#459).
             no_account = bool(xodus._LOGIN_ABANDONED.search(out or ""))
             _record_xbl_login(
-                tail,
+                xodus.sign_in_log(tail, env, watch),
                 "cancelled" if stopped() else
                 "sent back to the start by account.live.com"
                 if bounce.bounced else
