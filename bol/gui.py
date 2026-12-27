@@ -4612,12 +4612,12 @@ class MainWindow(TabShowsFocus, QMainWindow):
         # Preview and UWP are channels of BEDROCK EDITION's, picked in the
         # version list beside PLAY (#495): no tile of their own.
         _RAIL_LABELS = {
-            "release": (tr("MINECRAFT:"), tr("BEDROCK EDITION")),
-            "java": (tr("MINECRAFT:"), tr("JAVA EDITION")),
-            "dungeons": (tr("MINECRAFT"), tr("DUNGEONS")),
-            "dungeons2": (tr("MINECRAFT"), tr("DUNGEONS II")),
-            "legends": (tr("MINECRAFT"), tr("LEGENDS")),
-            "education": (tr("MINECRAFT"), tr("EDUCATION")),
+            "release": (tr("MINECRAFT:"), tr("Bedrock Edition")),
+            "java": (tr("MINECRAFT:"), tr("Java Edition")),
+            "dungeons": (tr("MINECRAFT"), tr("Dungeons")),
+            "dungeons2": (tr("MINECRAFT"), tr("Dungeons II")),
+            "legends": (tr("MINECRAFT"), tr("Legends")),
+            "education": (tr("MINECRAFT"), tr("Education")),
         }
         self._rail_edition_group = QButtonGroup(self)
         self._rail_edition_group.setExclusive(True)

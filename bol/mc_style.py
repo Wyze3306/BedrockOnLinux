@@ -37,6 +37,7 @@ from PySide6.QtGui import (
     QInputDevice,
     QLinearGradient,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
     QRadialGradient,
@@ -92,9 +93,9 @@ def load_minecraft_font() -> str:
 def mc_font(base: QFont, pixel_size: int, bold: bool = False) -> QFont:
     """Return a QFont preferring the bundled Minecraft pixel font (for PLAY & Splash)."""
     fam = load_minecraft_font()
-    f = QFont(fam) if fam else QFont(base)
+    f = QFont(base)
     f.setPixelSize(pixel_size)
-    f.setBold(bold)
+    f.setWeight(QFont.Weight.DemiBold)
     return f
 
 
@@ -836,6 +837,10 @@ class McAvatarBadge(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         pix = self._scaled_avatar()
+        pix_size = (pix.size().width(), pix.size().height())
+        clipping_path = QPainterPath()
+        clipping_path.addEllipse(QRect(0, 0, pix_size[0], pix_size[1]))
+        p.setClipPath(clipping_path)
         if pix is not None:
             p.setRenderHint(QPainter.SmoothPixmapTransform, True)
             p.drawPixmap(0, 0, pix)
@@ -1263,12 +1268,15 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
                    Qt.AlignLeft | Qt.AlignVCenter, _latin(self._minecraft_title))
 
-        f_bot = ui_font(self.font(), 13, bold=True)
+        f_bot = ui_font(
+            self.font(), 15, 
+            weight=QFont.Weight.Bold if checked else QFont.Weight.Normal,
+        )
         f_bot.setLetterSpacing(QFont.AbsoluteSpacing, 0.3)
         p.setFont(f_bot)
         p.setPen(_lerp_color(QColor("#e8e6e3" if t.dark else t.fg),
                              QColor(t.fg), 1.0 if checked else self._hover_t))
-        p.drawText(QRect(tx, 29, self.width() - tx - 8, 18),
+        p.drawText(QRect(tx, 25, self.width() - tx - 8, 21),
                    Qt.AlignLeft | Qt.AlignVCenter, _latin(self._edition_title))
 
 
@@ -1789,7 +1797,7 @@ class MinecraftStage(QFrame):
         "dungeons2": (900.0 / 862.0, 56.0 / 305.0),
     }
 
-    def __init__(self, theme, splash_text: str = "Bedrock on Linux!", parent=None):
+    def __init__(self, theme, splash_text: str = "Now on Linux!", parent=None):
         super().__init__(parent)
         self._theme = theme
         self._edition_id: str = "preview" if getattr(theme, "beta", False) else "release"
@@ -2288,7 +2296,7 @@ class MinecraftStage(QFrame):
                 p.save()
                 if logo_alpha < 0.999:
                     p.setOpacity(logo_alpha)
-                ef = mc_font(self.font(), 12, bold=True)
+                ef = mc_font(self.font(), 12)
                 ef.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
                 p.setFont(ef)
                 fm = p.fontMetrics()
