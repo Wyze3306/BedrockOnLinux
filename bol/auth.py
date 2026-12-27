@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import crashdump, filelock, xboxstatus
+from . import crashdump, filelock, proxy, xboxstatus
 from .config import (
     DATA,
     LOGS,
@@ -630,6 +630,7 @@ def _prepare_xbl_window():
     from . import xodus
     binary = xodus.ensure_cli()
     xodus.share_device(XBL_XODUS_HOME)
+    proxy.leave_dead_guess()
     env = _xodus_xbl_env()
     # A sign-in stopped by now must not wipe the state of the next one.
     stop_if_cancelled()

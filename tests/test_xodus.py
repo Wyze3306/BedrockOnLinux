@@ -2863,6 +2863,21 @@ class SharedDeviceTests(unittest.TestCase):
         self.assertEqual([call.args[0].name for call in shared.mock_calls],
                          ["xodus-home", "xbl-xodus-home"])
 
+    def test_a_dead_guessed_proxy_is_gone_before_their_window(self):
+        # The window gets its proxy once, with its environment (#584).
+        steps = []
+        with self._running_in(self.base), \
+                mock.patch.object(xodus, "ensure_cli", return_value="x"), \
+                mock.patch.object(xodus.proxy, "leave_dead_guess",
+                                  lambda: steps.append("proxy")), \
+                mock.patch.object(xodus, "_env",
+                                  lambda *_a, **_kw: steps.append("env")), \
+                mock.patch.object(xodus, "reset_webview_state"), \
+                mock.patch.object(xodus, "share_device"):
+            xodus._prepare_login_window()
+            auth._prepare_xbl_window()
+        self.assertEqual(steps, ["proxy", "env"] * 2)
+
 
 class StallWatchTests(unittest.TestCase):
     """A download that stops moving says so, and is given up (#304).

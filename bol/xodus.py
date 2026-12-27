@@ -1245,6 +1245,7 @@ def login(on_line=None, on_page=None, on_status=None):
 def _prepare_login_window():
     """xodus-cli, and the environment its sign-in window runs in."""
     binary = ensure_cli()
+    proxy.leave_dead_guess()
     # A sign-in stopped by now must not wipe the state of the next one.
     stop_if_cancelled()
     reset_webview_state()

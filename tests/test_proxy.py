@@ -224,5 +224,108 @@ class ProxyApplyToggleTests(unittest.TestCase):
             self.assertNotIn("http_proxy", child)
 
 
+class DeadGuessTests(unittest.TestCase):
+    """A proxy client that listens with no working server behind it (#584)."""
+
+    URL = "https://login.example.test/"
+
+    def setUp(self):
+        clean = {k: v for k, v in os.environ.items()
+                 if k not in proxy.PROXY_ENV_KEYS and k != proxy.ENV}
+        self.listening = [10808]
+        self.said = []
+        for patch in (
+                mock.patch.dict(os.environ, clean, clear=True),
+                mock.patch.object(proxy, "_detect_gnome", return_value=None),
+                mock.patch.object(proxy, "_detect_kde", return_value=None),
+                mock.patch.object(proxy, "_tcp_reachable",
+                                  lambda _host, port, *_a, **_kw:
+                                  port in self.listening),
+                mock.patch.object(proxy, "_is_http_proxy",
+                                  lambda _host, port, *_a, **_kw:
+                                  port in self.listening),
+                mock.patch.object(proxy, "info", self.said.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        proxy._reset_for_tests()
+        self.addCleanup(proxy._reset_for_tests)
+
+    def _leave(self, *working):
+        """Run leave_dead_guess() where only ``working`` ways get through."""
+        self.asked = []
+
+        def answers(_url, through, _timeout):
+            self.asked.append(through)
+            return through in working
+        return proxy.leave_dead_guess(self.URL, answers=answers)
+
+    def test_a_guess_that_does_not_get_through_is_left_out(self):
+        proxy.apply(settings={})
+        self.assertIn("https_proxy", os.environ)
+        self.assertTrue(self._leave(None))
+        self.assertNotIn("https_proxy", os.environ)
+        # And not found again by what starts next, the sign-in window first.
+        child = {}
+        proxy.apply_to_env(child, settings={})
+        self.assertEqual(child, {})
+        self.assertIn("port 10808", self.said[0])
+        self.assertIn("login.example.test", self.said[0])
+
+    def test_the_other_port_of_the_same_client_goes_too(self):
+        self.listening = [10808, 10809]
+        self.assertTrue(self._leave(None))
+        self.assertFalse(proxy.guessed())
+        # The connection without a proxy is only asked about once.
+        self.assertEqual(self.asked.count(None), 1)
+
+    def test_a_guess_that_works_is_kept(self):
+        self.assertFalse(self._leave("http://127.0.0.1:10808", None))
+        self.assertTrue(proxy.guessed())
+        self.assertEqual(self.asked, ["http://127.0.0.1:10808"])
+
+    def test_a_guess_is_kept_when_nothing_gets_through(self):
+        # Offline, or a country where only the proxy will ever get there.
+        self.assertFalse(self._leave())
+        self.assertTrue(proxy.guessed())
+        self.assertEqual(self.said, [])
+
+    def test_a_proxy_the_player_set_is_not_even_asked_about(self):
+        os.environ["https_proxy"] = "http://127.0.0.1:10808"
+        proxy._reset_for_tests()
+        proxy.apply(settings={})
+        self.assertFalse(self._leave(None))
+        self.assertEqual(self.asked, [])
+        self.assertEqual(os.environ["https_proxy"], "http://127.0.0.1:10808")
+
+
+class AnswersTests(unittest.TestCase):
+    def _through(self, response, url):
+        port, stop, thread = _start_tcp_responder(response)
+        try:
+            return proxy._answers(url, f"http://127.0.0.1:{port}", 5)
+        finally:
+            stop.set()
+            thread.join(2)
+
+    def test_a_tunnel_that_opens_and_leads_nowhere_is_no_answer(self):
+        # What the port probe takes for a working proxy.
+        self.assertFalse(self._through(
+            b"HTTP/1.1 200 Connection established\r\n\r\n",
+            "https://login.example.test/"))
+
+    def test_a_refused_tunnel_is_no_answer(self):
+        self.assertFalse(self._through(
+            b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",
+            "https://login.example.test/"))
+
+    def test_any_answer_of_the_site_counts(self):
+        for status in (b"200 OK", b"403 Forbidden",
+                       b"302 Found\r\nLocation: http://elsewhere.test/"):
+            with self.subTest(status=status):
+                self.assertTrue(self._through(
+                    b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\n\r\n",
+                    "http://login.example.test/"))
+
+
 if __name__ == "__main__":
     unittest.main()

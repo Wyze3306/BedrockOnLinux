@@ -15,6 +15,9 @@ When enabled (the default, ``auto_detect_proxy`` in settings), this module:
 3. Falls back to probing well-known local HTTP/mixed proxy ports on
    ``127.0.0.1`` and verifying an HTTP proxy handshake so non-proxy services
    are never mistaken for a proxy.
+
+What the last step finds is a guess, so a Microsoft sign-in only gets it once
+it was seen to reach Microsoft (leave_dead_guess).
 """
 # SPDX-License-Identifier: MIT
 
@@ -22,16 +25,21 @@ from __future__ import annotations
 
 import ast
 import configparser
+import http.client
 import os
 import re
 import shutil
 import socket
 import subprocess
 import threading
+import urllib.error
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, MutableMapping, Optional
+
+from .log import info
 
 SETTING = "auto_detect_proxy"
 ENV = "BOL_AUTO_DETECT_PROXY"
@@ -89,6 +97,9 @@ _LOCK = threading.Lock()
 _INHERITED_ENV: Optional[dict[str, Optional[str]]] = None
 _INJECTED_KEYS: set[str] = set()
 _LAST_RESULT: Optional["DetectedProxy"] = None
+# Ports of guessed proxies that turned out not to reach Microsoft, left out
+# until the launcher is started again.
+_DEAD_PORTS: set[int] = set()
 
 
 @dataclass(frozen=True)
@@ -418,7 +429,7 @@ def _detect_local_ports(ports=PROBE_PORTS, prober=None) -> Optional[DetectedProx
     """Probe well-known local proxy ports on 127.0.0.1 for an HTTP proxy."""
     check = prober or _is_http_proxy
     for port in ports:
-        if check("127.0.0.1", port):
+        if port not in _DEAD_PORTS and check("127.0.0.1", port):
             url = _build_proxy_url("http", "127.0.0.1", port)
             return DetectedProxy(
                 http=url,
@@ -613,9 +624,65 @@ def guessed() -> bool:
     return state is not None and state.active and state.source == "probe"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def _answers(url: str, through: Optional[str], timeout: float) -> bool:
+    """Whether ``url`` answers anything at all, through the proxy given or,
+    with None, without one."""
+    way = {"http": through, "https": through} if through else {}
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler(way), _NoRedirect)
+    try:
+        opener.open(url, timeout=timeout).close()
+    except urllib.error.HTTPError:
+        return True
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    return True
+
+
+def leave_dead_guess(url: str = "https://login.live.com/",
+                     timeout: float = 10, answers=None) -> bool:
+    """Drop a guessed proxy that does not reach ``url`` when the connection
+    without it does. True when one was dropped.
+
+    A proxy client that runs without a working server behind it still accepts
+    every connection, and several answer "200" before they have reached
+    anything, so the port probe takes it for a proxy. Downloads go around one
+    like that on their own. The sign-in window cannot: it gets its proxy
+    once, and stays white while the page never comes (#584). One the player
+    set in the shell or the desktop is never touched.
+    """
+    global _LAST_RESULT
+    ask = answers or _answers
+    dropped = False
+    # Clients listen on two ports at times (10808 and 10809 for v2rayN).
+    for _ in range(3):
+        apply_to_env(os.environ.copy())
+        state = current_status()
+        if not guessed() or ask(url, state.address, timeout):
+            break
+        if not dropped and not ask(url, None, timeout):
+            break
+        port = _split_host_port(state.address)[1]
+        with _LOCK:
+            _DEAD_PORTS.add(port)
+            _restore_process_env_locked()
+            _LAST_RESULT = DetectedProxy(source="none")
+        dropped = True
+        info(f"The proxy found on this computer (port {port}) does not reach "
+             f"{urllib.parse.urlsplit(url).hostname}, and the connection "
+             "without it does: leaving it out.")
+    return dropped
+
+
 def _reset_for_tests():
     """Reset module-level snapshot state (for isolated unit tests)."""
     global _INHERITED_ENV, _LAST_RESULT
+    _DEAD_PORTS.clear()
     with _LOCK:
         _restore_process_env_locked()
         _INHERITED_ENV = None
