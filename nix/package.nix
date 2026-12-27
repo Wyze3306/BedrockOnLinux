@@ -101,6 +101,20 @@ python3.pkgs.buildPythonApplication (finalAttrs: {
 
   pythonImportsCheck = [ "bol" ];
 
+  nativeCheckInputs = [
+    python3.pkgs.pytestCheckHook
+  ];
+
+  # Running the full test suite is an order of magnitude slower than building the package,
+  # so we cherry-pick a few high-value tests to sanity check the package outputs against.
+  enabledTestPaths = [
+    "tests/test_pyproject.py"
+    "tests/test_engine_arch.py"
+    "tests/test_ziparchive.py"
+    "tests/test_wim.py"
+    "tests/test_ca_bundle.py"
+  ];
+
   meta = {
     homepage = "https://github.com/Wyze3306/BedrockOnLinux";
     license = lib.licenses.mit;
