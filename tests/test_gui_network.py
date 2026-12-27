@@ -103,6 +103,34 @@ class FirstRunTests(_Base):
         self.assertTrue(notice.isModal())
         self.assertIs(notice.parent(), window)
 
+    def test_the_notice_stays_over_the_window_it_blocks(self):
+        """The window manager places the launcher after the notice opened,
+        on the screen the mouse is on. The notice stayed on the first one:
+        the launcher took no click and lost the focus as soon as it had it,
+        with nothing in sight to say why (#590)."""
+        patch = mock.patch.object(QScreen, "availableGeometry",
+                                  return_value=QRect(0, 0, 3840, 1080))
+        patch.start()
+        self.addCleanup(patch.stop)
+        context = headless_window(network_updates=None)
+        window = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        window.show()
+        self.app.processEvents()
+        notice = window._network_notice
+        self.assertTrue(notice.isVisible())
+        for place in ((2267, 210), (1920, 0), (3000, 700)):
+            with self.subTest(place=place):
+                window.move(*place)
+                self.app.processEvents()
+                over, frame = window.frameGeometry(), notice.frameGeometry()
+                self.assertTrue(over.intersects(frame))
+                self.assertLessEqual(frame.right(), 3839)
+                self.assertLessEqual(frame.bottom(), 1079)
+                if place == (2267, 210):
+                    self.assertLessEqual(
+                        (over.center() - frame.center()).manhattanLength(), 2)
+
     def test_continue_saves_the_picked_card(self):
         window = self.window(network_updates=None)
         notice = window._network_notice

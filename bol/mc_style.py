@@ -3566,6 +3566,39 @@ def _center_dialog_on_parent(dlg: QDialog):
         dlg.move(max(0, x), max(0, y))
 
 
+class StaysOverWindow:
+    """Dialog mixin: stay over the launcher's window while that one is moved.
+
+    Put before the Qt class, like TabShowsFocus. A dialog opened as the
+    launcher starts takes its place before the window has one: on X11 the
+    window manager only then puts the window on the screen the mouse is on,
+    and the dialog stayed over the place Qt had supposed, the corner of the
+    first screen. With that screen off or out of sight, nothing said why the
+    launcher took no click and gave the focus back as soon as it had it: a
+    window that a dialog blocks does both (#590).
+    """
+
+    def _place_over_window(self):
+        _center_dialog_on_parent(self)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        parent = self.parentWidget()
+        if parent is not None and parent.isWindow():
+            parent.installEventFilter(self)
+
+    def hideEvent(self, event):
+        if self.parentWidget() is not None:
+            self.parentWidget().removeEventFilter(self)
+        super().hideEvent(event)
+
+    def eventFilter(self, obj, event):
+        if (event.type() in (QEvent.Move, QEvent.Resize)
+                and obj is self.parentWidget() and self.isVisible()):
+            self._place_over_window()
+        return super().eventFilter(obj, event)
+
+
 def wrap_ore_dialog(
     dlg: QDialog, title: str, theme=None, subtitle: str = "",
 ) -> tuple[QFrame, OreDialogTitleBar, QVBoxLayout]:
@@ -3677,7 +3710,7 @@ def make_ore_status_icon(icon_type, size: int = 44) -> QPixmap:
     return grid.scaled(size, size, Qt.KeepAspectRatio, Qt.FastTransformation)
 
 
-class OreMessageBox(TabShowsFocus, QDialog):
+class OreMessageBox(StaysOverWindow, TabShowsFocus, QDialog):
     """Flat, 0px Ore-UI message/confirm dialog with Minecraft pixel status icons."""
 
     _STD_META = (

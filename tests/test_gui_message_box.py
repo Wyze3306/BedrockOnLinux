@@ -49,3 +49,30 @@ class MessageBoxHeightTests(unittest.TestCase):
 
     def test_nor_with_no_window_to_centre_it_on(self):
         self._assert_the_whole_text_fits(self._shown(None))
+
+
+class MessageBoxPlaceTests(unittest.TestCase):
+
+    def test_it_stays_over_the_window_it_blocks(self):
+        """Opened as the launcher starts, it takes its place before the
+        window manager has given the window one (#590)."""
+        app = qt_app()
+        window = QWidget()
+        self.addCleanup(window.deleteLater)
+        window.resize(900, 600)
+        window.show()
+        box = mc_style.OreMessageBox(window, QMessageBox.Warning, "Shortcut",
+                                     "This shortcut is no longer there.")
+        self.addCleanup(box.deleteLater)
+        box.open()
+        app.processEvents()
+        window.move(700, 400)
+        app.processEvents()
+        apart = window.frameGeometry().center() - box.frameGeometry().center()
+        self.assertLessEqual(apart.manhattanLength(), 2)
+        # Closed, it leaves the window alone.
+        box.reject()
+        left = box.pos()
+        window.move(100, 100)
+        app.processEvents()
+        self.assertEqual(box.pos(), left)

@@ -193,6 +193,7 @@ from .mc_style import (
     OreMessageBox,
     OreScrollArea,
     OreTabWidget,
+    StaysOverWindow,
     _HoverAnimMixin,
     _lerp_color,
     enable_smooth_scroll,
@@ -1984,7 +1985,7 @@ class ChoiceCard(QFrame):
         super().keyPressEvent(event)
 
 
-class NetworkChoiceDialog(TabShowsFocus, QDialog):
+class NetworkChoiceDialog(StaysOverWindow, TabShowsFocus, QDialog):
     """First run: what the launcher contacts and how updates are checked.
 
     Nothing is fetched while it is open. ``chosen`` carries the mode the
@@ -2138,15 +2139,15 @@ class NetworkChoiceDialog(TabShowsFocus, QDialog):
             half = min(200, self.disclosure_box.height()) // 2
             self.body_scroll.ensureVisible(0, top + half, 0, half)
 
-    def _room(self):
+    def _room(self, screen):
         """The height the screen has for the dialog, with a little air."""
-        screen = self.screen() or QApplication.primaryScreen()
         if screen is None:
             return 16777215
         return max(240, screen.availableGeometry().height() - 24)
 
-    def _fit(self, middle=None):
+    def _fit(self, middle=None, left=None, screen=None):
         """As tall as what it says, and no taller than the screen."""
+        screen = screen or self.screen() or QApplication.primaryScreen()
         scroll = self.body_scroll
         self.layout().activate()
         # What the title bar, the margins and the buttons take: the scroll
@@ -2155,7 +2156,7 @@ class NetworkChoiceDialog(TabShowsFocus, QDialog):
         # The wrapped lines get their height for the width they have; the
         # scroll area has none of its own to give.
         wanted = scroll.widget().layout().totalHeightForWidth(scroll.width())
-        room = max(120, self._room() - chrome)
+        room = max(120, self._room(screen) - chrome)
         # No scroll bar at all when everything fits. Once shown, the bar took
         # its width from the text, which in some fonts then wrapped onto one
         # more line and kept the bar for good, with 15 px to scroll (DejaVu
@@ -2163,26 +2164,40 @@ class NetworkChoiceDialog(TabShowsFocus, QDialog):
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarAlwaysOff if wanted <= room else Qt.ScrollBarAsNeeded)
         self.setFixedHeight(chrome + min(wanted, room))
-        self._keep_on_screen(middle)
+        self._keep_on_screen(screen, middle, left)
 
-    def _keep_on_screen(self, middle=None):
+    def _keep_on_screen(self, screen, middle=None, left=None):
         """Centred on ``middle`` if given, and inside the screen: grown
         downwards, the bottom with Continue could leave it."""
-        screen = self.screen()
         if screen is None or not self.isVisible():
             return
         avail = screen.availableGeometry()
         frame = self.frameGeometry()
         top = frame.top() if middle is None else middle - frame.height() // 2
         top = max(avail.top(), min(top, avail.bottom() + 1 - frame.height()))
-        if top != frame.top():
-            self.move(frame.left(), top)
+        if left is None:
+            left = frame.left()
+        else:
+            left = max(avail.left(),
+                       min(left, avail.right() + 1 - frame.width()))
+        if (left, top) != (frame.left(), frame.top()):
+            self.move(left, top)
+
+    def _place_over_window(self):
+        window = self.parentWidget()
+        place = window.frameGeometry()
+        # The window's screen: Qt says of the dialog the one it is on now.
+        self._fit(place.center().y(),
+                  place.left() + (place.width() - self.width()) // 2,
+                  QApplication.screenAt(place.center()) or window.screen())
 
     def showEvent(self, event):
         super().showEvent(event)
-        parent = self.parentWidget()
-        self._fit(parent.frameGeometry().center().y()
-                  if parent is not None and parent.isVisible() else None)
+        window = self.parentWidget()
+        if window is not None and window.isVisible():
+            self._place_over_window()
+        else:
+            self._fit()
 
     def _confirm(self):
         mode = self.mode
