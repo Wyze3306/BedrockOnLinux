@@ -1165,8 +1165,10 @@ class McClickableBox(_HoverAnimMixin, QFrame):
         super().keyPressEvent(event)
 
     def focusInEvent(self, event):
+        from .navigation import is_synthetic_tab_focus  # noqa: PLC0415
         super().focusInEvent(event)
-        if event.reason() in self._KEYBOARD_REASONS:
+        if (event.reason() in self._KEYBOARD_REASONS
+                and not is_synthetic_tab_focus()):
             self._keyboard_focus = True
         elif event.reason() not in self._PASSING_REASONS:
             self._keyboard_focus = False

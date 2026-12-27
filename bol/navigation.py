@@ -289,6 +289,13 @@ def _visible_area(widget: QWidget) -> QRect:
 
 # The window's keyboard outline, once it has one; dialogs tell it of a Tab.
 _KEYBOARD_RINGS: list = []
+_SYNTHETIC_TAB_FOCUS = False
+
+
+def is_synthetic_tab_focus() -> bool:
+    """True while Qt is advancing focus internally (e.g. a focused widget was
+    disabled, hidden, or deleted) with no keyboard Tab navigation active."""
+    return _SYNTHETIC_TAB_FOCUS
 
 
 def keyboard_tabbed():
@@ -373,7 +380,21 @@ class TabShowsFocus:
     """
 
     def focusNextPrevChild(self, next_child):  # noqa: N802 - Qt override
-        moved = super().focusNextPrevChild(next_child)
+        global _SYNTHETIC_TAB_FOCUS
+        keyboard_active = (
+            not _KEYBOARD_RINGS
+            or any(
+                getattr(k, "_tab_pressed", False) or getattr(k, "shown", False)
+                for k in list(_KEYBOARD_RINGS)
+            )
+        )
+        prev = _SYNTHETIC_TAB_FOCUS
+        if not keyboard_active:
+            _SYNTHETIC_TAB_FOCUS = True
+        try:
+            moved = super().focusNextPrevChild(next_child)
+        finally:
+            _SYNTHETIC_TAB_FOCUS = prev
         keyboard_tabbed()
         return moved
 
