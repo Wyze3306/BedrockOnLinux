@@ -6,6 +6,8 @@ import hashlib
 import os
 import re
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import tarfile
@@ -43,8 +45,11 @@ from .perfcheck import find_game_data_dirs, find_options_files
 from .proton import proton_path
 from .util import (
     NETWORK_FAILURE_REASONS,
+    _pause,
     download,
+    download_failure_reason,
     download_said_plainly,
+    https_proxy_in_use,
     open_folders_inside,
     sha256_file,
     steam_app_id,
@@ -427,8 +432,13 @@ def lock_holders(path, proc=Path("/proc")):
     fuser finds them, by the descriptors each process has open. Only this
     user's processes can be read, which are the only ones that open it.
     """
+    return _having_open(filelock.lock_path(path), proc)
+
+
+def _having_open(path, proc=Path("/proc")):
+    """The processes of this account that have ``path`` open."""
     try:
-        wanted = os.stat(filelock.lock_path(path))
+        wanted = os.stat(path)
     except OSError:
         return []
     key = (wanted.st_dev, wanted.st_ino)
@@ -1692,12 +1702,31 @@ _UMU_RUNTIME_UNSET = re.compile(
 # ended the download: a read timeout often comes before the DNS failure.
 _RUNTIME_NETWORK_REASONS = NETWORK_FAILURE_REASONS
 _RUNTIME_HOST = re.compile(r"host='([^'\s]+)'")
+_RUNTIME_SERVER = "repo.steampowered.com"
+# Two more ways for the runtime not to come, which umu-launcher logs and goes
+# on from: it then starts Proton without its container, and the last error is
+# a toolmanifest.vdf that is not there.
+_RUNTIME_REFUSED = re.compile(
+    re.escape(_RUNTIME_SERVER) + r" returned the status: (\d{3})")
+_RUNTIME_SPOILED = re.compile(r"Digest mismatched: SteamLinuxRuntime")
 # How many tries in a row that bring nothing new end a failed runtime
 # download within one PLAY. umu-launcher keeps what it downloaded and
 # resumes from there, so each try only has the rest to fetch, and a try
 # that took it further is not counted, as in bol.util.download (#519); the
 # waits match that one's too.
 RUNTIME_DOWNLOAD_RETRIES = 4
+# How long one PLAY waits, in seconds, for a connection that went away in the
+# middle of it to come back.
+RUNTIME_NETWORK_WAIT = 180
+# umu-launcher's name for a runtime download that is not finished.
+_RUNTIME_PARTS = "SteamLinuxRuntime_*.parts"
+
+
+def _umu_cache(environ=None):
+    """Where umu-launcher looks for a download to resume."""
+    environ = os.environ if environ is None else environ
+    return Path(environ.get("XDG_CACHE_HOME")
+                or Path.home() / ".cache") / "umu"
 
 
 def _runtime_download_saved(environ=None):
@@ -1706,11 +1735,8 @@ def _runtime_download_saved(environ=None):
     (umu_runtime._install_umu moves them to $XDG_CACHE_HOME/umu "for future
     resumption", and resumes from them on its next run). 0 when there is
     none, or none can be read."""
-    environ = os.environ if environ is None else environ
     try:
-        cache = Path(environ.get("XDG_CACHE_HOME")
-                     or Path.home() / ".cache") / "umu"
-        parts = list(cache.glob("SteamLinuxRuntime_*.parts"))
+        parts = list(_umu_cache(environ).glob(_RUNTIME_PARTS))
     except (OSError, RuntimeError):
         return 0
     saved = 0
@@ -1722,13 +1748,117 @@ def _runtime_download_saved(environ=None):
     return saved
 
 
+def _stray_runtime_parts():
+    """Unfinished downloads of the Steam Linux Runtime that umu-launcher
+    left where it does not look for them, the largest first.
+
+    It resumes from its cache alone, and brings a download there only when
+    the connection breaks while the file is coming. Stopped in the middle, it
+    leaves the file in the folder of its own it was writing it in, under /tmp
+    or that cache. And a download it resumes is moved out of the cache before
+    it asks for the rest: a server that cannot be found at that moment loses
+    all there was (umu_runtime._install_umu in 1.4.3), and the next try
+    starts over (#586).
+    """
+    strays = []
+    try:
+        places = ((_umu_cache(), "*"), (Path(tempfile.gettempdir()), "tmp*"))
+        found = [part for folder, own in places
+                 for part in folder.glob(f"{own}/{_RUNTIME_PARTS}")]
+    except (OSError, RuntimeError):
+        return strays
+    for part in found:
+        try:
+            state = part.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(state.st_mode) and state.st_uid == os.getuid():
+            strays.append((state.st_size, part))
+    return [part for _size, part in sorted(strays, reverse=True)]
+
+
+def _gather_runtime_download(spoiled=False):
+    """Bring what umu-launcher left of a runtime download back where its
+    next run resumes it from; with ``spoiled``, remove all of it instead,
+    since resuming a file that is wrong brings the same wrong file.
+
+    An umu-launcher that is still downloading is left alone: this launcher's
+    holds umu's lock, and another program's has the file open.
+    """
+    strays = _stray_runtime_parts()
+    try:
+        cache = _umu_cache()
+        kept = list(cache.glob(_RUNTIME_PARTS)) if spoiled else []
+        if not strays and not kept:
+            return
+        cache.mkdir(parents=True, exist_ok=True)
+        with (UMU_DIR / "umu.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for part in strays + kept:
+                if _having_open(part):
+                    continue
+                resumed = cache / part.name
+                if spoiled or (resumed.exists() and resumed.stat().st_size
+                               >= part.stat().st_size):
+                    part.unlink()
+                else:
+                    shutil.move(str(part), str(resumed))
+                if part.parent != cache:
+                    try:
+                        part.parent.rmdir()
+                    except OSError:
+                        pass
+    except (OSError, RuntimeError):
+        # What could not be moved is downloaded again.
+        return
+
+
+def _runtime_server_found():
+    """Whether the runtime's server can be looked up. A proxy does that
+    itself, so behind one there is nothing to be told by it."""
+    if https_proxy_in_use():
+        return True
+    try:
+        socket.getaddrinfo(_RUNTIME_SERVER, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return True
+
+
+def _wait_for_network(seconds):
+    """Wait until the runtime's server can be looked up again, ``seconds``
+    at most. What is left of them once it can, 0 when it still cannot.
+
+    Without a name server every try fails at once: the five of one PLAY were
+    over in half a minute, on connections that come and go (#586).
+    """
+    warn(f"{_RUNTIME_SERVER} could not be found, so this computer looks "
+         "offline; waiting for the connection to come back, "
+         f"{round(seconds / 60) or 1} min at most …")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        _pause(5)
+        if _runtime_server_found():
+            info("The connection is back; going on with the Steam Linux "
+                 "Runtime …")
+            return max(end - time.monotonic(), 1)
+    return 0
+
+
 def _runtime_download_failure(section):
     """Why umu-launcher could not install the Steam Linux Runtime, from one
     attempt's section of the log; None when it did not fail there."""
-    if not _UMU_RUNTIME_UNSET.search(section):
+    refusals = list(_RUNTIME_REFUSED.finditer(section))
+    spoiled = _RUNTIME_SPOILED.search(section)
+    if not _UMU_RUNTIME_UNSET.search(section) and not (
+            (refusals or spoiled) and runtime_setup_pending()):
         return None
+    if spoiled:
+        return (f"what came from {_RUNTIME_SERVER} is not the file it should "
+                "be, as when something on the network changes or cuts "
+                "downloads")
     hosts = _RUNTIME_HOST.findall(section)
-    host = hosts[-1] if hosts else "repo.steampowered.com"
+    host = hosts[-1] if hosts else _RUNTIME_SERVER
     # Without any network error, umu stopped before downloading: its own
     # connectivity check found no network.
     reason, where = "no network connection was found", -1
@@ -1736,6 +1866,11 @@ def _runtime_download_failure(section):
         for match in pattern.finditer(section):
             if match.start() > where:
                 reason, where = said.format(host=host), match.start()
+    for match in refusals:
+        if match.start() > where:
+            reason = download_failure_reason(
+                f"HTTP Error {match.group(1)}", _RUNTIME_SERVER)
+            where = match.start()
     return reason
 
 
@@ -2094,12 +2229,19 @@ def boot_prefix(prefix=None):
     full = ""
     if runtime_setup_pending():
         _drop_unfinished_runtimes()
+        saved = _runtime_download_saved()
+        _gather_runtime_download()
+        if _runtime_download_saved() > saved:
+            info("Steam Linux Runtime: going on from the "
+                 f"{_runtime_download_saved() / (1 << 20):.0f} MiB an "
+                 "earlier download had left.")
         full = _runtime_room_problem()
     if full:
         return _boot_stopped_by_full_drive(full)
     retried = False
     rng_abort = False
     runtime_retries = 0
+    network_wait = RUNTIME_NETWORK_WAIT
     runtime_furthest = _runtime_download_saved()
     while True:
         attempt_offset = _log_size(log_path)
@@ -2108,16 +2250,36 @@ def boot_prefix(prefix=None):
         full = _full_drive_problem(pfx, section)
         runtime_failure = (None if full
                            else _runtime_download_failure(section))
+        slow = bool(failure and failure.startswith("timed out")
+                    and runtime_setup_pending())
+        if not full and (runtime_failure or slow):
+            _gather_runtime_download(
+                spoiled=bool(_RUNTIME_SPOILED.search(section)))
+            if slow and _runtime_download_saved() > runtime_furthest:
+                # Stopped by its time limit, not by Wine: a slow connection
+                # was still bringing it.
+                runtime_failure = "it takes long on this connection"
         if runtime_failure:
             saved = _runtime_download_saved()
             if saved > runtime_furthest:
                 # Further than any try before it: not counted, and the next
                 # one goes on from there after the shortest wait.
                 runtime_furthest, runtime_retries = saved, 0
+                network_wait = RUNTIME_NETWORK_WAIT
                 wait = 2
                 warn(f"Steam Linux Runtime: download interrupted at "
                      f"{saved / (1 << 20):.0f} MiB ({runtime_failure}); "
                      f"resuming from there in {wait}s …")
+            elif not _runtime_server_found():
+                # Asking again is no use before the connection is back. The
+                # time is for all the breaks between two tries that brought
+                # something, or a name server that comes and goes would keep
+                # this turning for good.
+                network_wait = (_wait_for_network(network_wait)
+                                if network_wait > 1 else 0)
+                if not network_wait:
+                    break
+                continue
             else:
                 if runtime_retries >= RUNTIME_DOWNLOAD_RETRIES:
                     break
@@ -2126,7 +2288,7 @@ def boot_prefix(prefix=None):
                 warn(f"Steam Linux Runtime: download interrupted "
                      f"({runtime_failure}); resuming in {wait}s "
                      f"[{runtime_retries}/{RUNTIME_DOWNLOAD_RETRIES}] …")
-            time.sleep(wait)
+            _pause(wait)
             continue
         if not failure:
             end = time.time() + 30
@@ -2170,8 +2332,11 @@ def boot_prefix(prefix=None):
         LAST_BOOT_PROBLEM = (
             "umu-launcher could not download the Steam Linux Runtime, the "
             "container Wine runs in (close to 900 MB): "
-            f"{runtime_failure}. Wine was never started. What was "
-            "downloaded is kept, and the next try resumes from there.")
+            f"{runtime_failure}. Wine was never started. "
+            + ("It was deleted, and the next try downloads it again."
+               if _RUNTIME_SPOILED.search(section) else
+               "What was downloaded is kept, and the next try resumes from "
+               "there."))
         LAST_BOOT_FIXABLE = True
         LAST_BOOT_ACTION = ("Check the internet connection, then click PLAY "
                             "again.")

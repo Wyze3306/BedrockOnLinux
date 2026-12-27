@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bol import auth, fixups, gameinput, gamesetup, prefix
+from bol import auth, fixups, gameinput, gamesetup, prefix, util
 from bol.log import BolError
 
 
@@ -2317,24 +2317,64 @@ _UMU_RUNTIME_FAILURE = (
     "An internet connection is required to setup umu\n")
 
 
+# umu-launcher's name for the part of the runtime it has.
+_PARTS = "SteamLinuxRuntime_sniper.tar.xz.3.0.20261209.273065.parts"
+# What umu-launcher 1.4.3 goes on from without the runtime, to end on a file
+# that is not there, with status 0: a server that refuses (setup_umu), and a
+# download whose sum is wrong (_install_umu).
+_UMU_WITHOUT_RUNTIME = (
+    "Traceback (most recent call last):\n"
+    "FileNotFoundError: [Errno 2] No such file or directory: "
+    "'/data/umu/steamrt3/toolmanifest.vdf'\n")
+_UMU_RUNTIME_REFUSED = (
+    "INFO: umu-launcher version 1.4.3\n"
+    "ERROR: repo.steampowered.com returned the status: 503\n"
+    + _UMU_WITHOUT_RUNTIME)
+_UMU_RUNTIME_SPOILED = (
+    "INFO: umu-launcher version 1.4.3\n"
+    "ERROR: Digest mismatched: SteamLinuxRuntime_sniper.tar.xz\n"
+    "Possible reason: cached file corrupted or failed to acquire upstream "
+    "digest\n" + _UMU_WITHOUT_RUNTIME)
+
+
 class RuntimeDownloadFailureTests(unittest.TestCase):
     """umu-launcher exits with status 0 when the runtime download fails
     (#492): the launcher resumes it, then names it."""
 
-    def _boot(self, td, outcomes):
+    def _boot(self, td, outcomes, found=None, pending=True):
+        """boot_prefix() with an umu-launcher that ends each run as the next
+        of ``outcomes``; ``found`` answers whether its server can be looked
+        up, always when it is None."""
         pfx = Path(td) / "pfx"
         runs = []
+        # What the runs found to resume from, in bytes.
+        self.resumed = []
         # Where umu-launcher keeps what a failed download brought.
         cache = Path(td) / "cache"
-        parts = cache / "umu" / (
-            "SteamLinuxRuntime_sniper.tar.xz.3.0.20261209.273065.parts")
+        parts = cache / "umu" / _PARTS
+        for folder in ("umu", "tmp"):
+            (Path(td) / folder).mkdir(exist_ok=True)
 
-        def fake_run(_cmd, **kwargs):
+        def fake_run(cmd, **kwargs):
             outcome = outcomes[min(len(runs), len(outcomes) - 1)]
             runs.append(outcome)
+            self.resumed.append(
+                parts.stat().st_size if parts.exists() else 0)
             if outcome == "ready":
                 _make_ready_prefix(pfx)
+            elif outcome == "refused":
+                kwargs["stdout"].write(_UMU_RUNTIME_REFUSED)
+            elif outcome == "spoiled":
+                self._leave(parts, cache / "umu" / "tmpspoiled")
+                kwargs["stdout"].write(_UMU_RUNTIME_SPOILED)
+            elif outcome in ("slow", "stuck"):
+                if outcome == "slow":
+                    # Killed where it was writing, in a folder of its own.
+                    self._leave(parts, Path(td) / "tmp" / "tmpkilled")
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
             else:
+                if outcome == "stray":
+                    self._leave(parts, cache / "umu" / "tmpresumed", more=0)
                 if outcome == "further":
                     parts.parent.mkdir(parents=True, exist_ok=True)
                     with parts.open("ab") as kept:
@@ -2345,18 +2385,27 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
         with mock.patch.dict(prefix.os.environ,
                              {"XDG_CACHE_HOME": str(cache)}), \
                 mock.patch.object(prefix, "LOGS", Path(td) / "logs"), \
+                mock.patch.object(prefix, "UMU_DIR", Path(td) / "umu"), \
+                mock.patch.object(prefix.tempfile, "gettempdir",
+                                  return_value=str(Path(td) / "tmp")), \
+                mock.patch.object(prefix, "_free_room",
+                                  return_value=100 << 30), \
                 mock.patch("bol.gpu_safety.require_safe_graphics_session"), \
                 mock.patch.object(prefix, "proton_umu_cmd",
                                   return_value=(["umu", "wineboot"], {})), \
                 mock.patch.object(prefix, "seed_managed_bootstrap_cryptbase",
                                   return_value=False), \
                 mock.patch.object(prefix, "runtime_setup_pending",
-                                  return_value=True), \
+                                  return_value=pending), \
+                mock.patch.object(prefix, "_runtime_server_found",
+                                  side_effect=found or (lambda: True)), \
                 mock.patch.object(prefix, "repair_managed_prefix_user32"), \
                 mock.patch.object(prefix.subprocess, "run",
                                   side_effect=fake_run), \
                 mock.patch.object(prefix, "stop_prefix_procs"), \
                 mock.patch.object(prefix.time, "sleep") as sleep, \
+                mock.patch.object(prefix.time, "monotonic",
+                                  side_effect=itertools.count(0, 5)), \
                 mock.patch.object(prefix.time, "time",
                                   side_effect=itertools.count(0, 5)), \
                 mock.patch.object(prefix, "info"), \
@@ -2366,6 +2415,173 @@ class RuntimeDownloadFailureTests(unittest.TestCase):
                 "setup stopped before installing GameInput")
         waits = [c.args[0] for c in sleep.call_args_list]
         return booted, runs, waits, warn, said
+
+    @staticmethod
+    def _leave(parts, folder, more=1 << 20):
+        """What umu-launcher does with a download it is stopped in, or
+        cannot resume: it stays in ``folder``, and not in the cache."""
+        folder.mkdir(parents=True)
+        have = parts.read_bytes() if parts.exists() else b""
+        parts.unlink(missing_ok=True)
+        (folder / parts.name).write_bytes(have + b"\0" * more)
+
+    def test_a_download_umu_could_not_go_on_with_is_not_lost(self):
+        """It takes the file out of its cache before it asks for the rest,
+        and leaves it aside when the server cannot be found then: the next
+        try started over, on the connection that breaks most (#586)."""
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, _warn, _said = self._boot(
+                td, ["further", "stray", "stray", "ready"])
+            left = list(Path(td).glob("cache/umu/tmp*"))
+        self.assertTrue(booted)
+        self.assertEqual(runs, ["further", "stray", "stray", "ready"])
+        self.assertEqual(self.resumed, [0, 1 << 20, 1 << 20, 1 << 20])
+        self.assertEqual(waits, [2, 2, 4])
+        self.assertEqual(left, [])
+
+    def test_what_a_closed_launcher_was_downloading_is_resumed(self):
+        with tempfile.TemporaryDirectory() as td:
+            for folder, size in (("cache/umu/.a", 10), ("tmp/tmpb", 30),
+                                 ("cache/umu", 20)):
+                (Path(td) / folder).mkdir(parents=True, exist_ok=True)
+                (Path(td) / folder / _PARTS).write_bytes(b"x" * size)
+            (Path(td) / "tmp" / "tmpother").mkdir()
+            (Path(td) / "tmp" / "tmpother" / "notes.parts").write_text("")
+            booted, *_rest = self._boot(td, ["ready"])
+            left = sorted(p.name for p in Path(td).glob("tmp/*"))
+            hidden = (Path(td) / "cache/umu/.a").exists()
+        self.assertTrue(booted)
+        self.assertEqual(self.resumed, [30])
+        self.assertEqual(left, ["tmpother"])
+        self.assertFalse(hidden)
+
+    def test_a_download_still_running_is_left_alone(self):
+        busy = {"another program's": mock.patch.object(
+                    prefix, "_having_open", return_value=[4242]),
+                "this launcher's": mock.patch.object(
+                    prefix.fcntl, "flock", side_effect=BlockingIOError)}
+        for whose, patched in busy.items():
+            with self.subTest(whose), \
+                    tempfile.TemporaryDirectory() as td, patched:
+                part = Path(td) / "tmp" / "tmpb" / _PARTS
+                part.parent.mkdir(parents=True)
+                part.write_bytes(b"x" * 30)
+                self._boot(td, ["ready"])
+                self.assertEqual(part.read_bytes(), b"x" * 30)
+                self.assertEqual(self.resumed, [0])
+
+    def test_a_download_that_came_wrong_is_started_over(self):
+        """Resumed, the wrong file would be found wrong again for ever."""
+        with tempfile.TemporaryDirectory() as td:
+            booted, _runs, waits, warn, _said = self._boot(
+                td, ["further", "spoiled", "ready"])
+            left = list(Path(td).glob("cache/umu/**/*.parts"))
+        self.assertTrue(booted)
+        self.assertEqual(self.resumed, [0, 1 << 20, 0])
+        self.assertEqual(waits, [2, 2])
+        self.assertEqual(left, [])
+        self.assertIn("is not the file it should be",
+                      warn.call_args_list[-1].args[0])
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, _waits, _warn, said = self._boot(td, ["spoiled"])
+        self.assertFalse(booted)
+        self.assertEqual(len(runs), prefix.RUNTIME_DOWNLOAD_RETRIES + 1)
+        self.assertIn("the next try downloads it again", said)
+        self.assertNotIn("is kept", said)
+
+    def test_a_slow_download_is_not_a_wineboot_that_hangs(self):
+        """Past its time limit umu-launcher was killed, all it had was lost,
+        and Wine was blamed, which had not started."""
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, warn, _said = self._boot(
+                td, ["slow", "slow", "ready"])
+        self.assertTrue(booted)
+        self.assertEqual(runs, ["slow", "slow", "ready"])
+        self.assertEqual(self.resumed, [0, 1 << 20, 2 << 20])
+        self.assertEqual(waits, [2, 2])
+        self.assertIn("at 1 MiB (it takes long on this connection)",
+                      warn.call_args_list[0].args[0])
+
+    def test_a_run_stopped_with_nothing_new_is_still_a_timeout(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, _waits, _warn, said = self._boot(td, ["stuck"])
+        self.assertFalse(booted)
+        self.assertEqual(runs, ["stuck"])
+        self.assertIn("wineboot timed out after", said)
+
+    def test_a_connection_that_went_away_is_waited_for(self):
+        """Without an answer from the name server each try fails at once,
+        and the five of one PLAY were over in half a minute (#586)."""
+        found = iter([False, False, False, False, True])
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, warn, _said = self._boot(
+                td, ["offline", "ready"], found=lambda: next(found))
+        self.assertTrue(booted)
+        self.assertEqual(runs, ["offline", "ready"])
+        self.assertEqual(waits, [5] * 4)
+        said = [c.args[0] for c in warn.call_args_list]
+        self.assertEqual(len(said), 1)
+        self.assertIn("for the connection to come back, 3 min at most",
+                      said[0])
+
+    def test_a_connection_that_stays_away_is_said_in_plain_words(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, waits, _warn, said = self._boot(
+                td, ["offline"], found=lambda: False)
+        self.assertFalse(booted)
+        self.assertEqual(runs, ["offline"])
+        self.assertLessEqual(sum(waits), prefix.RUNTIME_NETWORK_WAIT)
+        self.assertIn("this computer looks offline", said)
+        self.assertIn("Check the internet connection", said)
+        self.assertNotIn("system.reg", said)
+        self.assertNotIn("Report a problem", said)
+
+    def test_waits_for_the_connection_do_not_add_up_without_end(self):
+        """It comes back and goes again, and brings nothing in between."""
+        answers = itertools.cycle([False, True])
+        with tempfile.TemporaryDirectory() as td:
+            booted, _runs, waits, _warn, _said = self._boot(
+                td, ["offline"], found=lambda: next(answers))
+        self.assertFalse(booted)
+        self.assertLessEqual(sum(waits), prefix.RUNTIME_NETWORK_WAIT)
+
+    def test_a_stop_ends_the_wait_for_the_connection(self):
+        with tempfile.TemporaryDirectory() as td, \
+                util.download_hooks(cancelled=lambda: True), \
+                self.assertRaises(util.Cancelled):
+            self._boot(td, ["offline"], found=lambda: False)
+
+    def test_a_server_that_refuses_the_runtime_is_named(self):
+        """umu-launcher logs its answer, goes on without the container, and
+        the prefix was "still incomplete" (#586)."""
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, _waits, _warn, said = self._boot(td, ["refused"])
+        self.assertFalse(booted)
+        self.assertEqual(len(runs), prefix.RUNTIME_DOWNLOAD_RETRIES + 1)
+        self.assertIn("repo.steampowered.com is busy right now (HTTP error "
+                      "503)", said)
+        self.assertNotIn("wineboot finished", said)
+
+    def test_a_refusal_is_no_reason_once_the_runtime_is_there(self):
+        with tempfile.TemporaryDirectory() as td:
+            booted, runs, _waits, _warn, said = self._boot(
+                td, ["refused"], pending=False)
+        self.assertFalse(booted)
+        self.assertEqual(len(runs), 1)
+        self.assertIn("wineboot finished", said)
+
+    def test_behind_a_proxy_the_name_is_not_looked_up(self):
+        with mock.patch.object(prefix, "https_proxy_in_use",
+                               return_value=True), \
+                mock.patch.object(prefix.socket, "getaddrinfo") as asked:
+            self.assertTrue(prefix._runtime_server_found())
+        asked.assert_not_called()
+        with mock.patch.object(prefix, "https_proxy_in_use",
+                               return_value=False), \
+                mock.patch.object(prefix.socket, "getaddrinfo",
+                                  side_effect=[[], OSError(-3, "")]):
+            self.assertTrue(prefix._runtime_server_found())
+            self.assertFalse(prefix._runtime_server_found())
 
     def test_a_download_that_never_completes_is_named_with_what_to_do(self):
         with tempfile.TemporaryDirectory() as td:
