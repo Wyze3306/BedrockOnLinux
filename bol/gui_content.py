@@ -768,6 +768,8 @@ class ContentDetails(TabShowsFocus, QDialog):
         busy = self.page.busy
         for button in self.files_host.findChildren(QPushButton):
             if button.property("file_row"):
+                if busy and button.hasFocus():
+                    button.clearFocus()
                 button.setEnabled(not busy)
         installed = self.item.get("slug") in self.page.installed
         self.op_label.setText(self.page.op_text if busy else (
@@ -1169,6 +1171,9 @@ class ContentPage(QFrame):
                   quiet=True)
 
     def _clear_grid(self):
+        fw = self.win.focusWidget()
+        if fw is not None and self.grid_host.isAncestorOf(fw):
+            fw.clearFocus()
         while self.grid.count():
             child = self.grid.takeAt(0)
             w_old = child.widget()
@@ -1531,10 +1536,15 @@ class ContentPage(QFrame):
 
     def _paint_library(self):
         layout = self.library_layout
+        fw = self.win.focusWidget()
         while layout.count():
             child = layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
+            w = child.widget()
+            if w is not None:
+                if fw is not None and (w is fw or w.isAncestorOf(fw)):
+                    fw.clearFocus()
+                w.setParent(None)
+                w.deleteLater()
         needle = self.library_filter.text().strip().lower()
         wanted = self.library_kind.currentData() or ""
         shown = [e for e in self.library_entries

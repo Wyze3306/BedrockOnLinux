@@ -204,6 +204,46 @@ class ModsPageTests(unittest.TestCase):
             self.assertEqual(args[:2], (BUILD, ["github.com/A/Fast"]))
             self.assertIn("Installed Fast", page.op_label.text())
 
+    def test_installing_a_mod_does_not_jump_focus_to_the_account_tile(self):
+        """Disabling and rebuilding ModCard buttons during install previously
+        wrapped Qt's focusNextPrevChild(True) onto window.acct_card."""
+        from PySide6.QtCore import Qt  # noqa: PLC0415
+        from PySide6.QtTest import QTest  # noqa: PLC0415
+
+        installed_pkgs = {}
+
+        def fake_install(game_dir, package_ids, progress=None, log=None):
+            installed_pkgs["github.com/A/Fast#client"] = {
+                "id": "github.com/A/Fast",
+                "version": "1.0.0",
+            }
+            return list(package_ids)
+
+        with headless_window() as window, \
+                mock.patch.object(mods, "install", side_effect=fake_install):
+            window.show()
+            window.activateWindow()
+            page = self._page(window, _state())
+            with mock.patch.object(
+                mods, "packages", lambda d: dict(installed_pkgs)
+            ):
+                window.acct_card.clearFocus()
+                QCoreApplication.processEvents()
+
+                QTest.mouseClick(page._cards[0].action, Qt.LeftButton)
+                self.assertIsNot(window.focusWidget(), window.acct_card)
+                self.assertFalse(window.acct_card._keyboard_focus)
+
+                self.assertTrue(_wait(
+                    lambda: not page.busy
+                    and page.installed_ids.get("github.com/A/Fast") == "1.0.0"
+                    and page._cards[0].action.text() == "✓ Installed"
+                ))
+                QCoreApplication.processEvents()
+                self.assertIsNot(window.focusWidget(), window.acct_card)
+                self.assertFalse(window.acct_card._keyboard_focus)
+                self.assertIs(window.focusWidget(), page._cards[0].action)
+
     def test_an_install_out_of_reach_says_why_in_plain_words(self):
         """Offline with the catalogue cached, Install said "<urlopen error
         [Errno -3] Temporary failure in name resolution>"."""

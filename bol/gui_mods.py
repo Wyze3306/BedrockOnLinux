@@ -548,6 +548,7 @@ class InstalledRow(QFrame):
             text.addWidget(blocked)
         row.addLayout(text, 1)
 
+        self.switch_row = None
         if not item.get("core"):
             from .gui import SwitchRow  # noqa: PLC0415 - avoids a cycle
             # Not MainWindow._switch: these rows are rebuilt on every
@@ -562,11 +563,14 @@ class InstalledRow(QFrame):
                 lambda on, s=switch: self._toggle(on, s))
             switch.setEnabled(not page.busy)
             row.addWidget(switch)
+            self.switch_row = switch
         folder = QPushButton(tr("Folder"))
         folder.setObjectName("GhostSmall")
         folder.setCursor(Qt.PointingHandCursor)
         folder.clicked.connect(lambda: page.open_path(item["path"]))
         row.addWidget(folder)
+        self.folder_btn = folder
+        self.remove_btn = None
         if not item.get("core"):
             remove = QPushButton(tr("Remove"))
             remove.setObjectName("DangerSmall")
@@ -574,6 +578,7 @@ class InstalledRow(QFrame):
             remove.setEnabled(not page.busy)
             remove.clicked.connect(lambda: page.remove(item))
             row.addWidget(remove)
+            self.remove_btn = remove
 
     def _toggle(self, on, switch):
         switch.label.setText(tr("Enabled") if on else tr("Disabled"))
@@ -587,6 +592,7 @@ class ModDetails(TabShowsFocus, QDialog):
         super().__init__(page.win, Qt.Dialog | Qt.FramelessWindowHint)
         self.page = page
         self.mod = mod
+        self._install_had_focus = False
         theme = page.win.theme
         title_str = mod.get("name") or mod["id"]
         self.setWindowTitle(title_str)
@@ -744,8 +750,16 @@ class ModDetails(TabShowsFocus, QDialog):
         else:
             self.install_btn.setText(tr("Install"))
             self.install_btn.setObjectName("Primary")
-        self.install_btn.setEnabled(not self.page.busy and (
-            bool(installed) or bool(self.page.state.get("supported"))))
+        enabled = not self.page.busy and (
+            bool(installed) or bool(self.page.state.get("supported")))
+        if not enabled and self.install_btn.hasFocus():
+            self._install_had_focus = True
+            self.install_btn.clearFocus()
+        self.install_btn.setEnabled(enabled)
+        if enabled and self._install_had_focus:
+            self._install_had_focus = False
+            if self.focusWidget() is None:
+                self.install_btn.setFocus(Qt.OtherFocusReason)
         self.install_btn.style().unpolish(self.install_btn)
         self.install_btn.style().polish(self.install_btn)
 
@@ -820,6 +834,7 @@ class ModsPage(QFrame):
         self._cards = []
         self._details = None
         self._loaded = False
+        self._saved_focus = None
         self._bridge = _Bridge()
         self._bridge.line.connect(self._on_log)
 
@@ -894,6 +909,7 @@ class ModsPage(QFrame):
     def _build_status(self):
         card = QFrame()
         card.setObjectName("CardFlat")
+        self.status_card = card
         col = QVBoxLayout(card)
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(10)
@@ -1072,6 +1088,7 @@ class ModsPage(QFrame):
 
         area = OreScrollArea()
         host = QWidget()
+        self.installed_host = host
         self.installed_layout = QVBoxLayout(host)
         self.installed_layout.setContentsMargins(0, 2, 10, 20)
         self.installed_layout.setSpacing(10)
@@ -1242,7 +1259,88 @@ class ModsPage(QFrame):
         self._run("mods-catalogue", lambda: mods.catalogue(refresh),
                   self._catalogue_loaded, quiet=True)
 
+    def _capture_focus(self, scope=None):
+        fw = self.win.focusWidget()
+        if fw is None:
+            return None
+        root = scope or self
+        if fw is not root and not root.isAncestorOf(fw):
+            return None
+        if hasattr(self, "grid_host") and self.grid_host.isAncestorOf(fw):
+            for card in self._cards:
+                if fw is card or card.isAncestorOf(fw):
+                    return ("card", card.mod["id"], fw is card.action)
+            return None
+        if (hasattr(self, "installed_host")
+                and self.installed_host.isAncestorOf(fw)):
+            for i in range(self.installed_layout.count()):
+                row = self.installed_layout.itemAt(i).widget()
+                if isinstance(row, InstalledRow) and (
+                        fw is row or row.isAncestorOf(fw)):
+                    if (row.switch_row is not None
+                            and (fw is row.switch_row
+                                 or row.switch_row.isAncestorOf(fw))):
+                        role = "switch"
+                    elif fw is row.remove_btn:
+                        role = "remove"
+                    else:
+                        role = "folder"
+                    return ("installed", row.item.get("folder"), role)
+            return None
+        return ("widget", fw)
+
+    def _restore_focus(self, token):
+        if (token is None or self.busy or not self.isVisible()
+                or self.win.focusWidget() is not None):
+            return
+        kind = token[0]
+        if kind == "card":
+            _, mod_id, was_action = token
+            if not self.grid_host.isVisible():
+                return
+            card = next(
+                (c for c in self._cards if c.mod["id"] == mod_id), None
+            )
+            if card is not None:
+                if not card.isVisible():
+                    card.show()
+                card_tab_stop(self._cards, card)
+                target = (card.action
+                          if (was_action and card.action.isEnabled())
+                          else card)
+                target.setFocus(Qt.OtherFocusReason)
+        elif kind == "installed":
+            _, folder, role = token
+            if not self.installed_host.isVisible():
+                return
+            for i in range(self.installed_layout.count()):
+                row = self.installed_layout.itemAt(i).widget()
+                if (isinstance(row, InstalledRow)
+                        and row.item.get("folder") == folder):
+                    if not row.isVisible():
+                        row.show()
+                    if role == "switch" and row.switch_row is not None:
+                        target = row.switch_row.switch
+                    elif role == "remove" and row.remove_btn is not None:
+                        target = row.remove_btn
+                    else:
+                        target = row.folder_btn
+                    if target is not None and target.isEnabled():
+                        target.setFocus(Qt.OtherFocusReason)
+                    return
+        elif kind == "widget":
+            _, widget = token
+            try:
+                if (widget is not None and widget.isVisible()
+                        and widget.isEnabled()):
+                    widget.setFocus(Qt.OtherFocusReason)
+            except RuntimeError:
+                pass
+
     def _clear_grid(self):
+        fw = self.win.focusWidget()
+        if fw is not None and self.grid_host.isAncestorOf(fw):
+            fw.clearFocus()
         while self.grid.count():
             item = self.grid.takeAt(0)
             w = item.widget()
@@ -1343,6 +1441,14 @@ class ModsPage(QFrame):
 
     # ------------------------------------------------------------ painting
     def _paint_status(self):
+        fw = self.win.focusWidget()
+        status_focus = (
+            fw if (fw is not None and hasattr(self, "status_card")
+                   and self.status_card.isAncestorOf(fw))
+            else None
+        )
+        if status_focus is not None:
+            status_focus.clearFocus()
         state = self.state
         self.ll_logo.setPixmap(make_levilamina_pixmap(40))
         version = state.get("game_version")
@@ -1470,6 +1576,10 @@ class ModsPage(QFrame):
         self.import_dir_btn.setEnabled(can_import)
         self.ll_action.style().unpolish(self.ll_action)
         self.ll_action.style().polish(self.ll_action)
+        if (status_focus is not None and self.isVisible()
+                and status_focus.isVisible() and status_focus.isEnabled()
+                and self.win.focusWidget() is None):
+            status_focus.setFocus(Qt.OtherFocusReason)
 
     def _supported(self):
         """Cached LeviLamina supported builds (populated off the UI thread)."""
@@ -1485,6 +1595,16 @@ class ModsPage(QFrame):
     def _render(self, animate: bool = True):
         if hasattr(self, "_skeleton_timer"):
             self._skeleton_timer.stop()
+        saved_focus = self._capture_focus(self.grid_host)
+        nav = getattr(self.win, "nav", None)
+        nav_target = None
+        if (nav is not None and nav.is_showing()
+                and getattr(nav, "_current", None) is not None
+                and self.grid_host.isAncestorOf(nav._current)):
+            for card in self._cards:
+                if nav._current is card or card.isAncestorOf(nav._current):
+                    nav_target = (card.mod["id"], nav._current is card.action)
+                    break
         self.grid_host.setUpdatesEnabled(False)
         try:
             self._clear_grid()
@@ -1547,15 +1667,36 @@ class ModsPage(QFrame):
             self.grid.activate()
         finally:
             self.grid_host.setUpdatesEnabled(True)
+        if saved_focus is not None:
+            self._restore_focus(saved_focus)
+        if (nav_target is not None and nav is not None and nav.is_showing()
+                and self.grid_host.isVisible()):
+            card = next(
+                (c for c in self._cards if c.mod["id"] == nav_target[0]), None
+            )
+            if card is not None:
+                if not card.isVisible():
+                    card.show()
+                nav.show_ring(
+                    card.action
+                    if (nav_target[1] and card.action.isEnabled())
+                    else card
+                )
         if animate and self._cards:
             fade_in_widget(self.grid_host, 180)
 
     def _paint_installed(self):
+        saved_focus = self._capture_focus(self.installed_host)
+        fw = self.win.focusWidget()
+        if fw is not None and self.installed_host.isAncestorOf(fw):
+            fw.clearFocus()
         layout = self.installed_layout
         while layout.count():
             item = layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
         items = sorted(self.installed_items,
                        key=lambda i: (not i["core"], i["name"].lower()))
         for item in items:
@@ -1569,6 +1710,8 @@ class ModsPage(QFrame):
         count = len([i for i in items if not i["core"]])
         self.tabs.setTabText(1, tr("Installed ({n})", n=count) if count
                              else tr("Installed"))
+        if saved_focus is not None:
+            self._restore_focus(saved_focus)
 
     def _sync_columns(self):
         columns = self._grid_columns()
@@ -1635,6 +1778,19 @@ class ModsPage(QFrame):
         self.foot_bar.setVisible(self.busy or bool(msg.strip()))
 
     def _set_busy(self, on):
+        if on:
+            fw = self.win.focusWidget()
+            keep = {
+                self.search, self.category, self.sort,
+                self.compat_switch.switch, self.folder_btn,
+                self.dll_settings_btn, self.log_btn, self.tabs.tabBar(),
+            }
+            if (fw is not None and self.isAncestorOf(fw)
+                    and fw not in keep):
+                self._saved_focus = self._capture_focus()
+                fw.clearFocus()
+            else:
+                self._saved_focus = None
         self.busy = on
         self.op_bar.setVisible(on)
         if on:
@@ -1647,6 +1803,9 @@ class ModsPage(QFrame):
             self._details.refresh()
         self._paint_status()
         self._paint_installed()
+        if not on and self._saved_focus is not None:
+            saved, self._saved_focus = self._saved_focus, None
+            self._restore_focus(saved)
 
     def _operation(self, label, fn, success):
         if self.busy:
