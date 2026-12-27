@@ -14,6 +14,7 @@ import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from bol import branding
 
@@ -80,6 +81,26 @@ _WRAPPED = (
 )
 
 
+# What only some builds have, as 1.26.71 writes it: the title of a server's
+# pane, the server the tab opens on, and the "My servers" page.
+_WITH_EXTRAS = _DIRECT.replace(
+    'function Poe(){const r=Fo(VM),',
+    'function Poe(){const r=Fo(VM),o=k(e=>e.networkDetails.name,[],[r]),') + (
+    'function edit(){const r=Fo(VM);return k(e=>e.networkDetails.name,[],[r])}'
+    'function Ooe(){const r=Fo(VM),o=Fo(vM),i=Fo(bD),'
+    'b=J(e=>(t,n)=>{e.loadNetworkWorldDetails(t,n)},[],[r]),'
+    'h=k(e=>e.externalServerWorlds,[],[o]),v=k(e=>{const t=[...Array.from('
+    'e.featuredExperiences),...Array.from(e.creatorExperiences)];return '
+    't.length>0?t[0].id:""},[],[i]),y=I((e,t,n)=>t===kD.External&&!n.some('
+    't=>t.id===e),[],[g,E,h]);return ee((e,t,n,a)=>{null==t||null==n||a?'
+    'b(e,kD.ThirdParty):b(t,n)},[b],[v,g,E,y])}'
+    'function gse(){const n=Fo(vM),a=Fo(VM),o=J(e=>t=>{var n;null===(n=e.'
+    'loadNetworkWorldDetails)||void 0===n||n.call(e,t,kD.External)},[],[a]);'
+    'return ee(e=>{e.externalServerWorlds.length>0&&o('
+    'e.externalServerWorlds[0].id)},[o],[n])}'
+)
+
+
 class PartnerPatchShapes(unittest.TestCase):
 
     def _check(self, bundle, featured_facet, external_facet):
@@ -125,6 +146,47 @@ class PartnerPatchShapes(unittest.TestCase):
         self.assertNotEqual(older, out)
         self.assertEqual(branding._partner_patch(older), (out, "already"))
 
+    def test_the_tab_opens_on_the_partner_it_lists_first(self):
+        out, status = branding._partner_patch(_WITH_EXTRAS)
+        self.assertEqual(status, "applied")
+        self.assertIn('v=k((e,__bolX)=>{const t=[...Array.from('
+                      'e.featuredExperiences),...Array.from('
+                      'e.creatorExperiences)];return __bolDefault(__bolX,'
+                      't.length>0?t[0].id:"")},[],[i,o])', out)
+        self.assertIn('null==t||null==n||a?__bolOpen(b,e,kD):b(t,n)', out)
+        # "My servers" stays on the server picked there.
+        self.assertIn('n.call(e,__bolPick(t),kD.External)', out)
+        self.assertIn('o(__bolMyServer(e.externalServerWorlds))', out)
+        # The pane has the partner's name, the player's own form theirs.
+        self.assertEqual(out.count(
+            '__bolDetail(e.networkDetails,"label","name")'), 1)
+        self.assertIn("function edit(){const r=Fo(VM);"
+                      "return k(e=>e.networkDetails.name,[],[r])}", out)
+        self.assertEqual(branding._partner_patch(out), (out, "already"))
+
+    def test_a_bundle_patched_by_an_earlier_launcher_gains_them_too(self):
+        out, _ = branding._partner_patch(_WITH_EXTRAS)
+        with mock.patch.object(branding, "_patch_extras", lambda data: data):
+            older, _ = branding._partner_patch(_WITH_EXTRAS)
+        self.assertNotEqual(older, out)
+        self.assertEqual(branding._partner_patch(older), (out, "already"))
+
+    def test_partners_say_as_much_in_every_language(self):
+        for p in branding.PARTNERS:
+            for lang in ("en", *p["translations"]):
+                with self.subTest(partner=p["label"], language=lang):
+                    here = branding._partner_in(p, lang)
+                    # What the game's banner has room for.
+                    self.assertLessEqual(len(here["short"]), 90)
+                    self.assertEqual(len(here["activities"]),
+                                     len(p["activities"]))
+                    for a in here["activities"]:
+                        self.assertTrue(a["title"] and a["subtitle"]
+                                        and a["description"] and a["image"])
+                    if lang != "en":
+                        for field in ("short", "description", "news"):
+                            self.assertNotEqual(here[field], p[field])
+
     def test_every_partner_image_is_bundled(self):
         for p in branding.PARTNERS:
             for name in branding._partner_images(p):
@@ -145,8 +207,8 @@ class PartnerPatchShapes(unittest.TestCase):
 class PartnerRuntime(unittest.TestCase):
     """The helpers the bundle calls, run as the game's V8 would run them."""
 
-    def _eval(self, expr):
-        script = (branding._partner_runtime(branding.PARTNERS)
+    def _eval(self, expr, mine=None):
+        script = (branding._partner_runtime(branding.PARTNERS, mine=mine)
                   + "var kd={ThirdParty:0,External:1};"
                   + "var ext={externalServerWorlds:["
                   + "{id:'1',name:'zeqa'},{id:'2',name:'Linesia SkyFaction'},"
@@ -163,12 +225,38 @@ class PartnerRuntime(unittest.TestCase):
         self.assertEqual(tiles[0]["type"], 0)
         self.assertEqual(tiles[0]["bolType"], 1)
         self.assertEqual(tiles[0]["label"], "Linesia")
-        self.assertEqual(tiles[0]["message"], "SKYFACTION")
+        self.assertEqual(tiles[0]["message"], "KitMap & KitFFA")
         self.assertTrue(tiles[0]["image"].startswith("assets/bol-partner-"))
 
     def test_the_promoted_entry_leaves_the_players_own_list(self):
         rest = self._eval("__bolRest(ext.externalServerWorlds)")
         self.assertEqual([s["id"] for s in rest], ["1", "3"])
+
+    def test_the_partner_is_the_entry_with_its_address(self):
+        # A test server of the same name comes first in the player's list.
+        mine = {"play.linesia.net:19132": "Linesia again",
+                "192.168.1.9:19132": "Linesia SkyFaction"}
+        self.assertEqual(self._eval(
+            "[__bolFeatured(ext,kd)[0].value,"
+            "__bolRest(ext.externalServerWorlds).map(function(s){"
+            "return s.id})]", mine), ["3", ["1", "2"]])
+
+    def test_the_tab_opens_on_the_partner(self):
+        got = self._eval(
+            "(function(){var log=[],f=function(i,k){log.push([i,k])};"
+            "__bolOpen(f,__bolDefault(ext,'hive'),kd);"
+            "__bolOpen(f,__bolDefault({externalServerWorlds:[]},'hive'),kd);"
+            "return log})()")
+        # Without the partner in the list, the game's own choice.
+        self.assertEqual(got, [["2", 1], ["hive", 0]])
+
+    def test_my_servers_stays_on_the_picked_server(self):
+        got = self._eval(
+            "(function(){var w=ext.externalServerWorlds,out=[];"
+            "out.push(__bolMyServer(w));__bolPick('3');"
+            "out.push(__bolMyServer(w));"
+            "out.push(__bolMyServer(w.slice(0,2)));return out})()")
+        self.assertEqual(got, ["1", "3", "1"])
 
     def test_the_partner_page_has_activity_cards(self):
         cards = self._eval(

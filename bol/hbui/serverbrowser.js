@@ -16,14 +16,16 @@
 // The game's second Servers tab draws a "layout": a list of blocks it
 // fetches from Microsoft, each a big banner or a list of servers, drawn in
 // the game's own cards, grids and pages. The launcher points that page at
-// this file instead. Its layout becomes "bol.hub", whose blocks come from
-// bol_layout and bol_fab rather than from the game's queries: a search
-// bar, the partners' banners, the player's own servers, the game's
-// featured ones, then rows of the catalogue. A card opens the game's own
-// server page, its layout "bol.<card key>" served from here the same way,
-// and Play there joins the server. Only the search bar and the "Show more"
-// buttons are ours, made of the game's text field and buttons; every image
-// is the launcher's own file, which the game's image hook takes as it is.
+// this file instead. Its layout becomes "bol.hub": a search bar, the
+// partners' banners, Microsoft's event banners, the player's own servers,
+// Microsoft's lists, then rows of the catalogue. Microsoft's blocks are the
+// game's own, read from its layout and drawn as they are; the others come
+// from bol_layout and bol_fab rather than from the game's queries. A card
+// opens the game's own server page, its layout "bol.<card key>" served from
+// here the same way, and Play there joins the server. Only the search bar
+// and the "Show more" buttons are ours, made of the game's text field and
+// buttons; every image is the launcher's own file, which the game's image
+// hook takes as it is.
 //
 // A catalogue server is first added to the player's own list, since the
 // game only joins servers it knows, then joined the way the game's own
@@ -68,13 +70,15 @@ function bol_localize(bol_code) {
     var bol_tr = bol_pt.tr || {};
     var bol_x = bol_tr[bol_code] || bol_tr.en;
     if (!bol_x) return;
+    bol_pt.s = bol_x.s;
     bol_pt.d = bol_x.d;
     bol_pt.news = bol_x.news;
     (bol_pt.acts || []).forEach(function (bol_a, bol_i) {
       var bol_y = bol_x.acts[bol_i] || (bol_tr.en || {acts: []}).acts[bol_i];
       if (bol_y) {
-        bol_a.st = bol_y[0];
-        bol_a.d = bol_y[1];
+        bol_a.t = bol_y[0];
+        bol_a.st = bol_y[1];
+        bol_a.d = bol_y[2];
       }
     });
   });
@@ -193,7 +197,8 @@ function bol_partnerCards(bol_snap, bol_catByHost) {
       delete bol_s.off;
     }
     return {k: bol_p.k, kind: bol_id != null ? "mine" : "cat", id: bol_id,
-            n: bol_p.n, o: bol_i, fav: bol_id != null, pt: bol_p,
+            n: bol_p.n, o: bol_cat ? bol_cat.o : bol_i, fav: bol_id != null,
+            pt: bol_p,
             s: bol_s || {i: bol_p.k, n: bol_p.n, a: bol_p.a, p: bol_p.p,
                          d: bol_p.d, t: [], l: ""},
             wide: bol_p.bn, wh: bol_p.bh || 30, logo: bol_p.lg, banner: ""};
@@ -236,8 +241,15 @@ function bol_cards(bol_snap) {
               o: bol_i, s: null, fav: bol_kind === "mine"};
     });
   }
-  return {cat: bol_cat, mine: bol_mine,
-          partners: bol_partnerCards(bol_snap, bol_catByHost),
+  // A partner is one server: wherever the catalogue lists it, its own card,
+  // with its own text and pictures.
+  var bol_partners = bol_partnerCards(bol_snap, bol_catByHost);
+  return {cat: bol_cat.map(function (bol_c) {
+            return bol_partners.filter(function (bol_p) {
+              return bol_catByHost[String(bol_p.pt.a).toLowerCase()] === bol_c;
+            })[0] || bol_c;
+          }),
+          mine: bol_mine, partners: bol_partners,
           featured: bol_game(bol_snap.featured, "tp")
             .concat(bol_game(bol_snap.creators, "tp"))};
 }
@@ -250,15 +262,43 @@ function bol_say(bol_text) {
 }
 // Joining as the game's own details pane does: straight away when the
 // player has turned the safety warning off, through the game's warning
-// screen otherwise. The details of the server are loaded first either way,
-// as the game's tab always has them loaded by the time anyone presses Play.
+// screen otherwise, which loads the server's details itself. The game only
+// lets anyone press Play once those details are in, so a direct join waits
+// for them too: until then they may still be another server's.
+var bol_JOIN_WAIT = 2500;
+var bol_joining = null;
 function bol_join(bol_kind, bol_id) {
+  bol_id = String(bol_id);
+  if (bol_joining && bol_joining.id === bol_id && bol_joining.kd === bol_kind)
+    return;
+  bol_stay();
   bol_feat.hold = true;
   bol_walk();
   if (bol_ctx.load) bol_ctx.load(bol_id, bol_kind);
-  if (bol_ctx.direct && bol_ctx.direct(bol_kind, bol_id)) return;
-  bol_ctx.router.push("/online-play-warning/" + __JU__(bol_kind) + "/"
-                      + bol_id);
+  if (!bol_ctx.quiet || !bol_ctx.quiet(bol_kind)) {
+    bol_ctx.router.push("/online-play-warning/" + __JU__(bol_kind) + "/"
+                        + bol_id);
+    return;
+  }
+  bol_joining = {id: bol_id, kd: bol_kind,
+                 timer: setTimeout(bol_go, bol_JOIN_WAIT)};
+  bol_arrived();
+}
+// The details of the server being joined are in, or it never answered.
+function bol_arrived() {
+  var bol_d = bol_sb.det, bol_j = bol_joining;
+  if (bol_j && bol_d && bol_d.ok && bol_d.id === bol_j.id
+      && bol_d.kd === bol_j.kd) bol_go();
+}
+function bol_go() {
+  var bol_j = bol_joining;
+  bol_stay();
+  if (bol_j && bol_ctx.direct) bol_ctx.direct(bol_j.kd, bol_j.id);
+}
+// The player left, or picked another server.
+function bol_stay() {
+  if (bol_joining) clearTimeout(bol_joining.timer);
+  bol_joining = null;
 }
 function bol_add(bol_s) {
   var bol_r = bol_ctx.act("add", bol_s);
@@ -367,13 +407,111 @@ function bol_walk() {
   bol_walkTimer = null;
   if (!bol_sb.shown || bol_feat.hold || bol_sb.pages) return bol_yield();
   if (!bol_sb.hubs || !bol_sb.base) return;
-  var bol_ids = bol_sb.base.featured.filter(function (bol_c) {
-    return bol_c.kind === "tp";
-  }).map(function (bol_c) { return String(bol_c.id); });
+  // Those Microsoft's own lists show already have their picture there.
+  if (!bol_msDone()) return;
+  var bol_ids = bol_left(bol_sb.base.featured).map(function (bol_c) {
+    return String(bol_c.id);
+  });
   var bol_before = JSON.stringify(bol_feat.info);
   var bol_wait = bol_featStep(bol_sb.det, bol_ids, Date.now());
   if (JSON.stringify(bol_feat.info) !== bol_before) bol_rebuild();
   if (bol_wait) bol_walkTimer = setTimeout(bol_walk, bol_wait);
+}
+
+// --------------------------------------------------------------------------
+// Microsoft's own blocks for this page: its event banners, then its lists
+// of partner and creator servers. They are the game's, drawn, opened and
+// joined by it; all this file does is ask for them (bol_Reader), to know
+// which there are and which servers they hold. The page waits for them a
+// moment, so nothing moves under the player's pointer once it shows; without
+// them (offline, or a build this cannot read them from) the game's featured
+// servers get a row of ours.
+
+var bol_MS_WAIT = 3000;
+var bol_ms = {id: "ServerTab", ids: null, busy: true, failed: false,
+              fabs: {}, late: false, timer: null};
+
+// The game's id for the page: remembered, and answered with ours.
+function bol_hubOf(bol_id) {
+  if (bol_id && !bol_is(bol_id)) bol_ms.id = String(bol_id);
+  return bol_HUB;
+}
+function bol_msDone() {
+  if (!__LAYOUT__ || bol_ms.failed || bol_ms.late) return true;
+  if (bol_ms.busy || !bol_ms.ids || !bol_ms.ids.length) return false;
+  return bol_ms.ids.every(function (bol_id) {
+    var bol_v = bol_ms.fabs[bol_id];
+    return bol_v && bol_v.fetchStatus >= 2;
+  });
+}
+function bol_msList(bol_f) {
+  var bol_l = bol_f.pagedExperiences && bol_f.pagedExperiences.experiences;
+  return bol_l ? Array.from(bol_l) : [];
+}
+// The blocks that came, as {banners, lists, cards}: ids to place on the
+// page, and a card for each server they hold.
+function bol_msBlocks() {
+  var bol_out = {banners: [], lists: [], cards: []}, bol_seen = {};
+  function bol_card(bol_x) {
+    var bol_id = String(bol_x && bol_x.experienceId || "");
+    if (!bol_id || bol_seen[bol_id]) return;
+    bol_seen[bol_id] = 1;
+    bol_out.cards.push({k: "ms" + bol_id, kind: "ms", id: bol_id, raw: bol_x,
+                        n: String(bol_x.title && bol_x.title.value || ""),
+                        s: null, o: bol_out.cards.length});
+  }
+  if (bol_ms.failed) return bol_out;
+  (bol_ms.ids || []).forEach(function (bol_id) {
+    var bol_v = bol_ms.fabs[bol_id];
+    var bol_f = bol_v && bol_v.fetchStatus === 2 ? bol_v.fab : null;
+    if (!bol_f) return;
+    if (bol_f.type === "ExperienceFab") {
+      if (!bol_f.experience) return;
+      bol_out.banners.push(bol_id);
+      bol_card(bol_f.experience);
+      return;
+    }
+    bol_out.lists.push(bol_id);
+    bol_msList(bol_f).forEach(bol_card);
+  });
+  return bol_out;
+}
+// The game's featured servers no block of Microsoft's shows.
+function bol_left(bol_cards_) {
+  var bol_has = {};
+  (bol_sb.ms ? bol_sb.ms.cards : []).forEach(function (bol_c) {
+    bol_has[bol_c.id] = bol_has["n:" + bol_fold(bol_c.n)] = 1;
+  });
+  return bol_cards_.filter(function (bol_c) {
+    return !bol_has[String(bol_c.id)] && !bol_has["n:" + bol_fold(bol_c.n)];
+  });
+}
+// One block of Microsoft's, read and not drawn.
+function bol_Reader(bol_p) {
+  var bol_f = __BLOCK__ ? __BLOCK__(bol_p.id) : null;
+  __R__.useEffect(function () {
+    if (!bol_f) return undefined;
+    return bol_f.observe(function (bol_v) {
+      bol_ms.fabs[bol_p.id] = bol_v;
+      bol_msNews();
+    });
+  }, [bol_f]);
+  return null;
+}
+// Something of theirs came: the page is drawn anew once all of it is in.
+function bol_msNews() {
+  if (bol_msDone()) {
+    clearTimeout(bol_ms.timer);
+    // From here on whatever changes is drawn as it comes.
+    bol_ms.late = true;
+    bol_rebuild();
+    bol_walk();
+  } else if (!bol_ms.timer) {
+    bol_ms.timer = setTimeout(function () {
+      bol_ms.late = true;
+      bol_msNews();
+    }, bol_MS_WAIT);
+  }
 }
 
 // --------------------------------------------------------------------------
@@ -437,8 +575,6 @@ function bol_langName(bol_code, bol_inSentence) {
   return bol_inSentence && bol_l[3] ? bol_l[3] : bol_l[2];
 }
 
-// The rows, from the cards and the search, language and mode filters.
-
 // --------------------------------------------------------------------------
 // The rows, from the cards and the search, language and mode filters: each
 // with the game's list style it is drawn in, and how many it shows before
@@ -446,6 +582,7 @@ function bol_langName(bol_code, bol_inSentence) {
 
 function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
   var bol_d = bol_data() || {}, bol_out = [];
+  var bol_theirs = bol_all.ms || {banners: [], lists: [], cards: []};
   function bol_row(bol_key, bol_title, bol_cards, bol_variant, bol_limit) {
     if (bol_cards.length)
       bol_out.push({key: bol_key, title: bol_title, cards: bol_cards,
@@ -459,12 +596,12 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
   var bol_any = !!(bol_lg || bol_md);
   if (bol_ws.length) {
     var bol_hits = [];
-    bol_all.mine.concat(bol_all.featured).forEach(function (bol_c) {
+    bol_all.mine.concat(bol_theirs.cards, bol_all.featured)
+      .forEach(function (bol_c) {
       if (!bol_c.s && bol_nameMatches(bol_c.n, bol_ws))
         bol_hits.push({c: bol_c, sc: 9});
     });
-    // A partner the catalogue lacks; the catalogue's card stands for any
-    // other.
+    // A partner the catalogue lacks; the others are among its cards.
     bol_all.partners.forEach(function (bol_c) {
       if (bol_c.s.i === bol_c.k && bol_score(bol_c.s, bol_ws) > 0)
         bol_hits.push({c: bol_c, sc: 9});
@@ -481,9 +618,8 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
         || bol_byPlayers(bol_a.c, bol_b.c);
     });
     var bol_found = bol_hits.map(function (bol_x) { return bol_x.c; });
-    bol_row("results", bol_t("results") + " · "
-            + bol_t("count", [bol_found.length]), bol_found, "grid",
-            bol_PAGE);
+    bol_row("results", bol_t("results") + " · " + bol_found.length,
+            bol_found, "grid", bol_PAGE);
     return bol_out;
   }
   // Every server, the ones that answered the ping first: many networks'
@@ -494,8 +630,14 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
   var bol_live = bol_ranked.filter(function (bol_c) { return !bol_c.s.off; });
   if (!bol_any && bol_all.partners.length)
     bol_out.push({key: "partners", partner: true, cards: bol_all.partners});
+  // Microsoft's blocks are still on their way.
+  if (!bol_any && bol_all.wait) return bol_out;
+  if (!bol_any && bol_theirs.banners.length)
+    bol_out.push({key: "events", theirs: bol_theirs.banners});
   bol_row("mine", bol_t("myServers"), bol_all.mine.filter(bol_inLang),
           "internal-servers");
+  if (!bol_any && bol_theirs.lists.length)
+    bol_out.push({key: "lists", theirs: bol_theirs.lists});
   if (!bol_any)
     bol_row("featured", bol_t("featured"), bol_all.featured, "tile-grid");
   // The game's language, Brazilian servers for Portuguese included.
@@ -507,7 +649,7 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
     bol_row("local", bol_t("popularIn", [bol_langName(bol_own[0], true)]),
             bol_ranked.filter(function (bol_c) {
               return String(bol_c.s.l).split("-")[0] === bol_ui;
-            }), "tile-grid", bol_ROW);
+            }), "hero-motd", 5);
   if (bol_any) {
     var bol_title = bol_lg ? bol_t("popularIn", [bol_langName(bol_lg, true)])
                            : bol_t("popular");
@@ -521,7 +663,7 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
   (bol_d.cats || []).slice(0, 8).forEach(function (bol_cg) {
     bol_row("cat-" + bol_cg[0], bol_cg[0], bol_ranked.filter(function (bol_c) {
       return (bol_c.s.t || []).indexOf(bol_cg[0]) >= 0;
-    }), "tile-grid", 4);
+    }), "row", 4);
   });
   bol_row("all", bol_t("everyServer") + " · "
           + bol_t("count", [bol_ranked.length]), bol_ranked, "grid",
@@ -553,12 +695,15 @@ function bol_facet(bol_v) {
 }
 
 var bol_HUB = "bol.hub";
+// Whether a server's page has our "Description" section.
+var bol_about = __ABOUT__ && bol_on();
 var bol_NO = bol_facet(false);
 // What the page shows: the filters, how far each row is opened, the
 // player's lists as the game last gave them, and the blocks published.
 var bol_sb = {query: "", lang: "", mode: "", open: {}, snap: null,
               used: null, base: null, all: null, det: null, hubs: 0,
-              shown: false, pages: 0, ids: bol_facet(["bol.f.bar"]), fabs: {},
+              shown: false, pages: 0, ms: null, readers: null,
+              ids: bol_facet(["bol.f.bar"]), fabs: {},
               vals: {"bol.f.bar": {type: "bol:bar"}}, sigs: {}, lays: {}};
 
 // Ids of this file's layouts, blocks and servers ("bol.hub", "bol.f.bar",
@@ -585,6 +730,12 @@ function bol_still(bol_url, bol_theirs) {
   if (bol_path == null) return bol_theirs;
   return bol_stills[bol_path] || (bol_stills[bol_path] =
     bol_facet({fetchStatus: 2, localPath: bol_path}));
+}
+// The picture the game asks a color for: none of ours, it has not seen them.
+function bol_tint(bol_url) {
+  return __UFM__(function (bol_v) {
+    return bol_img(bol_v) != null ? "" : bol_v;
+  }, [], [bol_url]);
 }
 // One of the game's own landscapes, for a server that has no picture:
 // always the same one for the same server.
@@ -615,43 +766,71 @@ function bol_count(bol_c) {
 // else one of the game's own. Never the thin 468x60 banners of the
 // server lists, which no frame of the game's shows whole.
 function bol_cover(bol_c) {
-  return bol_c.wide || bol_c.shot || bol_c.logo || bol_stock(bol_c.k);
+  return bol_c.pt && bol_c.pt.cv || bol_c.wide || bol_c.shot || bol_c.logo || bol_stock(bol_c.k);
 }
-// The line under a server's name: its categories and language.
-function bol_kinds(bol_c) {
+// The line under a server's name: its categories and language, as many as
+// the card has room for (the game cuts the line where the card ends).
+var bol_NARROW = 27, bol_WIDE = 44;
+function bol_kinds(bol_c, bol_room) {
   if (bol_c.pt) return bol_t("partners");
   var bol_s = bol_c.s;
   if (!bol_s) return "";
-  var bol_k = (bol_s.t || []).slice(0, 3);
-  if (bol_s.ln) bol_k.push(bol_s.ln);
+  var bol_ln = bol_s.l ? bol_langName(bol_s.l) : "", bol_k = [];
+  (bol_s.t || []).slice(0, 3).forEach(function (bol_tag) {
+    if (bol_k.concat([bol_tag], bol_ln ? [bol_ln] : []).join(", ").length
+        <= bol_room) bol_k.push(bol_tag);
+  });
+  if (bol_ln) bol_k.push(bol_ln);
   return bol_k.join(", ");
 }
-function bol_exp(bol_c) {
+function bol_exp(bol_c, bol_room) {
+  if (bol_c.raw) return bol_c.raw;
+  bol_room = bol_room === bol_NARROW ? bol_NARROW : bol_WIDE;
   var bol_on = bol_count(bol_c);
-  var bol_key = [bol_c.k, bol_on, bol_c.wide, bol_uiNow()].join("|");
+  var bol_key = [bol_c.k, bol_on, bol_c.wide, bol_uiNow(), bol_room].join("|");
   if (bol_c.x && bol_c.xk === bol_key) return bol_c.x;
   var bol_line = bol_on != null ? bol_t("online", [bol_compact(bol_on)])
-    : bol_c.pt ? bol_t("partnerTag") : bol_plain(bol_c.motd || "");
+    : bol_c.pt ? bol_c.pt.msg || bol_t("partnerTag")
+    : bol_plain(bol_c.motd || "");
   bol_c.xk = bol_key;
   bol_c.x = {experienceId: "bol." + bol_c.k, linksTo: {id: "bol." + bol_c.k},
              title: {value: String(bol_c.n || "")},
-             creatorName: bol_kinds(bol_c),
+             creatorName: bol_kinds(bol_c, bol_room),
              listing: {displayImage: {url: bol_pic(bol_cover(bol_c))},
                        motd: {value: bol_line}},
              description: {value: ""}, logoImage: {url: ""},
              backgroundImage: {url: ""}, activities: [], badge: {type: 0}};
   return bol_c.x;
 }
-// A partner's banner at the top of the page, with Play.
+// A partner's banner at the top of the page, with Play: its name in the
+// frame the game keeps for a logo (16:9), a landscape of its own behind the
+// whole page, and a caption and text the game does not cut (it stops at 50
+// and 90 characters).
 function bol_heroOf(bol_c) {
   var bol_pt = bol_c.pt, bol_x = bol_merge({}, bol_exp(bol_c));
-  bol_x.logoImage = {url: bol_pic(bol_pt.bn || bol_c.logo)};
-  bol_x.description = {value: bol_clean(bol_pt.d)};
+  var bol_line = (bol_pt.msg ? bol_pt.msg + " · " : "") + bol_t("partners");
+  bol_x.logoImage = {url: bol_pic(bol_pt.wm || bol_pt.bn || bol_c.logo)};
+  bol_x.backgroundImage = {url: bol_pic(bol_pt.bg)};
+  bol_x.description = {value: bol_pt.s || bol_clean(bol_pt.d)};
   bol_x.listing = {displayImage: bol_x.listing.displayImage,
-                   motd: {value: (bol_pt.msg ? bol_pt.msg + " · " : "")
-                                 + bol_t("partners")}};
+                   motd: {value: bol_line.length > 50 && bol_pt.msg
+                                   ? bol_pt.msg : bol_line}};
   return {type: "ExperienceFab", variant: "feature-play", title: {value: ""},
           experience: bol_x};
+}
+// The page has one backdrop, the last banner's. The partner's stays: an
+// event's banner is drawn without its own.
+function bol_Banner(bol_p) {
+  var bol_f = __UFM__(function (bol_v) {
+    var bol_x = bol_v && bol_v.experience, bol_all = bol_sb.all;
+    if (!bol_x || bol_is(bol_x.experienceId) || !bol_all
+        || !bol_all.partners.some(function (bol_c) { return bol_c.pt.bg; }))
+      return bol_v;
+    return bol_merge(bol_merge({}, bol_v), {
+      experience: bol_merge(bol_merge({}, bol_x), {
+        backgroundImage: {url: ""}})});
+  }, [], [bol_p.fab]);
+  return __R__.createElement(bol_reg.base.ExperienceFab, {fab: bol_f});
 }
 
 // A line as the game's font can draw it: descriptions are pasted from
@@ -733,17 +912,25 @@ function bol_pdpOf(bol_c) {
   var bol_acts = bol_pt ? bol_pt.acts : bol_det.acts || bol_info.acts;
   var bol_wide = bol_pt ? bol_pt.bn : bol_c.wide || bol_c.shot
     || bol_det.img || bol_info.img || bol_stock(bol_c.k);
-  var bol_msg = bol_c.motd || "";
+  var bol_msg = bol_pt ? "" : bol_c.motd || "";
+  // Later builds show the first line or so of a description under the name,
+  // and none of the rest: that one gets a section of its own (bol_About).
+  var bol_first = bol_body;
+  if (bol_about)
+    bol_first = bol_pt && bol_pt.s
+      || bol_clean(bol_s.d || bol_det.desc || bol_info.desc || "")
+        .split("\n")[0];
   return {type: "ExperiencePdpFab", experiencePdp: {
+    bolAbout: bol_about ? bol_body : "",
     title: {value: String(bol_c.n || bol_det.name || "")},
     // What later builds' page shows besides: a logo, a backdrop, who runs
     // the server and its message of the day.
-    logoImage: {url: bol_pic(bol_pt ? bol_pt.lg || bol_pt.bn
+    logoImage: {url: bol_pic(bol_pt ? bol_pt.wm || bol_pt.lg || bol_pt.bn
                                     : bol_c.logo || bol_cover(bol_c))},
-    backgroundImage: {url: bol_pic(bol_wide)},
+    backgroundImage: {url: bol_pic(bol_pt && bol_pt.bg || bol_wide)},
     creatorName: String(bol_c.n || bol_det.name || ""),
     motds: bol_msg ? [{value: bol_msg}] : [],
-    description: {value: bol_body},
+    description: {value: bol_first},
     // A wide picture only: a logo loses its top and bottom there.
     banner: {url: bol_pic(bol_wide)},
     activities: (bol_acts || []).map(function (bol_a) {
@@ -765,11 +952,15 @@ function bol_blocks() {
   if (!bol_sb.all) return bol_out;
   var bol_ws = bol_words(bol_sb.query);
   var bol_rows = bol_rowsFor(bol_sb.all, bol_ws, bol_sb.lang, bol_sb.mode);
-  if (!bol_rows.length)
+  if (!bol_rows.length && !bol_sb.all.wait)
     bol_out.push({id: "bol.f.note", fab: {
       type: "bol:note", text: bol_ws.length || bol_sb.lang || bol_sb.mode
         ? bol_t("noMatch") : bol_t("listUnavailable")}});
   bol_rows.forEach(function (bol_r) {
+    if (bol_r.theirs) {
+      bol_r.theirs.forEach(function (bol_id) { bol_out.push({id: bol_id}); });
+      return;
+    }
     if (bol_r.partner) {
       bol_r.cards.forEach(function (bol_c) {
         bol_out.push({id: "bol.f.hero." + bol_c.k, fab: bol_heroOf(bol_c)});
@@ -779,10 +970,17 @@ function bol_blocks() {
     var bol_n = bol_r.limit ? Math.max(bol_r.limit, bol_sb.open[bol_r.key] || 0)
                             : bol_r.cards.length;
     var bol_shown = bol_r.cards.slice(0, bol_n);
+    // A row holds a handful; opened, it goes on as the grid.
+    var bol_style = bol_r.limit && bol_n > bol_r.limit ? "grid"
+                                                       : bol_r.variant;
+    var bol_room = bol_style === "grid" || bol_style === "internal-servers"
+      ? bol_WIDE : bol_NARROW;
     bol_out.push({id: "bol.f.l." + bol_r.key, fab: {
-      type: "ExperienceListFab", variant: bol_r.variant,
+      type: "ExperienceListFab", variant: bol_style,
       title: {value: bol_r.title},
-      pagedExperiences: {experiences: bol_shown.map(bol_exp)}}});
+      pagedExperiences: {experiences: bol_shown.map(function (bol_c) {
+        return bol_exp(bol_c, bol_room);
+      })}}});
     if (bol_r.limit)
       bol_out.push({id: "bol.f.more." + bol_r.key, fab: {
         type: "bol:more", list: bol_r.key, shown: bol_shown.length,
@@ -837,12 +1035,14 @@ function bol_rebuild() {
     bol_sb.base = bol_cards(bol_sb.snap);
   }
   var bol_b = bol_sb.base;
+  bol_sb.ms = bol_msBlocks();
   bol_sb.all = {cat: bol_b.cat, mine: bol_b.mine, partners: bol_b.partners,
-                featured: bol_b.featured.map(bol_withDetails)};
+                ms: bol_sb.ms, wait: !bol_msDone(),
+                featured: bol_left(bol_b.featured).map(bol_withDetails)};
   var bol_ids = [];
   bol_blocks().forEach(function (bol_x) {
     bol_ids.push(bol_x.id);
-    bol_set(bol_x.id, bol_x.fab);
+    if (bol_x.fab) bol_set(bol_x.id, bol_x.fab);
   });
   bol_show(bol_ids);
   bol_pages();
@@ -910,17 +1110,21 @@ function bol_hooks(bol_id) {
     };
   }, [], [bol_det]);
   var bol_joiner = __USF__(__JOINER__), bol_opts = __USF__(__NOTIF__);
-  bol_cx.direct = __UFC__(function (bol_j, bol_o) {
+  bol_cx.direct = __UFC__(function (bol_j) {
     return function (bol_kind, bol_id_) {
-      var bol_external = bol_kind === __KD__.External;
-      if (bol_external ? !bol_o.doNotShowMultiplayerIpSafetyWarning
-                       : !bol_o.doNotShowMultiplayerOnlineSafetyWarning)
-        return false;
-      if (bol_external) bol_j.joinExternalServer(String(bol_id_));
+      if (bol_kind === __KD__.External)
+        bol_j.joinExternalServer(String(bol_id_));
       else bol_j.joinThirdPartyServer(String(bol_id_));
-      return true;
     };
-  }, [], [bol_joiner, bol_opts]);
+  }, [], [bol_joiner]);
+  // Whether the player turned the safety warning off for this kind.
+  bol_cx.quiet = __UFC__(function (bol_o) {
+    return function (bol_kind) {
+      return !!(bol_kind === __KD__.External
+                ? bol_o.doNotShowMultiplayerIpSafetyWarning
+                : bol_o.doNotShowMultiplayerOnlineSafetyWarning);
+    };
+  }, [], [bol_opts]);
   bol_cx.router = __ROUTER__();
   // What the details hold: for the featured servers' walk, and for the
   // page of a server the game knows.
@@ -940,6 +1144,8 @@ function bol_hooks(bol_id) {
                       img: String(bol_a.imagePath || "")};
             })};
   }, [], [bol_det]);
+  // Microsoft's layout for this page, which ours stands in for.
+  var bol_lay = __LAYOUT__ ? __LAYOUT__(bol_ms.id) : null;
   // Whether this page is the one on screen. A build that does not tell
   // gets no walk: the featured cards then keep their icon.
   var bol_seen = __SHOWN__ ? __SHOWN__() : null;
@@ -958,6 +1164,7 @@ function bol_hooks(bol_id) {
       if (bol_ctxs.length) bol_ctx = bol_ctxs[bol_ctxs.length - 1];
       if (bol_hub) bol_sb.hubs--;
       else bol_sb.pages--;
+      if (!bol_sb.hubs && !bol_sb.pages) bol_stay();
       bol_walk();
     };
   }, []);
@@ -975,6 +1182,27 @@ function bol_hooks(bol_id) {
     };
   }, [bol_seen]);
   bol_R.useEffect(function () {
+    if (!bol_hub || !bol_lay) return undefined;
+    var bol_offs = [
+      bol_lay.fabIds.observe(function (bol_v) {
+        bol_ms.ids = Array.from(bol_v || []).map(String);
+        if (bol_sb.readers) bol_sb.readers(bol_ms.ids);
+        bol_msNews();
+      }),
+      bol_lay.isLoading.observe(function (bol_v) {
+        bol_ms.busy = bol_v === true;
+        bol_msNews();
+      }),
+      bol_lay.hasError.observe(function (bol_v) {
+        bol_ms.failed = bol_v === true;
+        bol_msNews();
+      })];
+    bol_msNews();
+    return function () {
+      bol_offs.forEach(function (bol_off) { bol_off(); });
+    };
+  }, [bol_lay && bol_lay.fabIds, bol_hub]);
+  bol_R.useEffect(function () {
     return bol_snap.observe(function (bol_v) {
       bol_sb.snap = bol_v;
       bol_rebuild();
@@ -983,6 +1211,7 @@ function bol_hooks(bol_id) {
   bol_R.useEffect(function () {
     return bol_detNow.observe(function (bol_v) {
       bol_sb.det = bol_v;
+      bol_arrived();
       bol_pages();
       bol_walk();
     });
@@ -1007,6 +1236,7 @@ function bol_registry(bol_base) {
   bol_r["bol:bar"] = bol_Bar;
   bol_r["bol:more"] = bol_More;
   bol_r["bol:note"] = bol_Note;
+  if (bol_base.ExperienceFab) bol_r.ExperienceFab = bol_Banner;
   bol_reg = {base: bol_base, r: bol_r};
   return bol_r;
 }
@@ -1046,7 +1276,9 @@ function bol_Bar() {
   var bol_field = __UFS__(bol_sb.query);
   var bol_tick = bol_R.useState(0);
   var bol_msg = bol_R.useState("");
+  var bol_read = bol_R.useState(bol_ms.ids || []);
   bol_toast = bol_msg[1];
+  bol_sb.readers = bol_read[1];
   bol_R.useEffect(function () {
     if (!bol_msg[0]) return undefined;
     var bol_timer = setTimeout(function () { bol_msg[1](""); }, 4000);
@@ -1087,6 +1319,9 @@ function bol_Bar() {
         value: bol_sb.mode, onChange: bol_pick("mode")}))),
     bol_msg[0] ? bol_h("div", {style: {marginTop: "1rem"}},
                        bol_h(__TEXT__, {type: "body"}, bol_msg[0])) : null,
+    bol_read[0].map(function (bol_id) {
+      return bol_h(bol_Reader, {key: bol_id, id: bol_id});
+    }),
     bol_h(__SPACER__, {size: 7}));
 }
 
@@ -1095,14 +1330,39 @@ function bol_More(bol_p) {
   return bol_h(__UNWRAP__, {data: bol_p.fab}, function (bol_f) {
     if (!bol_f || !(bol_f.left > 0)) return null;
     return bol_h("div", {style: {display: "flex", flexDirection: "column",
-                                 alignItems: "center"}},
-      bol_h("div", {style: {width: "40%"}},
+                                 alignItems: "flex-end",
+                                 marginTop: "-1.6rem"}},
+      bol_h("div", {style: {width: "24rem", maxWidth: "50%"}},
         bol_h(__BUTTON__, {
           variant: "secondary", inputLegend: bol_t("showMore"),
           onClick: function () {
             bol_sb.open[bol_f.list] = bol_f.shown + bol_PAGE;
             bol_rebuild();
           }}, bol_t("showMore"))),
+      bol_h(__SPACER__, {size: 7}));
+  });
+}
+
+// "Description" on the page of one of our servers: all of it, and what we
+// know of the server, under the game's own heading.
+function bol_About(bol_p) {
+  var bol_h = __R__.createElement, bol_tr = __TRANSLATE__("PlayScreen.serverTab");
+  return bol_h(__UNWRAP__, {data: bol_p.pdp}, function (bol_v) {
+    var bol_text = bol_v && bol_v.bolAbout;
+    if (!bol_text) return null;
+    var bol_title = bol_tr.t(".ServerDescription.title");
+    var bol_lines = bol_h(bol_Paras, {
+      text: bol_facet(bol_text), as: function (bol_l) {
+        return bol_h(__TEXT__, {type: "paragraphs", variant: "dimmer",
+                                overflowWrap: "break-word"}, bol_l.children);
+      }});
+    return bol_h("div", null,
+      bol_h(__HEADING__, {title: bol_title}),
+      bol_h(__SPACER__, {size: 1}),
+      bol_h(__FOCUS__, {className: __FOCUSCLASS__, classNameFocused: __FOCUSED__,
+                        narrationText: bol_title + " . " + bol_text,
+                        inputLegend: false},
+            bol_lines, bol_h(__OUTLINE__, {interactive: false})),
       bol_h(__SPACER__, {size: 7}));
   });
 }

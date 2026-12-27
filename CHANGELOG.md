@@ -47,9 +47,31 @@
   and before every package, and stops if one byte differs. docs/BUILD.md says
   what each is for and how to do the same check at home. The Nix flake builds
   its own from the sources.
+- **The Servers page has a proper top.** BedrockOnLinux's partner is in the
+  game's big banner, over a landscape of its own that fills the page behind it,
+  and rows are of different kinds, as on Microsoft's page: large cards for the
+  most played servers in your language, small ones for each category. A
+  server's page shows its whole description, where Minecraft 1.26.71 cut it
+  after a line.
+- **Linesia's texts are those of today.** KitMap, the Warzone, The Frost Keep
+  and KitFFA, with new pictures, in English, French, German, Spanish and
+  Italian.
 
 ### Fixed
 
+- **Microsoft's events are back on the Servers page (#581, #593).** The page
+  the launcher fills left out everything Microsoft puts there, the banner of
+  Snowball Showdown included, and with it the way into the event. The banner
+  and Microsoft's own lists of servers are kept now, and the search finds what
+  they hold.
+- **The Servers tab opens on the server it lists first.** Linesia is at the top
+  of the list, but the pane beside it showed one of Microsoft's partners, and
+  PLAY joined that one. A server of the player's own with "Linesia" in its name
+  could take its place too. "My servers" no longer goes back to the first
+  server of the list after another was picked.
+- **A server joined from the Servers page is the one that was pressed.** With
+  the game's safety warning turned off, the join left before the game had that
+  server's details.
 - **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,
   then stopped at a black window: the page is drawn by a second program of the
   game's, which is encrypted on disk like the first, and Wine could not start

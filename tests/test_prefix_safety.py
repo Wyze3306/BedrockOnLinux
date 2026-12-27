@@ -2136,7 +2136,7 @@ _SERVERS_REL = ("drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock/"
 _SERVERS_LIST = (b"2:zeqa:zeqa.net:19132:1771420844\n"
                  b"1:my server:192.0.2.10:19133:1771420828\n")
 
-_DEFAULT = (("Linesia SkyFaction", "play.linesia.net", 19132),)
+_DEFAULT = (("Linesia", "play.linesia.net", 19132),)
 
 
 def _write_servers(root, body, user="Shared"):
@@ -2165,12 +2165,12 @@ class DefaultServersTests(unittest.TestCase):
             path = _write_servers(td, _SERVERS_LIST)
             added = prefix.seed_default_servers(
                 td, prefix_idle=True, servers=_DEFAULT)
-            self.assertEqual(added, ["Linesia SkyFaction"])
+            self.assertEqual(added, ["Linesia"])
             written = path.read_text()
             self.assertTrue(written.startswith(_SERVERS_LIST.decode()))
             entry = written.splitlines()[-1].split(":")
             self.assertEqual(entry[:4],
-                             ["3", "Linesia SkyFaction", "play.linesia.net",
+                             ["3", "Linesia", "play.linesia.net",
                               "19132"])
             self.assertTrue(entry[4].isdigit())
 
@@ -2207,7 +2207,7 @@ class DefaultServersTests(unittest.TestCase):
             signed_in = _write_servers(td, b"", user="2533274")
             prefix.seed_default_servers(td, prefix_idle=True, servers=_DEFAULT)
             for path in (shared, signed_in):
-                self.assertIn("Linesia SkyFaction", _server_names(path))
+                self.assertIn("Linesia", _server_names(path))
 
     def test_nothing_is_written_while_the_game_may_still_be_running(self):
         with tempfile.TemporaryDirectory() as td, self._quiet():
@@ -2223,16 +2223,16 @@ class DefaultServersTests(unittest.TestCase):
             path = _write_servers(td, b"1:zeqa:zeqa.net:19132:1771420844")
             prefix.seed_default_servers(td, prefix_idle=True, servers=_DEFAULT)
             self.assertEqual(_server_names(path),
-                             ["zeqa", "Linesia SkyFaction"])
+                             ["zeqa", "Linesia"])
 
     def test_before_the_first_launch_the_signed_out_list_is_created(self):
         with tempfile.TemporaryDirectory() as td, self._quiet():
             prefix.seed_default_servers(td, prefix_idle=True, servers=_DEFAULT)
             path = Path(td) / (_SERVERS_REL % "Shared")
-            self.assertEqual(_server_names(path), ["Linesia SkyFaction"])
+            self.assertEqual(_server_names(path), ["Linesia"])
 
     def test_the_shipped_default_is_the_one_the_servers_tab_shows(self):
-        self.assertIn(("Linesia SkyFaction", "play.linesia.net", 19132),
+        self.assertIn(("Linesia", "play.linesia.net", 19132),
                       prefix.DEFAULT_SERVERS)
 
 

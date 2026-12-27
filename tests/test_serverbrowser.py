@@ -437,7 +437,8 @@ class BundlePatch(unittest.TestCase):
                   "NOTIF": "JM", "USF": "Fo", "UNWRAP": "Po", "BUTTON": "Cg",
                   "ROUTER": "_", "TEXTFIELD": "wz", "UFS": "nt",
                   "DROPDOWN": "$be", "TEXT": "Qd", "SPACER": "Ud",
-                  "SIZE": "Jc", "LOCALE": "Ki", "SHOWN": "W"}
+                  "SIZE": "Jc", "LOCALE": "Ki", "SHOWN": "W",
+                  "LAYOUT": "Fee", "BLOCK": "Mee"}
         self.assertEqual({k: names[k] for k in expect}, expect)
 
     def test_wrapped_shape_names(self):
@@ -451,7 +452,7 @@ class BundlePatch(unittest.TestCase):
         out = self._patched(_DIRECT)
         for edit in (
                 'e=>(bol_on()||e)?t.createElement(wie,null)',
-                'Fee(bol_on()?"bol.hub":n||yie)',
+                'Fee(bol_on()?bol_hubOf(n||yie):n||yie)',
                 'registry:bol_on()?bol_registry(Sie):Sie})',
                 'function Fee(e){if(bol_on()&&bol_is(e))return bol_layout(e);'
                 'const t=(e=>lr("vanilla.menus.layoutQuery",e))(e);',
@@ -472,11 +473,48 @@ class BundlePatch(unittest.TestCase):
 
     def test_the_previews_second_tab(self):
         out = self._patched(_PREVIEW)
-        self.assertIn('Fee(bol_on()?"bol.hub":n)', out)
+        self.assertIn('Fee(bol_on()?bol_hubOf(n):n)', out)
         self.assertIn('n3=e=>bol_still(e,lr("vanilla.menus.imageQuery",'
                       'bol_img(e)!=null?"":e))', out)
         self.assertIn("J(e=>()=>{if(bol_tap(e))return;const a=h9(e);", out)
         self.assertNotIn("bol_Paras,{", out)  # optional, and not there
+
+    # A server's page in 1.26.71: the description cut after a line, under
+    # the name; then the details, the news and the banner.
+    _PDP = (
+        'function rse({fabId:e,experienceIdFacet:n,onPlay:a}){const{t:r}=zu('
+        '"PlayScreen.serverTab"),l=k(e=>e.fab.experiencePdp,[],[Mee(e)]);'
+        'return t.createElement(rw,null,t.createElement(F9,{description:c}),'
+        't.createElement(lse,{experiencePdpFacet:l,experienceIdFacet:n}),'
+        't.createElement(Ud,{size:7}),t.createElement(ose,'
+        '{experiencePdpFacet:l}),t.createElement(Ud,{size:4}))}'
+        'function ose({experiencePdpFacet:e}){const{t:n}=zu('
+        '"PlayScreen.serverTab"),a=n(".newsTitle");return t.createElement('
+        'oe,{when:l},t.createElement("div",null,t.createElement(YO,{title:a}'
+        '),t.createElement(Ud,{size:1}),t.createElement(Zd,{className:"c40b",'
+        'classNameFocused:km,narrationText:c,inputLegend:!1},'
+        't.createElement(Qd,{type:"header5B",variant:"dimmer"},o),'
+        't.createElement(Qd,{type:"paragraphs",variant:"dimmer"},i),'
+        't.createElement(Tm,{interactive:!1}))))}'
+        'function tnt(x){return dr("vanilla.menus.imageBackgroundColorQuery",'
+        'x)}')
+
+    def test_a_page_that_cuts_descriptions_gets_a_section_for_them(self):
+        names = sb._discover(_PREVIEW + self._PDP)
+        expect = {"ABOUT": "true", "HEADING": "YO", "FOCUS": "Zd",
+                  "FOCUSCLASS": '"c40b"', "FOCUSED": "km", "OUTLINE": "Tm",
+                  "TRANSLATE": "zu"}
+        self.assertEqual({k: names[k] for k in expect}, expect)
+        out = self._patched(_PREVIEW + self._PDP)
+        self.assertIn("t.createElement(Ud,{size:7}),bol_about&&"
+                      "t.createElement(bol_About,{pdp:l}),"
+                      "t.createElement(ose,{experiencePdpFacet:l})", out)
+        self.assertIn('("vanilla.menus.imageBackgroundColorQuery",'
+                      'bol_tint(x))', out)
+        self.assertIn("var bol_about = true && bol_on();", out)
+        # The pages that show a description whole need none.
+        self.assertIn("var bol_about = false && bol_on();",
+                      self._patched(_DIRECT))
 
     def test_the_code_goes_next_to_the_tab_once(self):
         for bundle in (_DIRECT, _wrapped(_DIRECT)):
@@ -753,12 +791,14 @@ class Branding(unittest.TestCase):
 class TabLogic(unittest.TestCase):
     """The page's cards, rows and search, run in Node on the real template."""
 
-    def _run(self, payload, expr, shown=False):
+    def _run(self, payload, expr, shown=False, extra=()):
         names = {k: "S_" + k for k in sb._PLACEHOLDERS}
+        names.update(extra)
         if shown:
             names["SHOWN"] = "S_SHOWN"
         code = sb._render(sb._template(), names)
-        script = ("var S_KD={External:1,ThirdParty:2};"
+        script = ("var S_KD={External:1,ThirdParty:2},S_LAYOUT={},"
+                  "S_BLOCK={};"
                   "var S_JU=function(k){return k===1?'external'"
                   ":'third-party'};"
                   "var S_R={memo:function(f){return f;}};"
@@ -959,6 +999,29 @@ class TabLogic(unittest.TestCase):
         self.assertEqual(log[log.index("join:5") - 1:], ["1:5", "join:5"],
                          log)
 
+    def test_a_direct_join_waits_for_the_servers_details(self):
+        # The slot still holds the featured server the walk asked for.
+        log = self._page('tick();net=[];bol_play(bol_sb.all.mine[0]);'
+                         'log.push("pressed");bol_play(bol_sb.all.mine[0]);'
+                         'slot.set({hasLoadedDetails:true,networkDetails:'
+                         '{id:"5",type:2}});log.push("another\'s");tick();'
+                         'for(var i=0;i<9;i++)tick();')
+        self.assertEqual(log[log.index("1:5"):],
+                         ["1:5", "pressed", "another's", "join:5"], log)
+
+    def test_a_server_that_never_answers_is_joined_all_the_same(self):
+        log = self._page('tick();bol_play(bol_sb.all.mine[0]);net=[];'
+                         'log.push("pressed");tick();for(var i=0;i<9;i++)'
+                         'tick();')
+        self.assertEqual(log[-3:], ["1:5", "pressed", "join:5"], log)
+
+    def test_the_games_warning_comes_first_when_it_is_on(self):
+        log = self._page(
+            'S_NOTIF.set({});tick();bol_play(bol_sb.all.mine[0]);'
+            'for(var i=0;i<9;i++)tick();')
+        self.assertEqual(log[-2:], ["1:5", "/online-play-warning/external/5"],
+                         log)
+
     def test_a_server_page_shows_its_own_details_only(self):
         # The player's servers and the featured ones are numbered apart.
         got = self._run(self.payload, (
@@ -1012,19 +1075,22 @@ class TabLogic(unittest.TestCase):
         got = self._run(payload, (
             '(function(){var out=[bol_uiOf("zh_TW"),bol_uiOf("pt_BR"),'
             'bol_uiOf("bg_BG"),bol_uiOf(""),bol_t("play")];'
-            'var pt=bol_data().partners[0];out.push(pt.acts[0].st);'
+            'var pt=bol_data().partners[0];delete pt.tr.de;'
+            'out.push(pt.acts[0].st);'
             'bol_localize("de");out.push(bol_t("play"),bol_t("popularIn",'
             '[bol_langName("fr",true)]),pt.d===pt.tr.en.d,'
-            'pt.acts[0].st===pt.tr.en.acts[0][0]);'
+            'pt.acts[0].st===pt.tr.en.acts[0][1]);'
             'bol_localize("es");out.push(bol_t("popularIn",'
             '[bol_langName("fr",true)]));bol_localize("fr");'
-            'out.push(pt.d===pt.tr.fr.d,bol_t("play"));return out})()'))
+            'out.push(pt.d===pt.tr.fr.d,bol_t("play"),pt.s===pt.tr.fr.s,'
+            'pt.acts[2].t);return out})()'))
         self.assertEqual(got[:5], ["zh-TW", "pt", "en", "fr", "Jouer"])
         fr_subtitle = got[5]
         self.assertEqual(got[6:8], ["Spielen", "Meistgespielt: Französisch"])
         self.assertEqual(got[8:10], [True, True])  # no German: English
         self.assertEqual(got[10], "Los más jugados en francés")
-        self.assertEqual(got[11:], [True, "Jouer"])
+        self.assertEqual(got[11:], [True, "Jouer", True,
+                                    "Le Donjon de Glace"])
         self.assertTrue(fr_subtitle)
 
     def test_the_partners_come_first(self):
@@ -1052,6 +1118,134 @@ class TabLogic(unittest.TestCase):
             '{return c.n==="Linesia"})[0];return [a.partners[0].kind,'
             'a.partners[0].id,c.kind,c.id]})()' % snap))
         self.assertEqual(got, ["mine", 9, "mine", 9])
+
+    def test_a_partner_is_one_server_wherever_it_is_listed(self):
+        # The catalogue has its own entry for it, with another text.
+        payload, snap = self._with_partner()
+        got = self._run(payload, (
+            '(function(){var a=bol_cards(%s),p=a.partners[0];'
+            'var hits=bol_rowsFor(a,bol_words("linesia"),"","")[0].cards;'
+            'var x=bol_exp(hits[0]),d=bol_pdpOf(hits[0]).experiencePdp;'
+            'return [hits.length,hits[0]===p,a.cat.indexOf(p)>=0,'
+            'a.cat.length,x.listing.displayImage.url,x.listing.motd.value,'
+            'd.description.value.indexOf(p.pt.d),d.logoImage.url,'
+            'd.backgroundImage.url,d.banner.url]})()' % snap))
+        self.assertEqual(got, [
+            1, True, True, len(payload["servers"]),
+            "bol:assets/bol-partner-linesia-cover.jpg",
+            branding.PARTNERS[0]["message"], 0,
+            "bol:assets/bol-partner-linesia-logo.png",
+            "bol:assets/bol-partner-linesia-backdrop.jpg",
+            "bol:assets/bol-partner-linesia-banner.jpg"])
+
+    def test_the_partners_banner_fits_the_games(self):
+        payload, snap = self._with_partner()
+        got = self._run(payload, (
+            '(function(){var c=bol_cards(%s).partners[0],out={};'
+            'Object.keys(bol_data().i18n).forEach(function(l){'
+            'bol_localize(l);var x=bol_heroOf(c).experience;out[l]=['
+            'x.listing.motd.value,x.description.value,x.logoImage.url,'
+            'x.backgroundImage.url]});return out})()' % snap))
+        self.assertEqual(set(got), set(sb.STRINGS))
+        for lang, (caption, text, logo, backdrop) in got.items():
+            with self.subTest(language=lang):
+                # Where the game cuts them.
+                self.assertLessEqual(len(caption), 50)
+                self.assertLessEqual(len(text), 90)
+                self.assertTrue(caption.startswith("KitMap & KitFFA"))
+                self.assertTrue(logo.endswith("-logo.png"))
+                self.assertTrue(backdrop.endswith("-backdrop.jpg"))
+
+    def test_a_long_description_leads_with_its_first_line(self):
+        entries = sb._valid_entries(_entries())
+        entries[1]["description"] = "**First** line\nsecond\n\n\nThird"
+        got = self._run(sb.build_payload(entries, ui="fr"), (
+            '(function(){bol_about=true;var a=bol_cards({favs:[],partners:[],'
+            'featured:[],creators:[]}).cat;bol_sb.all=a;'
+            'return [0,1].map(function(i){var p=bol_pdpOf(a[i])'
+            '.experiencePdp;return [p.description.value,p.bolAbout]})})()'))
+        self.assertEqual(got[1][0], "First line")
+        self.assertTrue(got[1][1].startswith("First line\nsecond\n\nThird"))
+        self.assertIn("Adresse : play1.example.org", got[1][1])
+        self.assertEqual(got[0][0], "Number 0")
+
+    # Microsoft's own layout: an event's banner and a list with the Hive.
+    _MS = (
+        'function x(id,n){return {experienceId:id,title:{value:n},'
+        'listing:{motd:{value:""},displayImage:{url:"u"}},'
+        'backgroundImage:{url:"http://theirs"}}}'
+        'function give(){bol_ms.busy=false;bol_ms.ids=["ev","li","odd"];'
+        'bol_ms.fabs={ev:{fetchStatus:2,fab:{type:"ExperienceFab",'
+        'variant:"feature-more",experience:x("snow","Snowball Showdown")}},'
+        'li:{fetchStatus:2,fab:{type:"ExperienceListFab",variant:"tile-grid",'
+        'pagedExperiences:{experiences:[x("h2","HIVE"),x("cc","CubeCraft")'
+        ']}}},odd:{fetchStatus:3,fab:null}};bol_msNews()}'
+        'function ids(){return bol_sb.ids.get().slice()}')
+
+    def _ms(self, body, payload=None, snap=None):
+        payload, snap = payload or self.payload, snap or self.snap
+        snap = snap.replace('creators:[]',
+                            'creators:[{id:"mm",name:"Mob Maze"}]')
+        return self._run(payload, '(function(){' + self._MS
+                         + 'var timers=[];setTimeout=function(f,ms){'
+                         'timers.push([f,ms]);return timers.length};'
+                         'clearTimeout=function(n){if(n)timers[n-1]=null};'
+                         'bol_sb.snap=%s;' % snap + body + '})()',
+                         extra={"LAYOUT": "S_LAYOUT", "BLOCK": "S_BLOCK"})
+
+    def test_microsofts_event_and_lists_stay_on_the_page(self):
+        payload, snap = self._with_partner()
+        before, after, featured = self._ms(
+            'bol_msNews();bol_rebuild();var b=ids();give();'
+            'timers.forEach(function(t){if(t)t[0]()});'
+            'return [b,ids(),bol_sb.vals["bol.f.l.featured"]'
+            '.pagedExperiences.experiences.map(function(e){'
+            'return e.title.value})]', payload, snap)
+        # Until they are in, what is certain to stay where it is.
+        self.assertEqual(before, ["bol.f.bar", "bol.f.hero.pt-linesia"])
+        self.assertEqual(after[:6], [
+            "bol.f.bar", "bol.f.hero.pt-linesia", "ev", "bol.f.l.mine", "li",
+            "bol.f.l.featured"])
+        self.assertEqual(featured, ["Mob Maze"])  # the Hive is in theirs
+
+    def test_without_microsofts_blocks_the_featured_row_is_ours(self):
+        for how in ("bol_ms.busy=false;bol_ms.failed=true;bol_msNews();",
+                    # Never answered: the page stops waiting.
+                    "bol_msNews();timers.filter(function(t){"
+                    "return t&&t[1]===bol_MS_WAIT})[0][0]();"):
+            with self.subTest(how=how):
+                got, names = self._ms(
+                    how + 'timers.forEach(function(t){if(t)t[0]()});'
+                    'return [ids(),bol_sb.vals["bol.f.l.featured"]'
+                    '.pagedExperiences.experiences.map(function(e){'
+                    'return e.title.value})]')
+                self.assertEqual(got[:3], ["bol.f.bar", "bol.f.l.mine",
+                                           "bol.f.l.featured"])
+                self.assertEqual(names, ["Hive", "Mob Maze"])
+
+    def test_a_search_finds_microsofts_servers_too(self):
+        got = self._ms(
+            'give();return ["snow","hive"].map(function(q){'
+            'return bol_rowsFor(bol_sb.all,bol_words(q),"","")[0].cards'
+            '.map(function(c){return [bol_exp(c).experienceId,'
+            'bol_tap(bol_exp(c))]})})')
+        # Theirs, opened by the game's own page.
+        self.assertEqual(got, [[["snow", False]], [["h2", False]]])
+
+    def test_the_partners_backdrop_is_the_pages(self):
+        body = ('S_UFM=function(f,d,fs){return {get:function(){'
+                'return f.apply(null,fs.map(function(x){return x.get()}))}}};'
+                'S_R.createElement=function(c,p){return p};'
+                'bol_registry({ExperienceFab:1});give();'
+                'return ["ev","bol.f.hero.pt-linesia"].map(function(i){'
+                'var f=(bol_ms.fabs[i]||{}).fab||bol_sb.vals[i];'
+                'return f?bol_Banner({fab:bol_facet(f)}).fab.get()'
+                '.experience.backgroundImage.url:null})')
+        payload, snap = self._with_partner()
+        self.assertEqual(self._ms(body, payload, snap), [
+            "", "bol:assets/bol-partner-linesia-backdrop.jpg"])
+        # With no partner on the page an event keeps its own.
+        self.assertEqual(self._ms(body)[0], "http://theirs")
 
     def test_a_hash_names_the_card_its_page_shows(self):
         payload, snap = self._with_partner('[{id:9,name:"Linesia"}]')

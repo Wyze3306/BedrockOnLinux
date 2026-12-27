@@ -3166,7 +3166,7 @@ SHARED_GAME_DATA_REL = OPTIONS_REL.rsplit("/", 1)[0]
 # (name, host, port) of the servers this launcher puts in the Servers tab.
 # The name is what the tile reads until the server itself answers.
 DEFAULT_SERVERS = (
-    ("Linesia SkyFaction", "play.linesia.net", 19132),
+    ("Linesia", "play.linesia.net", 19132),
 )
 
 

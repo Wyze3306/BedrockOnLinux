@@ -4,28 +4,34 @@ Minecraft has two Servers tabs: the old one (the player's own servers next
 to Microsoft's featured ones, one name per line) and a newer one some
 accounts get, a page of banners and grids of server cards drawn from a
 "layout" Microsoft serves. With the ``server_browser`` setting on (the
-default) the game draws that newer page for every player, filled from here
-instead of from Microsoft:
+default) the game draws that newer page for every player, with what
+Microsoft serves for it and what is added here:
 
 * a search bar (name, address, category or any word of a description), a
   language choice and a game mode choice, made of the game's own text field
   and drop-downs;
-* BedrockOnLinux's partners, each in the game's big banner;
-* the player's own servers (the game's ``external_servers.txt``) and the
-  game's featured ones (The Hive, CubeCraft...), with the banner and player
-  count their details give;
+* BedrockOnLinux's partners, each in the game's big banner, over a landscape
+  of theirs that takes the place of the page's background;
+* Microsoft's own blocks, as they are: the banner of the current event, then,
+  under the player's own servers (the game's ``external_servers.txt``), its
+  lists of featured and creator servers. A featured server (The Hive,
+  CubeCraft...) those lists leave out, or all of them when Microsoft's
+  layout does not come, gets a card with the banner and player count its
+  details give;
 * grids of cards: the most played servers in the game's language and
   overall, one per category, then every server of the community list
   github.com/Wyze3306/bedrock-servers-list, with the cover, screenshot or
   logo that list stores for it (else one of the game's own screenshots),
   and a "Show more" button under each.
 
-A card opens the game's own server page (banner, name, Play, description),
+A card opens the game's own server page (banner, name, Play, description; a
+build that cuts the description after a line gets a section with all of it),
 and Play there, or on a partner's banner, joins the server. A server of the
 community list is first added to the player's own list, since the game only
 joins servers it knows, then joined the way the game's own page does:
-straight away when the player has turned the safety warning off, through the
-game's warning screen otherwise. The cards, grids, pages, scrolling, mouse
+straight away when the player has turned the safety warning off, once the
+game has that server's details, and through the game's warning screen
+otherwise. The cards, grids, pages, scrolling, mouse
 and controller handling are all the game's.
 
 The player counts come from the RakNet status ping every Bedrock server
@@ -1028,6 +1034,34 @@ def _discover(data):
     names["SHOWN"] = _one(r"\]\.(?:pathname|hash):" + _N + r",\[\],\["
                           + _HOOK + r"\(" + _N + r"\),(" + _N + r")\(\)\]\)",
                           data)
+    # The game's own layout and block hooks, to keep Microsoft's banners and
+    # lists on the page: both, or neither.
+    layout = _one(r"function (" + _N + r")\((" + _N + r")\)\{const " + _N
+                  + r"=\(\(?" + _N + r"\)?=>" + _N
+                  + r'\("vanilla\.menus\.layoutQuery",', data)
+    block = _one(r"const (" + _N + r")=\(?(" + _N + r")\)?=>" + _N
+                 + r'\("vanilla\.menus\.fabQuery",\2\)', data)
+    if layout and block:
+        names["LAYOUT"], names["BLOCK"] = layout, block
+    # What a server page's news section is made of, for the "Description"
+    # one: all of it, or the page keeps the line the game shows.
+    news = re.search(
+        r"\{title:" + _N + r"\}\)," + ce + _N + r",\{size:1\}\)," + ce + r"("
+        + _N + r"),\{className:(\"[^\"]+\"),classNameFocused:(" + _N
+        + r"),narrationText:" + _N + r",inputLegend:!1\}," + ce + _N
+        + r',\{type:"header5B".{0,300}?' + ce + r"(" + _N
+        + r"),\{interactive:!1\}", data)
+    heading = re.search(ce + r"(" + _N + r"),\{title:" + _N + r"\}\)," + ce
+                        + _N + r",\{size:1\}\)," + ce + r"\Z",
+                        data[max(0, news.start(1) - 200):news.start(1)]) \
+        if news else None
+    translate = _one(r"\{t:" + _N + r"\}=(" + _HOOK
+                     + r')\("PlayScreen\.serverTab"\)', data)
+    if heading and translate and len(re.findall(_ABOUT, data)) == 1:
+        names.update(ABOUT="true", TRANSLATE=translate,
+                     HEADING=heading.group(1), FOCUS=news.group(1),
+                     FOCUSCLASS=news.group(2), FOCUSED=news.group(3),
+                     OUTLINE=news.group(4))
     if not all(names.get(k) for k in _PLACEHOLDERS):
         return None
     names["_tab_start"] = start
@@ -1040,7 +1074,17 @@ _PLACEHOLDERS = (
     "TEXT", "SPACER",
 )
 # The optional names and their stand-ins.
-_OPTIONAL_DEFAULTS = {"SIZE": "bol_wide", "LOCALE": "null", "SHOWN": "null"}
+_OPTIONAL_DEFAULTS = {"SIZE": "bol_wide", "LOCALE": "null", "SHOWN": "null",
+                      "LAYOUT": "null", "BLOCK": "null", "ABOUT": "false",
+                      "TRANSLATE": "null", "HEADING": "null", "FOCUS": "null",
+                      "FOCUSCLASS": "null", "FOCUSED": "null",
+                      "OUTLINE": "null"}
+# A server's page in the builds that cut its description after a line: the
+# "Description" section goes above its news.
+_ABOUT = (r"(\.createElement\(" + _N + r",\{experiencePdpFacet:(" + _N
+          + r"),experienceIdFacet:" + _N + r"\}\),(" + _N
+          + r")\.createElement\(" + _N + r",\{size:7\}\),)(?=\3\.createElement"
+          r"\(" + _N + r",\{experiencePdpFacet:\2\}\))")
 
 
 # The game's second Servers tab, which draws the page (see the module's
@@ -1054,7 +1098,7 @@ _HOOKS = (
     # Its layout is ours, drawn with our blocks beside the game's.
     ("layout", r'(\("mc-servers-tab-layout-id"\).{0,200}?\{fabIds:' + _N
      + r",isLoading:" + _N + r",hasError:" + _N + r"\}=" + _N + r"\()("
-     + _N + r"(?:\|\|" + _N + r")?)\)", r'\1bol_on()?"bol.hub":\2)'),
+     + _N + r"(?:\|\|" + _N + r")?)\)", r"\1bol_on()?bol_hubOf(\2):\2)"),
     ("registry", r'(\("mc-servers-tab-layout-id"\),' + _N + r"\).{0,900}?"
      r"\.createElement\(" + _N + r",\{fabIds:" + _N + r",registry:)(" + _N
      + r")\}\)", r"\1bol_on()?bol_registry(\2):\2})"),
@@ -1081,12 +1125,18 @@ _HOOKS = (
     ("page", r"(\.createElement\(" + _N + r",\{layoutId:(" + _N
      + r"),experienceIdFacet:" + _N + r",onPlay:)(" + _N + r")\}\)",
      r"\1bol_pdpPlay(\2,\3)})"),
+    # A partner's landscape is the launcher's file: the game has no color to
+    # give for it.
+    ("backdrop?", r'(\("vanilla\.menus\.imageBackgroundColorQuery",)('
+     + _N + r")\)", r"\1bol_tint(\2))"),
     # A server's page shows its description a paragraph at a time.
     ("about?", r'(\.experiencePdp\},.{0,4000}?\("\.ServerDescription\.title"'
      r"\)\)," + _N + r"\.createElement\(" + _N + r",\{size:2\}\),)(" + _N
      + r")\.createElement\((" + _N + r"),null,(" + _N + r")\)",
      r"\1bol_on()?\2.createElement(bol_Paras,{text:\4,as:\3})"
      r":\2.createElement(\3,null,\4)"),
+    ("about section?", _ABOUT,
+     r"\1bol_about&&\3.createElement(bol_About,{pdp:\2}),"),
     # The players a server's page shows, and no "nothing to show" notice
     # over a page that has plenty.
     ("players?", r"(" + _N + r")\.playerCounts\.find\(\(?(" + _N + r")\)?=>"
