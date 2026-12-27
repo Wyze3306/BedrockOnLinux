@@ -699,6 +699,105 @@ class GraphicsSafetyTests(unittest.TestCase):
                 + self._533_PAGE_FAULT),
             failed.lower())
 
+    # What a Ryzen AI laptop logs as it suspends (vpe_hw_fini), as in #564:
+    # the line PLAY was refused with, and the register wait before it.
+    _564_LINE = "amdgpu 0000:c1:00.0: VPE queue reset failed"
+    _564_SUSPEND = (
+        "PM: suspend entry (s2idle)\n"
+        "amdgpu 0000:c1:00.0: Register(0) [regVPEC_QUEUE_RESET_REQ] failed "
+        "to reach value 0x00000000 != 0x00000001n\n"
+        + _564_LINE + "\n"
+        "amdgpu 0000:c1:00.0: SMU is resuming...\n"
+        "amdgpu 0000:c1:00.0: SMU is resumed successfully!\n"
+        "PM: suspend exit\n")
+
+    def _assert_no_fault_and_no_note(self, log):
+        self.assertIsNone(gpu_safety._gpu_fault_line(log))
+        for boot in ("0", "-1"):
+            notes = []
+            self.assertIsNone(gpu_safety.graphics_safety_problem(
+                {"XDG_SESSION_TYPE": "wayland"},
+                journal_runner=lambda args, boot=boot, **_kw: result(
+                    log if args[args.index("-b") + 1] == boot else ""),
+                notes=notes))
+            self.assertEqual(notes, [])
+
+    def test_the_564_vpe_queue_that_did_not_stop_lets_play_go_ahead(self):
+        for log in (self._564_LINE + "\n", self._564_SUSPEND,
+                    self._564_SUSPEND * 3,
+                    # Kernels before 7 put "amdgpu:" after the address, and
+                    # a chip with two VPE instances logs the line twice.
+                    ("amdgpu 0000:c3:00.0: amdgpu: VPE queue reset failed\n"
+                     * 2)):
+            with self.subTest(log=log):
+                self._assert_no_fault_and_no_note(log)
+
+    def test_other_failed_resets_that_draw_nothing_are_no_fault(self):
+        for line in (
+                "amdgpu 0000:00:01.0: amdgpu: Failed to reset ACP",
+                "amdgpu: [powerplay] Failed to reset to default!",
+                "amdgpu 0000:03:00.0: amdgpu: Failed to reset error counter "
+                "and error status",
+                "amdgpu 0000:03:00.0: amdgpu: Failed to reset grace period"):
+            with self.subTest(line=line):
+                self._assert_no_fault_and_no_note(line + "\n")
+
+    # The full reset of a hung graphics ring stops the VPE queue on its way.
+    _HANG_THEN_VPE = (
+        "amdgpu 0000:c1:00.0: ring gfx_0.0.0 timeout, signaled seq=1, "
+        "emitted seq=3\n"
+        "amdgpu 0000:c1:00.0: Starting gfx_0.0.0 ring reset\n"
+        "amdgpu 0000:c1:00.0: Ring gfx_0.0.0 reset failed\n"
+        "amdgpu 0000:c1:00.0: GPU reset begin!\n"
+        + _564_LINE + "\n"
+        "amdgpu 0000:c1:00.0: MODE2 reset\n")
+
+    def test_the_vpe_line_neither_settles_nor_renames_a_hang(self):
+        self.assertEqual(
+            gpu_safety._gpu_fault_line(self._HANG_THEN_VPE),
+            "amdgpu 0000:c1:00.0: gpu reset begin!")
+        self.assertIsNotNone(gpu_safety._gpu_fault_line(
+            self._HANG_THEN_VPE
+            + "amdgpu 0000:c1:00.0: GPU reset end with ret = -110\n"
+            + self._564_LINE + "\n"))
+        # Nor does a suspend after the reset that worked undo it.
+        log = (self._HANG_THEN_VPE
+               + "amdgpu 0000:c1:00.0: GPU reset(1) succeeded!\n"
+               + self._564_SUSPEND)
+        self.assertIsNone(gpu_safety._gpu_fault_line(log))
+        self.assertEqual(gpu_safety._recovered_hang_notes(log),
+                         [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+
+    def test_a_hung_media_or_copy_ring_is_judged_by_its_reset(self):
+        # amdgpu_job_timedout() handles every ring the same way: its own
+        # reset, then the whole GPU's. What it could not get back blocks,
+        # whichever ring it was.
+        for ring in ("vpe", "vcn_unified_0", "jpeg_dec_0", "sdma0"):
+            hang = (f"amdgpu 0000:c1:00.0: ring {ring} timeout, signaled "
+                    "seq=1, emitted seq=3\n"
+                    f"amdgpu 0000:c1:00.0: Starting {ring} ring reset\n")
+            failed = f"amdgpu 0000:c1:00.0: Ring {ring} reset failed\n"
+            begun = failed + "amdgpu 0000:c1:00.0: GPU reset begin!\n"
+            with self.subTest(ring=ring):
+                for tail in ("", failed, begun,
+                             begun + self._564_LINE + "\n",
+                             begun + "amdgpu 0000:c1:00.0: GPU reset end "
+                                     "with ret = -110\n"):
+                    self.assertIsNotNone(
+                        gpu_safety._gpu_fault_line(hang + tail), tail)
+                for tail in (
+                        f"amdgpu 0000:c1:00.0: Ring {ring} reset succeeded\n",
+                        begun + "amdgpu 0000:c1:00.0: GPU reset(1) "
+                                "succeeded!\n"):
+                    self.assertIsNone(
+                        gpu_safety._gpu_fault_line(hang + tail), tail)
+                    self.assertEqual(
+                        gpu_safety._recovered_hang_notes(hang + tail),
+                        [gpu_safety.RECOVERED_AMD_HANG_NOTE])
+        # A copy engine that would not reset has no line of its own to add.
+        self.assertIsNotNone(gpu_safety._gpu_fault_line(
+            "amdgpu 0000:c1:00.0: Failed to reset SDMA logical instance 0\n"))
+
     def test_unrelated_kernel_oops_is_not_misattributed_to_gpu(self):
         text = "amdgpu: initialized normally\n" + ("quiet line\n" * 100)
         text += ("BUG: kernel NULL pointer dereference\n"

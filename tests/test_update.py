@@ -118,6 +118,23 @@ class FlatpakUpdateMessageTests(unittest.TestCase):
             msg)
         self.assertIn(_RELEASE["url"], msg)
 
+    def test_a_bundle_is_said_to_have_no_updates_of_its_own(self):
+        # "flatpak update" answers "Nothing to do" for it, whatever is
+        # published: the report took that for a release that never came
+        # (#568).
+        _state, msg = self._message("user")
+        self.assertIn("“flatpak update” finds nothing for it", msg)
+        self.assertIn(f"FlatPark. Your worlds and settings stay. "
+                      f"https://flatpark.org/apps/{_APP}", msg)
+        _state, msg = self._message("user", branch="stable")
+        self.assertNotIn("finds nothing", msg)
+
+    def test_the_attempt_is_in_the_activity_log(self):
+        with mock.patch.object(update, "info") as said:
+            self._message("user")
+        said.assert_called_once()
+        self.assertIn("to v2.2.9 (system)", said.call_args[0][0])
+
     def test_a_system_wide_install_is_told_to_stay_system_wide(self):
         _state, msg = self._message("system")
         self.assertIn(

@@ -147,6 +147,7 @@
   "Installed": "Installert",
   "Installing Minecraft…": "Installerer Minecraft…",
   "KILL": "DREP",
+  "STOPPING…": "STOPPER…",
   "Keep Minecraft up to date": "Hold Minecraft oppdatert",
   "Keep the mouse inside the window": "Hold musen inne i vinduet",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Administrer nedlastede Minecraft-versjoner, installer nye bygg og gjenopprett sikkerhetskopier av verdener.",
   "Maps": "Kart",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft avviste den lagrede påloggingen",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft godtar ikke lenger Xbox Live-påloggingen som er lagret på denne datamaskinen: den har utløpt eller blitt logget av et annet sted. Logg på igjen for å spille på nett; ingenting kontoen din eier, går tapt. Frakoblet starter Minecraft uten Realms, servere og venner.",
   "Microsoft sign-in did not complete": "Microsoft-påloggingen ble ikke fullført",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "For en kopi du eier på Steam: SPILL åpner den i Steam (steam://rungameid/{app_id}), uten nedlasting fra Microsoft Store og uten Microsoft-lisens. Steam kjører deretter spillet, så oppstartsprogrammet følger ikke økten: ingen DREP-knapp, ingen Discord- eller Xbox-tilstedeværelse, og motor- og grafikkinnstillingene gjelder ikke. Hvis Steam ikke er installert, sier SPILL fra; i Flatpak sier skrivebordet ditt at ingen app kan åpne lenken.",
   "Through Steam": "Via Steam",
   "Steam is not available": "Steam er ikke tilgjengelig",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam er ikke installert, eller ingenting på denne datamaskinen åpner steam://-lenker. Installer Steam, eller slå av «Start via Steam» på siden til dette spillet for å spille kopien fra Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam er ikke installert, eller ingenting på denne datamaskinen åpner steam://-lenker. Installer Steam, eller velg «Microsoft Store» i listen ved siden av SPILL for å spille kopien fra Microsoft Store.",
   "Steam was asked to start {game}.": "Steam ble bedt om å starte {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Laster ned det påloggingen trenger… {done} av {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Laster ned det påloggingen trenger… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Velges i Mojangs oppstartsprogram",
   "What {host} sent is not Mojang's launcher. Try again later.": "Det {host} sendte, er ikke Mojangs oppstartsprogram. Prøv igjen senere.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} ligger på en stasjon som ikke lar programmer kjøre, så Mojangs oppstartsprogram kan ikke starte derfra. Installer Mojangs oppstartsprogram på denne maskinen: da bruker SPILL det.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Denne kopien kommer fra et Flatpak-arkiv, der v{version} kommer en stund etter utgivelsen. Oppdater den i programvaresenteret ditt, eller i en terminal med:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Denne kopien ble installert fra .flatpak-filen til en utgivelse, så «flatpak update» finner ingenting til den. Last ned {file} fra {url}, åpne så en terminal i mappen der den ligger, og kjør:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Behold --user: uten det legger Flatpak til en ekstra kopi for hele systemet, og det er fortsatt denne som starter.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Vil du ha en kopi som «flatpak update» holder oppdatert, fjern denne og installer oppstartsprogrammet fra FlatPark. Verdenene og innstillingene dine blir værende. {url}",
+  "The launcher was not updated": "Oppstartsprogrammet ble ikke oppdatert",
+  "How to update this copy": "Slik oppdaterer du denne kopien"
 }

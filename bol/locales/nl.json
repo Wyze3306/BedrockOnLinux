@@ -147,6 +147,7 @@
   "Installed": "Geïnstalleerd",
   "Installing Minecraft…": "Minecraft installeren…",
   "KILL": "STOPPEN",
+  "STOPPING…": "STOPPEN…",
   "Keep Minecraft up to date": "Minecraft up-to-date houden",
   "Keep the mouse inside the window": "Muis in het venster houden",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Beheer gedownloade Minecraft-versies, installeer nieuwe builds en herstel back-ups van werelden.",
   "Maps": "Kaarten",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft heeft de opgeslagen aanmelding geweigerd",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft accepteert de Xbox Live-aanmelding die op deze computer is opgeslagen niet meer: die is verlopen of elders afgemeld. Meld je opnieuw aan om online te spelen; niets wat je account bezit, gaat verloren. Offline start Minecraft zonder Realms, servers en vrienden.",
   "Microsoft sign-in did not complete": "Microsoft-aanmelding is niet voltooid",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Voor een exemplaar dat je op Steam bezit: SPELEN opent het in Steam (steam://rungameid/{app_id}), zonder download uit de Microsoft Store en zonder Microsoft-licentie. Daarna draait Steam het spel, dus de launcher volgt de sessie niet: geen STOPPEN-knop, geen Discord- of Xbox-aanwezigheid, en de engine- en grafische instellingen van de launcher gelden niet. Is Steam niet geïnstalleerd, dan zegt SPELEN dat; in Flatpak meldt je bureaublad dat geen enkele app de link kan openen.",
   "Through Steam": "Via Steam",
   "Steam is not available": "Steam is niet beschikbaar",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam is niet geïnstalleerd, of niets op deze computer opent steam://-links. Installeer Steam, of zet ‘Starten via Steam’ uit op de pagina van dit spel om het exemplaar uit de Microsoft Store te spelen.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam is niet geïnstalleerd, of niets op deze computer opent steam://-links. Installeer Steam, of kies ‘Microsoft Store’ in de lijst naast SPELEN om het exemplaar uit de Microsoft Store te spelen.",
   "Steam was asked to start {game}.": "Steam is gevraagd {game} te starten.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Downloaden wat de aanmelding nodig heeft… {done} van {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Downloaden wat de aanmelding nodig heeft… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Te kiezen in de launcher van Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Wat {host} stuurde, is niet de launcher van Mojang. Probeer het later opnieuw.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} staat op een schijf waarop geen programma's mogen draaien, dus de launcher van Mojang kan daar niet starten. Installeer de launcher van Mojang op deze computer: SPELEN gebruikt dan die.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Deze kopie komt uit een Flatpak-pakketbron, waar v{version} enige tijd na de uitgave verschijnt. Werk haar bij in je softwarecentrum, of in een terminal met:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Deze kopie is geïnstalleerd met het .flatpak-bestand van een uitgave, dus “flatpak update” vindt er niets voor. Download {file} van {url}, open dan een terminal in de map waar het staat en voer uit:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Laat --user staan: zonder voegt Flatpak een tweede kopie voor het hele systeem toe, en blijft deze starten.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Wil je een kopie die “flatpak update” bijhoudt, verwijder dan deze en installeer de launcher van FlatPark. Je werelden en instellingen blijven. {url}",
+  "The launcher was not updated": "De launcher is niet bijgewerkt",
+  "How to update this copy": "Zo werk je deze kopie bij"
 }

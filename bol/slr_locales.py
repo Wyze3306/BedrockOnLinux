@@ -29,6 +29,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import hwcaps
 from .config import CACHE, LOGS, UMU_DIR
 from .log import info
 
@@ -260,6 +261,7 @@ def _generate(names, key, directory, environ, root):
     for variable in LOCALE_VARIABLES:
         if environ.get(variable):
             env[variable] = environ[variable]
+    hwcaps.configure(env)
     env.pop("LOCPATH", None)
     # Or the container's own startup builds a throwaway set first.
     env["PRESSURE_VESSEL_GENERATE_LOCALES"] = "0"

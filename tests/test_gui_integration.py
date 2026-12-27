@@ -619,6 +619,7 @@ class TestOneTileForMinecraftForWindows:
                 + [entry("preview", tag, beta=True)
                    for tag in ("1.26.80.21", "1.26.80.20")]
                 + [entry("dungeons", "current", build="1.17.0.0")]
+                + [entry("education", "1.21.90.0")]
                 + [entry("uwp", tag)
                    for tag in ("1.21.51.1", "1.20.81.1", "1.16.100.4")])
 
@@ -684,15 +685,27 @@ class TestOneTileForMinecraftForWindows:
             main_window.version_popup.close()
 
     def test_another_game_lists_its_own_builds_alone(self, main_window):
+        from bol.gui import _VersionRowDelegate
         main_window._on_versions_loaded(self._versions())
+        main_window._on_edition_rail_clicked("education")
+        main_window.open_picker()
+        try:
+            listing = main_window.version_popup.list
+            edu_texts = [listing.item(i).text() for i in range(listing.count())]
+        finally:
+            main_window.version_popup.close()
+        assert edu_texts == ["1.21.90  ·  EDU"]
+
         main_window._on_edition_rail_clicked("dungeons")
         main_window.open_picker()
         try:
             listing = main_window.version_popup.list
             texts = [listing.item(i).text() for i in range(listing.count())]
+            store_sub = listing.item(0).data(_VersionRowDelegate.ROLE_SUBTITLE)
         finally:
             main_window.version_popup.close()
-        assert texts == ["Dungeons  ·  1.17.0.0"]
+        assert texts == [tr("Microsoft Store"), "Steam"]
+        assert store_sub == "Dungeons  ·  1.17.0.0"
 
     def test_the_offer_takes_every_channel_s_newest(self):
         from bol.gui import _play_bar_choices
@@ -781,14 +794,30 @@ class TestOtherTitlesInThePicker:
         from bol.gui import MainWindow
         rail = main_window.rail_edition_buttons
         assert "dungeons2" in rail
-        assert MainWindow._edition_sub_label("dungeons2") == "Microsoft Store"
+        for edition_id in ("dungeons", "dungeons2", "legends"):
+            assert MainWindow._edition_sub_label(edition_id) == "Microsoft Store"
         assert MainWindow._EDITION_HEADER_TITLES["dungeons2"] == \
-            "MINECRAFT: DUNGEONS II"
+            "MINECRAFT DUNGEONS II"
         # Its pixel icon is its own, not Dungeons' one.
         two = main_window.edition_logo("dungeons2", 16).toImage()
         one = main_window.edition_logo("dungeons", 16).toImage()
         assert not two.isNull()
         assert two != one
+
+    def test_edition_titles_omit_colon_on_standalone_titles(self, main_window):
+        from bol.gui import MainWindow
+        rail = main_window.rail_edition_buttons
+        for eid in ("release", "java"):
+            assert rail[eid]._brand_caption == "MINECRAFT:"
+            assert MainWindow._EDITION_HEADER_TITLES[eid].startswith(
+                "MINECRAFT: "
+            )
+        for eid in ("dungeons", "dungeons2", "legends", "education"):
+            assert rail[eid]._brand_caption == "MINECRAFT"
+            assert MainWindow._EDITION_HEADER_TITLES[eid].startswith(
+                "MINECRAFT "
+            )
+            assert ":" not in MainWindow._EDITION_HEADER_TITLES[eid]
 
     def test_the_saved_title_is_offered_again(self, main_window):
         with mock.patch("bol.gui.load_settings",
@@ -1280,6 +1309,20 @@ class TestFullWorkflow:
             main_window.toggle_settings()
         # Odd number of toggles should land on the settings page
         assert main_window.stack.currentWidget() is main_window.settings_page
+
+    def test_toggle_switch_resyncs_thumb_when_signals_blocked(self, main_window):
+        """Reverting a visible ToggleSwitch under blockSignals(True) must not leave its thumb stuck ON."""
+        from bol.gui import Theme, ToggleSwitch
+        sw = ToggleSwitch(Theme())
+        sw.show()
+        sw.setChecked(True)
+        sw._pos = 1.0
+        sw.blockSignals(True)
+        sw.setChecked(False)
+        sw.blockSignals(False)
+        assert not sw.isChecked()
+        assert sw._anim_end == 0.0
+        sw.close()
 
 
 if __name__ == "__main__":

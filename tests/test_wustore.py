@@ -9,6 +9,7 @@ import json
 import ssl
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -439,7 +440,7 @@ class InstallTests(unittest.TestCase):
             "file_name": "b.appxbundle", "moniker": BUNDLE_MONIKER}}
 
     def _install(self, root, bundle_bytes, entry):
-        def fake_download(url, dest, label=None, progress=None):
+        def fake_download(url, dest, label=None, progress=None, **_options):
             self.assertEqual(url, "http://tlu/f")
             dest.write_bytes(bundle_bytes)
             return dest
@@ -488,6 +489,53 @@ class InstallTests(unittest.TestCase):
                                        "not on Windows Update any more"):
             wustore.install(EDUCATION, {"version": "1.26.30.0", "urls": []},
                             Path(td) / "x")
+
+    def test_a_server_that_refuses_the_package_is_left_for_another(self):
+        # "HTTP Error 400: Bad Request" from the one server the address
+        # names ended the install, twice, a new address each time (#562).
+        asked, given = [], []
+        host = "tlu.dl.delivery.mp.microsoft.com"
+        serving = {"8." + host}
+
+        def locate():
+            given.append(f"http://{host}/files/f?P1={len(given)}&P2=2")
+            return given[-1]
+
+        def urlopen(request, timeout=None):
+            asked.append(request.full_url)
+            if request.host not in serving:
+                raise urllib.error.HTTPError(
+                    request.full_url, 400, "Bad Request", {}, None)
+            answer = io.BytesIO(b"package")
+            answer.headers, answer.status = {"Content-Length": "7"}, 200
+            return answer
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch("urllib.request.urlopen", urlopen), \
+                mock.patch("bol.util._pause"), \
+                mock.patch("bol.util.warn"), \
+                mock.patch("bol.log.err"), \
+                mock.patch("bol.util.proxy.guessed", return_value=False):
+            dest = Path(td) / "f.appx"
+            wustore.fetch_package(locate(), locate, dest, "Minecraft 1.21.51")
+            self.assertEqual(dest.read_bytes(), b"package")
+            self.assertEqual(asked, [
+                f"http://{name}{host}/files/f?P1={turn}&P2=2" for turn, name
+                in enumerate(("", "", "2.", "3.", "4.", "8."))])
+
+            serving.clear()
+            with self.assertRaises(wustore.WindowsUpdateError) as raised:
+                wustore.fetch_package(locate(), locate, dest,
+                                      "Minecraft 1.21.51")
+        self.assertIn("Minecraft 1.21.51 could not be downloaded: Microsoft's "
+                      "server refused it (HTTP Error 400: Bad Request)",
+                      str(raised.exception))
+        self.assertIn("plain HTTP", str(raised.exception))
+        self.assertNotIn("P1=", str(raised.exception))
+
+    def test_only_the_server_windows_update_names_has_others(self):
+        ways = wustore._other_servers("http://elsewhere.invalid/f", None)
+        self.assertEqual([way[1] for way in ways], ["elsewhere.invalid"])
 
     def test_no_download_location_is_an_error(self):
         bundle_bytes = _bundle(_appx(GAME_FILES))

@@ -629,6 +629,7 @@ def _prepare_xbl_window():
     """xodus-cli, and the environment its Xbox Live sign-in runs in."""
     from . import xodus
     binary = xodus.ensure_cli()
+    xodus.share_device(XBL_XODUS_HOME)
     env = _xodus_xbl_env()
     # A sign-in stopped by now must not wipe the state of the next one.
     stop_if_cancelled()

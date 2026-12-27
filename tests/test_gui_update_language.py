@@ -94,6 +94,45 @@ class UpdateInFrenchTests(unittest.TestCase):
                                   "Redémarrer maintenant pour lancer la "
                                   f"nouvelle version{NB}?")])
 
+    def _ends_with(self, window, state, message):
+        """Run an update that ends so: what each box and the log said."""
+        boxes, logged = [], []
+        with mock.patch.object(gui, "self_update",
+                               return_value=(state, message)), \
+                mock.patch.object(window, "_start_worker",
+                                  side_effect=lambda _slot, w: w.run()), \
+                mock.patch.object(gui, "warn", logged.append), \
+                mock.patch.object(gui, "info", logged.append), \
+                mock.patch.object(window, "error_box",
+                                  side_effect=lambda *a: boxes.append(a)), \
+                mock.patch.object(window, "info_box",
+                                  side_effect=lambda *a: boxes.append(a)):
+            window._run_update({"version": "3.0.4"}, QWidget())
+        return boxes, logged
+
+    def test_an_update_that_failed_says_why_and_can_be_tried_again(self):
+        # Its first words on the status line were all the player got, the
+        # button was gone, and the log a report carries held nothing (#566).
+        window = self.window()
+        why = "v3.0.4 could not be downloaded: the connection kept dropping."
+        boxes, logged = self._ends_with(window, "error", why)
+        self.assertEqual(boxes, [("Le lanceur n'a pas été mis à jour", why)])
+        self.assertEqual(logged, [f"Launcher update: {why}"])
+        self.assertEqual(window.status_label.text(),
+                         "Le lanceur n'a pas été mis à jour")
+        _text, buttons = _bar_of(window, "Mise à jour disponible")
+        self.assertIn("Mettre à jour", buttons)
+
+    def test_what_the_player_has_to_run_is_shown_whole(self):
+        # A command cut off on the status line updates nothing (#568).
+        window = self.window()
+        how = "Run:\n\nflatpak install --user ./x.flatpak"
+        boxes, logged = self._ends_with(window, "system", how)
+        self.assertEqual(boxes, [("Comment mettre à jour cette copie", how)])
+        self.assertEqual(logged, ["Launcher update: Run: flatpak install "
+                                  "--user ./x.flatpak"])
+        self.assertNotIn("3.0.4", window.status_label.text())
+
     def test_the_error_box_offers_the_report_in_the_players_words(self):
         window = self.window()
         shown = []

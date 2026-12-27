@@ -138,6 +138,7 @@
   "Installed": "已安裝",
   "Installing Minecraft…": "正在安裝 Minecraft…",
   "KILL": "停止執行",
+  "STOPPING…": "正在停止…",
   "Keep the mouse inside the window": "將滑鼠鎖定在視窗內",
   "Language": "語言",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "適用於不支援 Vulkan 1.3 顯示卡的相容後備模式（關閉 DXVK/vkd3d）。",
@@ -415,8 +416,6 @@
   "EDUCATION": "教育版",
   "Education": "教育版",
   "UWP": "UWP",
-  "Microsoft Store · Dungeons": "Microsoft Store · 地下城",
-  "Microsoft Store · Legends": "Microsoft Store · 傳奇",
   "Microsoft Store": "Microsoft Store",
   "your own folder: the launcher does not remove it": "你自己的資料夾：啟動器不會移除它",
   "Back": "返回",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "適用於你在 Steam 上擁有的副本：開始遊戲會在 Steam 中開啟它（steam://rungameid/{app_id}），不需從 Microsoft Store 下載，也不需要 Microsoft 授權。之後由 Steam 執行遊戲，因此啟動器不會追蹤這次工作階段：沒有「停止執行」按鈕，沒有 Discord 或 Xbox 狀態，啟動器的引擎與圖形設定也不會套用。若未安裝 Steam，開始遊戲會提示；在 Flatpak 中，桌面會顯示沒有應用程式能開啟此連結。",
   "Through Steam": "透過 Steam",
   "Steam is not available": "無法使用 Steam",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "未安裝 Steam，或這台電腦上沒有程式能開啟 steam:// 連結。請安裝 Steam，或在此遊戲頁面關閉「透過 Steam 啟動」，以遊玩 Microsoft Store 版本。",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "未安裝 Steam，或這台電腦上沒有程式能開啟 steam:// 連結。請安裝 Steam，或在「開始遊戲」旁邊的清單中選擇「Microsoft Store」，以遊玩 Microsoft Store 版本。",
   "Steam was asked to start {game}.": "已要求 Steam 啟動 {game}。",
   "Downloading what the sign-in needs… {done} of {size} MB": "正在下載登入所需的檔案… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "正在下載登入所需的檔案… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "在 Mojang 啟動器中選擇",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} 傳來的不是 Mojang 啟動器。請稍後再試。",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} 所在的磁碟不允許執行程式，因此無法從那裡啟動 Mojang 啟動器。請在這台電腦上安裝 Mojang 啟動器：之後「開始遊戲」會使用它。",
-  "Java Edition": "Java 版"
+  "Java Edition": "Java 版",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "此副本來自 Flatpak 套件庫，v{version} 會在發布一段時間後到達那裡。請在軟體中心更新，或在終端機中執行：\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "此副本是用某個版本的 .flatpak 檔案安裝的，因此「flatpak update」找不到它的更新。請從 {url} 下載 {file}，然後在其所在資料夾中開啟終端機並執行：\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "請保留 --user：沒有它，Flatpak 會另外新增一個系統層級的副本，而啟動的仍是這一個。",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "若想讓「flatpak update」保持更新，請移除此副本，並從 FlatPark 安裝啟動器。你的世界和設定會保留。{url}",
+  "The launcher was not updated": "啟動器未更新",
+  "How to update this copy": "如何更新此副本"
 }

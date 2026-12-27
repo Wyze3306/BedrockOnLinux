@@ -147,6 +147,7 @@
   "Installed": "Instalado",
   "Installing Minecraft…": "Instalando o Minecraft…",
   "KILL": "ENCERRAR",
+  "STOPPING…": "PARANDO…",
   "Keep Minecraft up to date": "Manter o Minecraft atualizado",
   "Keep the mouse inside the window": "Manter o mouse dentro da janela",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Gerencie as versões do Minecraft baixadas, instale novas builds e restaure backups de mundos.",
   "Maps": "Mapas",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "A Microsoft recusou o login salvo",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "A Microsoft não aceita mais o login do Xbox Live salvo neste computador: ele expirou ou foi encerrado em outro lugar. Entre novamente para jogar online; nada do que sua conta possui é perdido. Offline, o Minecraft inicia sem Realms, servidores nem amigos.",
   "Microsoft sign-in did not complete": "O login da Microsoft não foi concluído",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Para uma cópia que você tem na Steam: JOGAR a abre na Steam (steam://rungameid/{app_id}), sem download da Microsoft Store e sem licença da Microsoft. A partir daí a Steam executa o jogo, então o inicializador não acompanha a sessão: sem botão ENCERRAR, sem presença no Discord ou no Xbox, e as configurações de motor e gráficos dele não se aplicam. Se a Steam não estiver instalada, JOGAR avisa; no Flatpak, sua área de trabalho informa que nenhum aplicativo pode abrir o link.",
   "Through Steam": "Pela Steam",
   "Steam is not available": "A Steam não está disponível",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "A Steam não está instalada, ou nada neste computador abre links steam://. Instale a Steam, ou desative “Iniciar pela Steam” na página deste jogo para jogar a cópia da Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "A Steam não está instalada, ou nada neste computador abre links steam://. Instale a Steam, ou escolha “Microsoft Store” na lista ao lado de JOGAR para jogar a cópia da Microsoft Store.",
   "Steam was asked to start {game}.": "A Steam recebeu o pedido para iniciar {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Baixando o que o login precisa… {done} de {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Baixando o que o login precisa… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Escolhida no inicializador da Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "O que {host} enviou não é o inicializador da Mojang. Tente de novo mais tarde.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} está em uma unidade que não deixa executar programas, então o inicializador da Mojang não pode iniciar de lá. Instale o inicializador da Mojang neste computador: JOGAR usará esse.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Esta cópia vem de um repositório Flatpak, aonde a v{version} chega algum tempo depois do lançamento. Atualize-a na sua central de programas ou em um terminal com:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Esta cópia foi instalada pelo arquivo .flatpak de uma versão, então “flatpak update” não encontra nada para ela. Baixe {file} de {url}, depois abra um terminal na pasta em que ele está e execute:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Mantenha --user: sem ele, o Flatpak adiciona uma segunda cópia para todo o sistema, e esta continua sendo a que inicia.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Para ter uma cópia que “flatpak update” mantém atualizada, remova esta e instale o inicializador pelo FlatPark. Seus mundos e configurações ficam. {url}",
+  "The launcher was not updated": "O inicializador não foi atualizado",
+  "How to update this copy": "Como atualizar esta cópia"
 }

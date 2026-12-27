@@ -52,7 +52,7 @@ from .archive import leaves_folder
 from .config import APP, CACHE
 from .log import BolError, info, ok
 from .neterrors import note_host
-from .util import download, download_said_plainly
+from .util import DownloadFailed, download, download_said_plainly
 
 FE3 = "https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx"
 FE3_SECURED = FE3 + "/secured"
@@ -348,6 +348,57 @@ def file_urls(update_id, revision, opener=None):
             continue
         out[(digest.text or "").strip()] = url.text.strip()
     return out
+
+
+# The server the locations name, and others that serve the very same files at
+# the same signed addresses, each on another delivery network (Akamai, Fastly,
+# G-Core, CDNetworks): compared on 2026-12-26 on three packages of different
+# years, same size and same bytes. The first one leads to any of them, by
+# country.
+_FILE_HOST = "tlu.dl.delivery.mp.microsoft.com"
+_SPARE_FILE_HOSTS = tuple(f"{number}.{_FILE_HOST}" for number in (2, 3, 4, 8))
+
+
+def _other_servers(url, locate):
+    """The ways to the package at ``url`` once it is refused there: at a new
+    location, which is all it takes for one that ran out, then on the other
+    servers of the same files. ``locate()`` asks Windows Update for one."""
+    host = urllib.parse.urlsplit(url).hostname or url
+    ways = [("a new address from Windows Update", host, locate)]
+    if host == _FILE_HOST:
+        for spare in _SPARE_FILE_HOSTS:
+            def at(spare=spare):
+                return urllib.parse.urlsplit(locate())._replace(
+                    netloc=spare).geturl()
+            ways.append((f"another Microsoft server, {spare}", spare, at))
+    return ways
+
+
+def fetch_package(url, locate, dest, label, progress=None, fetch=None):
+    """Download to ``dest`` the package Windows Update put at ``url``.
+
+    One server that answered "400 Bad Request" to a good address was the end
+    of it, twice in a row (#562), and so was an address that ran out before a
+    slow connection was through with it. ``locate()`` asks Windows Update for
+    a new one, and other servers of Microsoft's are asked too. Whichever sent
+    it, the caller checks the file against the digest Windows Update gave.
+    ``fetch`` is the caller's own ``download``, which its tests replace.
+    """
+    try:
+        with download_said_plainly(label, url):
+            (fetch or download)(
+                url, dest, label, progress, attempts=8,
+                others=lambda: _other_servers(url, locate))
+    except DownloadFailed as exc:
+        if exc.dropped:
+            raise
+        raise WindowsUpdateError(
+            f"{label} could not be downloaded: Microsoft's server refused it "
+            f"({exc.answer}), and none of its others sent it either, with a "
+            "new address each time. This download comes over plain HTTP, as it "
+            "does for Windows, so a proxy, a VPN, an antivirus or a tool that "
+            "gets around blocking can change what is asked on its way. Try "
+            "again without it, or from another network.") from exc
 
 
 # ------------------------------------------------------------- packages
@@ -750,12 +801,17 @@ def install(edition, entry, dest, progress=None, opener=None):
             f"{edition['name']} {entry.get('version')} is not on Windows "
             "Update any more.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    urls = file_urls(package["update_id"], package["revision"], opener)
-    url = urls.get(package.get("sha1"))
-    if not url:
-        raise WindowsUpdateError(
-            f"Windows Update gave no download location for {edition['name']}.")
 
+    def locate():
+        found = file_urls(package["update_id"], package["revision"],
+                          opener).get(package.get("sha1"))
+        if not found:
+            raise WindowsUpdateError(
+                f"Windows Update gave no download location for "
+                f"{edition['name']}.")
+        return found
+
+    url = locate()
     size = int(package.get("size") or 0)
     free = _free_space(dest.parent)
     # The package, and the game unpacked out of it beside it: a game
@@ -773,8 +829,7 @@ def install(edition, entry, dest, progress=None, opener=None):
     retired = dest.parent / f".{dest.name}.old"
     try:
         label = f"{edition['name']} {entry['version']}"
-        with download_said_plainly(label, url):
-            download(url, download_path, label, progress)
+        fetch_package(url, locate, download_path, label, progress, download)
         expected = package.get("sha256")
         if expected and _sha256_b64(download_path) != expected:
             raise WindowsUpdateError(

@@ -147,6 +147,7 @@
   "Installed": "Встановлено",
   "Installing Minecraft…": "Встановлення Minecraft…",
   "KILL": "ЗАВЕРШИТИ",
+  "STOPPING…": "ЗУПИНЕННЯ…",
   "Keep Minecraft up to date": "Оновлювати Minecraft автоматично",
   "Keep the mouse inside the window": "Утримувати мишу у вікні",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Керуйте завантаженими версіями Minecraft, встановлюйте нові збірки й відновлюйте резервні копії світів.",
   "Maps": "Мапи",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft відхилила збережений вхід",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft більше не приймає збережений на цьому комп'ютері вхід у Xbox Live: термін його дії минув або з нього вийшли в іншому місці. Увійдіть знову, щоб грати онлайн; нічого з того, чим володіє ваш обліковий запис, не втрачено. Офлайн Minecraft запускається без Realms, серверів і друзів.",
   "Microsoft sign-in did not complete": "Вхід до Microsoft не завершено",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Для копії, придбаної в Steam: ГРАТИ відкриває її в Steam (steam://rungameid/{app_id}) без завантаження з Microsoft Store і без ліцензії Microsoft. Далі гру запускає Steam, тож лаунчер не стежить за сеансом: немає кнопки ЗАВЕРШИТИ, немає статусу в Discord і Xbox, а його налаштування рушія та графіки не застосовуються. Якщо Steam не встановлено, ГРАТИ про це повідомить; у Flatpak ваша стільниця повідомить, що жодна програма не може відкрити посилання.",
   "Through Steam": "Через Steam",
   "Steam is not available": "Steam недоступний",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam не встановлено, або на цьому комп'ютері ніщо не відкриває посилання steam://. Установіть Steam або вимкніть «Запускати через Steam» на сторінці цієї гри, щоб грати в копію з Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam не встановлено, або на цьому комп'ютері ніщо не відкриває посилання steam://. Установіть Steam або виберіть «Microsoft Store» у списку поруч із кнопкою ГРАТИ, щоб грати в копію з Microsoft Store.",
   "Steam was asked to start {game}.": "Steam отримав запит на запуск {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Завантаження файлів, потрібних для входу… {done} з {size} МБ",
   "Downloading what the sign-in needs… {done} MB": "Завантаження файлів, потрібних для входу… {done} МБ",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Вибирається в лаунчері Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Те, що надіслав {host}, — не лаунчер Mojang. Спробуйте пізніше.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} міститься на диску, де запуск програм заборонено, тож лаунчер Mojang не може звідти запуститися. Установіть лаунчер Mojang на цей комп'ютер: тоді ГРАТИ використовуватиме його.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Ця копія походить зі сховища Flatpak, куди v{version} потрапляє через деякий час після виходу. Оновіть її в центрі програм або в терміналі командою:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Цю копію встановлено з файлу .flatpak одного з випусків, тому «flatpak update» нічого для неї не знаходить. Завантажте {file} з {url}, потім відкрийте термінал у теці, де він лежить, і виконайте:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Залиште --user: без нього Flatpak додасть другу копію для всієї системи, а запускатиметься й далі ця.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Щоб «flatpak update» оновлював лаунчер, видаліть цю копію та встановіть його з FlatPark. Ваші світи й налаштування залишаться. {url}",
+  "The launcher was not updated": "Лаунчер не оновлено",
+  "How to update this copy": "Як оновити цю копію"
 }

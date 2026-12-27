@@ -147,6 +147,7 @@
   "Installed": "مثبّت",
   "Installing Minecraft…": "جارٍ تثبيت Minecraft…",
   "KILL": "إنهاء",
+  "STOPPING…": "جارٍ الإيقاف…",
   "Keep Minecraft up to date": "إبقاء Minecraft محدّثًا",
   "Keep the mouse inside the window": "إبقاء الماوس داخل النافذة",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "أدِر إصدارات Minecraft المنزّلة، وثبّت بنى جديدة، واستعد النسخ الاحتياطية للعوالم.",
   "Maps": "الخرائط",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "رفضت Microsoft تسجيل الدخول المحفوظ",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "لم تعد Microsoft تقبل تسجيل الدخول إلى Xbox Live المحفوظ على هذا الكمبيوتر: فقد انتهت صلاحيته أو سُجّل الخروج منه في مكان آخر. سجّل الدخول مرة أخرى للعب عبر الإنترنت؛ لن يضيع شيء مما يملكه حسابك. دون اتصال، يبدأ Minecraft بلا Realms ولا خوادم ولا أصدقاء.",
   "Microsoft sign-in did not complete": "لم يكتمل تسجيل الدخول إلى Microsoft",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "لنسخة تملكها على Steam: يفتحها زر العب في Steam (steam://rungameid/{app_id}) دون تنزيل من Microsoft Store ودون ترخيص من Microsoft. بعد ذلك يتولى Steam تشغيل اللعبة، فلا يتابع المشغّل الجلسة: لا زر إنهاء، ولا حضور على Discord أو Xbox، ولا تنطبق إعدادات المحرك والرسومات الخاصة به. إن لم يكن Steam مثبتًا، يخبرك زر العب بذلك؛ وفي Flatpak، يخبرك سطح المكتب بأنه لا يوجد تطبيق يمكنه فتح الرابط.",
   "Through Steam": "عبر Steam",
   "Steam is not available": "Steam غير متوفر",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam غير مثبت، أو لا يوجد على هذا الكمبيوتر ما يفتح روابط steam://. ثبّت Steam، أو أوقف «التشغيل عبر Steam» في صفحة هذه اللعبة لتلعب نسخة Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam غير مثبت، أو لا يوجد على هذا الكمبيوتر ما يفتح روابط steam://. ثبّت Steam، أو اختر «Microsoft Store» في القائمة بجوار زر «العب» لتلعب نسخة Microsoft Store.",
   "Steam was asked to start {game}.": "طُلب من Steam تشغيل {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "جارٍ تنزيل ما يحتاجه تسجيل الدخول… {done} من {size} ميغابايت",
   "Downloading what the sign-in needs… {done} MB": "جارٍ تنزيل ما يحتاجه تسجيل الدخول… {done} ميغابايت",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "يُختار في مشغّل Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "ما أرسله {host} ليس مشغّل Mojang. حاول مجددًا لاحقًا.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} على قرص لا يسمح بتشغيل البرامج، لذا لا يمكن تشغيل مشغّل Mojang منه. ثبّت مشغّل Mojang على هذا الجهاز: سيستخدمه العب عندئذٍ.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "جاءت هذه النسخة من مستودع Flatpak، وتصل إليه v{version} بعد صدورها بمدة. حدّثها من مركز البرامج لديك، أو في الطرفية بالأمر:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "ثُبّتت هذه النسخة من ملف ‎.flatpak الخاص بأحد الإصدارات، لذلك لا يجد لها الأمر “flatpak update” أي تحديث. نزّل {file} من {url}، ثم افتح الطرفية في المجلد الموجود فيه ونفّذ:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "أبقِ ‎--user: من دونه يضيف Flatpak نسخة ثانية على مستوى النظام، وتبقى هذه النسخة هي التي تعمل.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "للحصول على نسخة يُبقيها “flatpak update” محدّثة، أزل هذه النسخة وثبّت المشغّل من FlatPark. تبقى عوالمك وإعداداتك. {url}",
+  "The launcher was not updated": "لم يُحدَّث المشغّل",
+  "How to update this copy": "كيفية تحديث هذه النسخة"
 }

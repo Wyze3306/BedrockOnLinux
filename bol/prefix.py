@@ -15,12 +15,13 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import engine_arch, filelock, selinux, userns
+from . import container, engine_arch, filelock, hwcaps, selinux
 from .archive import safe_extract_tar
 from .config import (
     CACHE,
     COMPAT,
     DATA,
+    FLATPAK_APP_ID,
     GAMES,
     HOME,
     LOGS,
@@ -48,6 +49,7 @@ from .util import (
     sha256_file,
     steam_app_id,
 )
+from .xdg_migration import is_flatpak
 
 # Records the engine revision a managed prefix was last built/refreshed with,
 # so an engine upgrade can refresh the prefix's cached Windows system DLLs
@@ -687,7 +689,13 @@ def _launcher_description(pid, proc=Path("/proc")):
 def _launcher_label(pids):
     """The holder as the player can find it, as in
     PID 5878: BedrockOnLinux-2.3.1-x86_64.AppImage, started at 13:46
+
+    Without its PID in a Flatpak, where it is the sandbox's own: outside, it
+    is another program's.
     """
+    if is_flatpak():
+        described = _launcher_description(pids[0]) if len(pids) == 1 else ""
+        return described or "in this Flatpak"
     who = ", ".join(str(pid) for pid in pids)
     if len(pids) == 1:
         described = _launcher_description(pids[0])
@@ -697,8 +705,29 @@ def _launcher_label(pids):
 
 
 def _end_it_advice(pids):
+    if is_flatpak():
+        return ("If none of its windows is open, end it with "
+                f"'{_FLATPAK_KILL}' in a terminal, which closes this window "
+                "too.")
     return ("If none of its windows is open, end it with 'kill "
             f"{' '.join(str(pid) for pid in pids)}' in a terminal.")
+
+
+# Ends every sandbox of the launcher, from outside them.
+_FLATPAK_KILL = f"flatpak kill {FLATPAK_APP_ID}"
+
+
+def unseen_session_message(operation):
+    """What a lock held by another Flatpak sandbox is said as, when nothing
+    there answers for it: a session of a launcher from before
+    :mod:`bol.sessionkeeper`, or one that no longer runs properly. 'Force
+    stop Minecraft' reaches no other sandbox, so it is no way out here."""
+    return (f"Cannot {operation}: a BedrockOnLinux started earlier still has "
+            "this profile open, in a Flatpak sandbox this window cannot see "
+            "into. Close Minecraft, or the other BedrockOnLinux window, if "
+            "one is open. If there is none, run "
+            f"'{_FLATPAK_KILL}' in a terminal, which closes this window too, "
+            "then open BedrockOnLinux again.")
 
 
 def profile_lock_holder(path=None, **probes):
@@ -827,6 +856,11 @@ def _game_running_in_prefixes(scan=None, image=None):
     return bool(_game_images(pids, image or _process_image))
 
 
+def _settled_elsewhere(operation, busy):
+    from . import sessionkeeper
+    return sessionkeeper.settle(operation, busy)
+
+
 def _other_window_shown(ask=None):
     """Whether a launcher window open for this profile, in another process,
     was asked to come to the front and did."""
@@ -841,7 +875,7 @@ def _other_window_shown(ask=None):
 
 def profile_session_problem(operation="start Minecraft", path=None,
                             holder=None, stop=None, running=None,
-                            show_window=None):
+                            show_window=None, elsewhere=None):
     """Why this profile cannot be locked now, or None when it can.
 
     A session that has ended but is still held by what its game left behind
@@ -850,7 +884,9 @@ def profile_session_problem(operation="start Minecraft", path=None,
     other holder is named, with the way out that fits it. A launcher window
     of this profile that is busy with it is brought to the front, where
     the player sees what it is doing: in a Flatpak it is the only way to
-    find it, as each sandbox sees no other's processes (#440).
+    find it, as each sandbox sees no other's processes (#440). A game's
+    session in another sandbox is settled by the keeper that runs beside it
+    (:mod:`bol.sessionkeeper`, #580).
     """
     path = Path(path) if path is not None else DATA / ".launch.lock"
     if not _lock_busy(path):
@@ -864,6 +900,11 @@ def profile_session_problem(operation="start Minecraft", path=None,
                     f"not be stopped ({failed}). Use 'Force stop Minecraft', "
                     "then try again.")
         return None
+    if kind == "unknown":
+        settled = (elsewhere or _settled_elsewhere)(
+            operation, lambda: _lock_busy(path))
+        if settled is not None:
+            return settled[1]
     game = (running or _game_running_in_prefixes)()
     if kind == "self":
         if game:
@@ -895,6 +936,8 @@ def profile_session_problem(operation="start Minecraft", path=None,
         return (f"Cannot {operation}: Minecraft is still running, from a "
                 "launcher that has since closed. Close the game, or use "
                 "'Force stop Minecraft', then try again.")
+    if is_flatpak():
+        return unseen_session_message(operation)
     return busy_message(operation)
 
 
@@ -1217,6 +1260,9 @@ def proton_umu_cmd(exe, prefix=None):
         register_fex_emulator(prefix)
         if engine_arch.runner(env) == engine_arch.DIRECT:
             return _proton_direct_cmd(exe, Path(env["PROTONPATH"]), env)
+    # Without this, a system with a second C library for newer processors
+    # has the container built with one this processor cannot run (#561).
+    hwcaps.configure(env)
     return [sys.executable, str(ensure_umu()), exe], env
 
 
@@ -1693,6 +1739,106 @@ def _runtime_download_failure(section):
     return reason
 
 
+# The least the Steam Linux Runtime can be installed with. umu-launcher moves
+# the archive (186 MiB) into UMU_DIR and unpacks it beside itself (843 MiB,
+# December 2026): short of both together, so no smaller one is ever refused.
+RUNTIME_MIN_ROOM = 900 << 20
+# A drive with less than this left is full, whatever was written there.
+_FULL_DRIVE = 32 << 20
+_NO_ROOM = re.compile(r"No space left on device|\[Errno 28\]")
+_NO_QUOTA = re.compile(r"Disk quota exceeded|\[Errno 122\]")
+# What Wine's first start leaves on the drive, in GiB: its Windows folder,
+# and the runtime when that is still to come.
+_PREFIX_GIB = 2
+_RUNTIME_GIB = 1
+
+
+def _free_room(path):
+    """Bytes free where ``path`` is, or is about to be made; None when the
+    drive cannot be asked."""
+    path = Path(path)
+    for place in (path, *path.parents):
+        try:
+            return shutil.disk_usage(str(place)).free
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return None
+
+
+def _full_drive_sentence(where, free):
+    pending = runtime_setup_pending()
+    needed = _PREFIX_GIB + (_RUNTIME_GIB if pending else 0)
+    what = ("the container Wine runs in and its Windows folder" if pending
+            else "Wine's Windows folder")
+    return (f"The drive holding {where} is full: {free // (1 << 20)} MiB is "
+            f"free, and the first start needs about {needed} GiB there for "
+            f"{what}.")
+
+
+def _runtime_room_problem():
+    """Why the Steam Linux Runtime cannot be installed for want of room, or
+    "": known before it is downloaded, not once it does not fit (#557)."""
+    free = _free_room(UMU_DIR)
+    if free is None or free + _runtime_download_saved() >= RUNTIME_MIN_ROOM:
+        return ""
+    return _full_drive_sentence(UMU_DIR, free)
+
+
+def _full_drive_problem(pfx, section):
+    """Why this attempt could not write what it had to, or "".
+
+    ``section`` is its part of the log. umu-launcher logs a full drive and
+    still exits with status 0, so all that was said was that the prefix is
+    incomplete, over the traceback of the runtime that was not there (#557).
+    """
+    if _NO_QUOTA.search(section):
+        return "This account's disk quota is used up."
+    rooms = [(_free_room(place), place) for place in (UMU_DIR, pfx)]
+    # The download goes through one of these two, and only that: they are to
+    # blame when they are full, not when they are small.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+    rooms += [(free, place) for free, place in (
+                  (_free_room(place), place)
+                  for place in (cache / "umu", Path(tempfile.gettempdir())))
+              if free is not None and free < _FULL_DRIVE]
+    rooms = [room for room in rooms if room[0] is not None]
+    if not rooms:
+        return ""
+    free, where = min(rooms, key=lambda room: room[0])
+    # The same words also stand for a system limit that ran out, on a drive
+    # with all the room in the world.
+    short = free < (_PREFIX_GIB + _RUNTIME_GIB) << 30
+    if free < _FULL_DRIVE or (short and _NO_ROOM.search(section)):
+        return _full_drive_sentence(where, free)
+    return ""
+
+
+def _drop_unfinished_runtimes():
+    """Remove what an interrupted install of the Steam Linux Runtime left.
+
+    umu-launcher unpacks it in a hidden folder of UMU_DIR, which it removes
+    itself unless it is killed -- the computer turned off, the launcher
+    closed during the first start -- and which nothing reads again: up to a
+    gigabyte for each time. An install that is running holds umu's lock.
+    """
+    try:
+        left = [folder for folder in UMU_DIR.glob(".*")
+                if folder.is_dir() and not folder.is_symlink()
+                and any(folder.glob("SteamLinuxRuntime_*"))]
+        if not left:
+            return
+        with (UMU_DIR / "umu.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for folder in left:
+                shutil.rmtree(folder, ignore_errors=True)
+    except OSError:
+        return
+    info("Removed what an interrupted install of the Steam Linux Runtime "
+         "had left.")
+
+
 # The hives wineserver loads when it starts. It leaves one it cannot parse
 # out of the hives it saves, so Wine never writes that file again: the prefix
 # stays unfinished at every launch, however often wineboot runs (#470).
@@ -1887,6 +2033,16 @@ def _community_runtime_pending():
     return eng is not None and eng.community and runtime_setup_pending()
 
 
+def _boot_stopped_by_full_drive(problem):
+    """Record a full drive as why boot_prefix() returns False."""
+    global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
+    LAST_BOOT_PROBLEM = problem
+    LAST_BOOT_FIXABLE = True
+    LAST_BOOT_ACTION = "Free some space, then click PLAY again."
+    warn(f"Wine prefix initialisation stopped: {problem}")
+    return False
+
+
 def boot_prefix(prefix=None):
     """Ensure Wine created system32 and its persistent registry hives."""
     global LAST_BOOT_PROBLEM, LAST_BOOT_FIXABLE, LAST_BOOT_ACTION
@@ -1935,6 +2091,12 @@ def boot_prefix(prefix=None):
         _set_aside_invalid_hives(pfx)
     LOGS.mkdir(parents=True, exist_ok=True)
     log_path = LOGS / "native-login.log"
+    full = ""
+    if runtime_setup_pending():
+        _drop_unfinished_runtimes()
+        full = _runtime_room_problem()
+    if full:
+        return _boot_stopped_by_full_drive(full)
     retried = False
     rng_abort = False
     runtime_retries = 0
@@ -1942,8 +2104,10 @@ def boot_prefix(prefix=None):
     while True:
         attempt_offset = _log_size(log_path)
         failure = _run_wineboot(pfx, log_path, native_cryptbase)
-        runtime_failure = _runtime_download_failure(
-            _attempt_log(log_path, attempt_offset))
+        section = _attempt_log(log_path, attempt_offset)
+        full = _full_drive_problem(pfx, section)
+        runtime_failure = (None if full
+                           else _runtime_download_failure(section))
         if runtime_failure:
             saved = _runtime_download_saved()
             if saved > runtime_furthest:
@@ -1973,6 +2137,8 @@ def boot_prefix(prefix=None):
                 _record_prefix_maker_if_managed(pfx)
                 repair_managed_prefix_user32(pfx)
                 return True
+        if full:
+            return _boot_stopped_by_full_drive(full)
         rng_abort = _wineboot_hit_rng_abort(log_path, attempt_offset)
         if retried or not rng_abort:
             break
@@ -2021,19 +2187,18 @@ def boot_prefix(prefix=None):
                      "advapi32.SystemFunction036 (RtlGenRandom → cryptbase) "
                      "forward, so the prefix could never finish.")
         else:
-            # Ubuntu 24.04's AppArmor keeps bubblewrap from building the
-            # runtime container before Wine runs at all (#384).
-            userns_problem = userns.problem(
-                _attempt_log(log_path, attempt_offset))
+            # What keeps bubblewrap from building the runtime container
+            # does so before Wine runs at all (#384, #561, #567).
+            container_problem = container.problem(section)
             # A stock openSUSE refuses Wine execmod, and Proton's first
             # process dies on it without a word (#380).
-            selinux_problem = ("" if userns_problem
+            selinux_problem = ("" if container_problem
                                else selinux.problem(failed=True))
-            if userns_problem:
-                cause = " " + userns_problem
+            if container_problem:
+                cause = " " + container_problem
             elif selinux_problem:
                 cause = " " + selinux_problem
-            LAST_BOOT_FIXABLE = bool(userns_problem or selinux_problem)
+            LAST_BOOT_FIXABLE = bool(container_problem or selinux_problem)
         LAST_BOOT_PROBLEM = f"wineboot {failure}.{cause}"
         warn(f"Wine prefix initialisation failed: wineboot {failure}.{cause} "
              f"Details: {log_path}")
@@ -2550,7 +2715,10 @@ def headless_setup_env(env, native_cryptbase=False):
 
 def kill_wine():
     """Explicit GUI action: stop only this application's Wine prefixes --
-    the GDK engine's and the one the UWP builds run in (bol.uwp)."""
+    the GDK engine's and the one the UWP builds run in (bol.uwp).
+
+    Returns how many processes it stopped.
+    """
     stopped, forced = stop_prefix_procs(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         more, more_forced = stop_prefix_procs(WINE_UWP_PREFIX)
@@ -2559,8 +2727,18 @@ def kill_wine():
     if stopped:
         ok(f"Stopped {stopped} BedrockOnLinux process(es)"
            + (f" ({forced} forced)." if forced else "."))
+        return stopped
+    # In a Flatpak, the game of a launcher that has since closed runs in a
+    # sandbox of its own, out of reach from here (#580).
+    from . import sessionkeeper
+    if (sessionkeeper.ask("stop") or {}).get("stopped"):
+        ok("Stopped the Minecraft session of another Flatpak sandbox.")
+    elif is_flatpak() and _lock_busy(DATA / ".launch.lock") \
+            and profile_lock_holder()[0] == "unknown":
+        warn(unseen_session_message("stop Minecraft"))
     else:
         info("No BedrockOnLinux Wine process is running.")
+    return stopped
 
 
 # What Minecraft keeps inside the prefix for the player: every world, pack,

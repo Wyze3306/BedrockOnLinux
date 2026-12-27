@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from bol import games, launch, uwp, xodus
-from bol.log import BolError, is_fixable
+from bol import games, launch, util, uwp, xodus
+from bol.log import BolError, Cancelled, is_fixable
 
 # Where sh is: a build sandbox such as Guix's has no /bin/sh (#404).
 SH = shutil.which("sh") or "/bin/sh"
@@ -667,7 +667,7 @@ class InstallTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def _download(self, payload=None):
-        def fake(url, path, label, progress=None):
+        def fake(url, path, label, progress=None, **_options):
             # bol.util.download makes the folder it writes into.
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             Path(path).write_bytes(self.payload if payload is None
@@ -699,6 +699,44 @@ class InstallTests(unittest.TestCase):
         data = uwp.install_data()
         self.assertFalse((data / "stage" / "1.21.51.1").exists())
         self.assertFalse(list(data.glob("*.appx*")))
+
+    def test_a_download_that_fails_is_resumed_and_a_stopped_one_is_not(self):
+        # 829 MB of package came down from the first byte again after a
+        # connection that dropped for good.
+        data = uwp.install_data()
+        data.mkdir(parents=True, exist_ok=True)
+        part = data / "Minecraft.Windows_1.21.51.1.appx.part"
+        other = data / "Minecraft.Windows_1.16.100.4.appx.part"
+        other.write_bytes(b"left")
+
+        def ends_with(failure):
+            def fake(url, path, *_args, **_options):
+                Path(str(path) + ".part").write_bytes(b"appx")
+                raise failure
+            return fake
+
+        def install(download, **located):
+            with mock.patch.object(uwp, "require_ownership"), \
+                    mock.patch.object(uwp, "_package_url", **(located or {
+                        "return_value": (self.digest, "http://x/p")})), \
+                    mock.patch.object(uwp, "download", side_effect=download), \
+                    mock.patch.object(uwp, "_run",
+                                      side_effect=self._install_step):
+                uwp.install(UWP, self.entry, self.dest)
+
+        with self.assertRaises(util.DownloadFailed):
+            install(ends_with(util.DownloadFailed("cut", True, "cut")))
+        self.assertTrue(part.is_file())
+        self.assertFalse(other.exists())
+        # Windows Update out of reach on the next try: still there.
+        with self.assertRaises(uwp.UwpError):
+            install(None, side_effect=uwp.UwpError("could not be asked"))
+        self.assertTrue(part.is_file())
+        install(self._download())
+        self.assertFalse(part.exists())
+        with self.assertRaises(Cancelled):
+            install(ends_with(Cancelled("stopped")))
+        self.assertFalse(part.exists())
 
     def test_ownership_comes_before_any_download(self):
         with mock.patch.object(uwp, "require_ownership",

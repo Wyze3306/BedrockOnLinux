@@ -147,6 +147,7 @@
   "Installed": "Yüklü",
   "Installing Minecraft…": "Minecraft yükleniyor…",
   "KILL": "SONLANDIR",
+  "STOPPING…": "DURDURULUYOR…",
   "Keep Minecraft up to date": "Minecraft'ı güncel tut",
   "Keep the mouse inside the window": "Fareyi pencerede tut",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "İndirilen Minecraft sürümlerini yönet, yeni derlemeler yükle ve dünya yedeklerini geri yükle.",
   "Maps": "Haritalar",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft kayıtlı oturumu reddetti",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft bu bilgisayarda kayıtlı Xbox Live oturumunu artık kabul etmiyor: süresi doldu ya da başka bir yerden kapatıldı. Çevrimiçi oynamak için bir kez daha oturum aç; hesabının sahip olduğu hiçbir şey kaybolmaz. Çevrimdışıyken Minecraft Realms, sunucular ve arkadaşlar olmadan başlar.",
   "Microsoft sign-in did not complete": "Microsoft oturum açma işlemi tamamlanmadı",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steam'de sahip olduğun bir kopya için: OYNA onu Steam'de açar (steam://rungameid/{app_id}); Microsoft Store indirmesi ve Microsoft lisansı gerekmez. Oyunu bundan sonra Steam çalıştırır, bu yüzden başlatıcı oturumu izlemez: SONLANDIR düğmesi yok, Discord veya Xbox durumu yok ve başlatıcının motor ve grafik ayarları uygulanmaz. Steam kurulu değilse OYNA bunu söyler; Flatpak'te masaüstün bağlantıyı hiçbir uygulamanın açamadığını bildirir.",
   "Through Steam": "Steam üzerinden",
   "Steam is not available": "Steam kullanılamıyor",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam kurulu değil ya da bu bilgisayarda steam:// bağlantılarını açan hiçbir şey yok. Steam'i kur ya da Microsoft Store kopyasını oynamak için bu oyunun sayfasında “Steam üzerinden başlat” seçeneğini kapat.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam kurulu değil ya da bu bilgisayarda steam:// bağlantılarını açan hiçbir şey yok. Steam'i kur ya da Microsoft Store kopyasını oynamak için OYNA'nın yanındaki listeden “Microsoft Store” seçeneğini seç.",
   "Steam was asked to start {game}.": "Steam'den {game} oyununu başlatması istendi.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Oturum açmanın ihtiyaç duyduğu dosyalar indiriliyor… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Mojang'ın başlatıcısında seçilir",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} adresinin gönderdiği şey Mojang'ın başlatıcısı değil. Daha sonra yeniden dene.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder}, program çalıştırmaya izin vermeyen bir sürücüde; Mojang'ın başlatıcısı oradan başlayamaz. Mojang'ın başlatıcısını bu bilgisayara kur: OYNA o zaman onu kullanır.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Bu kopya bir Flatpak deposundan geliyor; v{version} oraya yayımlandıktan bir süre sonra ulaşır. Yazılım merkezinden ya da bir terminalde şununla güncelle:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Bu kopya bir sürümün .flatpak dosyasından kuruldu, bu yüzden “flatpak update” onun için bir şey bulmaz. {file} dosyasını {url} adresinden indir, sonra bulunduğu klasörde bir terminal aç ve çalıştır:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "--user kalsın: o olmadan Flatpak sistem geneli için ikinci bir kopya ekler ve başlayan yine bu kopya olur.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "“flatpak update” ile güncel kalan bir kopya için bunu kaldır ve başlatıcıyı FlatPark'tan kur. Dünyaların ve ayarların kalır. {url}",
+  "The launcher was not updated": "Başlatıcı güncellenmedi",
+  "How to update this copy": "Bu kopya nasıl güncellenir"
 }

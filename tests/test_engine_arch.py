@@ -1063,6 +1063,26 @@ class ArmPrefixFallbackTests(FakeHost, ReadyLaunchHarness,
         self.assertIn("ARM engine, whose Wine runs natively",
                       prefix.LAST_BOOT_PROBLEM)
 
+    def test_a_full_drive_is_not_held_against_the_arm_engine(self):
+        self.fake_host()
+        self._prepare()
+        prepare = mock.Mock()
+
+        def boot():
+            self.boots.append(self.current.arch)
+            return prefix._boot_stopped_by_full_drive("The drive is full.")
+
+        with mock.patch.object(prefix, "LAST_BOOT_PROBLEM", ""), \
+                mock.patch.object(prefix, "LAST_BOOT_FIXABLE", False), \
+                mock.patch.object(prefix, "LAST_BOOT_ACTION", ""), \
+                mock.patch.object(prefix, "warn"):
+            self.assertFalse(gamesetup.boot_prefix_or_x86(
+                prepare, boot=boot, engine=lambda: self.current))
+            self.assertEqual(prefix.LAST_BOOT_PROBLEM, "The drive is full.")
+        prepare.assert_not_called()
+        self.assertEqual(self.boots, [engine_arch.ARM64EC])
+        self.assertIsNone(engine_arch.arm_failure())
+
     def test_no_second_try_on_the_same_arm_engine(self):
         self.fake_host()
         self._prepare()

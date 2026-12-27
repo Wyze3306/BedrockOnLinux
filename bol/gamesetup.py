@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import (
     cachyos,
+    container,
     crashdump,
     engine_arch,
     hostarch,
@@ -117,6 +118,10 @@ def boot_prefix_or_x86(prepare_engine, boot=None, engine=None):
         if eng is not None and hint:
             prefix_mod.LAST_BOOT_PROBLEM = " ".join(
                 part for part in (prefix_mod.LAST_BOOT_PROBLEM, hint) if part)
+        return False
+    if prefix_mod.LAST_BOOT_ACTION:
+        # A full drive, or no network for the container: not the engine's
+        # doing, and the other one would only need more of both.
         return False
     reason = prefix_mod.LAST_BOOT_PROBLEM or "wineboot failed."
     engine_arch.remember_arm_failure(eng.build_rev, reason)
@@ -429,9 +434,10 @@ def _do_setup(game_dir=None, mc_edition=None, mc_version=None, proton_tag=None,
 # the launch reports it as its failure rather than only listing it (#280).
 LICENCE_REFUSED = (
     "Microsoft refused the game licence: this account has reached its limit "
-    "of ten Microsoft Store download devices. Remove the ones you no longer "
-    "use at https://account.microsoft.com/devices/content, then click PLAY "
-    "again.")
+    "of ten Microsoft Store download devices. They have a list of their own, "
+    "apart from the devices your account shows first: remove the ones you no "
+    "longer use at https://account.microsoft.com/devices/content, then click "
+    "PLAY again.")
 
 
 # The same kind of failure, reached without a network. A Store build stays
@@ -1263,6 +1269,10 @@ def diagnose(quiet=False, launched=None):
     if missing:
         hits.insert(0, _missing_files_message(
             missing, _missing_files_repair(missing, launched)))
+    # Nor did Wine, when the container it runs in could not be made.
+    stopped = container.launch_problem(LOGS / "minecraft.log")
+    if stopped:
+        hits.insert(0, stopped)
     # Proton's first process dies on SELinux's execmod rule without a line
     # in any log (#380), so this is checked on the system, not the log: always
     # when the boolean is known to be off, and on an openSUSE Flatpak, which

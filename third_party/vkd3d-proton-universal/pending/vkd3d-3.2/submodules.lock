@@ -1,0 +1,8 @@
+f88a2d766840fc825af1fc065977953ba1fa4a91 khronos/SPIRV-Headers
+ee2ec5fd83dafce291024683b50dc89219333076 khronos/Vulkan-Headers
+7ce4a2d2aae92fd4a078c10a59178bafa0668af0 subprojects/dxil-spirv
+ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e subprojects/dxil-spirv/subprojects/dxbc-spirv
+c8ad050fcb29e42a2f57d9f59e97488f465c436d subprojects/dxil-spirv/subprojects/dxbc-spirv/submodules/spirv_headers
+c8eacd0f807daa80d7c80762eda6343b03f50c9b subprojects/dxil-spirv/third_party/SPIRV-Cross
+ce1291d6b94ff29a7421c8bb9a67c3c2bc224f79 subprojects/dxil-spirv/third_party/SPIRV-Tools
+f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e subprojects/dxil-spirv/third_party/spirv-headers

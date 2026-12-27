@@ -71,6 +71,14 @@ def _boot_id() -> str:
         return ""
 
 
+def _pid_namespace() -> str:
+    """Which set of processes this one belongs to, "" where unknown."""
+    try:
+        return os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return ""
+
+
 def _process_start(pid) -> Optional[int]:
     """When ``pid`` started, in clock ticks after boot, or None if unknown."""
     try:
@@ -117,6 +125,9 @@ class Instance:
     backend: str = BACKEND_X11
     display: str = ""
     wm_class: str = ""
+    # The PID namespace its two PIDs are from: every Flatpak sandbox of the
+    # launcher has its own.
+    pid_ns: str = ""
     schema: int = SCHEMA
 
     @property
@@ -140,6 +151,15 @@ class Instance:
             return False
         return self.launcher_alive or self.game_alive
 
+    @property
+    def elsewhere(self) -> bool:
+        """Whether its processes are another sandbox's, which this one
+        cannot see: nothing says from here whether it still runs."""
+        boot, here = _boot_id(), _pid_namespace()
+        if boot and self.boot_id and self.boot_id != boot:
+            return False
+        return bool(here and self.pid_ns and self.pid_ns != here)
+
     def uptime(self, now=None) -> float:
         return max(0.0, (time.time() if now is None else now) - self.started)
 
@@ -155,7 +175,8 @@ _TYPES = {
     "id": str, "profile": str, "slug": str, "home": str, "prefix": str,
     "title": str, "edition": str, "version": str, "game_dir": str,
     "launcher_pid": int, "game_pid": int, "boot_id": str, "hidden": bool,
-    "backend": str, "display": str, "wm_class": str, "schema": int,
+    "backend": str, "display": str, "wm_class": str, "pid_ns": str,
+    "schema": int,
 }
 
 
@@ -243,7 +264,7 @@ def register(*, profile, slug, home, prefix, game_pid, title="Minecraft",
         game_pid=int(game_pid), game_start=_process_start(int(game_pid)),
         boot_id=_boot_id(), started=float(clock()), hidden=bool(hidden),
         backend=str(backend), display=str(display or ""),
-        wm_class=str(wm_class or "").lower())
+        wm_class=str(wm_class or "").lower(), pid_ns=_pid_namespace())
     _write(instances_root(root), instance)
     return instance
 
@@ -290,7 +311,9 @@ def list_instances(root=None, prune=True) -> list:
 
     A record whose launcher and game wrapper are both gone is dropped, and
     with ``prune`` its file goes too. One that cannot be read is left alone:
-    it may be a newer launcher's.
+    it may be a newer launcher's. So is one from another Flatpak sandbox,
+    whose processes cannot be seen from this one: its own still needs it to
+    find the game's window (bol.sessionkeeper).
     """
     base = instances_root(root)
     try:
@@ -303,7 +326,7 @@ def list_instances(root=None, prune=True) -> list:
         if instance is None:
             continue
         if not instance.alive:
-            if prune:
+            if prune and not instance.elsewhere:
                 try:
                     path.unlink()
                 except OSError:

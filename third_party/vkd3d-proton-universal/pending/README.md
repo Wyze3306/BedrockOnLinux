@@ -6,6 +6,9 @@ done when an engine is published. `.github/workflows/engine-bench.yml` builds
 the payload's source with every patch here (`scripts/engine-bench/vkd3d.sh`)
 and measures it (`pace.py`).
 
+`vkd3d-3.2/` is apart: it is what moving to that version takes, which the bench
+does not build.
+
 ## start-frames-early-while-they-miss-the-display.patch (#494)
 
 Minecraft asks DXGI for a maximum frame latency of 1 and waits for the swap

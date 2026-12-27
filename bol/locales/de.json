@@ -147,6 +147,7 @@
   "Installed": "Installiert",
   "Installing Minecraft…": "Minecraft wird installiert…",
   "KILL": "BEENDEN",
+  "STOPPING…": "WIRD BEENDET…",
   "Keep Minecraft up to date": "Minecraft aktuell halten",
   "Keep the mouse inside the window": "Maus im Fenster halten",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Verwalte heruntergeladene Minecraft-Versionen, installiere neue Builds und stelle Weltsicherungen wieder her.",
   "Maps": "Karten",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft hat die gespeicherte Anmeldung abgelehnt",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft akzeptiert die auf diesem Computer gespeicherte Xbox-Live-Anmeldung nicht mehr: Sie ist abgelaufen oder wurde anderswo abgemeldet. Melde dich noch einmal an, um online zu spielen; nichts, was dein Konto besitzt, geht verloren. Offline startet Minecraft ohne Realms, Server und Freunde.",
   "Microsoft sign-in did not complete": "Die Microsoft-Anmeldung wurde nicht abgeschlossen",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Für eine Kopie, die du auf Steam besitzt: SPIELEN öffnet sie in Steam (steam://rungameid/{app_id}), ohne Download aus dem Microsoft Store und ohne Microsoft-Lizenz. Steam führt das Spiel dann aus, daher verfolgt der Launcher die Sitzung nicht: kein BEENDEN-Knopf, keine Discord- oder Xbox-Präsenz, und seine Engine- und Grafikeinstellungen gelten nicht. Ist Steam nicht installiert, sagt SPIELEN das; im Flatpak meldet dein Desktop, dass keine App den Link öffnen kann.",
   "Through Steam": "Über Steam",
   "Steam is not available": "Steam ist nicht verfügbar",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam ist nicht installiert, oder nichts auf diesem Computer öffnet steam://-Links. Installiere Steam oder schalte „Über Steam starten“ auf der Seite dieses Spiels aus, um die Kopie aus dem Microsoft Store zu spielen.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam ist nicht installiert, oder nichts auf diesem Computer öffnet steam://-Links. Installiere Steam oder wähle „Microsoft Store“ in der Liste neben SPIELEN, um die Kopie aus dem Microsoft Store zu spielen.",
   "Steam was asked to start {game}.": "Steam wurde gebeten, {game} zu starten.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Lade herunter, was die Anmeldung braucht… {done} von {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Lade herunter, was die Anmeldung braucht… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Wird in Mojangs Launcher gewählt",
   "What {host} sent is not Mojang's launcher. Try again later.": "Was {host} geschickt hat, ist nicht Mojangs Launcher. Versuche es später noch einmal.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} liegt auf einem Laufwerk, das keine Programme ausführen lässt, daher kann Mojangs Launcher von dort nicht starten. Installiere Mojangs Launcher auf diesem Computer: SPIELEN nutzt dann diesen.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Diese Kopie stammt aus einer Flatpak-Paketquelle, in der v{version} einige Zeit nach der Veröffentlichung ankommt. Aktualisiere sie in deiner Softwareverwaltung oder im Terminal mit:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Diese Kopie wurde aus der .flatpak-Datei einer Version installiert, daher findet „flatpak update“ nichts für sie. Lade {file} von {url} herunter, öffne dann ein Terminal in dem Ordner, in dem sie liegt, und führe aus:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Lass --user stehen: Ohne das fügt Flatpak eine zweite, systemweite Kopie hinzu, und gestartet wird weiterhin diese hier.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Für eine Kopie, die „flatpak update“ aktuell hält, entferne diese und installiere den Launcher von FlatPark. Deine Welten und Einstellungen bleiben erhalten. {url}",
+  "The launcher was not updated": "Der Launcher wurde nicht aktualisiert",
+  "How to update this copy": "So aktualisierst du diese Kopie"
 }

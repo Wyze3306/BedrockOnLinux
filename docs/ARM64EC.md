@@ -342,7 +342,8 @@ users) running a candidate engine that is clearly marked experimental.
 
 ## 7. In the launcher (2026-11-27)
 
-The launcher side is written; it stays dormant until the engine is pinned.
+The launcher side was written first and stayed dormant until the first build,
+`arm64ec-native1`, was pinned.
 
 - **Choice:** `bol/engine_arch.py`. The setting `engine_arch` (none or
   `auto` for Automatic, `arm64ec` or `x86_64`) and the `BOL_ENGINE_ARCH`
@@ -372,9 +373,9 @@ The launcher side is written; it stays dormant until the engine is pinned.
   `engine arch` line says which engine runs and why.
 - **Pins:** `WINEGDK_ARM64_*` in `bol/config.py`; the aarch64 expectations
   (`engine_expectations("aarch64")`, `REQUIRED_ARM64_*`,
-  `REQUIRED_VARIANT_HASHES_ARM64*`) in `bol/vkd3d.py`. Every one of them is
-  empty until the first build is published, and an empty one makes
-  validation refuse the engine.
+  `REQUIRED_VARIANT_HASHES_ARM64*`) in `bol/vkd3d.py`. They were empty
+  until the first build was published, and an empty one makes validation
+  refuse the engine.
 - **Install:** `bol/winegdk.py` installs either engine into its own
   directory, under the one engine lock, and keeps the current archive of both
   in the cache. The prefix is shared: switching engines changes the revision

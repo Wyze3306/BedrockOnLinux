@@ -2,7 +2,7 @@
 
 Minecraft Dungeons, Minecraft Dungeons II and Minecraft Legends are sold on
 Steam as well as in the Microsoft Store. A player who owns the Steam copy
-turns on "Launch through Steam" for that game, and PLAY then hands Steam a
+picks Steam in the list beside PLAY for that game, and PLAY then hands Steam a
 steam://rungameid/<App ID> link instead of downloading the Store's package
 and asking Microsoft for a licence. Steam installs the game, runs it with
 its own Proton and keeps it up to date; a game not in the player's Steam
@@ -21,7 +21,7 @@ running or starts Steam with.
 What the launcher no longer does for such a game: it does not see the game
 run, so it has no KILL button for it, no "closed" status, no Discord or Xbox
 presence of its own, and none of its engine, graphics or input settings
-apply. The game's page in the launcher says so next to the switch.
+apply. The Steam row of that list says so.
 """
 # SPDX-License-Identifier: MIT
 
@@ -124,8 +124,9 @@ def open_game(edition_id, environ=None, handler=steam_handler,
         if not steam:
             raise SteamMissing(
                 "Steam is not installed, or nothing on this computer opens "
-                "steam:// links. Install Steam, or turn off \"Launch through "
-                "Steam\" to play the Microsoft Store copy.")
+                "steam:// links. Install Steam, or pick \"Microsoft Store\" "
+                "beside PLAY in the launcher to play the Microsoft Store "
+                "copy.")
         # Nothing opens the link for xdg-open, but Steam itself takes it.
         command = [steam, uri]
     if command is None:

@@ -138,6 +138,7 @@
   "Installed": "導入済み",
   "Installing Minecraft…": "Minecraft をインストール中…",
   "KILL": "強制終了",
+  "STOPPING…": "停止中…",
   "Keep the mouse inside the window": "カーソルをウィンドウ内に制限",
   "Language": "言語",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "Vulkan 1.3 非対応 GPU 向けの互換レンダラー（DXVK/vkd3d を無効化）。",
@@ -415,8 +416,6 @@
   "EDUCATION": "EDUCATION",
   "Education": "Education",
   "UWP": "UWP",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft Store": "Microsoft Store",
   "your own folder: the launcher does not remove it": "あなた自身のフォルダー：ランチャーは削除しません",
   "Back": "戻る",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steam で所有しているコピー向け: プレイを押すと Steam で開きます (steam://rungameid/{app_id})。Microsoft Store からのダウンロードも Microsoft のライセンスも不要です。以降は Steam がゲームを実行するため、ランチャーはセッションを追跡しません。強制終了ボタンや Discord・Xbox のプレゼンス表示はなく、ランチャーのエンジン設定やグラフィック設定も適用されません。Steam がインストールされていない場合は、プレイを押すとその旨が表示されます。Flatpak では、リンクを開けるアプリがないことをデスクトップが表示します。",
   "Through Steam": "Steam 経由",
   "Steam is not available": "Steam を利用できません",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam がインストールされていないか、このコンピューターに steam:// リンクを開けるものがありません。Steam をインストールするか、このゲームのページで「Steam 経由で起動」をオフにして Microsoft Store 版をプレイしてください。",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam がインストールされていないか、このコンピューターに steam:// リンクを開けるものがありません。Steam をインストールするか、「プレイ」の横にある一覧で「Microsoft Store」を選んで Microsoft Store 版をプレイしてください。",
   "Steam was asked to start {game}.": "Steam に {game} の起動を依頼しました。",
   "Downloading what the sign-in needs… {done} of {size} MB": "サインインに必要なファイルをダウンロード中… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "サインインに必要なファイルをダウンロード中… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Mojang のランチャーで選択",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} から届いたものは Mojang のランチャーではありません。後でもう一度お試しください。",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} はプログラムを実行できないドライブにあるため、そこから Mojang のランチャーを起動できません。このパソコンに Mojang のランチャーをインストールしてください。プレイ はそれを使用します。",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "このコピーは Flatpak リポジトリから入手したものです。v{version} はリリースからしばらくしてそこに届きます。ソフトウェアセンターで更新するか、ターミナルで次を実行してください:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "このコピーはリリースの .flatpak ファイルからインストールされたため、「flatpak update」では更新が見つかりません。{url} から {file} をダウンロードし、そのフォルダーでターミナルを開いて次を実行してください:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "--user は付けたままにしてください。付けないと Flatpak がシステム全体用の 2 つ目のコピーを追加し、起動するのはこのコピーのままになります。",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "「flatpak update」で最新に保たれるコピーにするには、このコピーを削除し、FlatPark からランチャーをインストールしてください。ワールドと設定は残ります。{url}",
+  "The launcher was not updated": "ランチャーは更新されませんでした",
+  "How to update this copy": "このコピーの更新方法"
 }

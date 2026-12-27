@@ -147,6 +147,7 @@
   "Installed": "설치됨",
   "Installing Minecraft…": "Minecraft 설치 중…",
   "KILL": "강제 종료",
+  "STOPPING…": "중지하는 중…",
   "Keep Minecraft up to date": "Minecraft 최신 상태 유지",
   "Keep the mouse inside the window": "마우스를 창 안에 가두기",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "다운로드한 Minecraft 버전을 관리하고, 새 빌드를 설치하고, 세계 백업을 복원합니다.",
   "Maps": "맵",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft가 저장된 로그인을 거부함",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft가 이 컴퓨터에 저장된 Xbox Live 로그인을 더 이상 받아들이지 않습니다. 만료되었거나 다른 곳에서 로그아웃되었습니다. 온라인으로 플레이하려면 다시 한 번 로그인하세요. 계정이 소유한 것은 아무것도 잃지 않습니다. 오프라인에서는 Minecraft가 Realms, 서버, 친구 없이 시작됩니다.",
   "Microsoft sign-in did not complete": "Microsoft 로그인이 완료되지 않음",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steam에서 보유한 사본용: 플레이를 누르면 Steam에서 엽니다(steam://rungameid/{app_id}). Microsoft Store 다운로드나 Microsoft 라이선스가 필요 없습니다. 이후에는 Steam이 게임을 실행하므로 런처는 세션을 추적하지 않습니다. 강제 종료 버튼, Discord 또는 Xbox 상태 표시가 없으며 런처의 엔진 및 그래픽 설정도 적용되지 않습니다. Steam이 설치되어 있지 않으면 플레이를 누를 때 알려 줍니다. Flatpak에서는 링크를 열 수 있는 앱이 없다고 데스크톱이 알려 줍니다.",
   "Through Steam": "Steam으로",
   "Steam is not available": "Steam을 사용할 수 없습니다",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam이 설치되어 있지 않거나 이 컴퓨터에 steam:// 링크를 여는 앱이 없습니다. Steam을 설치하거나, 이 게임 페이지에서 'Steam으로 실행'을 끄고 Microsoft Store 사본을 플레이하세요.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam이 설치되어 있지 않거나 이 컴퓨터에 steam:// 링크를 여는 앱이 없습니다. Steam을 설치하거나, '플레이' 옆의 목록에서 'Microsoft Store'를 선택해 Microsoft Store 사본을 플레이하세요.",
   "Steam was asked to start {game}.": "Steam에 {game} 실행을 요청했습니다.",
   "Downloading what the sign-in needs… {done} of {size} MB": "로그인에 필요한 파일 다운로드 중… {done} / {size} MB",
   "Downloading what the sign-in needs… {done} MB": "로그인에 필요한 파일 다운로드 중… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Mojang 런처에서 선택",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host}에서 보낸 것은 Mojang 런처가 아닙니다. 나중에 다시 시도하세요.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder}은(는) 프로그램 실행을 허용하지 않는 드라이브에 있어 그곳에서 Mojang 런처를 시작할 수 없습니다. 이 컴퓨터에 Mojang 런처를 설치하세요. 그러면 플레이가 그것을 사용합니다.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "이 사본은 Flatpak 저장소에서 설치되었으며, v{version}은(는) 출시 후 얼마 지나서 그곳에 올라옵니다. 소프트웨어 센터에서 업데이트하거나 터미널에서 다음을 실행하세요:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "이 사본은 릴리스의 .flatpak 파일로 설치되어 “flatpak update”로는 업데이트를 찾을 수 없습니다. {url}에서 {file}을(를) 다운로드한 다음, 파일이 있는 폴더에서 터미널을 열고 실행하세요:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "--user를 그대로 두세요. 없으면 Flatpak이 시스템 전체용 사본을 하나 더 추가하고, 계속 이 사본이 실행됩니다.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "“flatpak update”로 최신 상태가 유지되는 사본을 원하면 이 사본을 제거하고 FlatPark에서 런처를 설치하세요. 월드와 설정은 그대로 남습니다. {url}",
+  "The launcher was not updated": "런처가 업데이트되지 않았습니다",
+  "How to update this copy": "이 사본을 업데이트하는 방법"
 }

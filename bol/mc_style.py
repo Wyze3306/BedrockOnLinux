@@ -29,6 +29,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QFont,
     QFontDatabase,
     QFontMetrics,
@@ -530,6 +531,93 @@ def make_block_pixmap(size: int = 30, preview: bool = False) -> QPixmap:
         size,
         border=False,
     )
+
+
+# 22x22 colored pixel-art Steam emblem derived from HackerNoon's
+# pixel-icon-library: 'B' = Steam navy-to-cyan vertical stepped pixel
+# gradient, 'W' = white piston. Its licence, here because no package carries
+# third_party/pixel-icon-library/LICENSE:
+#
+# MIT License, Copyright (c) 2023 HackerNoon
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+_STEAM_22X22 = (
+    "........BBBBBB........",
+    "......BBBBBBBBBB......",
+    "....BBBBBBBBBBBBBB....",
+    "...BBBBBBBBBBBBBBBB...",
+    "..BBBBBBBBBBBWWWBBBB..",
+    "..BBBBBBBBBWWWWWWWBB..",
+    ".BBBBBBBBBBWWBBBWWBBB.",
+    ".BBBBBBBBBWWBWWWBWWBB.",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "BBBBBBBBBBWWBWWWBWWBBB",
+    "WBBBBBBBBWWWWBBBWWBBBB",
+    "WWWBBBBBWWWWWWWWWWBBBB",
+    "WWWWWBWWWWWWWWWWBBBBBB",
+    "WWWWWWWBBWWWWWBBBBBBBB",
+    ".BWWWWWWWBWWBBBBBBBBB.",
+    ".BBBWWWWWBWBBBBBBBBBB.",
+    "..BBBBWWWBWBBBBBBBBB..",
+    "..BBBWBBBWBBBBBBBBBB..",
+    "...BBBWWWBBBBBBBBBB...",
+    "....BBBBBBBBBBBBBB....",
+    "......BBBBBBBBBB......",
+    "........BBBBBB........",
+)
+
+_STEAM_BAND_COLORS = (
+    "#101d2e", "#101d2e", "#101d2e",
+    "#122d52", "#122d52", "#122d52",
+    "#144075", "#144075", "#144075",
+    "#165799", "#165799", "#165799",
+    "#1872bd", "#1872bd", "#1872bd",
+    "#198fd9", "#198fd9", "#198fd9",
+    "#1ca6ec", "#1ca6ec", "#1ca6ec", "#1ca6ec",
+)
+
+
+def make_steam_pixmap(size: int = 32) -> QPixmap:
+    """Crisp colored pixel-art Steam emblem (22x22 stepped pixel sprite)."""
+    key = ("steam_emblem", size)
+    cached = _PIXEL_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    n = len(_STEAM_22X22)
+    grid = QPixmap(n, n)
+    grid.fill(Qt.transparent)
+    gp = QPainter(grid)
+    gp.setRenderHint(QPainter.Antialiasing, False)
+    white = QColor("#ffffff")
+    for ry, row in enumerate(_STEAM_22X22):
+        blue = QColor(_STEAM_BAND_COLORS[ry])
+        for rx, ch in enumerate(row):
+            if ch == "B":
+                gp.fillRect(rx, ry, 1, 1, blue)
+            elif ch == "W":
+                gp.fillRect(rx, ry, 1, 1, white)
+    gp.end()
+
+    pm = grid.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    _PIXEL_ICON_CACHE[key] = pm
+    return pm
 
 
 def _load_asset_icon(
@@ -1169,13 +1257,17 @@ _EDITION_BAR_COLORS = {
 }
 
 
+_NO_COLON_EDITIONS = frozenset({"dungeons", "dungeons2", "legends", "education"})
+
+
 class McRailEditionButton(_HoverAnimMixin, QPushButton):
     """Compact left-rail game edition tile (Bedrock / Preview / Java / Dungeons /
     Dungeons II / Legends / Education / UWP)."""
 
     def __init__(self, minecraft_title: str, edition_title: str, preview: bool, theme, parent=None,
                  edition_id: Optional[str] = None,
-                 icon_pixmap: Optional[QPixmap] = None):
+                 icon_pixmap: Optional[QPixmap] = None,
+                 brand_caption: Optional[str] = None):
         super().__init__(parent)
         self._minecraft_title = minecraft_title
         self._edition_title = edition_title
@@ -1183,6 +1275,11 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         self._edition_id = (
             str(edition_id).lower() if edition_id
             else ("preview" if preview else "release")
+        )
+        self._brand_caption = (
+            brand_caption if brand_caption is not None
+            else ("MINECRAFT" if self._edition_id in _NO_COLON_EDITIONS
+                  else "MINECRAFT:")
         )
         self._icon_pixmap: Optional[QPixmap] = icon_pixmap
         self._theme = theme
@@ -1266,7 +1363,7 @@ class McRailEditionButton(_HoverAnimMixin, QPushButton):
         p.setFont(f_top)
         p.setPen(QColor(t.fg if checked else "#c9c7c4" if t.dark else t.sub))
         p.drawText(QRect(tx, 11, self.width() - tx - 8, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._minecraft_title))
+                   Qt.AlignLeft | Qt.AlignVCenter, _latin(self._brand_caption))
 
         f_bot = ui_font(
             self.font(), 15, 
@@ -1653,6 +1750,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
     def __init__(self, text: str, cmd, theme, w: int = 248, h: int = 54, tip: str = ""):
         super().__init__(text)
         self._theme = theme
+        self._sunk = False
         if cmd:
             self.clicked.connect(cmd)
         self.setFixedSize(w, h)
@@ -1667,6 +1765,12 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
     def set_theme(self, theme):
         self._theme = theme
         self.update()
+
+    def set_sunk(self, sunk: bool):
+        sunk = bool(sunk)
+        if self._sunk != sunk:
+            self._sunk = sunk
+            self.update()
 
     # Face colour of each edition's button; release uses _PLAY_RELEASE.
     _EDITION_FACES = {
@@ -1703,7 +1807,7 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         p.setPen(Qt.NoPen)
 
         ht = self._hover_t if self.isEnabled() else 0.0
-        down = self.isDown() and self.isEnabled()
+        down = self._sunk or (self.isDown() and self.isEnabled())
         hi, face_top, face_bot, side, lip, text_shadow = self._palette()
         if ht > 0:
             hi, face_top, face_bot, side, lip = (
@@ -1749,25 +1853,31 @@ class McPlayButton(_HoverAnimMixin, QPushButton):
         label = (self.text()
                  .replace("▶", "").replace("■", "").replace("⏹", "")
                  .strip() or self.text())
-        ten = load_minecraft_ten_font() if label.isascii() else ""
+        ascii_label = label.replace("…", "...")
+        use_pixel = ascii_label.isascii()
+        drawn_label = ascii_label if use_pixel else label
+        ten = load_minecraft_ten_font() if use_pixel else ""
         if ten:
             f = QFont(ten)
             f.setPixelSize(round(h * 0.44))
             f.setLetterSpacing(QFont.AbsoluteSpacing, 0.25)
-        elif label.isascii():
+        elif use_pixel:
             f = mc_font(self.font(), 22, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 1.8)
         else:
             f = ui_font(self.font(), 19, bold=True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 0.8)
         f.setStyleStrategy(QFont.NoSubpixelAntialias)
+        max_text_w = max(40, iw - 12)
+        while f.pixelSize() > 12 and QFontMetrics(f).horizontalAdvance(drawn_label) > max_text_w:
+            f.setPixelSize(f.pixelSize() - 1)
         p.setFont(f)
 
         text_rect = QRect(ix, top + 1, iw, bottom - top)
         p.setPen(text_shadow)
-        p.drawText(text_rect.translated(0, 2), Qt.AlignCenter, label)
+        p.drawText(text_rect.translated(0, 2), Qt.AlignCenter, drawn_label)
         p.setPen(QColor("#ffffff" if self.isEnabled() else "#a8a8a8"))
-        p.drawText(text_rect, Qt.AlignCenter, label)
+        p.drawText(text_rect, Qt.AlignCenter, drawn_label)
 
 
 # ======================================================================
@@ -4035,8 +4145,28 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
 
     def show_help(self):
         """The text, until something else is pressed or moved to."""
-        pos = self.mapToGlobal(QPoint(self.width() // 2, self.height() + 2))
+        # Qt's QTipLabel::placeTip shifts pos by (+2, +16) below, or by
+        # (+2, -8 - tip_h) when flipped above near the bottom of the screen.
+        # Anchoring at (width + 2, 4) keeps the popup clear of this 18x18
+        # badge in both directions so it does not open under the pointer and
+        # trigger a leave -> hide -> enter flicker loop.
+        pos = self.mapToGlobal(QPoint(self.width() + 2, 4))
         QToolTip.showText(pos, self._tip_html, self, self.rect(), 60000)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            self.show_help()
+            return True
+        return super().event(event)
+
+    def _pointer_occluded_by_tooltip(self) -> bool:
+        if not QToolTip.isVisible():
+            return False
+        global_pos = QCursor.pos()
+        if self.rect().contains(self.mapFromGlobal(global_pos)):
+            return True
+        under = QApplication.widgetAt(global_pos)
+        return under is not None and bool(under.windowFlags() & Qt.ToolTip)
 
     def mousePressEvent(self, event):
         event.setAccepted(event.button() == Qt.LeftButton)
@@ -4065,7 +4195,8 @@ class OreHelpBadge(_HoverAnimMixin, QWidget):
 
     def leaveEvent(self, event):
         self._tip_timer.stop()
-        QToolTip.hideText()
+        if not self._pointer_occluded_by_tooltip():
+            QToolTip.hideText()
         super().leaveEvent(event)
 
     def paintEvent(self, _event):

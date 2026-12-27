@@ -147,6 +147,7 @@
   "Installed": "Nainstalováno",
   "Installing Minecraft…": "Instalace Minecraftu…",
   "KILL": "UKONČIT",
+  "STOPPING…": "ZASTAVOVÁNÍ…",
   "Keep Minecraft up to date": "Udržovat Minecraft aktuální",
   "Keep the mouse inside the window": "Držet myš v okně",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Spravujte stažené verze Minecraftu, instalujte nová sestavení a obnovujte zálohy světů.",
   "Maps": "Mapy",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft odmítl uložené přihlášení",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft už nepřijímá přihlášení k Xbox Live uložené v tomto počítači: vypršelo, nebo bylo odhlášeno jinde. Přihlaste se znovu a budete hrát online; o nic, co váš účet vlastní, nepřijdete. Offline se Minecraft spustí bez Realms, serverů a přátel.",
   "Microsoft sign-in did not complete": "Přihlášení k Microsoftu nebylo dokončeno",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Pro kopii, kterou vlastníte na Steamu: HRÁT ji otevře ve Steamu (steam://rungameid/{app_id}), bez stahování z Microsoft Store a bez licence Microsoftu. Hru pak spouští Steam, takže launcher relaci nesleduje: žádné tlačítko UKONČIT, žádná přítomnost na Discordu ani Xboxu a jeho nastavení enginu a grafiky se neuplatní. Pokud Steam není nainstalovaný, HRÁT to oznámí; ve Flatpaku vaše prostředí ohlásí, že odkaz nemůže otevřít žádná aplikace.",
   "Through Steam": "Přes Steam",
   "Steam is not available": "Steam není k dispozici",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam není nainstalovaný nebo na tomto počítači nic neotevírá odkazy steam://. Nainstalujte Steam, nebo na stránce této hry vypněte „Spouštět přes Steam“ a hrajte kopii z Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam není nainstalovaný nebo na tomto počítači nic neotevírá odkazy steam://. Nainstalujte Steam, nebo v seznamu vedle tlačítka HRÁT vyberte „Microsoft Store“ a hrajte kopii z Microsoft Store.",
   "Steam was asked to start {game}.": "Steam byl požádán o spuštění hry {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Stahování toho, co přihlášení potřebuje… {done} z {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Stahování toho, co přihlášení potřebuje… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Vybírá se v launcheru Mojangu",
   "What {host} sent is not Mojang's launcher. Try again later.": "To, co poslal {host}, není launcher Mojangu. Zkuste to později.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} je na disku, který nedovoluje spouštět programy, takže z něj launcher Mojangu nelze spustit. Nainstalujte launcher Mojangu do tohoto počítače: HRÁT pak použije ten.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Tato kopie pochází z repozitáře Flatpak, kam v{version} dorazí nějakou dobu po vydání. Aktualizujte ji v centru softwaru, nebo v terminálu příkazem:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Tato kopie byla nainstalována ze souboru .flatpak některého vydání, takže pro ni „flatpak update“ nic nenajde. Stáhněte {file} z {url}, pak otevřete terminál ve složce, kde je, a spusťte:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Ponechte --user: bez něj Flatpak přidá druhou kopii pro celý systém a spouštět se bude dál tato.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Chcete-li kopii, kterou „flatpak update“ udržuje aktuální, odeberte tuto a nainstalujte launcher z FlatParku. Vaše světy a nastavení zůstanou. {url}",
+  "The launcher was not updated": "Launcher nebyl aktualizován",
+  "How to update this copy": "Jak aktualizovat tuto kopii"
 }

@@ -147,6 +147,7 @@
   "Installed": "Instalat",
   "Installing Minecraft…": "Se instalează Minecraft…",
   "KILL": "OPREȘTE",
+  "STOPPING…": "SE OPREȘTE…",
   "Keep Minecraft up to date": "Ține Minecraft la zi",
   "Keep the mouse inside the window": "Ține mouse-ul în fereastră",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Gestionează versiunile Minecraft descărcate, instalează build-uri noi și restaurează copii de rezervă ale lumilor.",
   "Maps": "Hărți",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft a refuzat conectarea salvată",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft nu mai acceptă conectarea la Xbox Live salvată pe acest computer: a expirat sau a fost deconectată în altă parte. Conectează-te din nou pentru a juca online; nimic din ce deține contul tău nu se pierde. Offline, Minecraft pornește fără Realms, servere sau prieteni.",
   "Microsoft sign-in did not complete": "Conectarea Microsoft nu s-a finalizat",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Pentru o copie pe care o deții pe Steam: JOACĂ o deschide în Steam (steam://rungameid/{app_id}), fără descărcare din Microsoft Store și fără licență Microsoft. De acolo Steam rulează jocul, așa că lansatorul nu urmărește sesiunea: niciun buton OPREȘTE, nicio prezență pe Discord sau Xbox, iar setările sale de motor și grafică nu se aplică. Dacă Steam nu este instalat, JOACĂ îți spune; în Flatpak, desktopul tău arată că nicio aplicație nu poate deschide linkul.",
   "Through Steam": "Prin Steam",
   "Steam is not available": "Steam nu este disponibil",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam nu este instalat sau nimic de pe acest computer nu deschide linkurile steam://. Instalează Steam sau dezactivează „Pornește prin Steam” pe pagina acestui joc ca să joci copia din Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam nu este instalat sau nimic de pe acest computer nu deschide linkurile steam://. Instalează Steam sau alege „Microsoft Store” din lista de lângă JOACĂ ca să joci copia din Microsoft Store.",
   "Steam was asked to start {game}.": "Steam a fost rugat să pornească {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Se descarcă ce îi trebuie conectării… {done} din {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Se descarcă ce îi trebuie conectării… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Se alege în lansatorul Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Ce a trimis {host} nu este lansatorul Mojang. Încearcă din nou mai târziu.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} este pe o unitate care nu lasă programele să ruleze, așa că lansatorul Mojang nu poate porni de acolo. Instalează lansatorul Mojang pe acest calculator: JOACĂ îl va folosi pe acela.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Această copie provine dintr-un depozit Flatpak, unde v{version} ajunge la ceva timp după lansare. Actualizeaz-o din centrul de software sau într-un terminal cu:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Această copie a fost instalată din fișierul .flatpak al unei versiuni, așa că „flatpak update” nu găsește nimic pentru ea. Descarcă {file} de la {url}, apoi deschide un terminal în dosarul în care se află și rulează:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Păstrează --user: fără el, Flatpak adaugă o a doua copie, pentru tot sistemul, și pornește în continuare aceasta.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Pentru o copie pe care „flatpak update” o ține la zi, elimină-o pe aceasta și instalează lansatorul de pe FlatPark. Lumile și setările tale rămân. {url}",
+  "The launcher was not updated": "Lansatorul nu a fost actualizat",
+  "How to update this copy": "Cum actualizezi această copie"
 }

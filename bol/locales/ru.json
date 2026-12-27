@@ -138,6 +138,7 @@
   "Installed": "Установлено",
   "Installing Minecraft…": "Установка Minecraft…",
   "KILL": "ОСТАНОВИТЬ",
+  "STOPPING…": "ОСТАНОВКА…",
   "Keep the mouse inside the window": "Удерживать курсор в окне",
   "Language": "Язык",
   "Last resort for GPUs without Vulkan 1.3 — drops DXVK/vkd3d.": "Резервный режим для GPU без Vulkan 1.3 (отключает DXVK/vkd3d).",
@@ -415,8 +416,6 @@
   "EDUCATION": "EDUCATION",
   "Education": "Education",
   "UWP": "UWP",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft Store": "Microsoft Store",
   "your own folder: the launcher does not remove it": "ваша собственная папка: лаунчер её не удаляет",
   "Back": "Назад",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Для копии, купленной в Steam: ИГРАТЬ открывает её в Steam (steam://rungameid/{app_id}) без загрузки из Microsoft Store и без лицензии Microsoft. Дальше игру запускает Steam, поэтому лаунчер не следит за сеансом: нет кнопки ОСТАНОВИТЬ, нет статуса в Discord и Xbox, а его настройки движка и графики не применяются. Если Steam не установлен, ИГРАТЬ сообщит об этом; во Flatpak ваш рабочий стол сообщит, что ни одно приложение не может открыть ссылку.",
   "Through Steam": "Через Steam",
   "Steam is not available": "Steam недоступен",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam не установлен, или на этом компьютере ничто не открывает ссылки steam://. Установите Steam или выключите «Запускать через Steam» на странице этой игры, чтобы играть в копию из Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam не установлен, или на этом компьютере ничто не открывает ссылки steam://. Установите Steam или выберите «Microsoft Store» в списке рядом с кнопкой ИГРАТЬ, чтобы играть в копию из Microsoft Store.",
   "Steam was asked to start {game}.": "Steam получил запрос на запуск {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Загрузка файлов, нужных для входа… {done} из {size} МБ",
   "Downloading what the sign-in needs… {done} MB": "Загрузка файлов, нужных для входа… {done} МБ",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Выбирается в лаунчере Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "То, что прислал {host}, — не лаунчер Mojang. Повторите попытку позже.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} находится на диске, где запуск программ запрещён, поэтому лаунчер Mojang не может оттуда запуститься. Установите лаунчер Mojang на этот компьютер: тогда ИГРАТЬ будет использовать его.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Эта копия установлена из репозитория Flatpak, куда v{version} попадает через некоторое время после выхода. Обновите её в центре приложений или в терминале командой:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Эта копия установлена из файла .flatpak одного из выпусков, поэтому «flatpak update» ничего для неё не находит. Скачайте {file} с {url}, затем откройте терминал в папке, где он лежит, и выполните:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Оставьте --user: без него Flatpak добавит вторую копию для всей системы, а запускаться по-прежнему будет эта.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Чтобы «flatpak update» обновлял лаунчер, удалите эту копию и установите его с FlatPark. Ваши миры и настройки останутся. {url}",
+  "The launcher was not updated": "Лаунчер не обновлён",
+  "How to update this copy": "Как обновить эту копию"
 }

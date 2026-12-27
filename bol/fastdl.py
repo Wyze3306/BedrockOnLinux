@@ -47,9 +47,17 @@ ALIGN = 64 * 1024
 DEFAULT_WORKERS = 16
 MIN_SPLIT_LARGE = 1024 * 1024
 MIN_SPLIT_SMALL = 512 * 1024
+# What is left while nothing arrives is split down to this, so that several
+# connections ask several mirrors for a piece each: one last hole smaller than
+# twice the usual split was one connection's, and the same request again and
+# again until the download gave up on it (#569).
+MIN_SPLIT_DRY = 64 * 1024
 READ_CHUNK = 64 * 1024
 FLUSH_AT = 512 * 1024
 SOCKET_TIMEOUT = 8.0
+# How long a mirror may take to answer once nothing arrives any more: a proxy
+# or a line that always needs longer than SOCKET_TIMEOUT failed every request.
+PATIENT_TIMEOUT = 30.0
 STALL_TIMEOUT = 12.0
 STRAGGLER_GRACE = 6.0
 STRAGGLER_RATIO = 0.15
@@ -98,7 +106,11 @@ class FastDownloadError(BolError):
 
 class DownloadStalled(FastDownloadError):
     """Nothing arrives from any mirror. The mirrors do serve the file, or
-    could not be asked: what has arrived is kept, and a later go resumes."""
+    could not be asked: what has arrived is kept, and a later go resumes.
+    ``starved`` is for mirrors that were reached and then sent nothing more,
+    rather than ones that could not be reached or turned the request down."""
+
+    starved = False
 
 
 class _WrongRange(FastDownloadError):
@@ -457,6 +469,14 @@ class _Routes:
         if not isinstance(exc, (_BadStatus, _WrongRange)):
             keys += getattr(conn, "bol_route", ())
         self.fault(*keys)
+
+    def failed(self, urls: Sequence[str]) -> str:
+        """How often each server of ``urls`` failed, for the download log."""
+        hosts: dict[str, int] = {}
+        for url in dict.fromkeys(urls):
+            host = urllib.parse.urlsplit(url).hostname or url
+            hosts[host] = hosts.get(host, 0) + self.faults(url)
+        return ", ".join(f"{host} {n}" for host, n in hosts.items() if n)
 
     def past_proxy(self) -> bool:
         """Whether to leave out the proxy the launcher guessed: one it found
@@ -839,6 +859,14 @@ def download_segmented(
             counted = sorted(trouble.items(), key=lambda item: -item[1])
         if counted:
             parts.append(", ".join(f"{kind}: {n}" for kind, n in counted))
+        if fatal_error and isinstance(fatal_error[0], DownloadStalled):
+            missing = table.remaining()
+            parts.append(
+                f"{_size_text(sum(b - a for a, b in missing))} still missing "
+                f"in {len(missing)} piece(s)")
+            failed = routes.failed([*candidates, *resolved_urls, *standby])
+            if failed:
+                parts.append(f"failures by server: {failed}")
         if parts:
             try:
                 note("-- fast download: " + "; ".join(parts))
@@ -928,25 +956,34 @@ def download_segmented(
                     with lock:
                         table.release(idx)
                         state.active -= 1
+                        if table.complete():
+                            # Whoever waits for a piece waits for nothing.
+                            stop_event.set()
 
                 try:
                     while not stop_event.is_set() and not cancel.is_set():
                         with lock:
-                            waits = state.active >= state.allowed
-                            idx = (None if waits
-                                   else table.claim(worker_id, min_split))
+                            idx = None
+                            if state.active < state.allowed:
+                                idx = table.claim(
+                                    worker_id, MIN_SPLIT_DRY if state.spells
+                                    else min_split)
+                            patience = max(SOCKET_TIMEOUT, min(
+                                PATIENT_TIMEOUT,
+                                SOCKET_TIMEOUT * state.spells))
                             if idx is not None:
                                 state.active += 1
                                 seg = table.segs[idx]
                                 req_start = seg.done
                                 req_end = seg.end - 1
-                            finished = idx is None and (
-                                not waits or table.complete())
-                        if finished:
-                            return
+                            elif table.complete():
+                                return
                         if idx is None:
-                            # One connection too many for now: not kept open
-                            # meanwhile, as that is what there are fewer of.
+                            # One connection too many for now, or nothing
+                            # left to split. Not kept open meanwhile, as
+                            # connections are what there may be too many of;
+                            # not gone for good either: a worker that left
+                            # could not take over from one that gets nothing.
                             close_conn()
                             stop_event.wait(0.25)
                             continue
@@ -961,7 +998,7 @@ def download_segmented(
                                         "No mirror serves byte ranges.")
                                 url = routes.mirror(live, worker_id + retries)
                                 conn, target, extra = _open_connection(
-                                    url, SOCKET_TIMEOUT, routes)
+                                    url, patience, routes)
                                 with lock:
                                     state.open[worker_id] = conn
 
@@ -1161,9 +1198,11 @@ def download_segmented(
                 if dry >= (DRY_LIMIT_MOVING if state.moved and not refused
                            else DRY_LIMIT):
                     if not fatal_error:
-                        fatal_error.append(DownloadStalled(
+                        stalled = DownloadStalled(
                             f"Nothing arrived for {int(dry)} seconds "
-                            f"({state.last_error or 'no answer'})."))
+                            f"({state.last_error or 'no answer'}).")
+                        stalled.starved = not refused
+                        fatal_error.append(stalled)
                     stop_event.set()
                     return 0.0
                 if dry >= DRY_SPELL * (state.spells + 1):

@@ -147,6 +147,7 @@
   "Installed": "Asennettu",
   "Installing Minecraft…": "Asennetaan Minecraftia…",
   "KILL": "LOPETA",
+  "STOPPING…": "PYSÄYTETÄÄN…",
   "Keep Minecraft up to date": "Pidä Minecraft ajan tasalla",
   "Keep the mouse inside the window": "Pidä hiiri ikkunan sisällä",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Hallitse lataamiasi Minecraft-versioita, asenna uusia koontiversioita ja palauta maailmojen varmuuskopioita.",
   "Maps": "Kartat",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft hylkäsi tallennetun kirjautumisen",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft ei enää hyväksy tälle tietokoneelle tallennettua Xbox Live -kirjautumista: se on vanhentunut tai siitä on kirjauduttu ulos muualla. Kirjaudu uudelleen pelataksesi verkossa; mitään tilisi omistamaa ei menetetä. Offline-tilassa Minecraft käynnistyy ilman Realmsia, palvelimia ja kavereita.",
   "Microsoft sign-in did not complete": "Microsoft-kirjautuminen ei valmistunut",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Steamissa omistamallesi kopiolle: PELAA avaa sen Steamissa (steam://rungameid/{app_id}) ilman latausta Microsoft Storesta ja ilman Microsoftin lisenssiä. Steam ajaa pelin siitä eteenpäin, joten käynnistin ei seuraa istuntoa: ei LOPETA-painiketta, ei Discord- tai Xbox-läsnäoloa, eivätkä sen moottori- ja grafiikka-asetukset ole käytössä. Jos Steamia ei ole asennettu, PELAA kertoo sen; Flatpakissa työpöytäsi ilmoittaa, ettei mikään sovellus voi avata linkkiä.",
   "Through Steam": "Steamin kautta",
   "Steam is not available": "Steam ei ole käytettävissä",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steamia ei ole asennettu, tai mikään tällä tietokoneella ei avaa steam://-linkkejä. Asenna Steam tai poista ”Käynnistä Steamin kautta” käytöstä tämän pelin sivulla pelataksesi Microsoft Storen kopiota.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steamia ei ole asennettu, tai mikään tällä tietokoneella ei avaa steam://-linkkejä. Asenna Steam tai valitse ”Microsoft Store” PELAA-painikkeen vieressä olevasta luettelosta pelataksesi Microsoft Storen kopiota.",
   "Steam was asked to start {game}.": "Steamia pyydettiin käynnistämään {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} / {size} Mt",
   "Downloading what the sign-in needs… {done} MB": "Ladataan kirjautumisen tarvitsemia tiedostoja… {done} Mt",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Valitaan Mojangin käynnistimessä",
   "What {host} sent is not Mojang's launcher. Try again later.": "{host} ei lähettänyt Mojangin käynnistintä. Yritä myöhemmin uudelleen.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} on asemalla, joka ei salli ohjelmien suorittamista, joten Mojangin käynnistin ei voi käynnistyä sieltä. Asenna Mojangin käynnistin tähän tietokoneeseen: PELAA käyttää silloin sitä.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Tämä kopio on peräisin Flatpak-ohjelmistolähteestä, johon v{version} saapuu jonkin ajan kuluttua julkaisusta. Päivitä se sovelluskeskuksessa tai päätteessä komennolla:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Tämä kopio asennettiin julkaisun .flatpak-tiedostosta, joten ”flatpak update” ei löydä sille mitään. Lataa {file} osoitteesta {url}, avaa sitten pääte kansiossa, jossa se on, ja suorita:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Säilytä --user: ilman sitä Flatpak lisää toisen, koko järjestelmän kopion, ja tämä kopio käynnistyy silti edelleen.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Jos haluat kopion, jonka ”flatpak update” pitää ajan tasalla, poista tämä ja asenna käynnistin FlatParkista. Maailmasi ja asetuksesi säilyvät. {url}",
+  "The launcher was not updated": "Käynnistintä ei päivitetty",
+  "How to update this copy": "Näin päivität tämän kopion"
 }

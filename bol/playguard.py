@@ -17,7 +17,7 @@ given the time a start can take, then stopped, and PLAY goes on.
 import time
 from pathlib import Path
 
-from . import instances, prefix, x11
+from . import instances, prefix, sessionkeeper, x11
 from .log import info, warn
 
 # How long after it started a game may still be without a window. Minecraft
@@ -123,12 +123,14 @@ def settle_running_game(path, games=None, bring=None, stop=None,
 
 
 def play_problem(operation="start Minecraft", path=None, holder=None,
-                 running=None, settle=None, problem=None):
+                 running=None, settle=None, problem=None, elsewhere=None):
     """Why PLAY cannot start now, or None when it can.
 
     :func:`bol.prefix.profile_session_problem`, with this profile's own
     running game settled first (:func:`settle_running_game`). Raises
     :class:`AlreadyRunning` when that game's window was brought forward.
+    A game in another Flatpak sandbox is settled there, by the keeper beside
+    it (:mod:`bol.sessionkeeper`).
     """
     path = Path(path) if path is not None else prefix.DATA / ".launch.lock"
     problem = problem or prefix.profile_session_problem
@@ -139,6 +141,14 @@ def play_problem(operation="start Minecraft", path=None, holder=None,
         if kind in ("launcher", "game") and \
                 (running or prefix._game_running_in_prefixes)():
             (settle or settle_running_game)(path)
+        elif kind == "unknown":
+            settled = (elsewhere or sessionkeeper.settle)(
+                operation, lambda: prefix._lock_busy(path), verb="play")
+            if settled is not None:
+                outcome, text = settled
+                if outcome == "forward":
+                    raise AlreadyRunning(text)
+                return text
     except AlreadyRunning:
         raise
     except Exception as exc:  # noqa: BLE001 - the plain answer still comes

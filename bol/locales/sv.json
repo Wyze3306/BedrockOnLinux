@@ -147,6 +147,7 @@
   "Installed": "Installerat",
   "Installing Minecraft…": "Installerar Minecraft…",
   "KILL": "AVSLUTA",
+  "STOPPING…": "STOPPAR…",
   "Keep Minecraft up to date": "Håll Minecraft uppdaterat",
   "Keep the mouse inside the window": "Håll musen i fönstret",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Hantera nedladdade Minecraft-versioner, installera nya byggen och återställ säkerhetskopior av världar.",
   "Maps": "Kartor",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft avvisade den sparade inloggningen",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft godtar inte längre Xbox Live-inloggningen som är sparad på den här datorn: den har gått ut eller loggats ut någon annanstans. Logga in igen för att spela online; inget som ditt konto äger går förlorat. Offline startar Minecraft utan Realms, servrar och vänner.",
   "Microsoft sign-in did not complete": "Microsoft-inloggningen slutfördes inte",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "För en kopia du äger på Steam: SPELA öppnar den i Steam (steam://rungameid/{app_id}), utan nedladdning från Microsoft Store och utan Microsoft-licens. Därefter kör Steam spelet, så startprogrammet följer inte sessionen: ingen AVSLUTA-knapp, ingen Discord- eller Xbox-närvaro, och dess motor- och grafikinställningar gäller inte. Om Steam inte är installerat säger SPELA det; i Flatpak visar skrivbordet att ingen app kan öppna länken.",
   "Through Steam": "Via Steam",
   "Steam is not available": "Steam är inte tillgängligt",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam är inte installerat, eller så öppnar inget på den här datorn steam://-länkar. Installera Steam, eller stäng av ”Starta via Steam” på spelets sida för att spela kopian från Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam är inte installerat, eller så öppnar inget på den här datorn steam://-länkar. Installera Steam, eller välj ”Microsoft Store” i listan bredvid SPELA för att spela kopian från Microsoft Store.",
   "Steam was asked to start {game}.": "Steam ombads starta {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Laddar ned det som inloggningen behöver… {done} av {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Laddar ned det som inloggningen behöver… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Väljs i Mojangs startprogram",
   "What {host} sent is not Mojang's launcher. Try again later.": "Det {host} skickade är inte Mojangs startprogram. Försök igen senare.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} ligger på en enhet som inte låter program köras, så Mojangs startprogram kan inte starta därifrån. Installera Mojangs startprogram på datorn: då använder SPELA det.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Den här kopian kommer från ett Flatpak-förråd, dit v{version} kommer en tid efter utgivningen. Uppdatera den i ditt programcenter eller i en terminal med:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Den här kopian installerades från .flatpak-filen till en utgåva, så ”flatpak update” hittar inget till den. Ladda ner {file} från {url}, öppna sedan en terminal i mappen där den ligger och kör:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Behåll --user: utan det lägger Flatpak till en andra kopia för hela systemet, och det är fortfarande den här som startar.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Vill du ha en kopia som ”flatpak update” håller aktuell, ta bort den här och installera startprogrammet från FlatPark. Dina världar och inställningar finns kvar. {url}",
+  "The launcher was not updated": "Startprogrammet uppdaterades inte",
+  "How to update this copy": "Så uppdaterar du den här kopian"
 }

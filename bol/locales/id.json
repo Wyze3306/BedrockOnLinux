@@ -147,6 +147,7 @@
   "Installed": "Terpasang",
   "Installing Minecraft…": "Memasang Minecraft…",
   "KILL": "HENTIKAN",
+  "STOPPING…": "MENGHENTIKAN…",
   "Keep Minecraft up to date": "Selalu perbarui Minecraft",
   "Keep the mouse inside the window": "Jaga mouse tetap di dalam jendela",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "Kelola versi Minecraft yang diunduh, pasang build baru, dan pulihkan cadangan dunia.",
   "Maps": "Peta",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft menolak masuk yang tersimpan",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft tidak lagi menerima masuk Xbox Live yang tersimpan di komputer ini: masa berlakunya habis atau sudah dikeluarkan di tempat lain. Masuk sekali lagi untuk bermain online; tidak ada milik akun Anda yang hilang. Saat offline, Minecraft dimulai tanpa Realms, server, atau teman.",
   "Microsoft sign-in did not complete": "Masuk Microsoft tidak selesai",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "Untuk salinan yang Anda miliki di Steam: MAIN membukanya di Steam (steam://rungameid/{app_id}), tanpa unduhan Microsoft Store dan tanpa lisensi Microsoft. Selanjutnya Steam yang menjalankan game, jadi peluncur tidak mengikuti sesinya: tidak ada tombol HENTIKAN, tidak ada kehadiran Discord atau Xbox, dan pengaturan mesin serta grafisnya tidak berlaku. Jika Steam tidak terpasang, MAIN akan memberi tahu; di Flatpak, desktop Anda menyatakan bahwa tidak ada aplikasi yang dapat membuka tautan itu.",
   "Through Steam": "Lewat Steam",
   "Steam is not available": "Steam tidak tersedia",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "Steam tidak terpasang, atau tidak ada apa pun di komputer ini yang membuka tautan steam://. Pasang Steam, atau matikan “Jalankan lewat Steam” di halaman game ini untuk memainkan salinan Microsoft Store.",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "Steam tidak terpasang, atau tidak ada apa pun di komputer ini yang membuka tautan steam://. Pasang Steam, atau pilih “Microsoft Store” dalam daftar di samping MAIN untuk memainkan salinan Microsoft Store.",
   "Steam was asked to start {game}.": "Steam diminta untuk menjalankan {game}.",
   "Downloading what the sign-in needs… {done} of {size} MB": "Mengunduh yang dibutuhkan proses masuk… {done} dari {size} MB",
   "Downloading what the sign-in needs… {done} MB": "Mengunduh yang dibutuhkan proses masuk… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "Dipilih di peluncur Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "Yang dikirim {host} bukan peluncur Mojang. Coba lagi nanti.",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} berada di drive yang tidak mengizinkan program dijalankan, sehingga peluncur Mojang tidak dapat dimulai dari sana. Pasang peluncur Mojang di komputer ini: MAIN akan memakai yang itu.",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "Salinan ini berasal dari repositori Flatpak, tempat v{version} tiba beberapa waktu setelah dirilis. Perbarui di pusat perangkat lunak, atau di terminal dengan:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "Salinan ini dipasang dari berkas .flatpak sebuah rilis, jadi “flatpak update” tidak menemukan apa pun untuknya. Unduh {file} dari {url}, lalu buka terminal di folder tempat berkas itu berada dan jalankan:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "Pertahankan --user: tanpanya Flatpak menambahkan salinan kedua untuk seluruh sistem, dan yang tetap berjalan adalah salinan ini.",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "Untuk salinan yang selalu diperbarui oleh “flatpak update”, hapus yang ini dan pasang peluncur dari FlatPark. Dunia dan pengaturan Anda tetap ada. {url}",
+  "The launcher was not updated": "Peluncur tidak diperbarui",
+  "How to update this copy": "Cara memperbarui salinan ini"
 }

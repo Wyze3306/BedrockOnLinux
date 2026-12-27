@@ -147,6 +147,7 @@
   "Installed": "ติดตั้งแล้ว",
   "Installing Minecraft…": "กำลังติดตั้ง Minecraft…",
   "KILL": "ปิดทันที",
+  "STOPPING…": "กำลังหยุด…",
   "Keep Minecraft up to date": "อัปเดต Minecraft ให้เป็นปัจจุบันเสมอ",
   "Keep the mouse inside the window": "เก็บเมาส์ไว้ในหน้าต่าง",
   "LEGENDS": "LEGENDS",
@@ -188,8 +189,6 @@
   "Manage downloaded Minecraft versions, install new builds, and restore world backups.": "จัดการ Minecraft รุ่นที่ดาวน์โหลดไว้ ติดตั้งบิลด์ใหม่ และกู้คืนข้อมูลสำรองของโลก",
   "Maps": "แผนที่",
   "Microsoft Store": "Microsoft Store",
-  "Microsoft Store · Dungeons": "Microsoft Store · Dungeons",
-  "Microsoft Store · Legends": "Microsoft Store · Legends",
   "Microsoft refused the saved sign-in": "Microsoft ปฏิเสธการลงชื่อเข้าใช้ที่บันทึกไว้",
   "Microsoft no longer accepts the Xbox Live sign-in saved on this computer: it has expired or was signed out elsewhere. Sign in once more to play online; nothing your account owns is lost. Offline, Minecraft starts without Realms, servers or friends.": "Microsoft ไม่ยอมรับการลงชื่อเข้าใช้ Xbox Live ที่บันทึกไว้ในคอมพิวเตอร์เครื่องนี้แล้ว เนื่องจากหมดอายุหรือถูกลงชื่อออกจากที่อื่น ลงชื่อเข้าใช้อีกครั้งเพื่อเล่นออนไลน์ สิ่งที่บัญชีของคุณเป็นเจ้าของจะไม่สูญหาย เมื่อออฟไลน์ Minecraft จะเริ่มโดยไม่มี Realms เซิร์ฟเวอร์ หรือเพื่อน",
   "Microsoft sign-in did not complete": "การลงชื่อเข้าใช้ Microsoft ไม่เสร็จสมบูรณ์",
@@ -496,7 +495,7 @@
   "For a copy you own on Steam: PLAY opens it in Steam (steam://rungameid/{app_id}), with no Microsoft Store download and no Microsoft licence. Steam runs the game from there, so the launcher does not follow the session: no KILL button, no Discord or Xbox presence, and its engine and graphics settings do not apply. If Steam is not installed, PLAY says so; in Flatpak, your desktop says no app can open the link.": "สำหรับสำเนาที่คุณเป็นเจ้าของบน Steam: เล่น จะเปิดเกมใน Steam (steam://rungameid/{app_id}) โดยไม่ต้องดาวน์โหลดจาก Microsoft Store และไม่ต้องใช้ใบอนุญาตของ Microsoft จากนั้น Steam จะเป็นผู้รันเกม ตัวเปิดเกมจึงไม่ติดตามเซสชัน: ไม่มีปุ่ม ปิดทันที ไม่มีสถานะบน Discord หรือ Xbox และการตั้งค่าเอนจินและกราฟิกของตัวเปิดเกมจะไม่มีผล หากไม่ได้ติดตั้ง Steam ปุ่ม เล่น จะแจ้งให้ทราบ ส่วนใน Flatpak เดสก์ท็อปของคุณจะแจ้งว่าไม่มีแอปใดเปิดลิงก์นี้ได้",
   "Through Steam": "ผ่าน Steam",
   "Steam is not available": "ไม่สามารถใช้ Steam ได้",
-  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or turn off “Launch through Steam” on this game's page to play the Microsoft Store copy.": "ไม่ได้ติดตั้ง Steam หรือไม่มีสิ่งใดในคอมพิวเตอร์เครื่องนี้ที่เปิดลิงก์ steam:// ได้ ติดตั้ง Steam หรือปิด “เปิดผ่าน Steam” ในหน้าของเกมนี้เพื่อเล่นสำเนาจาก Microsoft Store",
+  "Steam is not installed, or nothing on this computer opens steam:// links. Install Steam, or pick “Microsoft Store” in the list beside PLAY to play the Microsoft Store copy.": "ไม่ได้ติดตั้ง Steam หรือไม่มีสิ่งใดในคอมพิวเตอร์เครื่องนี้ที่เปิดลิงก์ steam:// ได้ ติดตั้ง Steam หรือเลือก “Microsoft Store” ในรายการข้างปุ่ม เล่น เพื่อเล่นสำเนาจาก Microsoft Store",
   "Steam was asked to start {game}.": "ขอให้ Steam เปิด {game} แล้ว",
   "Downloading what the sign-in needs… {done} of {size} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} จาก {size} MB",
   "Downloading what the sign-in needs… {done} MB": "กำลังดาวน์โหลดสิ่งที่การลงชื่อเข้าใช้ต้องใช้… {done} MB",
@@ -1096,5 +1095,11 @@
   "Picked in Mojang's launcher": "เลือกในตัวเปิดเกมของ Mojang",
   "What {host} sent is not Mojang's launcher. Try again later.": "สิ่งที่ {host} ส่งมาไม่ใช่ตัวเปิดเกมของ Mojang โปรดลองอีกครั้งภายหลัง",
   "{folder} is on a drive that lets no program run, so Mojang's launcher cannot start from it. Install Mojang's launcher on this computer: PLAY then uses that one.": "{folder} อยู่บนไดรฟ์ที่ไม่อนุญาตให้โปรแกรมทำงาน ตัวเปิดเกมของ Mojang จึงเริ่มจากที่นั่นไม่ได้ ให้ติดตั้งตัวเปิดเกมของ Mojang ในเครื่องนี้ แล้ว เล่น จะใช้ตัวนั้น",
-  "Java Edition": "Java Edition"
+  "Java Edition": "Java Edition",
+  "This copy comes from a Flatpak repository, where v{version} arrives some time after its release. Update it in your software center, or in a terminal with:\n\n{command}": "สำเนานี้มาจากคลัง Flatpak ซึ่ง v{version} จะมาถึงหลังจากเปิดตัวไปสักระยะ อัปเดตได้ในศูนย์ซอฟต์แวร์ของคุณ หรือในเทอร์มินัลด้วยคำสั่ง:\n\n{command}",
+  "This copy was installed from the .flatpak file of a release, so “flatpak update” finds nothing for it. Download {file} from {url}, then open a terminal in the folder it is in and run:\n\n{command}": "สำเนานี้ติดตั้งจากไฟล์ .flatpak ของรุ่นที่เผยแพร่ “flatpak update” จึงไม่พบอะไรสำหรับสำเนานี้ ดาวน์โหลด {file} จาก {url} แล้วเปิดเทอร์มินัลในโฟลเดอร์ที่ไฟล์อยู่และรัน:\n\n{command}",
+  "Keep --user: without it Flatpak adds a second, system-wide copy, and this one keeps starting instead.": "คง --user ไว้: หากไม่มี Flatpak จะเพิ่มสำเนาที่สองสำหรับทั้งระบบ และสำเนานี้จะยังคงเป็นตัวที่เริ่มทำงาน",
+  "For a copy that “flatpak update” keeps current, remove this one and install the launcher from FlatPark. Your worlds and settings stay. {url}": "หากต้องการสำเนาที่ “flatpak update” อัปเดตให้ ให้ลบสำเนานี้แล้วติดตั้งตัวเปิดเกมจาก FlatPark โลกและการตั้งค่าของคุณจะยังอยู่ {url}",
+  "The launcher was not updated": "ตัวเปิดเกมไม่ได้รับการอัปเดต",
+  "How to update this copy": "วิธีอัปเดตสำเนานี้"
 }
