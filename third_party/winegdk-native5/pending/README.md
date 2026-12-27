@@ -11,7 +11,8 @@ whatever other patches are waiting, not by the change that wrote the patch.
 directly in `winegdk-native5/` must be wired everywhere, and nothing here is.
 
 The patches here are compiled and tried on every change by
-`.github/workflows/engine-bench.yml`, on the published prefix.
+`.github/workflows/engine-bench.yml`, on the published prefix, except `0038`:
+the bench builds Wine without its Wayland driver.
 
 ## 0034: start a title's other executables from the image map
 
@@ -100,6 +101,27 @@ others (`wine_apply_winegdk_prereqs` in `bol/auth.py`).
 
 `scripts/engine-bench/pickers.py` activates it as the game does and answers
 its dialogs: one file, two files, and a dismissed dialog of each kind.
+
+## 0038: leave the keys to the focused window
+
+With Minecraft drawn through Wayland on Plasma, W walked and A, S and D did
+nothing unless Ctrl was held, though all four could be typed in the chat
+(#591, #592).
+
+Since Plasma 6.7, Plasma's keyboard shows the accented variants of a letter
+while its key is held in a text field. It takes the key for that, and sends the
+window a press and a release at once. `w` has no variant in its table, and a
+key pressed with Ctrl is left alone. `winewayland` declares every focused
+window an ordinary text field, for as long as it has the focus, so the whole
+game was one. KDE leaves that keyboard off by default, Fedora turns it on.
+
+The driver now names the terminal purpose. Plasma's keyboard has let every key
+of such a field through since the first version of this feature (6.7.0; read up
+to 6.8.4). Input methods still compose, so the chat keeps them. Through XWayland
+the game declares no text field, and its keys are not taken.
+
+This comes from reading the sources of the driver, of KWin and of Plasma's
+keyboard. It has been neither compiled nor tried on a desktop.
 
 ## Wiring them in
 

@@ -1811,6 +1811,27 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn("new_state |= data->pending_state.net_wm_state & "
                       "(1 << NET_WM_STATE_MAXIMIZED);", added)
 
+    def test_a_wayland_window_keeps_the_keys_held_in_it(self):
+        # #591, #592: Plasma's keyboard turns a held A, S or D into a press
+        # and a release at once in any text field but a terminal's, and the
+        # driver declares the focused window one, a game's included.
+        found = list(DELTA.glob("**/*-leave-the-keys-to-the-focused-window"
+                                ".patch"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(self._changed_files(found[0]),
+                         {"dlls/winewayland.drv/wayland_text_input.c"})
+        text = found[0].read_text(encoding="utf-8")
+        self.assertIn("\n-            ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);"
+                      "\n+            ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_TERMINAL);",
+                      text)
+        # The purpose counts from the next commit on, so it is set between the
+        # request that enables the text input and that commit.
+        hunk = text[text.index("@@"):]
+        order = [hunk.index(request) for request in (
+            "zwp_text_input_v3_enable(", "CONTENT_PURPOSE_TERMINAL",
+            "zwp_text_input_v3_commit(")]
+        self.assertEqual(order, sorted(order))
+
 
 if __name__ == "__main__":
     unittest.main()

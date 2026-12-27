@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Sun, 27 Dec 2026 21:00:00 +0100
+Subject: [PATCH] winewayland: leave the keys to the focused window
+
+The driver enables its text input for as long as a window has the focus,
+as an ordinary text field, a game's window included. Since Plasma 6.7,
+Plasma's keyboard offers the accented variants of a letter while its key
+is held in such a field. For that it keeps the key for itself and sends
+the window a press and a release at once (the text alone in 6.7.0 and
+6.7.1). Letters without variants, and keys pressed with Ctrl, go through
+as they are. In Minecraft W walked, and A, S and D did nothing unless
+Ctrl was held, while all four could be typed in the chat.
+
+Name the terminal purpose instead. Plasma's keyboard leaves every key to
+such a field, as it has nothing to replace the letter with there: like a
+terminal, this driver reports no surrounding text and ignores the
+request to delete some. Input methods still compose, and the text they
+commit still arrives.
+---
+ dlls/winewayland.drv/wayland_text_input.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/winewayland.drv/wayland_text_input.c b/dlls/winewayland.drv/wayland_text_input.c
+index 52cfef2..970ebb3 100644
+--- a/dlls/winewayland.drv/wayland_text_input.c
++++ b/dlls/winewayland.drv/wayland_text_input.c
+@@ -91,9 +91,15 @@ static void text_input_enter(void *data, struct zwp_text_input_v3 *zwp_text_inpu
+     pthread_mutex_lock(&text_input->mutex);
+     text_input->focused_hwnd = hwnd;
+     zwp_text_input_v3_enable(text_input->zwp_text_input_v3);
++    /* The text input stays enabled for as long as a window has the focus, whether
++     * or not the program wants text, and it never tells what surrounds the cursor.
++     * An input method is in the same place with a terminal, and leaves it its keys:
++     * Plasma's keyboard otherwise sends a letter that has accented variants as a
++     * press and a release at once, to offer the variants while the key is held, and
++     * a game never sees the key down. */
+     zwp_text_input_v3_set_content_type(text_input->zwp_text_input_v3,
+             ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE,
+-            ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
++            ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_TERMINAL);
+     zwp_text_input_v3_set_cursor_rectangle(text_input->zwp_text_input_v3, 0, 0, 0, 0);
+     zwp_text_input_v3_commit(text_input->zwp_text_input_v3);
+     pthread_mutex_unlock(&text_input->mutex);
+-- 
+2.47.3
+
