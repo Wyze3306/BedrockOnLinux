@@ -29,7 +29,7 @@ Friends, servers and Realms.**
 ## What it is
 
 BedrockOnLinux plays Minecraft Bedrock (the Windows version) on Linux. You sign
-in with your Microsoft account, press **PLAY**, and the
+in with your Microsoft account, press **PLAY**, and
 it downloads Minecraft and sets everything up.
 
 - **Batteries included!** No need to install Windows!
@@ -58,7 +58,7 @@ Also available on
 [FlatPark](https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux).
 Follow the instructions FlatPark gives you. Update it like you would other Flatpak apps.
 
-### To install from FlatPark run these commands:
+### Here is what you need to run, for your convenience:
 
 ```bash
 flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
