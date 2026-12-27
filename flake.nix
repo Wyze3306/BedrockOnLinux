@@ -7,7 +7,7 @@
 
   outputs = { self, nixpkgs }:
     let
-      version = "3.0.4";
+      version = import ./nix/version.nix;
       pkgs = import nixpkgs {
         system = "x86_64-linux";
         config.allowUnfree = true;
