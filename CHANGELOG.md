@@ -72,13 +72,34 @@
 - **A server joined from the Servers page is the one that was pressed.** With
   the game's safety warning turned off, the join left before the game had that
   server's details.
+- **The first start gets through an unsteady connection (#586).** What was
+  already downloaded of the container Wine runs in could be lost when the
+  connection dropped, or when it took more than half an hour. The launcher now
+  goes on from it, waits up to three minutes for the network to come back, and
+  says what stopped the download instead of blaming the Wine prefix.
+- **The first-start question stays over the launcher (#590).** With several
+  screens it could open on another one than the launcher, which then took no
+  click with nothing in sight to say why. It now follows the launcher's window,
+  and so do the launcher's message boxes.
+- **The Microsoft sign-in no longer waits behind a proxy that leads nowhere
+  (#584).** One the launcher found by itself on this computer is left out when
+  it does not reach Microsoft and the direct connection does.
+- **A sign-in window that stays blank is opened again (#585).** On X11, when
+  its page has loaded and nothing of it shows, the window comes back with
+  WebKitGTK's own renderer. The sign-in logs say which renderer was used.
+- **A Wayland desktop without XWayland gets a Wayland game window by itself
+  (#592).** Wine already drew the game through Wayland there, but the launcher
+  set it up for XWayland and asked to install it at every launch.
+- **A, S and D walk without holding Ctrl on Wayland (#591, #592).** Plasma 6.7
+  and newer took those keys to offer accented letters, as in a text field.
+  Needs the next engine. Not tried on such a desktop yet.
 - **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,
   then stopped at a black window: the page is drawn by a second program of the
   game's, which is encrypted on disk like the first, and Wine could not start
   it. It takes the copy the launcher already prepares for it now. Needs the
   next engine. Tried with test programs, not in the game itself.
 - **Minecraft Dungeons II gets past the crash that closed it while it loads
-  (#537, #555).** The game talks to the Windows kernel directly for some
+  (#537, #555, #588, #589).** The game talks to the Windows kernel directly for some
   things, and Linux took those requests for its own: one that asks for memory
   came back empty, and the game read address 0. They are answered now, for
   this game only. Needs the next engine and Linux 5.11. Tried with a test
