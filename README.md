@@ -29,95 +29,93 @@ Friends, servers and Realms.**
 ## What it is
 
 BedrockOnLinux plays Minecraft Bedrock (the Windows version) on Linux. You sign
-in with the Microsoft account that owns the game, press **PLAY**, and the
-launcher downloads Minecraft from Microsoft and sets everything up. No Windows,
-nothing to compile.
+in with your Microsoft account, press **PLAY**, and the
+it downloads Minecraft and sets everything up.
 
-- **Online like on Windows:** Xbox sign-in, friends, servers, Realms,
-  Marketplace and achievements.
-- **Any version** of Minecraft and Minecraft Preview, plus Education, Dungeons,
+- **Batteries included!** No need to install Windows!
+- **Online features work** just like on Windows so you can join your friend's world and Realms!
+- **Play any version** of Minecraft and Minecraft Preview, plus Education, Dungeons,
   Dungeons II, Legends and the old UWP versions.
-- **Add-ons, maps and texture packs** from MCPEDL and CurseForge in one click,
-  and LeviLamina mods.
-- **Mouse, keyboard and controller**, so it works on a Steam Deck.
+- **Install add-ons, maps and texture packs** from MCPEDL and CurseForge in one click! LeviLamina mods are available too.
+- **Play with mouse, keyboard and controller**! Steam Deck compatible*!
 
-## Install
+*\* Not an actual conclusion from Valve. Has never listed on Steam store in any way.*
 
-Download the file for your system from the
-[latest release](https://github.com/Wyze3306/BedrockOnLinux/releases/latest).
+## Install for Your Linux
 
-| Format | For | Install |
+Download the correct file for your Linux from the
+[latest release](https://github.com/Wyze3306/BedrockOnLinux/releases/latest) page.
+
+| Format | For | Instructions |
 |---|---|---|
-| AppImage | Any distribution, Steam Deck | `chmod +x BedrockOnLinux-*-x86_64.AppImage`, then run it |
-| `.deb` | Debian, Ubuntu, Mint | `sudo apt install ./bedrock-on-linux_*_amd64.deb` |
-| `.rpm` | Fedora, Nobara | `sudo dnf install ./bedrock-on-linux-*.x86_64.rpm` |
-| Flatpak | Bazzite and other atomic systems | `flatpak install --user ./BedrockOnLinux-*-x86_64.flatpak` |
-| Nix | NixOS | `nix run github:Wyze3306/BedrockOnLinux` |
+| AppImage | Any Linux incl. Steam Deck | Open file properties, mark it as executable, then run it |
+| DEB | Debian, Ubuntu, Linux Mint | Run `sudo apt install ./bedrock-on-linux_*_amd64.deb` |
+| RPM | Fedora, RHEL, Nobara | Run `sudo dnf install ./bedrock-on-linux-*.x86_64.rpm` |
+| Flatpak | Bazzite, Fedora Silverblue and Kinoite | Run `flatpak install --user ./BedrockOnLinux-*-x86_64.flatpak` |
+| Nix | NixOS | Run `nix run github:Wyze3306/BedrockOnLinux` |
 
-On a system with Flatpak, you can also install it from
-[FlatPark](https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux) and
-update it with `flatpak update`, like your other apps:
+Also available on
+[FlatPark](https://flatpark.org/apps/io.github.wyze3306.BedrockOnLinux).
+Follow the instructions FlatPark gives you. Update it like you would other Flatpak apps.
+
+### To install from FlatPark run these commands:
 
 ```bash
 flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
 flatpak install --user flatpark io.github.wyze3306.BedrockOnLinux
 ```
 
-If you installed the `.flatpak` file before, remove it first with
-`flatpak uninstall --user io.github.wyze3306.BedrockOnLinux`: your worlds and
+If you installed the `.flatpak` file before, uninstall it first. Your worlds and
 settings stay.
 
-The launcher tells you when a new version is out. The AppImage, `.deb` and
-`.rpm` update in one click; for the `.flatpak` file, install the new file the
+The launcher tells you when a new version is out. The AppImage, DEB and
+RPM packages update in one click; for the `.flatpak` file, install the new file the
 same way.
 
 ## Play
 
-1. Open **BedrockOnLinux** and sign in with the Microsoft account that owns
-   Minecraft.
-2. Pick a version and press **PLAY**. The first start downloads the game, so it
-   takes a few minutes.
+1. Open **BedrockOnLinux** and sign in with the Microsoft account that has a copy
+   of Minecraft.
+2. Pick a version and press **PLAY**. For the first time it downloads the whole game so it
+   may take a while.
 
-Tips:
+### Some tips:
 
-- The **Shortcuts** tab adds Minecraft to your app menu or to Steam (the way to
-  go on a Steam Deck).
-- The game needs internet to start, even alone: Microsoft hands out its key at
-  each start.
+- The **Shortcuts** tab adds Minecraft to your app menu (or to Steam, in case of Steam Deck).
+- The game needs Internet connection to start, even alone. Microsoft hands out its key every time the game is launched.
 
 ## What you need
 
 - A 64-bit Linux PC with a graphics card that supports Vulkan.
-- A Microsoft account that owns Minecraft.
+- A Microsoft account that has a copy of Minecraft.
 - About 8 GB of free disk space.
 
-ARM computers (Apple silicon, Snapdragon, Raspberry Pi 5) work through an
-x86-64 emulator: see [`docs/ARM.md`](docs/ARM.md).
+[Click here](docs/ARM.md) if using ARM based computers (Apple silicon, Snapdragon, Raspberry Pi 5)
 
 ## If something goes wrong
 
-- `bedrock-on-linux doctor` checks your system and says what is wrong.
-- `bedrock-on-linux repair` rebuilds the game's Windows environment without
+- Run `bedrock-on-linux doctor` to inspect your system and says what is wrong.
+- Run `bedrock-on-linux repair` to rebuild the game's Windows environment without
   touching your worlds.
 - **Report** (at the bottom of the menu) sends the logs to us, with your
   personal details removed. It shows you everything before sending.
 
-Or ask on [Discord](https://discord.gg/5YJq54Yhbu).
+Or ask on [Discord](https://discord.gg/5YJq54Yhbu)
 
 ## Privacy
 
-No telemetry, ever. The launcher asks before it checks for updates. The full
-list of what it connects to is in [`docs/network.md`](docs/network.md).
+No telemetry, ever. This means no monitoring data is recorded or sent unless you choose to.
+The launcher asks before it checks for updates. The full list of what it
+connects to can be seen [here](docs/network.md).
 
 ## Uninstall
 
 Copy your worlds first if you want to keep them:
 `~/.local/share/bedrock-on-linux/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock`.
 Then delete `~/.local/share/bedrock-on-linux`, or the folder you moved it to
-in Settings ▸ Advanced ▸ Storage. `~/.config/bedrock-on-linux` exists only
-when you moved it: delete it too. For the Flatpak:
-`flatpak uninstall --delete-data io.github.wyze3306.BedrockOnLinux`. Every
-file the launcher keeps is listed in [`docs/files.md`](docs/files.md).
+in Settings > Advanced > Storage. `~/.config/bedrock-on-linux` exists only
+when you moved it so delete it too. For the Flatpak, uninstall it and delete its data as well. Every
+file the launcher keeps is listed [here](docs/files.md).
 
 ## Sponsors
 
@@ -131,9 +129,10 @@ sponsor shows up here and on the [website](https://wyze3306.github.io/BedrockOnL
 
 ## Legal
 
-BedrockOnLinux ships no Minecraft files: the game comes from Microsoft, under
-your own licence, so you need to own Minecraft. MIT licensed
-([`LICENSE`](LICENSE)). How it is built: [`docs/BUILD.md`](docs/BUILD.md).
+BedrockOnLinux ships no Minecraft files. The game comes from Microsoft, so it
+uses your licence to download it.
+
+This project is under the [MIT Licence](LICENSE). See [how it was built](docs/BUILD.md).
 
 Thanks to the projects BedrockOnLinux is built on:
 
