@@ -1019,9 +1019,17 @@ class GameWindowNoteTests(unittest.TestCase):
         self.assertIn("Settings ▸ Advanced ▸ Game window", note)
 
     def test_winewayland_is_named(self):
-        note = self.note("wayland", "wayland-0", None)
+        note = self.note("wayland", "wayland-0", ":0")
         self.assertTrue(note.startswith("Game window: Wayland"))
         self.assertIn("winewayland", note)
+        self.assertIn("Settings ▸ Advanced ▸ Game window", note)
+
+    def test_xwayland_is_not_offered_where_there_is_no_x_display(self):
+        # A Wayland desktop without XWayland (#592).
+        note = self.note("wayland", "wayland-0", None)
+        self.assertTrue(note.startswith("Game window: Wayland"))
+        self.assertIn("no X display", note)
+        self.assertNotIn("Settings", note)
 
     def test_gamescope_is_named_whoever_started_it(self):
         self.assertEqual(self.note("x11", "wayland-0", ":1", True),

@@ -828,6 +828,10 @@ def _game_window_note(backend, wayland_display, x_display, own_gamescope,
     could have been either.
     """
     if backend == "wayland" and wayland_display:
+        if not x_display:
+            return ("Game window: Wayland, through winewayland "
+                    "(experimental). This session has no X display for "
+                    "XWayland.")
         return ("Game window: Wayland, through winewayland (experimental). "
                 "XWayland is the default in Settings ▸ Advanced ▸ Game "
                 "window.")
@@ -1250,7 +1254,8 @@ def _warn_if_middle_button_held_back(environ=None):
         warn(problem)
 
 
-def _resolve_input_backend(backend, host_wayland, engine_root):
+def _resolve_input_backend(backend, host_wayland, engine_root,
+                           x_display=True):
     """The graphics backend to really launch with.
 
     ``BOL_INPUT=wayland`` asks Wine for a native Wayland window. An engine
@@ -1260,13 +1265,19 @@ def _resolve_input_backend(backend, host_wayland, engine_root):
     the supported path anyway, so name the real cause and take XWayland rather
     than starting a launch that cannot succeed. A missing WAYLAND_DISPLAY is
     left to the caller, which reports it where it configures the X11 session.
+
+    Without an X display there is no XWayland to take: Wine's X11 driver does
+    not load and its next one, winewayland, draws the game whatever was asked
+    (#592). Such a launch is a Wayland one, so it is set up as one: Proton's
+    Wayland variables, winewayland's frame pace, and what the log says.
     """
-    if backend != "wayland" or not host_wayland:
+    if not host_wayland or (backend != "wayland" and x_display):
         return backend
     problem = engine_wayland_driver_problem(engine_root)
     if not problem:
-        return backend
-    warn(problem + " Using X11/XWayland for this launch.")
+        return "wayland"
+    warn(problem + (" Using X11/XWayland for this launch." if x_display
+                    else ""))
     return "x11"
 
 
@@ -2291,6 +2302,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         die("The Microsoft account changed during launch. Minecraft was not "
             "started; click PLAY again with the current account.")
     wl = os.environ.get("WAYLAND_DISPLAY")
+    disp = {**os.environ,
+            **custom_env_map(s.get("custom_env") or "")}.get("DISPLAY")
     backend = (os.environ.get("BOL_INPUT")
                or s.get("input_backend") or "auto").lower()
     if backend == "auto":
@@ -2305,7 +2318,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     elif want_gamescope and not shutil.which("gamescope"):
         warn(f"{gs_source[:1].upper()}{gs_source[1:]} asks for gamescope, "
              "which isn't installed — ignored.")
-    backend = _resolve_input_backend(backend, bool(wl), proton_path())
+    # The gamescope the launcher starts is an X display of its own.
+    backend = _resolve_input_backend(backend, bool(wl), proton_path(),
+                                     x_display=bool(disp) or use_gamescope)
     _configure_runtime_compat(
         env, s, backend, bool(wl), diagnostics=diag,
         automatic_legacy=_automatic_legacy(s),
@@ -2334,7 +2349,6 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Before the custom environment, which keeps the last word on RADV_DEBUG.
     _configure_radv_guard(env, environ={
         **os.environ, **custom_env_map(s.get("custom_env") or "")})
-    disp = os.environ.get("DISPLAY")
     window_note = _game_window_note(backend, wl, disp, use_gamescope)
     if window_note:
         info(window_note)
@@ -2349,9 +2363,12 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                or os.environ.get("WAYLANDDRV_PRIMARY_MONITOR"))
         if mon:
             env["WAYLANDDRV_PRIMARY_MONITOR"] = mon
-        warn("winewayland is experimental. If it can't open a window no "
-             "automatic GPU relaunch is attempted; to help winewayland "
-             "connect first try BOL_WAYLAND_MONITOR=<output> (e.g. eDP-1).")
+        # Not where Wayland is all there is: nobody chose it there.
+        if disp:
+            warn("winewayland is experimental. If it can't open a window no "
+                 "automatic GPU relaunch is attempted; to help winewayland "
+                 "connect first try BOL_WAYLAND_MONITOR=<output> (e.g. "
+                 "eDP-1).")
     else:
         if backend == "wayland":
             warn("The game window was set to Wayland, but no WAYLAND_DISPLAY "
@@ -2363,9 +2380,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                 if cand and Path(cand).exists():
                     env["XAUTHORITY"] = cand
                     break
-        elif wl:
-            warn("Wayland session without X DISPLAY — install XWayland (or "
-                 "choose Wayland in Settings ▸ Advanced ▸ Game window).")
+        elif wl and not use_gamescope:
+            # Only an engine without a usable Wayland driver gets here.
+            warn("Wayland session without X DISPLAY — install XWayland.")
     game_args = boot_args + ([EDITOR_URI] if editor else [])
     if editor:
         info("Opening Bedrock Editor instead of the game.")
@@ -2745,6 +2762,10 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         warn("The window failure came from the cryptbase RNG abort, not a broken "
              "prefix or GPU — relaunch (builtin cryptbase now provides "
              "RtlGenRandom).")
+    elif wayland_attempt and broken and not disp:
+        warn("winewayland could not open a window, and this session has no X "
+             "display for XWayland. Try BOL_WAYLAND_MONITOR=<output> (e.g. "
+             "eDP-1) or install XWayland, then click PLAY once.")
     elif wayland_attempt and broken:
         warn("winewayland could not open a window. Automatic XWayland relaunch "
              "is disabled for GPU safety; set BOL_INPUT=x11, then click PLAY "

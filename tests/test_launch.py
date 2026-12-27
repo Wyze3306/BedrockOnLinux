@@ -1522,6 +1522,121 @@ class GamescopeSourceTests(ReadyLaunchHarness, unittest.TestCase):
                          "turn off BOL_GAMESCOPE")
 
 
+class NoXDisplayLaunchTests(ReadyLaunchHarness, unittest.TestCase):
+    """A Wayland desktop without XWayland gives the game no X display (#592).
+
+    Wine's X11 driver does not load there and winewayland draws the game. The
+    launcher set it up as an XWayland game all the same: Proton's Wayland
+    support off, XWayland's frame pace, and a request to install XWayland.
+    """
+
+    WAYLAND = {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/u"}
+
+    def _play(self, environ, settings=None, driver_problem=None,
+              diagnosis=(), gamescope=False):
+        started = []
+
+        def popen(cmd, **options):
+            started.append((cmd, options["env"]))
+            process = mock.Mock()
+            process.wait.return_value = 0
+            return process
+
+        which = launch.shutil.which
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(
+                    launch, "engine_wayland_driver_problem",
+                    return_value=driver_problem), \
+                mock.patch.object(
+                    launch.shutil, "which",
+                    side_effect=lambda name, *a, **k: (
+                        ("/usr/bin/gamescope" if gamescope else None)
+                        if name == "gamescope" else which(name, *a, **k))), \
+                mock.patch.object(
+                    launch, "_configure_frame_rate_limit") as limit:
+            self._exercise_ready_launch(
+                Path(td), popen, lambda: "token", lambda _token: True,
+                environ=environ, extra_settings=settings,
+                diagnosis=diagnosis)
+        self.pace = limit.call_args.kwargs
+        self.said = [str(call.args[0])
+                     for call in self.launch_mocks["info"].call_args_list]
+        self.assertEqual(len(started), 1)
+        return started[0]
+
+    def _window_line(self):
+        lines = [line for line in self.said if line.startswith("Game window")]
+        self.assertEqual(len(lines), 1, self.said)
+        return lines[0]
+
+    def test_the_game_is_set_up_for_wayland(self):
+        for asked in (None, "auto", "x11", "wayland"):
+            with self.subTest(asked=asked):
+                _cmd, env = self._play(
+                    self.WAYLAND, {"input_backend": asked} if asked else None)
+                self.assertEqual(env["PROTON_ENABLE_WAYLAND"], "1")
+                self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
+                self.assertNotIn("DISPLAY", env)
+                self.assertNotIn("WINE_DISABLE_VULKAN_OPWR", env)
+                # The frame pace of the driver that really draws.
+                self.assertTrue(self.pace["winewayland"])
+                self.assertFalse(self.pace["xwayland"])
+                self.assertIn("no X display", self._window_line())
+                # Nothing for the player to install or to choose.
+                self.assertEqual(
+                    [line for line in self._warnings()
+                     if "ayland" in line], [])
+
+    def test_an_x_display_keeps_xwayland(self):
+        _cmd, env = self._play({**self.WAYLAND, "DISPLAY": ":0"})
+        self.assertEqual(env["PROTON_ENABLE_WAYLAND"], "0")
+        self.assertEqual(env["DISPLAY"], ":0")
+        self.assertTrue(self.pace["xwayland"])
+        self.assertIn("XWayland, on this Wayland desktop",
+                      self._window_line())
+
+    def test_a_display_from_the_custom_environment_counts(self):
+        _cmd, env = self._play(self.WAYLAND, {"custom_env": "DISPLAY=:7"})
+        self.assertEqual(env["PROTON_ENABLE_WAYLAND"], "0")
+        self.assertEqual(env["DISPLAY"], ":7")
+        self.assertFalse(any("without X DISPLAY" in line
+                             for line in self._warnings()))
+
+    def test_the_launcher_s_gamescope_is_an_x_display(self):
+        cmd, env = self._play(self.WAYLAND, {"gamescope": "-f"},
+                              gamescope=True)
+        self.assertEqual(cmd[0], "gamescope")
+        self.assertEqual(env["PROTON_ENABLE_WAYLAND"], "0")
+        self.assertTrue(self.pace["xwayland"])
+        self.assertEqual(self._window_line(),
+                         "Game window: X11, in gamescope.")
+        self.assertFalse(any("without X DISPLAY" in line
+                             for line in self._warnings()))
+
+    def test_an_engine_without_the_driver_still_needs_xwayland(self):
+        _cmd, env = self._play(self.WAYLAND, driver_problem="No driver.")
+        self.assertEqual(env["PROTON_ENABLE_WAYLAND"], "0")
+        self.assertIn("No driver.", self._warnings())
+        self.assertIn("Wayland session without X DISPLAY — install XWayland.",
+                      self._warnings())
+
+    def test_a_window_that_fails_to_open_is_not_sent_to_x11(self):
+        broken = ["Wine prefix broken (Wine couldn't open a window)."]
+        self._play(self.WAYLAND, diagnosis=broken)
+        failed = [line for line in self._warnings()
+                  if "could not open a window" in line]
+        self.assertEqual(len(failed), 1)
+        self.assertIn("install XWayland", failed[0])
+        self.assertNotIn("BOL_INPUT=x11", failed[0])
+
+        self._play({**self.WAYLAND, "DISPLAY": ":0"},
+                   {"input_backend": "wayland"}, diagnosis=broken)
+        failed = [line for line in self._warnings()
+                  if "could not open a window" in line]
+        self.assertEqual(len(failed), 1)
+        self.assertIn("BOL_INPUT=x11", failed[0])
+
+
 class ContainerNotStartedLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     """#567: PLAY ended on "Game closed (exit 1)", the cause in the log."""
 

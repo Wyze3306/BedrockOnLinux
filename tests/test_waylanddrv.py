@@ -239,6 +239,40 @@ class LaunchBackendTests(unittest.TestCase):
                 launch._resolve_input_backend("x11", True, "/engine"), "x11")
         self.assertFalse(probe.called)
 
+    def test_without_an_x_display_the_launch_is_a_wayland_one(self):
+        # Wine draws through winewayland there whatever was asked (#592).
+        with tempfile.TemporaryDirectory() as td:
+            root = _engine(td)
+            with mock.patch.object(launch, "warn") as warned:
+                for asked in ("x11", "wayland"):
+                    with self.subTest(asked=asked):
+                        self.assertEqual(
+                            launch._resolve_input_backend(
+                                asked, True, root, x_display=False),
+                            "wayland")
+        self.assertFalse(warned.called)
+
+    def test_without_an_x_display_an_unusable_driver_is_named(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = _engine(td, with_driver=False)
+            with mock.patch.object(launch, "warn") as warned:
+                self.assertEqual(
+                    launch._resolve_input_backend("x11", True, root,
+                                                  x_display=False),
+                    "x11")
+        said = warned.call_args[0][0]
+        self.assertIn("no Wayland driver", said)
+        # There is no XWayland to announce.
+        self.assertNotIn("XWayland", said)
+
+    def test_without_any_display_nothing_is_chosen(self):
+        with mock.patch.object(launch, "engine_wayland_driver_problem") as probe:
+            self.assertEqual(
+                launch._resolve_input_backend("x11", False, "/engine",
+                                              x_display=False),
+                "x11")
+        self.assertFalse(probe.called)
+
     def test_a_session_without_wayland_is_left_to_the_caller(self):
         # The X11 branch below reports the missing WAYLAND_DISPLAY itself; the
         # engine is irrelevant when there is no compositor to connect to.
