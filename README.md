@@ -26,11 +26,9 @@ Friends, servers and Realms.**
 
 </div>
 
-## What it is
-
-BedrockOnLinux plays Minecraft Bedrock (the Windows version) on Linux. You sign
-in with your Microsoft account, press **PLAY**, and
-it downloads Minecraft and sets everything up.
+BedrockOnLinux plays Minecraft Bedrock (the Windows version) on Linux. Just sign
+in with your Microsoft account, press **PLAY**, and let the launcher handle the
+complexities for you.
 
 - **Batteries included!** No need to install Windows!
 - **Online features work** just like on Windows so you can join your friend's world and Realms!
@@ -39,7 +37,13 @@ it downloads Minecraft and sets everything up.
 - **Install add-ons, maps and texture packs** from MCPEDL and CurseForge in one click! LeviLamina mods are available too.
 - **Play with mouse, keyboard and controller**! Steam Deck compatible*!
 
-*\* Not an actual conclusion from Valve. Has never listed on Steam store in any way.*
+*\* Not an actual conclusion from Valve. Has never been listed on Steam store in any way.*
+
+## What You Need
+
+- 64-bit Linux PC with GPU that supports Vulkan ([Using an ARM based device?](#for-advanced-players))
+- Microsoft account that has a copy of Minecraft
+- About 8 GB of free disk space
 
 ## Install for Your Linux
 
@@ -69,7 +73,7 @@ If you installed the `.flatpak` file before, uninstall it first. Your worlds and
 settings stay.
 
 The launcher tells you when a new version is out. The AppImage, DEB and
-RPM packages update in one click; for the `.flatpak` file, install the new file the
+RPM packages update in one click. For the `.flatpak` file, install the new file the
 same way.
 
 ## Play
@@ -84,15 +88,7 @@ same way.
 - The **Shortcuts** tab adds Minecraft to your app menu (or to Steam, in case of Steam Deck).
 - The game needs Internet connection to start, even alone. Microsoft hands out its key every time the game is launched.
 
-## What you need
-
-- A 64-bit Linux PC with a graphics card that supports Vulkan.
-- A Microsoft account that has a copy of Minecraft.
-- About 8 GB of free disk space.
-
-[Click here](docs/ARM.md) if using ARM based computers (Apple silicon, Snapdragon, Raspberry Pi 5)
-
-## If something goes wrong
+## Something goes wrong?
 
 - Run `bedrock-on-linux doctor` to inspect your system and says what is wrong.
 - Run `bedrock-on-linux repair` to rebuild the game's Windows environment without
@@ -102,6 +98,16 @@ same way.
 
 Or ask on [Discord](https://discord.gg/5YJq54Yhbu)
 
+## For Advanced Players
+
+- [Click here](docs/ARM.md) if using ARM based computers (Apple silicon, Snapdragon, Raspberry Pi 5)
+
+- See [how it was built](docs/BUILD.md).
+
+- Want to contribute? [Read this first!](CONTRIBUTING.md)
+
+- Read the [rest of the documentations](docs).
+
 ## Privacy
 
 No telemetry, ever. This means no monitoring data is recorded or sent unless you choose to.
@@ -110,7 +116,7 @@ connects to can be seen [here](docs/network.md).
 
 ## Uninstall
 
-Copy your worlds first if you want to keep them:
+Copy your worlds first if you want to keep them. They live in:
 `~/.local/share/bedrock-on-linux/compatdata/pfx/drive_c/users/steamuser/AppData/Roaming/Minecraft Bedrock`.
 Then delete `~/.local/share/bedrock-on-linux`, or the folder you moved it to
 in Settings > Advanced > Storage. `~/.config/bedrock-on-linux` exists only
@@ -129,10 +135,10 @@ sponsor shows up here and on the [website](https://wyze3306.github.io/BedrockOnL
 
 ## Legal
 
-BedrockOnLinux ships no Minecraft files. The game comes from Microsoft, so it
-uses your licence to download it.
+BedrockOnLinux does not come with Minecraft files. 
+The game comes from Microsoft so it uses your licence to download it.
 
-This project is under the [MIT Licence](LICENSE). See [how it was built](docs/BUILD.md).
+This project is under the [MIT Licence](LICENSE).
 
 Thanks to the projects BedrockOnLinux is built on:
 
