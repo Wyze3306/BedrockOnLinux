@@ -26,8 +26,11 @@ symlinkJoin (finalAttrs: {
       ];
   });
 
+  # The unwrapped launcher is first on its own PATH. BOL_LAUNCHER tells it to
+  # write this program in menu entries and Steam commands, not itself.
   postBuild = ''
     makeWrapper ${lib.getExe finalAttrs.steam-run} $out/bin/${finalAttrs.meta.mainProgram} \
+        --set BOL_LAUNCHER $out/bin/${finalAttrs.meta.mainProgram} \
         --add-flag ${lib.getExe bedrock-on-linux-unwrapped}
   '';
 })

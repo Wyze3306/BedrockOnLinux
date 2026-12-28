@@ -138,6 +138,20 @@ class PageTests(_Page):
         self.assertEqual(spawn.call_args.args[0],
                          self.argv + ["shortcuts", "run", direct["id"]])
 
+    def test_play_does_not_go_through_what_nix_wraps_around_it_again(self):
+        """A second steam-run ended the game with this window."""
+        direct = self.make(start="direct")
+        page = self.page()
+        with mock.patch.dict(os.environ, {"BOL_LAUNCHER": "/nix/wrapped"}), \
+                mock.patch.object(gui_shortcuts.subprocess, "Popen") as spawn:
+            shortcuts.launcher_argv.reset_mock()
+            page.play(direct)
+        environ, = shortcuts.launcher_argv.call_args.args
+        self.assertNotIn("BOL_LAUNCHER", environ)
+        self.assertIn("PATH", environ)
+        # What it starts still writes the wrapper in menu entries.
+        self.assertNotIn("env", spawn.call_args.kwargs)
+
     def test_show_file_names_the_folder_when_nothing_opens_one(self):
         item = self.make()
         page = self.page()

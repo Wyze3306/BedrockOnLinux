@@ -632,9 +632,14 @@ class ShortcutsPage(QFrame):
         if item["start"] == shortcuts.START_LAUNCHER and mine:
             start_in_window(self.window_, item["id"])
             return
+        # What a package put around this launcher is around what it starts
+        # too. Going through it again would end the game with this window:
+        # steam-run ends with the program that started it.
+        inside = {key: value for key, value in os.environ.items()
+                  if key != "BOL_LAUNCHER"}
         try:
             subprocess.Popen(
-                shortcuts.launcher_argv()
+                shortcuts.launcher_argv(inside)
                 + ["shortcuts", "run", item["id"]],
                 start_new_session=True, stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

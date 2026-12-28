@@ -57,7 +57,7 @@ class _Isolated(unittest.TestCase):
                 mock.patch.object(games, "GAMES", self.games),
                 mock.patch.object(profiles, "DATA", self.base),
                 mock.patch.object(shortcuts, "launcher_argv",
-                                  side_effect=lambda: list(self.argv)),
+                                  side_effect=lambda *_: list(self.argv)),
                 mock.patch.object(shortcuts, "in_flatpak",
                                   return_value=False),
                 mock.patch.object(shortcuts, "_trust"),
@@ -537,6 +537,47 @@ class LauncherCommandTests(unittest.TestCase):
             shortcuts.launcher_argv(environ={}, argv0=str(real),
                                     which=lambda _: str(link)),
             [str(link)])
+
+    def nix_store(self):
+        """The Nix flake's layout: the wrapper, what it wraps, a profile."""
+        inner = self.file("store/abc-bol/bin/bedrock-on-linux")
+        outer = self.file("store/def-bol-wrapped/bin/bedrock-on-linux")
+        link = self.tmp / "profile/bin/bedrock-on-linux"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(outer)
+        return inner, outer, link
+
+    def test_a_launcher_nix_wraps_points_at_its_wrapper(self):
+        # Inside steam-run the first launcher on PATH is the one without it.
+        inner, outer, link = self.nix_store()
+        env = {"BOL_LAUNCHER": str(outer), "PATH": os.pathsep.join(
+            str(p.parent) for p in (inner, outer, link))}
+        argv = shortcuts.launcher_argv(environ=env, argv0=str(inner),
+                                       which=lambda _: str(inner))
+        self.assertEqual(argv, [str(link)])
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(sys, "argv", [str(inner)]):
+            entry = profiles.write_play_shortcut(
+                applications_dir=self.tmp / "apps")
+            self.assertIn(str(link), profiles.play_launch_command())
+        text = entry.read_text(encoding="utf-8")
+        self.assertIn(profiles._exec_string(
+            profiles._desktop_quote(str(link))), text)
+        self.assertNotIn("abc-bol", text)
+
+    def test_a_nix_run_names_the_wrapper_itself(self):
+        inner, outer, _link = self.nix_store()
+        env = {"BOL_LAUNCHER": str(outer), "PATH": str(inner.parent)}
+        self.assertEqual(
+            shortcuts.launcher_argv(environ=env, argv0=str(inner),
+                                    which=lambda _: str(inner)),
+            [str(outer)])
+
+    def test_a_wrapper_that_is_gone_is_not_named(self):
+        inner, outer, link = self.nix_store()
+        env = {"BOL_LAUNCHER": str(outer), "PATH": str(link.parent)}
+        outer.unlink()
+        self.assertIsNone(profiles.wrapped_launcher(env))
 
     def test_a_checkout_beside_an_installed_copy_points_at_itself(self):
         script = self.file("checkout/bedrock-on-linux")

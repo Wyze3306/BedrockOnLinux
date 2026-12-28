@@ -639,6 +639,35 @@ def launcher_executable(explicit=None):
     return str(Path(sys.argv[0]).expanduser().resolve())
 
 
+def wrapped_launcher(environ=None):
+    """The program a package put around this launcher, or None.
+
+    The Nix flake runs the launcher inside steam-run, where the first
+    launcher on PATH is the one without it. What is written for later, a
+    menu entry or a command for Steam, has to start the outer one, which the
+    package names in BOL_LAUNCHER. A link to it on PATH comes first: an
+    upgrade keeps the link and drops the store path.
+    """
+    env = os.environ if environ is None else environ
+    named = env.get("BOL_LAUNCHER", "").strip()
+    if not named or not Path(named).is_file():
+        return None
+    for folder in env.get("PATH", "").split(os.pathsep):
+        link = Path(folder, APP)
+        try:
+            if folder and link != Path(named) and link.samefile(named):
+                return str(link)
+        except OSError:
+            continue
+    return named
+
+
+def _entry_executable(explicit=None):
+    """The launcher to name in what another program starts later."""
+    return (not explicit and wrapped_launcher()) \
+        or launcher_executable(explicit)
+
+
 def _launcher_argv(exe, *arguments):
     """Run the launcher at `exe` with `arguments`, under this interpreter if
     it is a Python script. Guix's wrap-program puts a shell script by that
@@ -671,7 +700,7 @@ def _desktop_command(argument, profile_dir=None, executable=None):
     """Exec field running one launcher command, optionally profile-scoped."""
     prefix = ("env BOL_HOME=" + _desktop_quote(profile_dir) + " "
               if profile_dir is not None else "")
-    return (prefix + _desktop_quote(launcher_executable(executable))
+    return (prefix + _desktop_quote(_entry_executable(executable))
             + " " + argument)
 
 
@@ -679,7 +708,7 @@ def _shell_command(argument, profile_dir=None, executable=None):
     """Shell-display form of the same command, for Steam's target field."""
     prefix = (f"BOL_HOME={shlex.quote(str(Path(profile_dir).resolve()))} "
               if profile_dir is not None else "")
-    return (prefix + shlex.quote(launcher_executable(executable))
+    return (prefix + shlex.quote(_entry_executable(executable))
             + " " + argument)
 
 

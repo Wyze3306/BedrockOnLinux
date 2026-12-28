@@ -470,6 +470,10 @@ def launcher_argv(environ=None, argv0=None, executable=None,
         # python3 -m bol, from a source tree or a wheel.
         source = Path(package_dir or path.parent).resolve().parent
         return ["env", f"PYTHONPATH={source}", python, "-m", "bol"]
+    from .profiles import launcher_executable, wrapped_launcher
+    outer = wrapped_launcher(env)
+    if outer:
+        return [outer]
     installed_path = which(APP)
     if path is not None and path.is_file():
         real = path.resolve()
@@ -483,7 +487,6 @@ def launcher_argv(environ=None, argv0=None, executable=None,
         return [str(real)]
     if installed_path:
         return [installed_path]
-    from .profiles import launcher_executable
     return [launcher_executable()]
 
 
