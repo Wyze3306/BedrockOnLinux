@@ -285,7 +285,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # the launcher names the display's rate (#494). It also has Microsoft tell
 # Minecraft Dungeons' own service that the account owns the game, through the
 # launcher (0042, #599, bol/storebroker.py).
-WINEGDK_ARCHIVE_SHA256 = ""
+WINEGDK_ARCHIVE_SHA256 = "4efc871b7429b28f7ac47b51dd3efa834ea835f21267ef3cfded36677e73dd38"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "40d00b7c2b8d7461959ea4bbf020193f41960a05542044212561761046903df0"
 
