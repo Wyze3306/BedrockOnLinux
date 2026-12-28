@@ -545,6 +545,10 @@ def _xodus_xbl_logout():
 # an older version made stops working with no word of why (#506). A new
 # sign-in is what mends it.
 _XBL_TICKET_REFUSED = re.compile(r"login\.live\.com returned fault", re.I)
+# The wait before the tickets are asked for a second time, when the first
+# request never reached Microsoft: the game started offline over a name that
+# did not resolve for a second.
+_XBL_TICKET_PAUSE = 2
 
 
 def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
@@ -555,19 +559,32 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
     """
     if not XODUS_BIN.is_file():
         return None, "missing_xodus_cli"
-    proc = subprocess.run(
-        [str(XODUS_BIN), "xbl-ticket", "--client-id", client_id],
-        env=_xodus_xbl_env(),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        errors="replace",
-        timeout=30,
-        check=False,
-    )
+    from . import xodus
+    env = _xodus_xbl_env()
+
+    def ask():
+        return subprocess.run(
+            [str(XODUS_BIN), "xbl-ticket", "--client-id", client_id],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+
+    started = time.monotonic()
+    proc = ask()
+    if (proc.returncode != 0
+            and xodus._NO_NETWORK.search(proc.stderr or proc.stdout or "")
+            and time.monotonic() - started <= _XBL_RETRY_WINDOW):
+        info("Microsoft could not be reached for the Xbox Live tickets; "
+             "asking once more.")
+        time.sleep(_XBL_TICKET_PAUSE)
+        proc = ask()
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        from . import xodus
         cause = xodus._failure_line(detail.splitlines()) if detail else ""
         if "not logged in" in detail.lower():
             # Which entry the keyring lacks. Straight after a sign-in, it is

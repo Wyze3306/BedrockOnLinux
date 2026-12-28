@@ -116,6 +116,9 @@
 - **The Microsoft sign-in no longer waits behind a proxy that leads nowhere
   (#584).** One the launcher found by itself on this computer is left out when
   it does not reach Microsoft and the direct connection does.
+- **A connection that drops as you press PLAY no longer means playing offline
+  (#516).** The first request to Microsoft was sent only once. It is sent again
+  two seconds later when it did not get through.
 - **A sign-in window that stays blank is opened again (#585).** On X11, when
   its page has loaded and nothing of it shows, the window comes back with
   WebKitGTK's own renderer. The sign-in logs say which renderer was used.

@@ -31,6 +31,7 @@ class RefusedSavedSessionTests(unittest.TestCase):
                                       return_value={}), \
                     mock.patch.object(auth.subprocess, "run",
                                       return_value=done), \
+                    mock.patch.object(auth.time, "sleep"), \
                     mock.patch.object(auth, "warn") as warned:
                 return auth._xodus_xbl_tickets(), warned
 
@@ -56,6 +57,80 @@ class RefusedSavedSessionTests(unittest.TestCase):
             self._tickets(1, "exchange_user_token failed: error sending "
                              "request for url (https://login.live.com/"
                              "RST2.srf)\n")
+
+
+class TicketsOverAnUnsteadyConnectionTests(unittest.TestCase):
+    """xodus-cli xbl-ticket is the first thing PLAY asks Microsoft."""
+
+    # As #422 had it, from a connection that came and went.
+    CUT = ("device token exchange failed: Error making a request "
+           "reqwest::Error { kind: Request, url: "
+           "\"https://login.live.com/RST2.srf\", source: hyper_util::client::"
+           "legacy::Error(Connect, ConnectError(\"dns error\", Custom { kind: "
+           "Uncategorized, error: \"failed to lookup address information: "
+           "Temporary failure in name resolution\" })) }\n")
+    TICKETS = '{"user_token": "ut", "device_rps": "dr"}'
+
+    def _ask(self, *answers, took=0.1):
+        """What the tickets come to when xodus-cli gives ``answers`` in turn,
+        each after ``took`` seconds."""
+        clock = [0.0]
+        answers = list(answers)
+        self.steps = []
+
+        def run(argv, **_kw):
+            self.steps.append(argv[1])
+            clock[0] += took
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            code, out, err = answer
+            return subprocess.CompletedProcess(argv, code, out, err)
+
+        with tempfile.TemporaryDirectory() as td:
+            binary = Path(td) / "xodus-cli"
+            binary.write_text("")
+            with mock.patch.object(auth, "XODUS_BIN", binary), \
+                    mock.patch.object(
+                        auth, "_xodus_xbl_env", return_value={}), \
+                    mock.patch.object(auth.subprocess, "run", run), \
+                    mock.patch.object(auth.time, "monotonic",
+                                      lambda: clock[0]), \
+                    mock.patch.object(auth.time, "sleep") as self.slept, \
+                    mock.patch.object(auth, "info"), \
+                    mock.patch.object(auth, "warn"):
+                return auth._xodus_xbl_tickets()
+
+    def _asked(self):
+        return self.steps.count("xbl-ticket")
+
+    def test_a_connection_that_failed_once_is_tried_again(self):
+        tickets, error = self._ask((1, "", self.CUT), (0, self.TICKETS, ""))
+        self.assertIsNone(error)
+        self.assertEqual(tickets["user_token"], "ut")
+        self.slept.assert_called_once()
+
+    def test_it_is_tried_twice_and_no_more(self):
+        with self.assertRaisesRegex(RuntimeError, "dns error"):
+            self._ask((1, "", self.CUT), (1, "", self.CUT))
+        self.assertEqual(self._asked(), 2)
+
+    def test_one_that_took_long_to_fail_is_not_tried_again(self):
+        # PLAY waits for this, and the next one would take as long.
+        with self.assertRaises(RuntimeError):
+            self._ask((1, "", self.CUT), took=20)
+        self.assertEqual(self._asked(), 1)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self._ask(subprocess.TimeoutExpired("xodus-cli", 30))
+        self.assertEqual(self._asked(), 1)
+
+    def test_an_answer_of_microsofts_is_not_asked_for_twice(self):
+        for said in ("login.live.com returned fault: Fault\n",
+                     "not logged in: user missing (entry not found)\n"):
+            with self.subTest(said):
+                self.assertEqual(self._ask((1, "", said)),
+                                 (None, "invalid_grant"))
+                self.assertEqual(self._asked(), 1)
 
 
 class StartCheckGuiTests(unittest.TestCase):
