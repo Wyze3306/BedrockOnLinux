@@ -1194,13 +1194,14 @@ class GraphicsEngineLaunchTests(ReadyLaunchHarness, unittest.TestCase):
 
     def test_wrapper_return_requires_three_idle_rescans_without_killing(self):
         scans = [[91], [91], [], [], []]
+        # The launcher's clock, not everyone's: a thread another test left
+        # behind took one of these from time.monotonic now and then.
+        clock = mock.Mock(**{"monotonic.side_effect": [0, 0.1, 0.2, 0.3, 0.4]})
         with mock.patch.object(launch, "active_prefix",
                                return_value=Path("/tmp/prefix")), \
                 mock.patch.object(launch, "prefix_processes",
                                   side_effect=scans) as processes, \
-                mock.patch.object(launch.time, "monotonic",
-                                  side_effect=[0, 0.1, 0.2, 0.3, 0.4]), \
-                mock.patch.object(launch.time, "sleep"), \
+                mock.patch.object(launch, "time", clock), \
                 mock.patch.object(launch.os, "kill") as kill:
             self.assertTrue(launch._prefix_stably_idle_after_wrapper())
         self.assertEqual(processes.call_count, 5)

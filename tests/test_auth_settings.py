@@ -771,10 +771,10 @@ class OnlinePreauthPayloadTests(unittest.TestCase):
             # First validation: two minutes remain. The device POST then fails
             # after the cache has crossed its 60-second safety margin. A stale
             # boolean from function entry would incorrectly return True here.
+            clock = mock.Mock(wraps=time, **{
+                "time.side_effect": [expiry - 120, expiry - 30, expiry]})
             with mock.patch.object(auth, "DATA", root), \
-                    mock.patch.object(
-                        auth.time, "time",
-                        side_effect=[expiry - 120, expiry - 30, expiry]), \
+                    mock.patch.object(auth, "time", clock), \
                     mock.patch("urllib.request.urlopen",
                                side_effect=OSError("simulated timeout")), \
                     mock.patch.object(auth, "warn"), \
