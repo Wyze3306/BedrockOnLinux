@@ -4,6 +4,7 @@ starting one does. No game, no Wine, no desktop and no D-Bus is touched."""
 # SPDX-License-Identifier: MIT
 
 import argparse
+import contextlib
 import json
 import os
 import shlex
@@ -15,8 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bol import games, profiles, shortcuts
-from bol.log import BolError
+from bol import games, profiles, shortcuts, windowless
+from bol.log import BolError, Cancelled
 from tests.guiharness import qt_app
 
 
@@ -676,9 +677,10 @@ class RunTests(_Isolated):
                 shortcuts.enter_profile(other, base_data=self.base,
                                         execve=lambda *a: None)
 
-    def _play(self, item, previous, running=False, launch_error=None):
+    def _play(self, item, previous, running=False, launch_error=None,
+              hold=None):
         selected = {"game_dir": previous}
-        used = []
+        self.used = used = []
 
         def use(folder):
             used.append(Path(folder))
@@ -698,7 +700,7 @@ class RunTests(_Isolated):
                 mock.patch("bol.util.load_settings",
                            side_effect=lambda: dict(selected)), \
                 mock.patch("bol.prefix.prefix_operation_lock",
-                           return_value=lock), \
+                           hold or mock.Mock(return_value=lock)), \
                 mock.patch("bol.prefix._mc_running", return_value=running), \
                 mock.patch("bol.auth.msa_signed_in", return_value=True), \
                 mock.patch("bol.supervision.install"), \
@@ -751,11 +753,60 @@ class RunTests(_Isolated):
         self.assertEqual(len(launched), 1)
         choose.assert_called_once_with()
 
+    def test_both_choices_come_back_when_the_start_is_stopped(self):
+        """KILL in a launcher window that went along with it. The profile is
+        held to give the build back, and a stopped start is refused that."""
+        item = self.make(version="1.21.120.4", start="direct")
+        previous = str(self.games / "release" / "1.26.65.1")
+        self.addCleanup(windowless._ASKED_TO_STOP.clear)
+
+        @contextlib.contextmanager
+        def hold(operation):
+            with windowless.answering(self.base):
+                yield
+            if operation.startswith("start "):
+                windowless._ASKED_TO_STOP.set()
+
+        with mock.patch.object(windowless, "signal", mock.Mock(SIGTERM=15)), \
+                mock.patch.object(windowless, "_Socket", side_effect=OSError), \
+                mock.patch("bol.javaedition.chosen", return_value=True), \
+                mock.patch("bol.javaedition.choose") as choose, \
+                self.assertRaises(SystemExit):
+            self._play(item, previous, hold=hold,
+                       launch_error=Cancelled(windowless.STOPPED))
+        self.assertEqual(self.used, [self.games / "release" / "1.21.120.4",
+                                     Path(previous)])
+        choose.assert_called_once_with()
+
     def test_choice_comes_back_when_the_launch_fails(self):
         item = self.make(version="1.21.120.4", start="direct")
         previous = str(self.games / "release" / "1.26.65.1")
         with self.assertRaises(BolError):
             self._play(item, previous, launch_error=BolError("no engine"))
+
+    def test_goes_along_with_a_start_already_under_way(self):
+        """Clicked twice, as nothing showed (#597)."""
+        from bol.playguard import AlreadyRunning  # noqa: PLC0415
+        item = self.make(version="1.21.120.4", start="direct")
+        with mock.patch("bol.playguard.go_along",
+                        side_effect=AlreadyRunning("up")):
+            used, launched, *_ = self._play(
+                item, str(self.games / "release" / "1.21.120.4"))
+            self.assertEqual((used, launched), ([], []))
+            # Another build came up: this one did not, and says so.
+            with self.assertRaisesRegex(BolError, "another Minecraft"):
+                self._play(item, str(self.games / "release" / "1.26.65.1"))
+
+    def test_the_java_choice_is_read_once_the_other_start_is_over(self):
+        """A shortcut under way has put its own build in its place."""
+        item, chosen = self.make(version="1.21.120.4", start="direct"), []
+        with mock.patch("bol.playguard.go_along",
+                        side_effect=lambda: chosen.append(True)), \
+                mock.patch("bol.javaedition.chosen",
+                           side_effect=lambda _s: bool(chosen)), \
+                mock.patch("bol.javaedition.choose") as choose:
+            self._play(item, "")
+        choose.assert_called_once_with()
 
     def test_a_running_game_is_left_alone(self):
         item = self.make(version="1.21.120.4", start="direct")

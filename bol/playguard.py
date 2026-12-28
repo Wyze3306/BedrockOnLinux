@@ -11,13 +11,16 @@ So PLAY looks at the game first. A game with a window on the desktop has
 that window brought to the front, which is what PLAY was pressed for. A
 game with none -- stuck while starting, or one whose window was lost -- is
 given the time a start can take, then stopped, and PLAY goes on.
+
+A start with no launcher window may still be getting the game ready. PLAY
+goes along with that one (:mod:`bol.windowless`).
 """
 # SPDX-License-Identifier: MIT
 
 import time
 from pathlib import Path
 
-from . import instances, prefix, sessionkeeper, x11
+from . import instances, prefix, sessionkeeper, windowless, x11
 from .log import info, warn
 
 # How long after it started a game may still be without a window. Minecraft
@@ -122,21 +125,46 @@ def settle_running_game(path, games=None, bring=None, stop=None,
     return True
 
 
+def go_along(path=None, follow=None):
+    """Go along with a start of this profile's game that is under way with
+    no launcher window, if there is one (#597).
+
+    Raises :class:`AlreadyRunning` once its game is up, which is what this
+    start was for too. Returns once it is over, for the caller to start the
+    game, or when whoever holds the profile is no such start.
+    """
+    path = Path(path) if path is not None else prefix.DATA / ".launch.lock"
+    while prefix._lock_busy(path):
+        followed = (follow or windowless.follow)(path)
+        if followed == windowless.GAME:
+            message = ("Minecraft has started: it was already being started "
+                       "for this profile.")
+            info(message)
+            raise AlreadyRunning(message)
+        if followed != windowless.OVER:
+            return
+
+
 def play_problem(operation="start Minecraft", path=None, holder=None,
-                 running=None, settle=None, problem=None, elsewhere=None):
+                 running=None, settle=None, problem=None, elsewhere=None,
+                 follow=None):
     """Why PLAY cannot start now, or None when it can.
 
     :func:`bol.prefix.profile_session_problem`, with this profile's own
     running game settled first (:func:`settle_running_game`). Raises
     :class:`AlreadyRunning` when that game's window was brought forward.
     A game in another Flatpak sandbox is settled there, by the keeper beside
-    it (:mod:`bol.sessionkeeper`).
+    it (:mod:`bol.sessionkeeper`), and a start still under way with no window
+    is gone along with (:func:`go_along`).
     """
     path = Path(path) if path is not None else prefix.DATA / ".launch.lock"
     problem = problem or prefix.profile_session_problem
     if not prefix._lock_busy(path):
         return None
     try:
+        go_along(path, follow)
+        if not prefix._lock_busy(path):
+            return None
         kind, _pids, _prefixes = (holder or prefix.profile_lock_holder)(path)
         if kind in ("launcher", "game") and \
                 (running or prefix._game_running_in_prefixes)():

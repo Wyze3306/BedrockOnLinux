@@ -182,6 +182,12 @@
   ends what is left of it, or stops it when asked to. A game started by 3.0.4
   or older cannot be reached this way: the message gives the command that ends
   it.
+- **PLAY goes along with a start that is already under way (#597).** "Play
+  without the launcher" and the shortcuts that start the game directly show
+  nothing while they get it ready. PLAY pressed in the launcher meanwhile was
+  refused, with a command to type in a terminal. The launcher now shows what
+  that start does until the game opens, and starts the game itself if it gives
+  up or hangs. KILL stops it.
 - **Opening the launcher again finds the window of a profile with a long
   name (#580).** It opened a second one that refused PLAY.
 - **A full drive is named (#557).** Setting up Wine on a drive with no room

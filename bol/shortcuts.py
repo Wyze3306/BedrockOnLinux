@@ -1241,10 +1241,7 @@ def play(shortcut, launch=None, update=None):
     Its build is selected for the session and the profile's own choice
     restored afterwards. Raises BolError when it cannot start.
     """
-    from . import javaedition, supervision
-    from .auth import msa_signed_in
-    from .games import is_bedrock, use_game_dir
-    from .prefix import _mc_running, prefix_operation_lock
+    from . import javaedition
     from .util import load_settings
     wanted = edition(shortcut["edition"])
     from . import steamlaunch
@@ -1255,7 +1252,6 @@ def play(shortcut, launch=None, update=None):
              "through Steam …")
         steamlaunch.open_game(wanted["id"])
         return None
-    java = javaedition.chosen(load_settings())
     if javaedition.is_java(wanted):
         os.environ.pop(_HOP_ENV, None)
         os.environ.update(environment(shortcut))
@@ -1266,9 +1262,38 @@ def play(shortcut, launch=None, update=None):
         except AlreadyRunning:
             pass            # its window is in front now: what was asked for
         return None
+    from . import windowless
+    from .playguard import AlreadyRunning
+    with windowless.start():
+        try:
+            return _play_build(shortcut, launch, update)
+        except AlreadyRunning:
+            return None     # its window is in front now: what was asked for
+
+
+def _play_build(shortcut, launch, update):
+    """:func:`play` for a build this launcher starts itself."""
+    from . import javaedition, supervision
+    from .auth import msa_signed_in
+    from .games import is_bedrock, use_game_dir
+    from .playguard import AlreadyRunning, go_along
+    from .prefix import _mc_running, prefix_operation_lock
+    from .util import load_settings
     entry, version, folder = resolve(shortcut)
     os.environ.pop(_HOP_ENV, None)
     os.environ.update(environment(shortcut))
+    # Before the choices below are read: a shortcut that is running has put
+    # its own build in their place until its game ends.
+    try:
+        go_along()
+    except AlreadyRunning:
+        if _same_dir(load_settings().get("game_dir") or "", folder):
+            return None         # the very build this one starts
+        raise BolError(
+            f"Cannot start {shortcut['name']}: another Minecraft was already "
+            "being started for this profile, and it is open now. Close it, "
+            "then start this one again.") from None
+    java = javaedition.chosen(load_settings())
     previous = (load_settings().get("game_dir") or "").strip()
     with prefix_operation_lock(f"start {shortcut['name']}"):
         if _mc_running():
@@ -1304,6 +1329,7 @@ def play(shortcut, launch=None, update=None):
 def _restore_selection(previous, selected):
     """Put the profile's own choice back, unless it was changed meanwhile
     or another session holds the profile now."""
+    from . import windowless
     from .games import _game_root, edition_exe, edition_for_dir, use_game_dir
     from .prefix import prefix_operation_lock
     from .util import load_settings
@@ -1313,7 +1339,8 @@ def _restore_selection(previous, selected):
         if _game_root(previous, edition_exe(edition_for_dir(previous))) \
                 is None:
             return
-        with prefix_operation_lock("restore the selected version"):
+        with windowless.putting_back(), \
+                prefix_operation_lock("restore the selected version"):
             current = (load_settings().get("game_dir") or "").strip()
             if _same_dir(current, selected):
                 use_game_dir(previous)

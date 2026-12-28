@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import javaedition, supervision
+from . import javaedition, supervision, windowless
 from .auth import NativeAuth, msa_signed_in, msa_signed_out_by_update
 from .config import APP, PRETTY, VERSION
 from .content import cmd_import
@@ -42,7 +42,7 @@ from .log import (
 )
 from .neterrors import unreachable
 from .network import diagnose_network
-from .playguard import AlreadyRunning
+from .playguard import AlreadyRunning, go_along
 from .prefix import reset_prefix
 from .profiles import (
     create_profile,
@@ -579,6 +579,49 @@ def _play_java(a):
         warn("--hidden is not for Java Edition: Mojang's launcher is a "
              "window to click in.")
     javaedition.play()
+
+
+def _play(a):
+    """'play' for a game this launcher starts itself."""
+    # First: another start of this profile may be getting it ready, and this
+    # one has nothing to update or install then (#597).
+    go_along()
+    # Offline is a real way to play, so this warns and carries on --
+    # but it says so here rather than letting Realms, servers and
+    # friends come up missing in-game with nothing having mentioned
+    # a sign-in (#240).
+    if not msa_signed_in() and _plays_xbox_live():
+        bedrock = is_bedrock(selected_edition())
+        if msa_signed_out_by_update():
+            # The account was there yesterday: say the update signed
+            # it out, or its skin packs vanishing from the Dressing
+            # Room reads as content lost (#396).
+            warn("Signed out by this update: Xbox Live now signs in "
+                 "another way, so the account an earlier version "
+                 "linked has to sign in once more."
+                 + (" Until then: no Realms, no servers, no friends, "
+                    "no Marketplace and none of the skin packs the "
+                    "account owns." if bedrock else ""))
+        else:
+            warn("Not signed in for online play: no Realms, no "
+                 "servers, no friends, no Marketplace and none of "
+                 "the skin packs the account owns."
+                 if bedrock else
+                 "Not signed in: the game cannot reach Xbox Live.")
+        info(f"Sign in with:  {APP} login")
+    # A poweroff or a stopped scope with the game running lets the
+    # session finish its teardown before the launcher goes.
+    supervision.install()
+    update_game_before_play(always=a.update)
+    # A build whose install did not finish, or whose last launch
+    # found files of its own missing, is downloaded again into its
+    # folder first, as PLAY in the window does (#524): started as it
+    # is, it closes before its window opens.
+    if selected_build_unfinished():
+        do_setup()
+    # Passed only when asked for: a visible launch is the call it
+    # has always been.
+    launch(editor=a.editor, **({"hidden": True} if a.hidden else {}))
 
 
 def _plays_xbox_live():
@@ -1195,47 +1238,12 @@ def main():
                    "Steam runs it from here: this launcher does not follow "
                    "it.")
                 return
-            # Offline is a real way to play, so this warns and carries on --
-            # but it says so here rather than letting Realms, servers and
-            # friends come up missing in-game with nothing having mentioned
-            # a sign-in (#240).
-            if not msa_signed_in() and _plays_xbox_live():
-                bedrock = is_bedrock(selected_edition())
-                if msa_signed_out_by_update():
-                    # The account was there yesterday: say the update signed
-                    # it out, or its skin packs vanishing from the Dressing
-                    # Room reads as content lost (#396).
-                    warn("Signed out by this update: Xbox Live now signs in "
-                         "another way, so the account an earlier version "
-                         "linked has to sign in once more."
-                         + (" Until then: no Realms, no servers, no friends, "
-                            "no Marketplace and none of the skin packs the "
-                            "account owns." if bedrock else ""))
-                else:
-                    warn("Not signed in for online play: no Realms, no "
-                         "servers, no friends, no Marketplace and none of "
-                         "the skin packs the account owns."
-                         if bedrock else
-                         "Not signed in: the game cannot reach Xbox Live.")
-                info(f"Sign in with:  {APP} login")
-            # A poweroff or a stopped scope with the game running lets the
-            # session finish its teardown before the launcher goes.
-            supervision.install()
-            update_game_before_play(always=a.update)
-            # A build whose install did not finish, or whose last launch
-            # found files of its own missing, is downloaded again into its
-            # folder first, as PLAY in the window does (#524): started as it
-            # is, it closes before its window opens.
-            if selected_build_unfinished():
-                do_setup()
-            # Passed only when asked for: a visible launch is the call it
-            # has always been.
-            try:
-                launch(editor=a.editor,
-                       **({"hidden": True} if a.hidden else {}))
-            except AlreadyRunning:
-                # Its window is in front now, which is what was asked for.
-                return
+            with windowless.start():
+                try:
+                    _play(a)
+                except AlreadyRunning:
+                    # Its window is in front now, which is what was asked for.
+                    return
         elif a.cmd == "shortcut":
             require_shortcuts_supported()
             profile = create_profile(a.profile) if a.profile else None

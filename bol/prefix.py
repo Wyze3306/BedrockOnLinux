@@ -272,8 +272,11 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
     When the lock is held, whoever holds it is looked up (see
     :func:`profile_lock_holder`): a session nothing is left of but what the
     game's wrapper still waits on is ended here, and anything else is
-    refused with what is really holding it (#412, #421, #428).
+    refused with what is really holding it (#412, #421, #428). A start of
+    the game with no launcher window answers for itself meanwhile
+    (:mod:`bol.windowless`), for the PLAY that finds the lock held (#597).
     """
+    from . import windowless
     DATA.mkdir(parents=True, exist_ok=True)
     path = DATA / ".launch.lock"
     fd = _open_lock(path)
@@ -291,7 +294,7 @@ def prefix_operation_lock(operation="modify the Wine prefix"):
                 filelock.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, path)
             except BlockingIOError:
                 raise BolError(problem or busy_message(operation)) from exc
-        with _counted(path):
+        with _counted(path), windowless.answering(path.parent):
             yield fd
     finally:
         # Closing releases the lock when this is the last reference. PLAY

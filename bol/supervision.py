@@ -96,20 +96,38 @@ def _on_signal(signum, _frame):
         # The first request starts the grace. At poweroff a session scope
         # sends SIGHUP right after SIGTERM, and that second signal must
         # neither restart the grace nor cut it short.
-        _state["since"] = time.monotonic()
+        ask_to_stop()
         _state["signum"] = signum
 
 
 def begin_session():
-    """From now until end_session(), a stop signal waits for the game."""
+    """From now until end_session(), a stop signal waits for the game.
+
+    A launch that tries a second time is still in the same session: a stop
+    asked for between the two stands.
+    """
     _session_over.clear()
-    _state.update(active=True, signum=None, since=None)
+    if not _state["active"]:
+        _state.update(active=True, signum=None, since=None)
+
+
+def session_active():
+    """Whether a stop signal would wait for a game now."""
+    return _state["active"]
+
+
+def ask_to_stop():
+    """Have the session end as a stop signal does, with no signal to end the
+    process once it is over. Whether there is a session."""
+    if _state["active"] and _state["since"] is None:
+        _state["since"] = time.monotonic()
+    return _state["active"]
 
 
 def stop_requested_for(clock=time.monotonic):
-    """Seconds since a stop signal arrived during this session, or None."""
+    """Seconds since this session was asked to stop, or None."""
     since = _state["since"]
-    if _state["signum"] is None or since is None:
+    if since is None:
         return None
     return max(0.0, clock() - since)
 
