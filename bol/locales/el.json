@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Δεν είναι δυνατή η πρόσβαση στο Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "Δεν είναι δυνατή η πρόσβαση στο Xbox Live — ελέγξτε το δίκτυο ή τον διακομιστή μεσολάβησης.",
   "Cannot reach Xbox Live: {error}": "Δεν είναι δυνατή η πρόσβαση στο Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Περιορίζει ένα παιχνίδι χωρίς όριο στον ρυθμό ανανέωσης της οθόνης. Σε Wayland ή gamescope συγχρονίζει επίσης λίγο κάτω από αυτόν, για μικρότερη καθυστέρηση ποντικιού.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Περιορίζει ένα παιχνίδι χωρίς όριο στα 240 FPS ή λίγο πιο πάνω, ώστε να ταιριάζει στην οθόνη. Σε Wayland ή gamescope συγχρονίζει επίσης λίγο κάτω από τον ρυθμό ανανέωσης της οθόνης, για μικρότερη καθυστέρηση ποντικιού.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Ελέγχει για ενημερώσεις του εκκινητή και διορθώσεις δεδομένων κατά την εκκίνηση του εκκινητή. Τίποτα δεν εγκαθίσταται χωρίς το κλικ σας, εκτός από το μικρό υπογεγραμμένο αρχείο δεδομένων.",
   "Check for updates:": "Έλεγχος για ενημερώσεις:",
   "Check now": "Έλεγχος τώρα",

@@ -9578,7 +9578,7 @@ class MainWindow(TabShowsFocus, QMainWindow):
 
         fr = self._switch(tr("Limit frame rate to the display"),
                         self.settings.get("limit_frame_rate", True),
-                        tr("Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay."))
+                        tr("Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay."))
         fr.toggled.connect(lambda on: self._save_setting("limit_frame_rate", on))
         graphics.addWidget(fr)
 

@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Xbox Live nicht erreichbar",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live nicht erreichbar – prüfe Netzwerk oder Proxy.",
   "Cannot reach Xbox Live: {error}": "Xbox Live nicht erreichbar: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Begrenzt ein unbegrenztes Spiel auf die Bildwiederholrate des Bildschirms. Unter Wayland oder gamescope taktet es außerdem die Synchronisierung knapp darunter, für weniger Mausverzögerung.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Begrenzt ein unbegrenztes Spiel auf 240 FPS oder knapp darüber, passend zum Bildschirm. Unter Wayland oder gamescope taktet es außerdem die Synchronisierung knapp unter der Bildwiederholrate, für weniger Mausverzögerung.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Sucht beim Start des Launchers nach Launcher-Updates und Datenkorrekturen. Ohne deinen Klick wird nichts installiert, außer der kleinen signierten Datendatei.",
   "Check for updates:": "Nach Updates suchen:",
   "Check now": "Jetzt prüfen",

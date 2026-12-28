@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Xbox Live není dostupný",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live není dostupný — zkontrolujte síť nebo proxy.",
   "Cannot reach Xbox Live: {error}": "Xbox Live není dostupný: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Omezí hru bez omezení na obnovovací frekvenci displeje. Na Waylandu nebo v gamescope také synchronizuje těsně pod ní, pro menší zpoždění myši.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Omezí hru bez omezení na 240 FPS, nebo o něco výš podle displeje. Na Waylandu nebo v gamescope také synchronizuje těsně pod obnovovací frekvencí displeje, pro menší zpoždění myši.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Při spuštění launcheru hledá aktualizace launcheru a opravy dat. Bez vašeho kliknutí se nic nenainstaluje, kromě malého podepsaného datového souboru.",
   "Check for updates:": "Hledat aktualizace:",
   "Check now": "Zkontrolovat nyní",

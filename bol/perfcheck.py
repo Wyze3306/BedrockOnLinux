@@ -741,8 +741,7 @@ def low_frame_cap_problem(options, settings=None, environ=None,
     set and forgot: BOL_FRAME_RATE or VKD3D_FRAME_RATE copied from an issue,
     the game's own Max Framerate slider, MangoHud's fps_limit, or vsync on a
     display driven at 30 Hz (a television over an old HDMI link). The
-    display's rate is only asked for when vsync, or the launcher's cap at
-    the display's rate, would hold the game to it.
+    display's rate is only asked for when vsync would hold the game to it.
     """
     from .util import custom_env_map
     settings = settings or {}
@@ -765,29 +764,19 @@ def low_frame_cap_problem(options, settings=None, environ=None,
     mango = _mangohud_fps_limit(merged, config_home)
     if mango is not None and mango <= LOW_FRAME_CAP_FPS:
         caps.append("MangoHud's fps_limit of %g FPS" % mango)
-    # The launcher's own cap at the display's rate, as
-    # bol.launch._configure_frame_rate_limit decides it: not when a rate was
-    # asked for by hand, nor on Legacy, which has no vkd3d-proton to hold it.
-    capped_by_launcher = (frame_rate_is_unlimited(options)
-                          and settings.get("limit_frame_rate", True)
-                          and not any(str(merged.get(key, "")).strip()
-                                      for key in _FRAME_RATE_KEYS)
-                          and not legacy_renderer_sources(settings))
-    if not caps and refresh_probe is not None and (
-            vsync_is_on(options) or capped_by_launcher):
+    if not caps and refresh_probe is not None and vsync_is_on(options):
         try:
             refresh = refresh_probe()
         except Exception:
             refresh = None
         if refresh and 0 < refresh < LOW_REFRESH_HZ:
-            how = ("vsync holds it to" if vsync_is_on(options)
-                   else "the launcher caps it at")
             return (
                 "Minecraft cannot draw more than %.0f frames per second "
-                "here: %s the rate of the fastest display, driven at %.0f "
-                "Hz. Set the display to 60 Hz or more in the desktop's "
-                "display settings; an old HDMI cable or adapter can hold a "
-                "4K screen to 30 Hz. %s" % (refresh, how, refresh, _SILENCE))
+                "here: vsync holds it to the rate of the fastest display, "
+                "driven at %.0f Hz. Set the display to 60 Hz or more in the "
+                "desktop's display settings; an old HDMI cable or adapter "
+                "can hold a 4K screen to 30 Hz. %s"
+                % (refresh, refresh, _SILENCE))
     if not caps:
         return None
     return ("Minecraft is held at %d FPS or less by %s. Remove that limit if "

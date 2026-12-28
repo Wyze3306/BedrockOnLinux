@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Không thể kết nối Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "Không thể kết nối Xbox Live — hãy kiểm tra mạng hoặc proxy.",
   "Cannot reach Xbox Live: {error}": "Không thể kết nối Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Giới hạn trò chơi không giới hạn khung hình theo tần số quét của màn hình. Trên Wayland hoặc gamescope, nó cũng đồng bộ ngay dưới mức đó để giảm độ trễ chuột.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Giới hạn trò chơi không giới hạn khung hình ở 240 FPS, hoặc cao hơn một chút cho khớp với màn hình. Trên Wayland hoặc gamescope, nó cũng đồng bộ ngay dưới tần số quét của màn hình để giảm độ trễ chuột.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Kiểm tra bản cập nhật trình khởi chạy và bản sửa dữ liệu khi trình khởi chạy mở. Không có gì được cài nếu bạn không bấm, trừ tệp dữ liệu nhỏ đã ký.",
   "Check for updates:": "Kiểm tra cập nhật:",
   "Check now": "Kiểm tra ngay",

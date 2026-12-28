@@ -38,7 +38,7 @@
   "Cannot reach Xbox Live": "Xbox Live に接続できません",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live に接続できません — ネットワークまたはプロキシを確認してください。",
   "Cannot reach Xbox Live: {error}": "Xbox Live に接続できません：{error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "無制限のフレームレートをモニターのリフレッシュレートに制限します。Wayland や gamescope では垂直同期を調整してマウス遅延も軽減します。",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "無制限のフレームレートを 240 FPS、またはモニターに合わせてそれよりわずかに高い値に制限します。Wayland や gamescope では垂直同期をリフレッシュレートのわずかに下に調整してマウス遅延も軽減します。",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "ランチャー起動時にアップデートと署名済みデータ修正を確認します。軽量なデータ修正を除き、確認なしに更新はインストールされません。",
   "Check for updates:": "アップデートの確認：",
   "Check now": "今すぐ確認",

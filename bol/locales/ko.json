@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Xbox Live에 연결할 수 없음",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live에 연결할 수 없습니다. 네트워크나 프록시를 확인하세요.",
   "Cannot reach Xbox Live: {error}": "Xbox Live에 연결할 수 없음: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "제한 없는 게임의 프레임을 디스플레이 주사율로 제한합니다. Wayland나 gamescope에서는 마우스 지연을 줄이기 위해 그보다 약간 낮게 동기화합니다.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "제한 없는 게임의 프레임을 240 FPS 또는 디스플레이에 맞춰 그보다 약간 높게 제한합니다. Wayland나 gamescope에서는 마우스 지연을 줄이기 위해 디스플레이 주사율보다 약간 낮게 동기화합니다.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "런처가 시작될 때 런처 업데이트와 데이터 수정 사항을 확인합니다. 작은 서명된 데이터 파일을 제외하면 클릭하기 전에는 아무것도 설치되지 않습니다.",
   "Check for updates:": "업데이트 확인:",
   "Check now": "지금 확인",

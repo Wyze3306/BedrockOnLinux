@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Не вдається зʼєднатися з Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "Не вдається зʼєднатися з Xbox Live — перевірте мережу або проксі.",
   "Cannot reach Xbox Live: {error}": "Не вдається зʼєднатися з Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Обмежує гру без обмеження частотою екрана. На Wayland або в gamescope також синхронізує трохи нижче неї, щоб зменшити затримку миші.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Обмежує гру без обмеження до 240 FPS або трохи вище, щоб пасувало до екрана. На Wayland або в gamescope також синхронізує трохи нижче частоти екрана, щоб зменшити затримку миші.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Перевіряє оновлення лаунчера та виправлення даних під час його запуску. Нічого не встановлюється без вашого кліку, крім маленького підписаного файлу даних.",
   "Check for updates:": "Перевіряти оновлення:",
   "Check now": "Перевірити зараз",

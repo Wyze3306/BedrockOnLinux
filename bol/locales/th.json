@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "เชื่อมต่อ Xbox Live ไม่ได้",
   "Cannot reach Xbox Live — check network or proxy.": "เชื่อมต่อ Xbox Live ไม่ได้ — ตรวจสอบเครือข่ายหรือพร็อกซี",
   "Cannot reach Xbox Live: {error}": "เชื่อมต่อ Xbox Live ไม่ได้: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "จำกัดเกมที่ไม่มีเพดานเฟรมเรตให้เท่ากับอัตรารีเฟรชของจอ บน Wayland หรือ gamescope จะซิงก์ต่ำกว่านั้นเล็กน้อยด้วย เพื่อลดความหน่วงของเมาส์",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "จำกัดเกมที่ไม่มีเพดานเฟรมเรตไว้ที่ 240 FPS หรือสูงกว่าเล็กน้อยให้พอดีกับจอ บน Wayland หรือ gamescope จะซิงก์ต่ำกว่าอัตรารีเฟรชของจอเล็กน้อยด้วย เพื่อลดความหน่วงของเมาส์",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "ตรวจหาอัปเดตของตัวเปิดเกมและการแก้ไขข้อมูลเมื่อตัวเปิดเกมเริ่มทำงาน ไม่มีอะไรถูกติดตั้งโดยที่คุณไม่ได้คลิก ยกเว้นไฟล์ข้อมูลขนาดเล็กที่มีลายเซ็น",
   "Check for updates:": "ตรวจหาอัปเดต:",
   "Check now": "ตรวจสอบเดี๋ยวนี้",

@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Az Xbox Live nem érhető el",
   "Cannot reach Xbox Live — check network or proxy.": "Az Xbox Live nem érhető el – ellenőrizd a hálózatot vagy a proxyt.",
   "Cannot reach Xbox Live: {error}": "Az Xbox Live nem érhető el: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Korlát nélküli játékot a kijelző frissítési gyakoriságára korlátoz. Waylanden vagy gamescope alatt ennél kicsit lejjebb is szinkronizál, a kisebb egérkésleltetés érdekében.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Korlát nélküli játékot 240 FPS-re korlátoz, vagy a kijelzőhöz igazítva kicsit fölé. Waylanden vagy gamescope alatt a kijelző frissítési gyakoriságánál kicsit lejjebb is szinkronizál, a kisebb egérkésleltetés érdekében.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Az indító elindulásakor megkeresi az indító frissítéseit és az adatjavításokat. A kis aláírt adatfájlon kívül semmi sem települ a kattintásod nélkül.",
   "Check for updates:": "Frissítések keresése:",
   "Check now": "Ellenőrzés most",

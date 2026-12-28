@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Tidak dapat menjangkau Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "Tidak dapat menjangkau Xbox Live — periksa jaringan atau proksi.",
   "Cannot reach Xbox Live: {error}": "Tidak dapat menjangkau Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Membatasi game tanpa batas ke kecepatan refresh layar. Di Wayland atau gamescope juga menyelaraskan sedikit di bawahnya, agar jeda mouse lebih kecil.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Membatasi game tanpa batas ke 240 FPS, atau sedikit di atasnya agar pas dengan layar. Di Wayland atau gamescope juga menyelaraskan sedikit di bawah kecepatan refresh layar, agar jeda mouse lebih kecil.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Memeriksa pembaruan peluncur dan perbaikan data saat peluncur dimulai. Tidak ada yang dipasang tanpa klik Anda, kecuali berkas data kecil yang ditandatangani.",
   "Check for updates:": "Periksa pembaruan:",
   "Check now": "Periksa sekarang",

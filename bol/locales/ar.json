@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "تعذر الوصول إلى Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "تعذر الوصول إلى Xbox Live — تحقق من الشبكة أو الوكيل.",
   "Cannot reach Xbox Live: {error}": "تعذر الوصول إلى Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "يحدّ اللعبة غير المقيدة بمعدل تحديث الشاشة. على Wayland أو gamescope يضبط التزامن أيضًا أسفل ذلك بقليل لتقليل تأخر الماوس.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "يحدّ اللعبة غير المقيدة بـ 240 إطارًا في الثانية، أو أعلى بقليل ليلائم الشاشة. على Wayland أو gamescope يضبط التزامن أيضًا أسفل معدل تحديث الشاشة بقليل لتقليل تأخر الماوس.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "يتحقق من تحديثات المشغّل وإصلاحات البيانات عند بدء المشغّل. لا يُثبَّت شيء دون نقرة منك، باستثناء ملف البيانات الصغير الموقَّع.",
   "Check for updates:": "التحقق من التحديثات:",
   "Check now": "تحقق الآن",

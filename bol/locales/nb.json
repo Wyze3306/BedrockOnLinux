@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Får ikke kontakt med Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "Får ikke kontakt med Xbox Live — sjekk nettverk eller mellomtjener.",
   "Cannot reach Xbox Live: {error}": "Får ikke kontakt med Xbox Live: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Begrenser et ubegrenset spill til skjermens oppdateringsfrekvens. På Wayland eller gamescope synkroniserer den også rett under den, for mindre museforsinkelse.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Begrenser et ubegrenset spill til 240 FPS, eller litt over for å passe skjermen. På Wayland eller gamescope synkroniserer den også rett under skjermens oppdateringsfrekvens, for mindre museforsinkelse.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Se etter oppdateringer av oppstartsprogrammet og datarettelser når det starter. Ingenting installeres uten at du klikker, bortsett fra den lille signerte datafilen.",
   "Check for updates:": "Se etter oppdateringer:",
   "Check now": "Sjekk nå",

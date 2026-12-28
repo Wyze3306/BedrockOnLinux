@@ -621,6 +621,19 @@ def _rate_under_refresh(refresh):
                       ) / 100.0
 
 
+# What a game with no limit of its own is held to, at the least (#150).
+_UNLIMITED_FPS = 240
+
+
+def _rate_of_unlimited(refresh):
+    """The first whole multiple of the display's rate from _UNLIMITED_FPS up.
+
+    A multiple, so that every refresh shows a frame of about the same age.
+    """
+    refresh = math.ceil(refresh)
+    return refresh * max(1, math.ceil(_UNLIMITED_FPS / refresh))
+
+
 def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
                                 refresh_probe=None, xwayland=False,
                                 winewayland=False):
@@ -688,11 +701,16 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     With no limit at all — vsync off and *Max Framerate* on Unlimited —
     nothing paces the render loop, and the main menu, the cheapest frame in
     the game, then runs into four figures of FPS and takes most of the GPU to
-    display a still image (#150). That case is capped at the refresh rate of
-    the fastest display attached, so nobody loses a frame they could have
-    seen. The *Limit the frame rate to the display* switch in Settings turns
-    that cap off; it is on by default, because the uncapped menu is a bug
-    report and not a preference.
+    display a still image (#150). That case is capped, though not at the
+    display's rate as it was up to 3.0.4: who picks those two settings wants
+    the mouse to show at once, and Minecraft's input goes through a pipeline
+    counted in frames, so at 60 FPS that cap cost what they had asked for,
+    113 ms from the mouse to the screen against 42 with no cap (docs/
+    INPUT-LATENCY.md). The cap is a multiple of the refresh rate of the
+    fastest display attached, 240 FPS or more (_rate_of_unlimited): most of
+    the way to no cap, and an eighth of the frames of that menu. The *Limit
+    frame rate to the display* switch in Settings turns it off; it is on by
+    default, because the uncapped menu is a bug report and not a preference.
 
     ``BOL_FRAME_RATE`` outranks both, since it is the only one that can name
     a rate: 0 never caps and leaves the game to pace itself, a number always
@@ -703,12 +721,12 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
     launch to be visible here. A ``VKD3D_FRAME_RATE`` set by hand, in either
     place, is an answer already and is left alone.
 
-    The cap at the display's rate and BOL_FRAME_RATE are whole frames per
-    second, rounded up. That is not cosmetic: Proton turns VKD3D_FRAME_RATE into DXVK's dxgi.maxFrameRate,
-    which takes whole numbers only and reads one carrying a decimal point as
-    no limit at all, so a 143.85 Hz display has to be asked for as 144 — and
-    rounding up rather than down is what keeps the cap from landing just
-    under the rate the display is actually driving. The paces under the
+    That cap and BOL_FRAME_RATE are whole frames per second, rounded up.
+    That is not cosmetic: Proton turns VKD3D_FRAME_RATE into DXVK's
+    dxgi.maxFrameRate, which takes whole numbers only and reads one carrying
+    a decimal point as no limit at all, so a 143.85 Hz display counts as 144
+    — and rounding up rather than down is what keeps the cap from landing
+    just under a multiple of what the display is driving. The paces under the
     refresh rate and under the player's own limit have to land just under
     them, so they keep their decimals, and _deliver_frame_rate_limit hands
     them to vkd3d-proton by another way.
@@ -792,13 +810,13 @@ def _configure_frame_rate_limit(env, settings=None, prefix=None, environ=None,
              "display's refresh rate to cap it; set Max Framerate in Video "
              "settings, or BOL_FRAME_RATE=<fps>.")
         return None
-    limit = math.ceil(refresh)
+    limit = _rate_of_unlimited(refresh)
     info("Nothing in Minecraft's settings limits the frame rate (vsync off, "
-         "Max Framerate on Unlimited), so the launcher caps it at %d FPS for "
-         "this display's %.2f Hz — frames past that are never shown, and the "
-         "menu alone would otherwise take most of the GPU. Turn off 'Limit "
-         "the frame rate to the display' in Settings ▸ Advanced to render "
-         "uncapped." % (limit, refresh))
+         "Max Framerate on Unlimited), so the launcher caps it at %d FPS on "
+         "this display's %.2f Hz: enough to show the mouse sooner than at "
+         "the display's own rate, while the menu alone would otherwise take "
+         "most of the GPU. Turn off 'Limit frame rate to the display' in "
+         "Settings ▸ Advanced to render uncapped." % (limit, refresh))
     env["VKD3D_FRAME_RATE"] = str(limit)
     return limit
 

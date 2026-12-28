@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Xbox Live nu poate fi accesat",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live nu poate fi accesat — verifică rețeaua sau proxy-ul.",
   "Cannot reach Xbox Live: {error}": "Xbox Live nu poate fi accesat: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Limitează un joc fără limită la rata de reîmprospătare a ecranului. Pe Wayland sau gamescope sincronizează și puțin sub ea, pentru o întârziere mai mică a mouse-ului.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Limitează un joc fără limită la 240 FPS sau puțin peste, ca să se potrivească ecranului. Pe Wayland sau gamescope sincronizează și puțin sub rata de reîmprospătare a ecranului, pentru o întârziere mai mică a mouse-ului.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Caută actualizări ale lansatorului și corecturi de date la pornirea lansatorului. Nimic nu se instalează fără clicul tău, cu excepția micului fișier de date semnat.",
   "Check for updates:": "Caută actualizări:",
   "Check now": "Verifică acum",

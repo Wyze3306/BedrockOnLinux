@@ -39,7 +39,7 @@
   "Cannot reach Xbox Live": "Xbox Live'a ulaşılamıyor",
   "Cannot reach Xbox Live — check network or proxy.": "Xbox Live'a ulaşılamıyor — ağı veya proxy'yi kontrol et.",
   "Cannot reach Xbox Live: {error}": "Xbox Live'a ulaşılamıyor: {error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "Sınırsız bir oyunu ekran yenileme hızıyla sınırlar. Wayland veya gamescope'ta daha az fare gecikmesi için senkronu da bunun hemen altında tutar.",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "Sınırsız bir oyunu 240 FPS ile ya da ekrana uyması için biraz üstüyle sınırlar. Wayland veya gamescope'ta daha az fare gecikmesi için senkronu da ekran yenileme hızının hemen altında tutar.",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "Başlatıcı açılırken başlatıcı güncellemelerini ve veri düzeltmelerini denetler. Küçük imzalı veri dosyası dışında tıklaman olmadan hiçbir şey yüklenmez.",
   "Check for updates:": "Güncellemeleri denetle:",
   "Check now": "Şimdi denetle",

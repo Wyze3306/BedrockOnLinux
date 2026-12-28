@@ -428,20 +428,20 @@ class FrameRateLimitTests(unittest.TestCase):
                     xwayland=xwayland, winewayland=winewayland)
         return applied, warned
 
-    def test_an_unpaced_loop_is_capped_at_the_display(self):
-        env = {}
-        applied, _ = self._apply(env=env, gfx_vsync="0",
-                                 gfx_max_framerate="0")
-        # Rounded up, and whole: the limiter reads "143.85" as no limit.
-        self.assertEqual(applied, 144)
-        self.assertEqual(env["VKD3D_FRAME_RATE"], "144")
-
-    def test_a_whole_refresh_rate_is_not_rounded_past(self):
-        env = {}
-        applied, _ = self._apply(env=env, refresh_hz=60.0, gfx_vsync="0",
-                                 gfx_max_framerate="0")
-        self.assertEqual(applied, 60)
-        self.assertEqual(env["VKD3D_FRAME_RATE"], "60")
+    def test_an_unpaced_loop_is_capped_well_above_the_display(self):
+        # At the display's own rate the cap cost what vsync off is chosen
+        # for: 113 ms from the mouse to the screen at 60 FPS, 42 uncapped.
+        # Whole numbers, since the limiter reads "143.85" as no limit.
+        for refresh, cap in ((30.0, 240), (59.95, 240), (60.0, 240),
+                             (75.0, 300), (120.0, 240), (143.85, 288),
+                             (165.0, 330), (240.0, 240), (359.98, 360)):
+            with self.subTest(refresh=refresh):
+                env = {}
+                applied, _ = self._apply(env=env, refresh_hz=refresh,
+                                         gfx_vsync="0",
+                                         gfx_max_framerate="0")
+                self.assertEqual(applied, cap)
+                self.assertEqual(env["VKD3D_FRAME_RATE"], str(cap))
 
     def test_a_paced_loop_is_left_alone(self):
         env = {}
@@ -484,7 +484,7 @@ class FrameRateLimitTests(unittest.TestCase):
         env = {}
         applied, _ = self._apply(env=env, settings={}, gfx_vsync="0",
                                  gfx_max_framerate="0")
-        self.assertEqual(applied, 144)
+        self.assertEqual(applied, 288)
 
     def test_an_explicit_rate_outranks_the_switch(self):
         env = {}
@@ -532,7 +532,7 @@ class FrameRateLimitTests(unittest.TestCase):
         applied, warned = self._apply(
             env=env, environ={"BOL_FRAME_RATE": "sixty"},
             gfx_vsync="0", gfx_max_framerate="0")
-        self.assertEqual(applied, 144)
+        self.assertEqual(applied, 288)
         self.assertTrue(warned.called)
 
     def test_infinity_means_no_cap_rather_than_a_crash(self):
@@ -846,8 +846,8 @@ class FrameRateLimitTests(unittest.TestCase):
         env = {}
         applied, _ = self._apply(env=env, refresh_hz=143.85, xwayland=True,
                                  gfx_vsync="0", gfx_max_framerate="0")
-        self.assertEqual(applied, 144)
-        self.assertEqual(env["VKD3D_FRAME_RATE"], "144")
+        self.assertEqual(applied, 288)
+        self.assertEqual(env["VKD3D_FRAME_RATE"], "288")
 
     def test_an_unmeasured_display_leaves_vsync_to_pace_alone(self):
         env = {}
@@ -912,7 +912,7 @@ class FrameRateLimitTests(unittest.TestCase):
         env = {}
         applied, _ = self._apply(env=env, refresh_hz=60.0, winewayland=True,
                                  gfx_vsync="0", gfx_max_framerate="0")
-        self.assertEqual(applied, 60)
+        self.assertEqual(applied, 240)
         self.assertNotIn("VKD3D_SWAPCHAIN_PRESENT_MODE", env)
 
     def test_the_switch_leaves_vsync_alone_under_winewayland(self):
@@ -1495,17 +1495,12 @@ class LowFrameCapTests(unittest.TestCase):
         self.assertIn("60 Hz or more", problem)
         self.assertIsNone(self._problem({"gfx_vsync": "1"}, refresh=59.95)[0])
 
-    def test_and_so_does_the_launchers_cap_at_its_rate(self):
-        unlimited = {"gfx_vsync": "0", "gfx_max_framerate": "0"}
-        problem, _ = self._problem(unlimited, refresh=30.0)
-        self.assertIn("the launcher caps it at", problem)
-        # Where the launcher does not cap, the display does not bind.
-        for settings, environ in (({"limit_frame_rate": False}, {}),
-                                  ({"renderer": "opengl"}, {}),
-                                  ({}, {"BOL_FRAME_RATE": "0"}),
-                                  ({}, {"VKD3D_FRAME_RATE": "144"})):
-            self.assertIsNone(self._problem(
-                unlimited, settings, environ, refresh=30.0)[0], settings)
+    def test_an_unsynced_game_is_not_held_by_it(self):
+        # The launcher's own cap is far above such a display's rate.
+        problem, probe = self._problem(
+            {"gfx_vsync": "0", "gfx_max_framerate": "0"}, refresh=30.0)
+        self.assertIsNone(problem)
+        self.assertFalse(probe.called)
 
     def test_the_display_is_not_asked_when_its_rate_cannot_bind(self):
         _, probe = self._problem({"gfx_vsync": "0", "gfx_max_framerate": "90"},

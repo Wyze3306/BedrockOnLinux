@@ -38,7 +38,7 @@
   "Cannot reach Xbox Live": "無法連線 Xbox Live",
   "Cannot reach Xbox Live — check network or proxy.": "無法連線 Xbox Live — 請檢查網路或代理設定。",
   "Cannot reach Xbox Live: {error}": "無法連線 Xbox Live：{error}",
-  "Caps an unlimited game at the display's rate. On Wayland or gamescope it also paces vsync just under it, for less mouse delay.": "將未限幀的遊戲影格率限制在螢幕更新率內。於 Wayland 或 gamescope 下同時微調垂直同步節奏以降低滑鼠延遲。",
+  "Caps an unlimited game at 240 FPS, or just above to fit the display. On Wayland or gamescope it also paces vsync just under the display's rate, for less mouse delay.": "將未限幀的遊戲限制在 240 FPS，或為配合螢幕而略高一些。於 Wayland 或 gamescope 下同時將垂直同步節奏調到略低於螢幕更新率，以降低滑鼠延遲。",
   "Check for launcher updates and data fixes when the launcher starts. Nothing is installed without your click, except the small signed data file.": "啟動時自動檢查啟動器更新與簽章資料修正檔。除輕量級簽章資料檔外，未經確認不會自動安裝更新。",
   "Check for updates:": "檢查更新：",
   "Check now": "立即檢查",

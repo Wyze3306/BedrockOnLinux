@@ -67,6 +67,15 @@
 - **Linesia's page is that of today.** KitMap, the Warzone, The Frost Keep and
   KitFFA, with its current logo and pictures. Its text is in English in every
   language, like the other servers'.
+- **Less mouse delay with vsync off (#150, #202).** A game with vsync off and
+  *Max Framerate* on Unlimited was held at the display's rate, so that its
+  menu does not take the whole graphics card. It cost what those two settings
+  are chosen for: on a 60 Hz display, 113 ms from the mouse to the screen
+  against 42 with no cap at all. The cap is 240 FPS now, or just above to fit
+  the display; a test loop as light as a menu shows its input after 12 ms
+  instead of 37. A machine that cannot reach the display's rate sees no
+  difference, and vsync on, Minecraft's default, is as it was.
+  `BOL_FRAME_RATE` still sets any other rate.
 - **Linesia is on Minecraft's own Servers page too.** With the BedrockOnLinux
   server browser switched off, a player whose game has the newer Servers page
   saw no partner at all: only the older list had it. Its banner now stands
