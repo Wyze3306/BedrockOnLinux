@@ -1,0 +1,1005 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: serve XGameSave from the prefix
+
+Minecraft Dungeons II keeps its settings in XGameSave containers. The runtime
+did not have the class {704c3f58-e629-4cc2-b197-30511b996fe2}, and the game
+said that its settings file is damaged, then error 0041.
+
+Containers are folders, and blobs files in them, under
+%LOCALAPPDATA%\XGameSave\<configuration ID>. Nothing goes to Xbox Live's cloud
+or comes from it.
+
+This is patches/gdk/0014 of BedrockOnMacOS (LGPL-2.1-or-later) with two
+changes. An update that writes the same blob twice keeps the last one: the
+changes were applied from the newest to the oldest, so the oldest stayed. And
+two questions about the quota at the same time do not share their answer.
+---
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameSave.c b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
+new file mode 100644
+index 0000000..b09d829
+--- /dev/null
++++ b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
+@@ -0,0 +1,952 @@
++/*
++ * XGameSave: Xbox game saves, kept in the prefix.
++ *
++ * Copyright 2026 Blockintosh contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Minecraft Dungeons II (Unreal Engine 5's GDK save system) keeps its settings, its online data tables and the
++ * entitlement token it verifies ownership with in XGameSave containers. Without this class its settings "file is
++ * damaged" and, after its licence token, it stops at "verification failed" (0060).
++ *
++ * Class {704c3f58-e629-4cc2-b197-30511b996fe2}, interface {1bfff3af-f14a-40a3-8e35-9ada906593f9}. Slots 3 to 29
++ * follow XGameSave.h's declarations, which the title's calls confirm (4, 5, 14, 16, 17, 18, 23):
++ *
++ *    3 InitializeProvider        4 InitializeProviderAsync   5 InitializeProviderResult   6 CloseProvider
++ *    7 GetRemainingQuota         8 GetRemainingQuotaAsync    9 GetRemainingQuotaResult
++ *   10 DeleteContainer          11 DeleteContainerAsync     12 DeleteContainerResult
++ *   13 GetContainerInfo         14 EnumerateContainerInfo   15 EnumerateContainerInfoByName
++ *   16 CreateContainer          17 CloseContainer           18 EnumerateBlobInfo         19 EnumerateBlobInfoByName
++ *   20 ReadBlobData             21 ReadBlobDataAsync        22 ReadBlobDataResult
++ *   23 CreateUpdate             24 CloseUpdate              25 SubmitBlobWrite           26 SubmitBlobDelete
++ *   27 SubmitUpdate             28 SubmitUpdateAsync        29 SubmitUpdateResult
++ *
++ * Storage: %LOCALAPPDATA%\XGameSave\<configuration id>\<container>\<blob>, names percent-encoded where they
++ * are not plain file names. There is no cloud: nothing is ever out of sync, and the quota is a fixed 256 MiB, as
++ * a PC title's default. An update is written to a staging folder and moved into place blob by blob.
++ */
++
++#include "../../private.h"
++#include "Threading/XAsync.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++
++#define GS_QUOTA                    (256 * 1024 * 1024)
++#define E_GS_INVALID_CONTAINER_NAME ((HRESULT)0x80830001)
++#define E_GS_PROVIDED_BUFFER_TOO_SMALL ((HRESULT)0x80830007)
++#define E_GS_BLOB_NOT_FOUND         ((HRESULT)0x80830008)
++
++static const GUID CLSID_XGameSaveImpl = {0x704c3f58, 0xe629, 0x4cc2, {0xb1,0x97,0x30,0x51,0x1b,0x99,0x6f,0xe2}};
++static const GUID IID_XGameSaveImpl = {0x1bfff3af, 0xf14a, 0x40a3, {0x8e,0x35,0x9a,0xda,0x90,0x65,0x93,0xf9}};
++
++typedef struct { const char *name; UINT32 size; } gs_blob_info;
++typedef struct { gs_blob_info info; BYTE *data; } gs_blob;
++typedef struct
++{
++    const char *name;
++    const char *displayName;
++    UINT32 blobCount;
++    UINT64 totalSize;
++    INT64 lastModifiedTime;
++    BOOLEAN needsSync;
++} gs_container_info;
++typedef BOOLEAN (CALLBACK *gs_container_callback)( const gs_container_info *info, void *context );
++typedef BOOLEAN (CALLBACK *gs_blob_callback)( const gs_blob_info *info, void *context );
++
++struct gs_provider { char root[MAX_PATH]; };
++struct gs_container { struct gs_provider *provider; char name[256]; char path[MAX_PATH]; };
++struct gs_change { struct gs_change *next; char name[256]; BYTE *data; SIZE_T size; BOOL remove; };
++struct gs_update { struct gs_container *container; struct gs_change *changes; };
++
++static char *gs_strdup( const char *text )
++{
++    SIZE_T length = strlen( text ) + 1;
++    char *copy = malloc( length );
++    if (copy) memcpy( copy, text, length );
++    return copy;
++}
++
++/* ---- names and folders ---- */
++
++/* A container or blob name as a file name: plain characters kept, everything else %XX. */
++static BOOL encode_name( const char *name, char *out, SIZE_T size )
++{
++    SIZE_T used = 0;
++    if (!name || !*name) return FALSE;
++    for (; *name; name++)
++    {
++        unsigned char c = *name;
++        BOOL plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
++                     c == '-' || c == '_' || (c == '.' && used);
++        if (used + (plain ? 1 : 3) + 1 > size) return FALSE;
++        if (plain) out[used++] = c;
++        else used += sprintf( out + used, "%%%02X", c );
++    }
++    out[used] = 0;
++    return TRUE;
++}
++
++static void decode_name( const char *file, char *out, SIZE_T size )
++{
++    SIZE_T used = 0;
++    unsigned int value;
++    for (; *file && used + 1 < size; file++)
++    {
++        if (file[0] == '%' && file[1] && file[2] && sscanf( file + 1, "%2x", &value ) == 1)
++        {
++            out[used++] = (char)value;
++            file += 2;
++        }
++        else out[used++] = *file;
++    }
++    out[used] = 0;
++}
++
++static BOOL child_path( const char *folder, const char *name, char *out, SIZE_T size )
++{
++    char encoded[MAX_PATH];
++    if (!encode_name( name, encoded, sizeof(encoded) )) return FALSE;
++    return snprintf( out, size, "%s\\%s", folder, encoded ) < (int)size;
++}
++
++static BOOL is_entry( const WIN32_FIND_DATAA *find, BOOL folder )
++{
++    if (find->cFileName[0] == '.') return FALSE;
++    return !!(find->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == folder;
++}
++
++static void folder_totals( const char *path, UINT32 *count, UINT64 *size, INT64 *modified )
++{
++    WIN32_FIND_DATAA find;
++    char pattern[MAX_PATH];
++    HANDLE h;
++    *count = 0; *size = 0; *modified = 0;
++    snprintf( pattern, sizeof(pattern), "%s\\*", path );
++    if ((h = FindFirstFileA( pattern, &find )) == INVALID_HANDLE_VALUE) return;
++    do
++    {
++        ULARGE_INTEGER time;
++        if (!is_entry( &find, FALSE )) continue;
++        (*count)++;
++        *size += ((UINT64)find.nFileSizeHigh << 32) | find.nFileSizeLow;
++        time.LowPart = find.ftLastWriteTime.dwLowDateTime;
++        time.HighPart = find.ftLastWriteTime.dwHighDateTime;
++        if (time.QuadPart > 116444736000000000ull)
++        {
++            INT64 seconds = (time.QuadPart - 116444736000000000ull) / 10000000;
++            if (seconds > *modified) *modified = seconds;
++        }
++    } while (FindNextFileA( h, &find ));
++    FindClose( h );
++}
++
++static UINT64 provider_used( struct gs_provider *provider )
++{
++    WIN32_FIND_DATAA find;
++    char pattern[MAX_PATH], path[MAX_PATH];
++    UINT64 total = 0, size;
++    UINT32 count;
++    INT64 modified;
++    HANDLE h;
++    snprintf( pattern, sizeof(pattern), "%s\\*", provider->root );
++    if ((h = FindFirstFileA( pattern, &find )) == INVALID_HANDLE_VALUE) return 0;
++    do
++    {
++        if (!is_entry( &find, TRUE )) continue;
++        snprintf( path, sizeof(path), "%s\\%s", provider->root, find.cFileName );
++        folder_totals( path, &count, &size, &modified );
++        total += size;
++    } while (FindNextFileA( h, &find ));
++    FindClose( h );
++    return total;
++}
++
++static BOOL remove_folder( const char *path )
++{
++    WIN32_FIND_DATAA find;
++    char pattern[MAX_PATH], file[MAX_PATH];
++    HANDLE h;
++    snprintf( pattern, sizeof(pattern), "%s\\*", path );
++    if ((h = FindFirstFileA( pattern, &find )) != INVALID_HANDLE_VALUE)
++    {
++        do
++        {
++            if (!is_entry( &find, FALSE )) continue;
++            snprintf( file, sizeof(file), "%s\\%s", path, find.cFileName );
++            DeleteFileA( file );
++        } while (FindNextFileA( h, &find ));
++        FindClose( h );
++    }
++    return RemoveDirectoryA( path ) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
++}
++
++/* ---- async plumbing ---- */
++
++enum gs_operation { op_init, op_quota, op_delete, op_read, op_submit };
++
++struct gs_async
++{
++    enum gs_operation operation;
++    HRESULT status;
++    SIZE_T size;
++    void *result;           /* what GetResult copies: op_init: &handle; op_quota: INT64 *; op_read: laid-out blobs */
++    void *handle;           /* op_init: the provider */
++    INT64 quota;            /* op_quota */
++    UINT32 count;
++    struct gs_container *container;
++    struct gs_update *update;
++    char name[256];
++    char **names;
++    UINT32 name_count;
++};
++
++static HRESULT WINAPI gs_InitializeProviderAsync( void *iface, void *user, const char *configuration, BOOLEAN sync,
++                                                  XAsyncBlock *async );
++
++static HRESULT run_work( struct gs_async *work );
++
++static HRESULT CALLBACK gs_provider_callback( XAsyncOp op, const XAsyncProviderData *data )
++{
++    struct gs_async *work = data->context;
++    IXThreadingImpl *impl;
++    HRESULT hr = S_OK;
++
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    switch (op)
++    {
++        case Begin:
++            hr = impl->lpVtbl->XAsyncSchedule( impl, data->async, 0 );
++            break;
++        case DoWork:
++            work->status = run_work( work );
++            impl->lpVtbl->XAsyncComplete( impl, data->async, work->status, SUCCEEDED( work->status ) ? work->size : 0 );
++            break;
++        case GetResult:
++            if (data->bufferSize < work->size) hr = E_NOT_SUFFICIENT_BUFFER;
++            else if (work->size) memcpy( data->buffer, work->result, work->size );
++            break;
++        case Cleanup:
++            if (work->operation == op_read) free( work->result );
++            if (work->names)
++            {
++                UINT32 i;
++                for (i = 0; i < work->name_count; i++) free( work->names[i] );
++                free( work->names );
++            }
++            free( work );
++            break;
++        default:
++            break;
++    }
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++static HRESULT begin_work( XAsyncBlock *async, struct gs_async *work, const char *name )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++    if (!async) { free( work ); return E_POINTER; }
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) ))
++    {
++        free( work );
++        return hr;
++    }
++    hr = impl->lpVtbl->XAsyncBegin( impl, async, work, gs_InitializeProviderAsync, name, gs_provider_callback );
++    impl->lpVtbl->Release( impl );
++    if (FAILED( hr )) free( work );
++    return hr;
++}
++
++static HRESULT get_result( XAsyncBlock *async, SIZE_T size, void *buffer )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++    if (!async) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncGetResult( impl, async, gs_InitializeProviderAsync, size, buffer, NULL );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++static HRESULT get_result_size( XAsyncBlock *async, SIZE_T *size )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncGetResultSize( impl, async, size );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* ---- providers ---- */
++
++static HRESULT open_provider( const char *configuration, struct gs_provider **out )
++{
++    struct gs_provider *provider;
++    char base[MAX_PATH], encoded[MAX_PATH];
++    DWORD length;
++
++    if (!configuration || !out) return E_POINTER;
++    if (!encode_name( configuration, encoded, sizeof(encoded) )) return E_INVALIDARG;
++    length = GetEnvironmentVariableA( "LOCALAPPDATA", base, sizeof(base) );
++    if (!length || length >= sizeof(base)) return E_FAIL;
++    if (!(provider = calloc( 1, sizeof(*provider) ))) return E_OUTOFMEMORY;
++    snprintf( provider->root, sizeof(provider->root), "%s\\XGameSave", base );
++    CreateDirectoryA( provider->root, NULL );
++    snprintf( provider->root + strlen( provider->root ), sizeof(provider->root) - strlen( provider->root ), "\\%s",
++              encoded );
++    if (!CreateDirectoryA( provider->root, NULL ) && GetLastError() != ERROR_ALREADY_EXISTS)
++    {
++        free( provider );
++        return HRESULT_FROM_WIN32( GetLastError() );
++    }
++    TRACE( "provider for %s at %s\n", debugstr_a( configuration ), debugstr_a( provider->root ) );
++    *out = provider;
++    return S_OK;
++}
++
++/* 3 */
++static HRESULT WINAPI gs_InitializeProvider( void *iface, void *user, const char *configuration, BOOLEAN sync,
++                                             struct gs_provider **provider )
++{
++    TRACE( "user %p, configuration %s, sync %d\n", user, debugstr_a( configuration ), sync );
++    return open_provider( configuration, provider );
++}
++
++/* 4 */
++static HRESULT WINAPI gs_InitializeProviderAsync( void *iface, void *user, const char *configuration, BOOLEAN sync,
++                                                  XAsyncBlock *async )
++{
++    struct gs_async *work;
++    struct gs_provider *provider;
++    HRESULT hr;
++
++    TRACE( "user %p, configuration %s, sync %d, async %p\n", user, debugstr_a( configuration ), sync, async );
++    if (FAILED( hr = open_provider( configuration, &provider ) )) return hr;
++    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    work->operation = op_init;
++    work->handle = provider;
++    work->result = &work->handle;
++    work->size = sizeof(provider);
++    return begin_work( async, work, "XGameSaveInitializeProviderAsync" );
++}
++
++/* 5 */
++static HRESULT WINAPI gs_InitializeProviderResult( void *iface, XAsyncBlock *async, struct gs_provider **provider )
++{
++    TRACE( "async %p, provider %p\n", async, provider );
++    if (!provider) return E_POINTER;
++    return get_result( async, sizeof(*provider), provider );
++}
++
++/* 6 */
++static void WINAPI gs_CloseProvider( void *iface, struct gs_provider *provider )
++{
++    TRACE( "provider %p\n", provider );
++    free( provider );
++}
++
++/* 7 */
++static HRESULT WINAPI gs_GetRemainingQuota( void *iface, struct gs_provider *provider, INT64 *remaining )
++{
++    UINT64 used;
++    if (!provider || !remaining) return E_POINTER;
++    used = provider_used( provider );
++    *remaining = used >= GS_QUOTA ? 0 : (INT64)(GS_QUOTA - used);
++    return S_OK;
++}
++
++/* 8 */
++static HRESULT WINAPI gs_GetRemainingQuotaAsync( void *iface, struct gs_provider *provider, XAsyncBlock *async )
++{
++    struct gs_async *work;
++    if (!provider) return E_POINTER;
++    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    work->operation = op_quota;
++    work->container = (struct gs_container *)provider;
++    work->size = sizeof(INT64);
++    return begin_work( async, work, "XGameSaveGetRemainingQuotaAsync" );
++}
++
++/* 9 */
++static HRESULT WINAPI gs_GetRemainingQuotaResult( void *iface, XAsyncBlock *async, INT64 *remaining )
++{
++    if (!remaining) return E_POINTER;
++    return get_result( async, sizeof(*remaining), remaining );
++}
++
++static HRESULT delete_container( struct gs_provider *provider, const char *name )
++{
++    char path[MAX_PATH];
++    if (!provider || !name) return E_POINTER;
++    if (!child_path( provider->root, name, path, sizeof(path) )) return E_GS_INVALID_CONTAINER_NAME;
++    TRACE( "deleting %s\n", debugstr_a( name ) );
++    return remove_folder( path ) ? S_OK : HRESULT_FROM_WIN32( GetLastError() );
++}
++
++/* 10 */
++static HRESULT WINAPI gs_DeleteContainer( void *iface, struct gs_provider *provider, const char *name )
++{
++    return delete_container( provider, name );
++}
++
++/* 11 */
++static HRESULT WINAPI gs_DeleteContainerAsync( void *iface, struct gs_provider *provider, const char *name,
++                                               XAsyncBlock *async )
++{
++    struct gs_async *work;
++    if (!provider || !name) return E_POINTER;
++    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    work->operation = op_delete;
++    work->container = (struct gs_container *)provider;
++    lstrcpynA( work->name, name, sizeof(work->name) );
++    return begin_work( async, work, "XGameSaveDeleteContainerAsync" );
++}
++
++/* 12 */
++static HRESULT WINAPI gs_DeleteContainerResult( void *iface, XAsyncBlock *async )
++{
++    SIZE_T size = 0;
++    if (!async) return E_POINTER;
++    return get_result_size( async, &size );
++}
++
++/* ---- containers ---- */
++
++static BOOL report_container( struct gs_provider *provider, const char *file, void *context,
++                              gs_container_callback callback )
++{
++    char name[256], path[MAX_PATH];
++    gs_container_info info;
++
++    decode_name( file, name, sizeof(name) );
++    snprintf( path, sizeof(path), "%s\\%s", provider->root, file );
++    memset( &info, 0, sizeof(info) );
++    info.name = name;
++    info.displayName = name;
++    folder_totals( path, &info.blobCount, &info.totalSize, &info.lastModifiedTime );
++    return callback( &info, context );
++}
++
++static HRESULT enumerate_containers( struct gs_provider *provider, const char *prefix, void *context,
++                                     gs_container_callback callback )
++{
++    WIN32_FIND_DATAA find;
++    char pattern[MAX_PATH], name[256];
++    HANDLE h;
++
++    if (!provider || !callback) return E_POINTER;
++    snprintf( pattern, sizeof(pattern), "%s\\*", provider->root );
++    if ((h = FindFirstFileA( pattern, &find )) == INVALID_HANDLE_VALUE) return S_OK;
++    do
++    {
++        if (!is_entry( &find, TRUE )) continue;
++        decode_name( find.cFileName, name, sizeof(name) );
++        if (prefix && strncmp( name, prefix, strlen( prefix ) )) continue;
++        if (!report_container( provider, find.cFileName, context, callback )) break;
++    } while (FindNextFileA( h, &find ));
++    FindClose( h );
++    return S_OK;
++}
++
++/* 13 */
++static HRESULT WINAPI gs_GetContainerInfo( void *iface, struct gs_provider *provider, const char *name, void *context,
++                                           gs_container_callback callback )
++{
++    char path[MAX_PATH], encoded[MAX_PATH];
++    if (!provider || !name || !callback) return E_POINTER;
++    if (!encode_name( name, encoded, sizeof(encoded) )) return E_GS_INVALID_CONTAINER_NAME;
++    snprintf( path, sizeof(path), "%s\\%s", provider->root, encoded );
++    if (GetFileAttributesA( path ) == INVALID_FILE_ATTRIBUTES) return E_GS_BLOB_NOT_FOUND;
++    report_container( provider, encoded, context, callback );
++    return S_OK;
++}
++
++/* 14 */
++static HRESULT WINAPI gs_EnumerateContainerInfo( void *iface, struct gs_provider *provider, void *context,
++                                                 gs_container_callback callback )
++{
++    return enumerate_containers( provider, NULL, context, callback );
++}
++
++/* 15 */
++static HRESULT WINAPI gs_EnumerateContainerInfoByName( void *iface, struct gs_provider *provider, const char *prefix,
++                                                       void *context, gs_container_callback callback )
++{
++    return enumerate_containers( provider, prefix, context, callback );
++}
++
++/* 16: the folder appears with its first update */
++static HRESULT WINAPI gs_CreateContainer( void *iface, struct gs_provider *provider, const char *name,
++                                          struct gs_container **out )
++{
++    struct gs_container *container;
++    if (!provider || !name || !out) return E_POINTER;
++    if (!(container = calloc( 1, sizeof(*container) ))) return E_OUTOFMEMORY;
++    container->provider = provider;
++    lstrcpynA( container->name, name, sizeof(container->name) );
++    if (!child_path( provider->root, name, container->path, sizeof(container->path) ))
++    {
++        free( container );
++        return E_GS_INVALID_CONTAINER_NAME;
++    }
++    TRACE( "container %s\n", debugstr_a( name ) );
++    *out = container;
++    return S_OK;
++}
++
++/* 17 */
++static void WINAPI gs_CloseContainer( void *iface, struct gs_container *container )
++{
++    TRACE( "container %p\n", container );
++    free( container );
++}
++
++static HRESULT enumerate_blobs( struct gs_container *container, const char *prefix, void *context,
++                                gs_blob_callback callback )
++{
++    WIN32_FIND_DATAA find;
++    char pattern[MAX_PATH], name[256];
++    HANDLE h;
++
++    if (!container || !callback) return E_POINTER;
++    snprintf( pattern, sizeof(pattern), "%s\\*", container->path );
++    if ((h = FindFirstFileA( pattern, &find )) == INVALID_HANDLE_VALUE) return S_OK;
++    do
++    {
++        gs_blob_info info;
++        if (!is_entry( &find, FALSE )) continue;
++        decode_name( find.cFileName, name, sizeof(name) );
++        if (prefix && strncmp( name, prefix, strlen( prefix ) )) continue;
++        info.name = name;
++        info.size = find.nFileSizeLow;
++        if (!callback( &info, context )) break;
++    } while (FindNextFileA( h, &find ));
++    FindClose( h );
++    return S_OK;
++}
++
++/* 18 */
++static HRESULT WINAPI gs_EnumerateBlobInfo( void *iface, struct gs_container *container, void *context,
++                                            gs_blob_callback callback )
++{
++    return enumerate_blobs( container, NULL, context, callback );
++}
++
++/* 19 */
++static HRESULT WINAPI gs_EnumerateBlobInfoByName( void *iface, struct gs_container *container, const char *prefix,
++                                                  void *context, gs_blob_callback callback )
++{
++    return enumerate_blobs( container, prefix, context, callback );
++}
++
++/* ---- reading ---- */
++
++struct blob_list { char **names; UINT32 count, capacity; };
++
++static BOOLEAN CALLBACK collect_blob( const gs_blob_info *info, void *context )
++{
++    struct blob_list *list = context;
++    if (list->count == list->capacity)
++    {
++        UINT32 capacity = list->capacity ? list->capacity * 2 : 16;
++        char **names = realloc( list->names, capacity * sizeof(*names) );
++        if (!names) return FALSE;
++        list->names = names;
++        list->capacity = capacity;
++    }
++    list->names[list->count++] = gs_strdup( info->name );
++    return TRUE;
++}
++
++/* Lay out the named blobs (all of them without names) as the caller receives them: the gs_blob array, then each
++ * name and its data, unpadded, so the size is exactly what the title computes from XGameSaveEnumerateBlobInfo
++ * (sizeof(XGameSaveBlob) + name + 1 + data for each). Pointers are relative to base until the caller's buffer is
++ * known. */
++static HRESULT read_blobs( struct gs_container *container, const char **names, UINT32 count, BYTE **out,
++                           SIZE_T *size, UINT32 *read )
++{
++    struct blob_list list = { 0 };
++    SIZE_T total, offset;
++    gs_blob *blobs;
++    BYTE *buffer;
++    UINT32 i;
++    HRESULT hr = S_OK;
++
++    if (!names || !count)
++    {
++        enumerate_blobs( container, NULL, &list, collect_blob );
++        names = (const char **)list.names;
++        count = list.count;
++    }
++    total = count * sizeof(gs_blob);
++    for (i = 0; i < count; i++)
++    {
++        char path[MAX_PATH];
++        WIN32_FILE_ATTRIBUTE_DATA data;
++        if (!child_path( container->path, names[i], path, sizeof(path) ) ||
++            !GetFileAttributesExA( path, GetFileExInfoStandard, &data ))
++        {
++            hr = E_GS_BLOB_NOT_FOUND;
++            goto done;
++        }
++        total += strlen( names[i] ) + 1 + data.nFileSizeLow;
++    }
++    if (!(buffer = calloc( 1, total ? total : 1 ))) { hr = E_OUTOFMEMORY; goto done; }
++    blobs = (gs_blob *)buffer;
++    offset = count * sizeof(gs_blob);
++    for (i = 0; i < count; i++)
++    {
++        char path[MAX_PATH];
++        HANDLE file;
++        DWORD length, got = 0;
++
++        child_path( container->path, names[i], path, sizeof(path) );
++        strcpy( (char *)buffer + offset, names[i] );
++        blobs[i].info.name = (const char *)(UINT_PTR)offset;
++        offset += strlen( names[i] ) + 1;
++        file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
++        if (file == INVALID_HANDLE_VALUE) { free( buffer ); hr = E_GS_BLOB_NOT_FOUND; goto done; }
++        length = GetFileSize( file, NULL );
++        if (length && (!ReadFile( file, buffer + offset, length, &got, NULL ) || got != length))
++        {
++            CloseHandle( file );
++            free( buffer );
++            hr = HRESULT_FROM_WIN32( ERROR_READ_FAULT );
++            goto done;
++        }
++        CloseHandle( file );
++        blobs[i].info.size = length;
++        blobs[i].data = (BYTE *)(UINT_PTR)offset;
++        offset += length;
++    }
++    *out = buffer;
++    *size = total;
++    *read = count;
++    TRACE( "%u blob(s) from %s, %Iu bytes\n", count, debugstr_a( container->name ), total );
++done:
++    for (i = 0; i < list.count; i++) free( list.names[i] );
++    free( list.names );
++    return hr;
++}
++
++static void place_blobs( BYTE *buffer, UINT32 count )
++{
++    gs_blob *blobs = (gs_blob *)buffer;
++    UINT32 i;
++    for (i = 0; i < count; i++)
++    {
++        blobs[i].info.name = (const char *)(buffer + (UINT_PTR)blobs[i].info.name);
++        blobs[i].data = buffer + (UINT_PTR)blobs[i].data;
++    }
++}
++
++/* 20 */
++static HRESULT WINAPI gs_ReadBlobData( void *iface, struct gs_container *container, const char **names,
++                                       UINT32 *count, SIZE_T size, gs_blob *blobs )
++{
++    BYTE *buffer;
++    SIZE_T needed;
++    UINT32 read;
++    HRESULT hr;
++
++    TRACE( "container %p, names %p, count %u, size %Iu, blobs %p\n", container, names, count ? *count : 0, size, blobs );
++    if (!container || !count || !blobs) return E_POINTER;
++    if (FAILED( hr = read_blobs( container, names, *count, &buffer, &needed, &read ) )) return hr;
++    if (size < needed)
++    {
++        free( buffer );
++        return E_GS_PROVIDED_BUFFER_TOO_SMALL;
++    }
++    memcpy( blobs, buffer, needed );
++    free( buffer );
++    place_blobs( (BYTE *)blobs, read );
++    *count = read;
++    return S_OK;
++}
++
++/* 21 */
++static HRESULT WINAPI gs_ReadBlobDataAsync( void *iface, struct gs_container *container, const char **names,
++                                            UINT32 count, XAsyncBlock *async )
++{
++    struct gs_async *work;
++    UINT32 i;
++
++    TRACE( "container %p, names %p, count %u, async %p\n", container, names, count, async );
++    if (!container) return E_POINTER;
++    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    work->operation = op_read;
++    work->container = container;
++    if (names && count)
++    {
++        if (!(work->names = calloc( count, sizeof(*work->names) ))) { free( work ); return E_OUTOFMEMORY; }
++        for (i = 0; i < count; i++) work->names[i] = gs_strdup( names[i] ? names[i] : "" );
++        work->name_count = count;
++    }
++    return begin_work( async, work, "XGameSaveReadBlobDataAsync" );
++}
++
++/* 22: the count travels in the first 4 bytes after the result, which run_work reserves */
++static HRESULT WINAPI gs_ReadBlobDataResult( void *iface, XAsyncBlock *async, SIZE_T size, gs_blob *blobs,
++                                             UINT32 *count )
++{
++    SIZE_T needed = 0;
++    BYTE *buffer;
++    HRESULT hr;
++
++    TRACE( "async %p, size %Iu, blobs %p, count %p\n", async, size, blobs, count );
++    if (!blobs || !count) return E_POINTER;
++    if (FAILED( hr = get_result_size( async, &needed ) )) return hr;
++    if (needed < sizeof(UINT32)) return E_FAIL;
++    if (size < needed - sizeof(UINT32)) return E_GS_PROVIDED_BUFFER_TOO_SMALL;
++    if (!(buffer = malloc( needed ))) return E_OUTOFMEMORY;
++    if (SUCCEEDED( hr = get_result( async, needed, buffer ) ))
++    {
++        memcpy( count, buffer, sizeof(UINT32) );
++        memcpy( blobs, buffer + sizeof(UINT32), needed - sizeof(UINT32) );
++        place_blobs( (BYTE *)blobs, *count );
++    }
++    free( buffer );
++    return hr;
++}
++
++/* ---- updates ---- */
++
++/* 23 */
++static HRESULT WINAPI gs_CreateUpdate( void *iface, struct gs_container *container, const char *display,
++                                       struct gs_update **out )
++{
++    struct gs_update *update;
++    TRACE( "container %p (%s), display %s\n", container, container ? debugstr_a( container->name ) : "",
++           debugstr_a( display ) );
++    if (!container || !out) return E_POINTER;
++    if (!(update = calloc( 1, sizeof(*update) ))) return E_OUTOFMEMORY;
++    update->container = container;
++    *out = update;
++    return S_OK;
++}
++
++static void free_changes( struct gs_update *update )
++{
++    struct gs_change *change, *next;
++    for (change = update->changes; change; change = next)
++    {
++        next = change->next;
++        free( change->data );
++        free( change );
++    }
++    update->changes = NULL;
++}
++
++/* 24 */
++static void WINAPI gs_CloseUpdate( void *iface, struct gs_update *update )
++{
++    TRACE( "update %p\n", update );
++    if (!update) return;
++    free_changes( update );
++    free( update );
++}
++
++static HRESULT add_change( struct gs_update *update, const char *name, const BYTE *data, SIZE_T size, BOOL remove )
++{
++    struct gs_change *change, **link;
++    char encoded[MAX_PATH];
++    if (!update || !name) return E_POINTER;
++    if (!encode_name( name, encoded, sizeof(encoded) )) return E_INVALIDARG;
++    if (size > 16 * 1024 * 1024) return E_INVALIDARG;
++    if (!(change = calloc( 1, sizeof(*change) ))) return E_OUTOFMEMORY;
++    lstrcpynA( change->name, name, sizeof(change->name) );
++    change->remove = remove;
++    if (!remove && size)
++    {
++        if (!data || !(change->data = malloc( size ))) { free( change ); return data ? E_OUTOFMEMORY : E_POINTER; }
++        memcpy( change->data, data, size );
++    }
++    change->size = size;
++    /* one change for each blob: the last one asked for */
++    for (link = &update->changes; *link; link = &(*link)->next)
++    {
++        struct gs_change *earlier = *link;
++        if (strcmp( earlier->name, change->name )) continue;
++        *link = earlier->next;
++        free( earlier->data );
++        free( earlier );
++        break;
++    }
++    change->next = update->changes;
++    update->changes = change;
++    return S_OK;
++}
++
++/* 25 */
++static HRESULT WINAPI gs_SubmitBlobWrite( void *iface, struct gs_update *update, const char *name, const BYTE *data,
++                                          SIZE_T size )
++{
++    TRACE( "update %p, blob %s, %Iu bytes\n", update, debugstr_a( name ), size );
++    return add_change( update, name, data, size, FALSE );
++}
++
++/* 26 */
++static HRESULT WINAPI gs_SubmitBlobDelete( void *iface, struct gs_update *update, const char *name )
++{
++    TRACE( "update %p, blob %s\n", update, debugstr_a( name ) );
++    return add_change( update, name, NULL, 0, TRUE );
++}
++
++/* Write each changed blob to <container>.staging, then move it into place; deletions follow. */
++static HRESULT commit( struct gs_update *update )
++{
++    struct gs_container *container;
++    struct gs_change *change;
++    char staging[MAX_PATH], from[MAX_PATH], to[MAX_PATH];
++    HRESULT hr = S_OK;
++
++    if (!update) return E_POINTER;
++    container = update->container;
++    CreateDirectoryA( container->path, NULL );
++    snprintf( staging, sizeof(staging), "%s.staging", container->path );
++    CreateDirectoryA( staging, NULL );
++    for (change = update->changes; change && SUCCEEDED( hr ); change = change->next)
++    {
++        HANDLE file;
++        DWORD written = 0;
++        if (change->remove) continue;
++        child_path( staging, change->name, from, sizeof(from) );
++        file = CreateFileA( from, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
++        if (file == INVALID_HANDLE_VALUE) { hr = HRESULT_FROM_WIN32( GetLastError() ); break; }
++        if (change->size && (!WriteFile( file, change->data, change->size, &written, NULL ) || written != change->size))
++            hr = HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
++        FlushFileBuffers( file );
++        CloseHandle( file );
++    }
++    for (change = update->changes; change && SUCCEEDED( hr ); change = change->next)
++    {
++        child_path( container->path, change->name, to, sizeof(to) );
++        if (change->remove)
++        {
++            DeleteFileA( to );
++            continue;
++        }
++        child_path( staging, change->name, from, sizeof(from) );
++        if (!MoveFileExA( from, to, MOVEFILE_REPLACE_EXISTING )) hr = HRESULT_FROM_WIN32( GetLastError() );
++    }
++    remove_folder( staging );
++    TRACE( "update of %s: %#lx\n", debugstr_a( container->name ), hr );
++    return hr;
++}
++
++/* 27 */
++static HRESULT WINAPI gs_SubmitUpdate( void *iface, struct gs_update *update )
++{
++    return commit( update );
++}
++
++/* 28 */
++static HRESULT WINAPI gs_SubmitUpdateAsync( void *iface, struct gs_update *update, XAsyncBlock *async )
++{
++    struct gs_async *work;
++    if (!update) return E_POINTER;
++    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    work->operation = op_submit;
++    work->update = update;
++    return begin_work( async, work, "XGameSaveSubmitUpdateAsync" );
++}
++
++/* 29 */
++static HRESULT WINAPI gs_SubmitUpdateResult( void *iface, XAsyncBlock *async )
++{
++    SIZE_T size = 0;
++    if (!async) return E_POINTER;
++    return get_result_size( async, &size );
++}
++
++static HRESULT run_work( struct gs_async *work )
++{
++    switch (work->operation)
++    {
++        case op_init:
++            return S_OK;
++        case op_quota:
++            work->result = &work->quota;
++            return gs_GetRemainingQuota( NULL, (struct gs_provider *)work->container, &work->quota );
++        case op_delete:
++            return delete_container( (struct gs_provider *)work->container, work->name );
++        case op_read:
++        {
++            BYTE *buffer, *packed;
++            SIZE_T size;
++            UINT32 count;
++            HRESULT hr = read_blobs( work->container, (const char **)work->names, work->name_count, &buffer, &size,
++                                     &count );
++            if (FAILED( hr )) return hr;
++            if (!(packed = malloc( size + sizeof(UINT32) ))) { free( buffer ); return E_OUTOFMEMORY; }
++            memcpy( packed, &count, sizeof(UINT32) );
++            memcpy( packed + sizeof(UINT32), buffer, size );
++            free( buffer );
++            work->result = packed;
++            work->size = size + sizeof(UINT32);
++            work->count = count;
++            return S_OK;
++        }
++        case op_submit:
++            return commit( work->update );
++    }
++    return E_FAIL;
++}
++
++/* ---- the class ---- */
++
++typedef struct { const void **vtbl; } save_object;
++
++static HRESULT WINAPI gs_QueryInterface( save_object *object, REFIID iid, void **out )
++{
++    if (!out) return E_POINTER;
++    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_XGameSaveImpl ) ||
++        IsEqualGUID( iid, &CLSID_XGameSaveImpl ))
++    {
++        *out = object;
++        return S_OK;
++    }
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI gs_AddRef( save_object *object ) { return 2; }
++static ULONG WINAPI gs_Release( save_object *object ) { return 1; }
++
++static const void *save_vtable[] =
++{
++    gs_QueryInterface, gs_AddRef, gs_Release,
++    gs_InitializeProvider, gs_InitializeProviderAsync, gs_InitializeProviderResult, gs_CloseProvider,
++    gs_GetRemainingQuota, gs_GetRemainingQuotaAsync, gs_GetRemainingQuotaResult,
++    gs_DeleteContainer, gs_DeleteContainerAsync, gs_DeleteContainerResult,
++    gs_GetContainerInfo, gs_EnumerateContainerInfo, gs_EnumerateContainerInfoByName,
++    gs_CreateContainer, gs_CloseContainer, gs_EnumerateBlobInfo, gs_EnumerateBlobInfoByName,
++    gs_ReadBlobData, gs_ReadBlobDataAsync, gs_ReadBlobDataResult,
++    gs_CreateUpdate, gs_CloseUpdate, gs_SubmitBlobWrite, gs_SubmitBlobDelete,
++    gs_SubmitUpdate, gs_SubmitUpdateAsync, gs_SubmitUpdateResult,
++};
++
++static save_object save_instance = { save_vtable };
++
++void *x_game_save_get( const GUID *runtime_class_id )
++{
++    if (IsEqualGUID( runtime_class_id, &CLSID_XGameSaveImpl ) || IsEqualGUID( runtime_class_id, &IID_XGameSaveImpl ))
++        return &save_instance;
++    return NULL;
++}
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameServices.c b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+index 39a6778..c9a48c5 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XGameServices.c
++++ b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+@@ -231,9 +231,14 @@ static const void *storage_vtable[] =
+ static service_object storage_instance = { storage_vtable };
+ 
+ /* The service behind a runtime class id, or NULL when it isn't one of these. */
++void *x_game_save_get( const GUID *runtime_class_id );
++
+ void *x_game_service_get( const GUID *runtime_class_id )
+ {
++    void *save;
+     UINT i;
++    /* XGameSave {704c3f58-...}: XGameSave.c */
++    if ((save = x_game_save_get( runtime_class_id ))) return save;
+     if (IsEqualGUID( runtime_class_id, &IID_XErrorImpl )) return &error_instance;
+     if (IsEqualGUID( runtime_class_id, &CLSID_XGameProtocolImpl ) ||
+         IsEqualGUID( runtime_class_id, &IID_XGameProtocolImpl )) return &protocol_instance;
+diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
+index 4191ccd..f52c34c 100644
+--- a/dlls/xgameruntime/Makefile.in
++++ b/dlls/xgameruntime/Makefile.in
+@@ -24,6 +24,7 @@ SOURCES = \
+ 	GDKComponent/System/User/DeviceAuth.c \
+ 	GDKComponent/System/XStore.c \
+ 	GDKComponent/System/XGameEvent.c \
++	GDKComponent/System/XGameSave.c \
+ 	GDKComponent/System/XGameServices.c \
+ 	GDKComponent/System/XGameInvite.c \
+ 	GDKComponent/System/XServiceBroker.c

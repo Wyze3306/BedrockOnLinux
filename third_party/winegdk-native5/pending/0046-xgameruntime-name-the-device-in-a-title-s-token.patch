@@ -1,0 +1,284 @@
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Subject: [PATCH] xgameruntime: name the device in a title's token
+
+A token for a relying party the launcher did not prepare was asked for with
+the account alone. PlayFab refuses such a token from Minecraft Dungeons II:
+401 InvalidXboxLiveToken, "Unidentified DeviceType.", and the title says that
+the login failed, 0063 (#537).
+
+The request now carries what the launcher's session has anyway: the device
+token, the title token where there is one, and the device's public key, signed
+with that key. That is the request bol.auth.mint_xsts_from_preauth makes. When
+Xbox Live refuses it, the old one is made. Achievements keep the old one.
+---
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c b/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c
+index c25e0bf..d045ed5 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c
+@@ -31,6 +31,7 @@ static BCRYPT_ALG_HANDLE g_sha256_alg;
+ static BYTE g_pubkey_x[32];
+ static BYTE g_pubkey_y[32];
+ static HSTRING g_device_token;
++static HSTRING g_title_token;
+ static BOOLEAN g_initialized;
+ static CHAR g_device_id[40]; /* {UUID} */
+ 
+@@ -162,6 +163,12 @@ HRESULT DeviceAuth_GetDeviceToken( HSTRING *token )
+     return WindowsDuplicateString( g_device_token, token );
+ }
+ 
++HRESULT DeviceAuth_GetTitleToken( HSTRING *token )
++{
++    if (!g_initialized || !g_title_token) return E_FAIL;
++    return WindowsDuplicateString( g_title_token, token );
++}
++
+ HRESULT DeviceAuth_SignRequest( LPCSTR method, LPCSTR url_path, LPCSTR auth_header,
+                                 SIZE_T header_count,
+                                 const struct DeviceAuthRequestHeader *headers,
+@@ -363,6 +370,9 @@ HRESULT DeviceAuth_Initialize( LPCSTR msa_access_token )
+                                 }
+                                 /* Steal the device token straight from the JSON */
+                                 WindowsDuplicateString( tok, &g_device_token );
++                                /* Null for a session without a title. */
++                                if (FAILED( GetJsonStringValue( root, L"title_token", &g_title_token ) ))
++                                    g_title_token = NULL;
+                                 g_initialized = TRUE;
+                                 ERR( "preauth: loaded device token and %u-byte ECC blob — skipping Wine HTTP\n",
+                                      raw_size );
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.h b/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.h
+index 42a9060..1e6177e 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.h
++++ b/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.h
+@@ -16,6 +16,9 @@ HRESULT DeviceAuth_Initialize( LPCSTR msa_access_token );
+ /* Get the device token (JWT string) */
+ HRESULT DeviceAuth_GetDeviceToken( HSTRING *token );
+ 
++/* Get the title token the launcher prepared for this game; fails when it gave none */
++HRESULT DeviceAuth_GetTitleToken( HSTRING *token );
++
+ struct DeviceAuthRequestHeader
+ {
+     LPCSTR name;
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/Token.c b/dlls/xgameruntime/GDKComponent/System/User/Token.c
+index 43f1f37..43871fe 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/Token.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/Token.c
+@@ -809,20 +809,68 @@ static HRESULT ParseDecimalUint64( LPCSTR text, UINT32 length, UINT64 *value )
+     return S_OK;
+ }
+ 
+-HRESULT RequestXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_party,
+-                                         HSTRING *token, UINT64 *uhs )
++/* Take the token and its user hash out of an answer of xsts/authorize; frees the answer. */
++static HRESULT ReadXstsResponse( LPSTR buffer, SIZE_T size, HSTRING *token, UINT64 *uhs )
+ {
+-    LPCWSTR accept[] = {L"application/json", NULL};
+     IJsonObject *display_claims;
+-    UINT32 token_str_len;
+     IJsonObject *object;
+     UINT32 uhs_str_len;
+-    LPSTR token_str;
+     IJsonArray *xui;
+     LPSTR uhs_str;
++    HSTRING uhs_string;
++    HRESULT hr;
++
++    hr = ParseJsonObject( buffer, size, &object );
++    free( buffer );
++    if (FAILED( hr )) return hr;
++
++    if (FAILED( hr = GetJsonStringValue( object, L"Token", token ) ))
++    {
++        IJsonObject_Release( object );
++        return hr;
++    }
++
++    hr = GetJsonObjectValue( object, L"DisplayClaims", &display_claims );
++    IJsonObject_Release( object );
++    if (FAILED( hr )) goto failed;
++
++    hr = GetJsonArrayValue( display_claims, L"xui", &xui );
++    IJsonObject_Release( display_claims );
++    if (FAILED( hr )) goto failed;
++
++    hr = IJsonArray_GetObjectAt( xui, 0, &object );
++    IJsonArray_Release( xui );
++    if (FAILED( hr )) goto failed;
++
++    hr = GetJsonStringValue( object, L"uhs", &uhs_string );
++    IJsonObject_Release( object );
++    if (FAILED( hr )) goto failed;
++
++    hr = HSTRINGToMultiByte( uhs_string, &uhs_str, &uhs_str_len );
++    WindowsDeleteString( uhs_string );
++    if (FAILED( hr )) goto failed;
++
++    hr = ParseDecimalUint64( uhs_str, uhs_str_len, uhs );
++    free( uhs_str );
++    if (FAILED( hr )) goto failed;
++
++    return S_OK;
++
++failed:
++    WindowsDeleteString( *token );
++    *token = NULL;
++    *uhs = 0;
++    return hr;
++}
++
++HRESULT RequestXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_party,
++                                         HSTRING *token, UINT64 *uhs )
++{
++    LPCWSTR accept[] = {L"application/json", NULL};
++    UINT32 token_str_len;
++    LPSTR token_str;
+     LPSTR buffer;
+     SIZE_T size;
+-    HSTRING uhs_string;
+     HRESULT hr;
+     LPSTR data;
+     SIZE_T data_len;
+@@ -873,46 +921,69 @@ HRESULT RequestXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_part
+ 
+     TRACE( "XSTS response for RP %s: size=%llu\n", relying_party, (unsigned long long)size );
+ 
+-    hr = ParseJsonObject( buffer, size, &object );
+-    free( buffer );
+-    if (FAILED( hr )) return hr;
+-
+-    if (FAILED( hr = GetJsonStringValue( object, L"Token", token ) ))
+-    {
+-        IJsonObject_Release( object );
+-        return hr;
+-    }
+-
+-    hr = GetJsonObjectValue( object, L"DisplayClaims", &display_claims );
+-    IJsonObject_Release( object );
+-    if (FAILED( hr )) goto failed;
+-
+-    hr = GetJsonArrayValue( display_claims, L"xui", &xui );
+-    IJsonObject_Release( display_claims );
+-    if (FAILED( hr )) goto failed;
+-
+-    hr = IJsonArray_GetObjectAt( xui, 0, &object );
+-    IJsonArray_Release( xui );
+-    if (FAILED( hr )) goto failed;
++    return ReadXstsResponse( buffer, size, token, uhs );
++}
+ 
+-    hr = GetJsonStringValue( object, L"uhs", &uhs_string );
+-    IJsonObject_Release( object );
+-    if (FAILED( hr )) goto failed;
++HRESULT RequestDeviceXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_party,
++                                               HSTRING *token, UINT64 *uhs )
++{
++    LPCWSTR accept[] = {L"application/json", NULL};
++    LPSTR user_str = NULL, device_str = NULL, title_str = NULL;
++    LPSTR proof_key = NULL, signature = NULL, body = NULL;
++    HSTRING device_token = NULL, title_token = NULL;
++    WCHAR signature_w[256], headers[512];
++    LPSTR buffer;
++    SIZE_T size;
++    UINT32 len;
++    HRESULT hr;
+ 
+-    hr = HSTRINGToMultiByte( uhs_string, &uhs_str, &uhs_str_len );
+-    WindowsDeleteString( uhs_string );
+-    if (FAILED( hr )) goto failed;
++    if (!token || !uhs) return E_POINTER;
++    *token = NULL;
++    *uhs = 0;
+ 
+-    hr = ParseDecimalUint64( uhs_str, uhs_str_len, uhs );
+-    free( uhs_str );
+-    if (FAILED( hr )) goto failed;
++    if (FAILED( hr = DeviceAuth_GetDeviceToken( &device_token ) )) goto done;
++    if (FAILED( hr = HSTRINGToMultiByte( device_token, &device_str, &len ) )) goto done;
++    if (FAILED( hr = HSTRINGToMultiByte( user_token, &user_str, &len ) )) goto done;
++    if (SUCCEEDED( DeviceAuth_GetTitleToken( &title_token ) ) && title_token &&
++        FAILED( hr = HSTRINGToMultiByte( title_token, &title_str, &len ) )) goto done;
++    if (FAILED( hr = DeviceAuth_GetProofKeyJson( &proof_key ) )) goto done;
+ 
+-    return S_OK;
++    size = strlen( relying_party ) + strlen( user_str ) + strlen( device_str ) +
++           (title_str ? strlen( title_str ) : 0) + strlen( proof_key ) + 256;
++    if (!(body = malloc( size )))
++    {
++        hr = E_OUTOFMEMORY;
++        goto done;
++    }
++    snprintf( body, size,
++              "{\"RelyingParty\":\"%s\",\"TokenType\":\"JWT\",\"Properties\":{\"SandboxId\":\"RETAIL\","
++              "\"UserTokens\":[\"%s\"],\"DeviceToken\":\"%s\",%s%s%s\"ProofKey\":%s}}",
++              relying_party, user_str, device_str,
++              title_str ? "\"TitleToken\":\"" : "", title_str ? title_str : "", title_str ? "\"," : "",
++              proof_key );
++
++    /* A request that names a device has to be signed with that device's key. */
++    if (FAILED( hr = DeviceAuth_SignRequest( "POST", "/xsts/authorize", "", 0, NULL,
++                                             body, strlen( body ), &signature ) )) goto done;
++    MultiByteToWideChar( CP_UTF8, 0, signature, -1, signature_w, ARRAY_SIZE(signature_w) );
++    swprintf( headers, ARRAY_SIZE(headers),
++              L"content-type: application/json\r\nSignature: %s\r\nx-xbl-contract-version: 1", signature_w );
++
++    TRACE( "requesting XSTS token for RP: %s, device=1, title=%d\n", relying_party, !!title_str );
++    if (FAILED( hr = HttpRequest( L"POST", L"xsts.auth.xboxlive.com", L"/xsts/authorize",
++                                  body, headers, accept, &buffer, &size ) )) goto done;
++    TRACE( "XSTS response for RP %s: size=%llu\n", relying_party, (unsigned long long)size );
++    hr = ReadXstsResponse( buffer, size, token, uhs );
+ 
+-failed:
+-    WindowsDeleteString( *token );
+-    *token = NULL;
+-    *uhs = 0;
++done:
++    WindowsDeleteString( device_token );
++    WindowsDeleteString( title_token );
++    free( user_str );
++    free( device_str );
++    free( title_str );
++    free( proof_key );
++    free( signature );
++    free( body );
+     return hr;
+ }
+ 
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/Token.h b/dlls/xgameruntime/GDKComponent/System/User/Token.h
+index bbb25d9..dccd2b5 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/Token.h
++++ b/dlls/xgameruntime/GDKComponent/System/User/Token.h
+@@ -37,6 +37,10 @@ HRESULT RequestUserToken( HSTRING oauth_token, HSTRING *token, XUserLocalId *loc
+ HRESULT RequestXstsToken( HSTRING user_token, HSTRING *token, UINT64 *xuid, XUserAgeGroup *age_group, LPSTR gamertag, SIZE_T gamertag_size );
+ HRESULT RequestXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_party,
+                                          HSTRING *token, UINT64 *uhs );
++/* The same, with the device's identity and, where the launcher prepared one, the
++ * title's.  PlayFab refuses a token without them ("Unidentified DeviceType"). */
++HRESULT RequestDeviceXstsTokenForRelyingParty( HSTRING user_token, LPCSTR relying_party,
++                                               HSTRING *token, UINT64 *uhs );
+ /* SISU single-call auth: takes the MSA OAuth token + the previously-issued
+  * device token and asks sisu.xboxlive.com/authorize for an XSTS token
+  * **bound to the Minecraft title** (via client_id 0000000048183522 which
+diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+index 4fca838..d88540a 100644
+--- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
++++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
+@@ -1478,8 +1478,17 @@ static HRESULT CALLBACK XUserGetTokenAndSignatureProvider( XAsyncOp operation, c
+             }
+ 
+             if (!achievements_request && FAILED( dowork_hr ))
+-                dowork_hr = RequestXstsTokenForRelyingParty(
++            {
++                dowork_hr = RequestDeviceXstsTokenForRelyingParty(
+                     user_impl->user_token, rp, &xsts_token, &token_uhs );
++                if (FAILED( dowork_hr ))
++                {
++                    WARN( "no token with the device's identity for RP %s: 0x%08lx, asking without it\n",
++                          rp, dowork_hr );
++                    dowork_hr = RequestXstsTokenForRelyingParty(
++                        user_impl->user_token, rp, &xsts_token, &token_uhs );
++                }
++            }
+             if (FAILED( dowork_hr ))
+             {
+                 WARN( "XSTS token request for RP %s failed: 0x%08lx\n", rp, dowork_hr );
