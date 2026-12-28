@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 12:00:00 +0100
+Subject: [PATCH] ntdll: open DOS files through GLOBALROOT
+
+\??\GLOBALROOT is a link to the root of the object namespace, and Windows
+opens a file through it as by its own name. A program that has a name of the
+kernel's namespace, the one of a mapped file for instance, puts \\.\GLOBALROOT
+in front of it to give it to CreateFile().
+
+The server has that link and follows it to devices. DOS file names are
+resolved in the client, which took GLOBALROOT for a DOS device it does not
+have and left the name to the server, where no file is found: every such open
+failed with STATUS_OBJECT_NAME_NOT_FOUND. Here the name of a mapped file is
+\??\Z:\..., so none could be opened that way.
+
+Minecraft Dungeons II opens its own executable so while it starts.
+
+What comes before a DOS name is now dropped, before the name is resolved.
+Names that lead anywhere else still go to the server as they are.
+---
+ dlls/ntdll/unix/file.c | 46 +++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 417887a..0474923 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -4302,6 +4302,43 @@ static void remove_trailing_backslash( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *
+     nt_name->Buffer[len - 1] = 0;
+ }
+ 
++/***********************************************************************
++ *           skip_globalroot
++ *
++ * \??\GLOBALROOT is a link to the root of the object namespace, so what
++ * follows it is a full NT name again. The server follows the link, but DOS
++ * file names are resolved here and never reach it: when one follows, drop
++ * what comes before. Other names, devices for instance, are left alone.
++ */
++static NTSTATUS skip_globalroot( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *nt_name )
++{
++    static const WCHAR globalrootW[] = {'G','L','O','B','A','L','R','O','O','T'};
++    UNICODE_STRING name = *attr->ObjectName;
++    ULONG prefix_len;
++
++    if (attr->RootDirectory) return STATUS_SUCCESS;
++
++    while ((prefix_len = get_dos_prefix_len( &name )))
++    {
++        prefix_len += ARRAY_SIZE(globalrootW);
++        if (name.Length / sizeof(WCHAR) <= prefix_len || name.Buffer[prefix_len] != '\\' ||
++            wcsnicmp( name.Buffer + prefix_len - ARRAY_SIZE(globalrootW), globalrootW, ARRAY_SIZE(globalrootW) ))
++            break;
++        name.Buffer += prefix_len;
++        name.Length -= prefix_len * sizeof(WCHAR);
++    }
++    if (!prefix_len || name.Length == attr->ObjectName->Length) return STATUS_SUCCESS;
++
++    nt_name->Length = name.Length;
++    nt_name->MaximumLength = name.Length + sizeof(WCHAR);
++    if (!(nt_name->Buffer = malloc( nt_name->MaximumLength ))) return STATUS_NO_MEMORY;
++    memcpy( nt_name->Buffer, name.Buffer, name.Length );
++    nt_name->Buffer[name.Length / sizeof(WCHAR)] = 0;
++    attr->ObjectName = nt_name;
++    return STATUS_SUCCESS;
++}
++
++
+ /***********************************************************************
+  *           get_nt_and_unix_names
+  *
+@@ -4317,13 +4354,16 @@ static void remove_trailing_backslash( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *
+ NTSTATUS get_nt_and_unix_names( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *nt_name,
+                                 char **unix_name_ret, UINT disposition, BOOL open_reparse )
+ {
+-    ULONG lenA, lenW = attr->ObjectName->Length / sizeof(WCHAR);
++    ULONG lenA, lenW;
+     UNICODE_STRING *orig = attr->ObjectName;
+     NTSTATUS status;
+ 
+     nt_name->Buffer = NULL;
+     *unix_name_ret = NULL;
+ 
++    if ((status = skip_globalroot( attr, nt_name ))) return status;
++    lenW = attr->ObjectName->Length / sizeof(WCHAR);
++
+     if (!attr->RootDirectory && lenW > ARRAY_SIZE(unix_prefixW) &&
+         !wcsncmp( attr->ObjectName->Buffer, unix_prefixW, ARRAY_SIZE(unix_prefixW) ))
+     {
+@@ -4340,6 +4380,7 @@ NTSTATUS get_nt_and_unix_names( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *nt_name
+         status = find_drive_nt_root( unix_name, lenA, &buffer, disposition );
+         if (buffer)
+         {
++            free( nt_name->Buffer );
+             init_unicode_string( nt_name, buffer );
+             attr->ObjectName = nt_name;
+         }
+@@ -4347,7 +4388,10 @@ NTSTATUS get_nt_and_unix_names( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *nt_name
+     else
+     {
+ #ifndef _WIN64
++        WCHAR *buffer = nt_name->Buffer;
++
+         get_redirect( attr, nt_name );
++        if (buffer != nt_name->Buffer) free( buffer );
+ #endif
+         status = nt_to_unix_file_name( attr, nt_name, unix_name_ret, disposition, open_reparse );
+     }
