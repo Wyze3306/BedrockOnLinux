@@ -98,7 +98,7 @@ _INHERITED_ENV: Optional[dict[str, Optional[str]]] = None
 _INJECTED_KEYS: set[str] = set()
 _LAST_RESULT: Optional["DetectedProxy"] = None
 # Ports of guessed proxies that turned out not to reach Microsoft, left out
-# until the launcher is started again.
+# until the launcher is started again or the setting turned off.
 _DEAD_PORTS: set[int] = set()
 
 
@@ -546,6 +546,7 @@ def apply(settings=None, environ: Optional[MutableMapping[str, str]] = None,
             _LAST_RESULT = inherited
             return inherited
         if not enabled(settings, os.environ):
+            _DEAD_PORTS.clear()
             _restore_process_env_locked()
             _LAST_RESULT = DetectedProxy(source="none")
             return _LAST_RESULT

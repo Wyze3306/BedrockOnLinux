@@ -560,6 +560,10 @@ def _xodus_xbl_tickets(client_id=MSA_CLIENT_ID):
     if not XODUS_BIN.is_file():
         return None, "missing_xodus_cli"
     from . import xodus
+    # Not only before a sign-in window (#584): what is left out is forgotten
+    # when the launcher closes, and the next one, with the account linked
+    # already, opens no window.
+    proxy.leave_dead_guess()
     env = _xodus_xbl_env()
 
     def ask():

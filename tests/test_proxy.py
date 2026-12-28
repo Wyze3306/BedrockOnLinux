@@ -297,6 +297,13 @@ class DeadGuessTests(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assertEqual(os.environ["https_proxy"], "http://127.0.0.1:10808")
 
+    def test_the_setting_turned_off_and_on_looks_again(self):
+        # The client was still connecting when it was left out.
+        self.assertTrue(self._leave(None))
+        self.assertFalse(proxy.apply(settings={}).active)
+        proxy.apply(settings={proxy.SETTING: False})
+        self.assertTrue(proxy.apply(settings={}).active)
+
 
 class AnswersTests(unittest.TestCase):
     def _through(self, response, url):

@@ -92,7 +92,11 @@ class TicketsOverAnUnsteadyConnectionTests(unittest.TestCase):
             binary.write_text("")
             with mock.patch.object(auth, "XODUS_BIN", binary), \
                     mock.patch.object(
-                        auth, "_xodus_xbl_env", return_value={}), \
+                        auth, "_xodus_xbl_env",
+                        side_effect=lambda: self.steps.append("env") or {}), \
+                    mock.patch.object(
+                        auth.proxy, "leave_dead_guess",
+                        side_effect=lambda: self.steps.append("proxy")), \
                     mock.patch.object(auth.subprocess, "run", run), \
                     mock.patch.object(auth.time, "monotonic",
                                       lambda: clock[0]), \
@@ -131,6 +135,13 @@ class TicketsOverAnUnsteadyConnectionTests(unittest.TestCase):
                 self.assertEqual(self._ask((1, "", said)),
                                  (None, "invalid_grant"))
                 self.assertEqual(self._asked(), 1)
+
+    def test_a_dead_guessed_proxy_is_gone_before_the_first_request(self):
+        # Only a sign-in window looked (#584): with the account already
+        # linked, PLAY and the start check went through it again after every
+        # start of the launcher.
+        self._ask((0, self.TICKETS, ""))
+        self.assertEqual(self.steps, ["proxy", "env", "xbl-ticket"])
 
 
 class StartCheckGuiTests(unittest.TestCase):
