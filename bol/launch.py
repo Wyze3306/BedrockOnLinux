@@ -27,6 +27,7 @@ from . import (
     saves,
     sessionkeeper,
     slr_locales,
+    storelicence,
     supervision,
     uwp,
     virtual_desktop,
@@ -2313,12 +2314,22 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # that for Minecraft Dungeons, and Dungeons II quits over it. Read by
         # engines built with xgameruntime patch 0033; the others ignore it.
         env["WINEGDK_TITLE_APARTMENT"] = "keep"
+    licence_folder = None
     if edition_title(edition_entry) == "dungeons2":
         # It makes some of its Windows system calls without ntdll.dll, and
         # Linux took them for its own: every start ended on a page the game
         # had not been given (#537, #555). Read by engines built with ntdll
         # patch 0036; the others ignore it.
         env["WINEGDK_DIRECT_SYSCALLS"] = "1"
+        # It learns who is signed in from a user event, and signs in to
+        # PlayFab and Minecraft's services with tokens for their public
+        # audiences, not Bedrock's own.
+        env["WINEGDK_QUEUE_EVENTS"] = "1"
+        env["WINEGDK_PLAYFAB_RP"] = "http://playfab.xboxlive.com/"
+        env["WINEGDK_MINECRAFT_SERVICES_RP"] = \
+            "rp://api.minecraftservices.com/"
+        # Then it has the Store say what the account owns.
+        licence_folder = storelicence.prepare(env, edition_entry)
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]
@@ -2555,6 +2566,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     presence = discord.Session()
     xbl = xbl_presence.Session()
     game_events = gameevents.Forwarder()
+    store_licence = storelicence.Broker()
     instance = _InstanceSession()
     try:
         # From here until the teardown below has dealt with the marker, a
@@ -2593,6 +2605,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                      "GPU safety marker failed (%s)." %
                      type(marker_error).__name__)
             raise
+        # The game may ask as soon as it is up.
+        store_licence = storelicence.start_session(licence_folder,
+                                                   edition_entry)
         # Before the hook below: a window that steps aside for the game may
         # look the session up straight away.
         instance = _open_instance(proc, env, exe, gd, edition_entry, title,
@@ -2746,6 +2761,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # cut off with the process at a shutdown.
         xbl.stop(background=True)
         gameevents.stop_session(game_events, background=True)
+        store_licence.stop()
         prefix_idle = None
         if game_returned and gpu_marker_token:
             try:
