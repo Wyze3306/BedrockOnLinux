@@ -63,7 +63,7 @@ for check in ${CHECKS:-mapped syscalls pickers gnome}; do
     echo "== $check on $wine"
     case $check in
       mapped) timeout 600 python3 "$HERE/mapped.py" "$WORK/$wine" mapped.exe ;;
-      syscalls) timeout 900 python3 "$HERE/syscalls.py" "$WORK/$wine" syscalls.exe ;;
+      syscalls) timeout 1200 python3 "$HERE/syscalls.py" "$WORK/$wine" syscalls.exe ;;
       pickers) timeout 900 python3 "$HERE/pickers.py" "$WORK/$wine" pickers.exe ;;
       keys)
         export XDG_RUNTIME_DIR=/run/user/0

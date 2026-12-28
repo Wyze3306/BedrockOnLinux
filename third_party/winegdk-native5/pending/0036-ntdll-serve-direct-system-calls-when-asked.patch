@@ -23,14 +23,34 @@ the version this engine is built from:
              defined on Linux.
   4471887d04 ntdll: Search for the library containing sa_restorer.
   0224cbb3a9 ntdll: Add missing leave_handler calls on signal return.
+  ed499039df ntdll: Factor out handle_syscall_opcode() function.
+  258e93697d ntdll: Handle int 0x2e on x64 and wow64. (x64)
 
-Wine does it for every program. Here it is off unless the title is started
-with WINEGDK_DIRECT_SYSCALLS=1, so that nothing changes for the others.
+Wine does the first five for every program. Here they are off unless the
+title is started with WINEGDK_DIRECT_SYSCALLS=1, so that nothing changes for
+the others.
+
+The last two serve the other way in. Windows tells programs which one to use
+in KUSER_SHARED_DATA.SystemCall, ntdll's own functions test it before every
+call, and Wine sets it to 1, which asks for interrupt 0x2e. A title that does
+as it is told was refused with an access violation. No Linux system call is
+made that way, so this needs no setting.
+
+Because the first five are off for the others, a signal handler only opens
+the way to Linux while they are on. The handler that turns them off after a
+.so library was loaded has to open it itself: before glibc 2.34, prctl() is
+not in the library Linux always lets through, and it would kill the process.
+
+One thing is not in Wine. The dispatcher reads the TEB through %gs. A call
+made by ntdll faults on its first instruction when a program has changed %gs,
+and check_invalid_gsbase() puts it right there. A direct call comes in further
+down: it stopped the program with an access violation inside Wine, or read the
+TEB from whatever %gs pointed to. Windows does not care where %gs points.
 ---
- dlls/ntdll/unix/loader.c        |   3 ++
- dlls/ntdll/unix/signal_x86_64.c | 101 ++++++++++++++++++++++++++++++++++++----
+ dlls/ntdll/unix/loader.c        |   3 +
+ dlls/ntdll/unix/signal_x86_64.c | 171 ++++++++++++++++++++++++++++++++++------
  dlls/ntdll/unix/unix_private.h  |   1 +
- 3 files changed, 96 insertions(+), 9 deletions(-)
+ 3 files changed, 151 insertions(+), 24 deletions(-)
 
 diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
 index 298ca6c..53cc219 100644
@@ -47,7 +67,7 @@ index 298ca6c..53cc219 100644
      return STATUS_SUCCESS;
  }
 diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
-index 62be480..b48f93c 100644
+index 62be480..bf729e6 100644
 --- a/dlls/ntdll/unix/signal_x86_64.c
 +++ b/dlls/ntdll/unix/signal_x86_64.c
 @@ -35,6 +35,9 @@
@@ -154,7 +174,75 @@ index 62be480..b48f93c 100644
                     "movw 0x338(%r13),%ax\n"    /* amd64_thread_data()->fs */
                     "testw %ax,%ax\n\t"
                     "jz 1f\n\t"
-@@ -2287,6 +2308,7 @@ static BOOL handle_syscall_trap( ucontext_t *sigcontext, siginfo_t *siginfo )
+@@ -2013,6 +2034,49 @@ static inline DWORD is_privileged_instr( CONTEXT *context )
+ }
+ 
+ 
++/***********************************************************************
++ *           handle_syscall_opcode
++ *
++ * Handle syscall or 0x2e opcode.
++ */
++static void handle_syscall_opcode( ucontext_t *sigcontext )
++{
++    extern const void *__wine_syscall_dispatcher_prolog_end_ptr;
++    struct syscall_frame *frame = get_syscall_frame();
++
++    TRACE_(seh)( "rax %#llx, rip %#llx.\n", RAX_sig(sigcontext), RIP_sig(sigcontext) );
++
++#ifdef __linux__
++    {
++        /* The dispatcher finds the TEB through %gs, and is entered past the instruction
++         * where check_invalid_gsbase() puts it right. */
++        ULONG_PTR gsbase = 0;
++
++        if (user_shared_data->ProcessorFeatures[PF_RDWRFSGSBASE_AVAILABLE])
++            __asm__( "rdgsbase %0" : "=r" (gsbase) );
++        else
++            arch_prctl( ARCH_GET_GS, &gsbase );
++        if (gsbase != (ULONG_PTR)NtCurrentTeb()) arch_prctl( ARCH_SET_GS, NtCurrentTeb() );
++    }
++#endif
++
++    frame->rip = RIP_sig(sigcontext) + 0xb;
++    frame->rcx = RIP_sig(sigcontext);
++    frame->eflags = EFL_sig(sigcontext);
++    frame->restore_flags = 0;
++    if (instrumentation_callback) frame->restore_flags |= RESTORE_FLAGS_INSTRUMENTATION;
++    RCX_sig(sigcontext) = (ULONG_PTR)frame;
++    R11_sig(sigcontext) = frame->eflags;
++    if (EFL_sig(sigcontext) & 0x100)
++    {
++        EFL_sig(sigcontext) &= ~0x100;  /* clear single-step flag */
++        frame->restore_flags |= CONTEXT_CONTROL;
++    }
++    RIP_sig(sigcontext) = (ULONG64)__wine_syscall_dispatcher_prolog_end_ptr;
++    leave_handler( sigcontext );
++}
++
++
+ /***********************************************************************
+  *           handle_interrupt
+  *
+@@ -2055,6 +2119,17 @@ static inline BOOL handle_interrupt( ucontext_t *sigcontext, EXCEPTION_RECORD *r
+         rec->NumberParameters = 1;
+         rec->ExceptionInformation[0] = context->Rax;
+         break;
++    case 0x2e:
++        if (CS_sig(sigcontext) != cs64_sel)
++        {
++            rec->ExceptionCode = EXCEPTION_ILLEGAL_INSTRUCTION;
++            rec->ExceptionAddress = (void *)context->Rip;
++            rec->NumberParameters = 0;
++            break;
++        }
++        RIP_sig(sigcontext) += 2;
++        handle_syscall_opcode( sigcontext );
++        return TRUE;
+     default:
+         return FALSE;
+     }
+@@ -2287,6 +2362,7 @@ static BOOL handle_syscall_trap( ucontext_t *sigcontext, siginfo_t *siginfo )
      RCX_sig( sigcontext ) = (ULONG64)frame;
      RSP_sig( sigcontext ) += sizeof(ULONG64);
      EFL_sig( sigcontext ) &= ~0x100;  /* clear single-step flag */
@@ -162,7 +250,7 @@ index 62be480..b48f93c 100644
      return TRUE;
  }
  
-@@ -2681,12 +2703,12 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+@@ -2681,34 +2757,30 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  }
  
  
@@ -177,31 +265,40 @@ index 62be480..b48f93c 100644
   */
  static void sigsys_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  {
-@@ -2696,6 +2718,15 @@ static void sigsys_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+-    extern const void *__wine_syscall_dispatcher_prolog_end_ptr;
+     ucontext_t *ucontext = init_handler( sigcontext );
+-    struct syscall_frame *frame = get_syscall_frame();
+-
+-    TRACE_(seh)("SIGSYS, rax %#llx, rip %#llx.\n", RAX_sig(ucontext), RIP_sig(ucontext));
  
-     TRACE_(seh)("SIGSYS, rax %#llx, rip %#llx.\n", RAX_sig(ucontext), RIP_sig(ucontext));
- 
+-    frame->rip = RIP_sig(ucontext) + 0xb;
+-    frame->rcx = RIP_sig(ucontext);
+-    frame->eflags = EFL_sig(ucontext);
+-    frame->restore_flags = 0;
+-    if (instrumentation_callback) frame->restore_flags |= RESTORE_FLAGS_INSTRUMENTATION;
+-    RCX_sig(ucontext) = (ULONG_PTR)frame;
+-    R11_sig(ucontext) = frame->eflags;
+-    if (EFL_sig(ucontext) & 0x100)
 +#ifdef __linux__
 +    if (!syscall_dispatch_enabled)
-+    {
+     {
+-        EFL_sig(ucontext) &= ~0x100;  /* clear single-step flag */
+-        frame->restore_flags |= CONTEXT_CONTROL;
++        /* init_handler() only allows system calls while the dispatch is on, and before
++         * glibc 2.34 prctl() is not in the library that never needs it */
++        ((struct amd64_thread_data *)&get_current_teb()->GdiTebBatch)->syscall_dispatch = 0;
 +        prctl( PR_SET_SYSCALL_USER_DISPATCH, PR_SYS_DISPATCH_OFF, 0, 0, 0 );
 +        RIP_sig(ucontext) -= 2;  /* retry the syscall */
 +        return;
-+    }
+     }
+-    RIP_sig(ucontext) = (ULONG64)__wine_syscall_dispatcher_prolog_end_ptr;
 +#endif
 +
-     frame->rip = RIP_sig(ucontext) + 0xb;
-     frame->rcx = RIP_sig(ucontext);
-     frame->eflags = EFL_sig(ucontext);
-@@ -2709,6 +2740,7 @@ static void sigsys_handler( int signal, siginfo_t *siginfo, void *sigcontext )
-         frame->restore_flags |= CONTEXT_CONTROL;
-     }
-     RIP_sig(ucontext) = (ULONG64)__wine_syscall_dispatcher_prolog_end_ptr;
-+    leave_handler( ucontext );
++    handle_syscall_opcode( ucontext );
  }
  #endif
  
-@@ -2806,6 +2838,15 @@ void signal_free_thread( TEB *teb )
+@@ -2806,6 +2878,15 @@ void signal_free_thread( TEB *teb )
      if (teb->WowTebOffset && !fs32_sel) ldt_free_entry( thread_data->fs );
  }
  
@@ -217,7 +314,7 @@ index 62be480..b48f93c 100644
  #ifdef __APPLE__
  /**********************************************************************
   *		mac_thread_gsbase
-@@ -2824,6 +2865,26 @@ static void *mac_thread_gsbase(void)
+@@ -2824,6 +2905,26 @@ static void *mac_thread_gsbase(void)
  }
  #endif
  
@@ -244,7 +341,7 @@ index 62be480..b48f93c 100644
  
  /**********************************************************************
   *		signal_init_process
-@@ -2881,6 +2942,21 @@ void signal_init_process(void)
+@@ -2881,6 +2982,21 @@ void signal_init_process(void)
  #ifdef __APPLE__
      sig_act.sa_sigaction = sigsys_handler;
      if (sigaction( SIGSYS, &sig_act, NULL ) == -1) goto error;
@@ -266,7 +363,7 @@ index 62be480..b48f93c 100644
  #endif
      return;
  
-@@ -2911,6 +2987,9 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend,
+@@ -2911,6 +3027,9 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend,
          arch_prctl( ARCH_GET_FS, &thread_data->pthread_teb );
          alloc_fs_sel( fs32_sel >> 3, get_wow_teb( teb ));
      }
@@ -276,7 +373,7 @@ index 62be480..b48f93c 100644
  #elif defined (__FreeBSD__) || defined (__FreeBSD_kernel__)
      amd64_set_gsbase( teb );
  #elif defined(__NetBSD__)
-@@ -3114,6 +3193,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
+@@ -3114,6 +3233,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                      * (on macOS, signal handlers set gsbase to pthread_teb when on the kernel stack).
                      */
  #ifdef __linux__
@@ -284,7 +381,7 @@ index 62be480..b48f93c 100644
                     "movq 0x320(%r13),%rsi\n\t"     /* amd64_thread_data()->pthread_teb */
                     "testq %rsi,%rsi\n\t"
                     "jz 2f\n\t"
-@@ -3173,6 +3253,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
+@@ -3173,6 +3293,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                     __ASM_CFI_CFA_IS_AT2(rcx, 0xa8, 0x01) /* frame->syscall_cfa */
                     "leaq 0x70(%rcx),%rsp\n\t"      /* %rsp > frame means no longer inside syscall */
  #ifdef __linux__
@@ -292,7 +389,7 @@ index 62be480..b48f93c 100644
                     "movw 0x338(%r13),%dx\n"        /* amd64_thread_data()->fs */
                     "testw %dx,%dx\n\t"
                     "jz 1f\n\t"
-@@ -3403,6 +3484,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
+@@ -3403,6 +3524,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                     __ASM_CFI(".cfi_undefined %rdi\n\t")
                     __ASM_CFI(".cfi_undefined %rsi\n\t")
  #ifdef __linux__
@@ -300,7 +397,7 @@ index 62be480..b48f93c 100644
                     "movq 0x320(%r13),%rsi\n\t"     /* amd64_thread_data()->pthread_teb */
                     "testq %rsi,%rsi\n\t"
                     "jz 2f\n\t"
-@@ -3441,6 +3523,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
+@@ -3441,6 +3563,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                     "movq 0x88(%rcx),%rsp\n\t"
                     __ASM_CFI(".cfi_restore_state\n\t")
  #ifdef __linux__
@@ -320,5 +417,3 @@ index 1680d40..ded7e26 100644
  extern void signal_init_process(void);
  extern void DECLSPEC_NORETURN signal_start_thread( PRTL_THREAD_START_ROUTINE entry, void *arg,
                                                     BOOL suspend, TEB *teb );
--- 
-2.43.0

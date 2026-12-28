@@ -1773,6 +1773,16 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         added = self._additions(found[0])
         self.assertIn('getenv( "WINEGDK_DIRECT_SYSCALLS" )', added)
         self.assertIn("static LONG syscall_dispatch_enabled;", added)
+        # Interrupt 0x2e is the other way in, and the one Wine asks for in
+        # KUSER_SHARED_DATA.
+        self.assertIn("case 0x2e:", added)
+        # Wine puts %gs right on the way in from ntdll, which these calls skip.
+        self.assertIn("if (gsbase != (ULONG_PTR)NtCurrentTeb()) "
+                      "arch_prctl( ARCH_SET_GS, NtCurrentTeb() );", added)
+        # Turning it all off is itself a Linux call, made from the handler.
+        self.assertRegex(added, r"->syscall_dispatch = 0;\s*"
+                                r"prctl\( PR_SET_SYSCALL_USER_DISPATCH, "
+                                r"PR_SYS_DISPATCH_OFF")
         self.assertIn('env["WINEGDK_DIRECT_SYSCALLS"] = "1"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 

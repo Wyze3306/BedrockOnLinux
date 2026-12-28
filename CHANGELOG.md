@@ -163,8 +163,9 @@
   things, and Linux took those requests for its own: one that asks for memory
   came back empty, and the game read address 0. They are answered now, for
   this game only. Needs the next engine and Linux 5.11. Tried with a test
-  program that makes the same requests, not in the game itself, which may
-  still stop further on.
+  program that makes the same requests, not in the game itself. A player who
+  compiled an engine of their own no longer has this crash, but the game then
+  stops on another one, whose cause is not known yet.
 - **Importing a skin or a world no longer closes Minecraft 1.21.120 (#556).**
   Builds of that time open the file dialog through an older part of Windows
   than today's do, and it was missing. Needs the next engine. Tried with a

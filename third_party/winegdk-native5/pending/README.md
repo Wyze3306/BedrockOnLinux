@@ -82,10 +82,29 @@ while it is on, every system call of the process costs the kernel a look at a
 flag. It makes Wine answer as Windows does; nothing of the title or of its
 protection is read or changed.
 
-`scripts/engine-bench/syscalls.py` runs a program that allocates, writes and
-frees memory with its own `syscall` instructions, on the main thread, on a
-second one and after an exception. The published engine fails the first call
-the way the title did. The title itself has not been tried.
+Windows has a second way in, interrupt 0x2e, and says in
+`KUSER_SHARED_DATA.SystemCall` which one a program is to use. Wine sets that
+value to the one that asks for the interrupt, then refused it with an access
+violation. It is served as well, with Wine's fix of November 2026, and for
+every title: Linux has no system calls there to take it for.
+
+A direct call is also served when `%gs` does not lead to the thread's own data,
+which some protections do. That part is ours: Wine corrects `%gs` for calls made
+through `ntdll.dll` only, and the test program stopped there.
+
+`scripts/engine-bench/syscalls.py` runs a program that makes its own calls, by
+both ways, on several threads, after every way back into it that Wine has (a
+signal, an exception, an asynchronous call, a window's callback, a call to a
+Unix half), with nine to eleven arguments and under a single step. It looks at
+every register Windows keeps. The program passes on Windows 11 itself;
+the published engine fails its first call the way the title did. It then stops
+on purpose on an invalid instruction, to see that the crash report of a title
+started this way is still written.
+
+We have not tried the title itself. A player who compiled an engine of their
+own says in #537 that this crash is gone and that the title then stops on an
+illegal instruction, at `+0x7E8C0E4` in its own code. Their log does not hold
+that instruction, so its cause is not known.
 
 ## 0037: implement the file open picker
 
