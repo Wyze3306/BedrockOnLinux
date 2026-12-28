@@ -32,7 +32,7 @@ case " ${CHECKS:-} " in
       llvm-devel libdrm-devel wayland-devel wayland-protocols-devel \
       libxcb-devel libX11-devel libxshmfence-devel xcb-util-keysyms-devel \
       libXrandr-devel libdisplay-info-devel libzstd-devel zlib-ng-compat-devel \
-      expat-devel elfutils-libelf-devel \
+      expat-devel elfutils-libelf-devel xorg-x11-server-Xvfb \
       >> /out/dnf.log 2>&1 || { tail -30 /out/dnf.log; exit 1; }
     bash "$HERE/lavapipe.sh" "$WORK" || exit 1
     bash "$HERE/vkd3d.sh" "$WORK" || exit 1 ;;
@@ -67,8 +67,11 @@ for check in ${CHECKS:-mapped syscalls pickers gnome}; do
         export XDG_RUNTIME_DIR=/run/user/0
         mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /tmp/.X11-unix
         chmod 1777 /tmp/.X11-unix
-        timeout 1200 python3 "$HERE/pace.py" "$WORK/$wine" pace/pace.exe \
-          "/out/pace" ;;
+        gcc -O2 -Wall "$HERE/shown.c" -o pace/shown -lX11 \
+          && timeout 1200 python3 "$HERE/pace.py" "$WORK/$wine" pace/pace.exe \
+            "/out/pace" \
+          && timeout 600 python3 "$HERE/lag.py" "$WORK/$wine" pace/pace.exe \
+            "/out/pace" ;;
       *) echo "no such check: $check"; false ;;
     esac
     result=$?

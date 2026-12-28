@@ -7,6 +7,10 @@
  * before it (CPU ms) and gives it to the GPU (GPU ms of buffer copies). Each
  * phase prints one line: the frame rate, the median and worst frame, and the
  * age of the input a picture shows when the GPU is done with it.
+ *
+ * Each frame carries its number, modulo 256, in its red channel. With
+ * PACE_TRACE naming a file, every frame's phase, number and input time goes
+ * there on the system's clock, for shown.c and lag.py.
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -80,6 +84,36 @@ static int compare( const void *a, const void *b )
 {
     double x = *(const double *)a, y = *(const double *)b;
     return (x > y) - (x < y);
+}
+
+/* What to add to now_ms() for milliseconds since 1970. */
+static double unix_offset(void)
+{
+    double best = 1e9, offset = 0;
+
+    for (int i = 0; i < 1000; i++)
+    {
+        FILETIME time;
+        double before = now_ms(), after;
+        GetSystemTimePreciseAsFileTime( &time );
+        after = now_ms();
+        if (after - before >= best) continue;
+        best = after - before;
+        offset = (((UINT64)time.dwHighDateTime << 32 | time.dwLowDateTime) - 116444736000000000ull) / 1e4
+                 - (before + after) / 2;
+    }
+    return offset;
+}
+
+static void trace( int last )
+{
+    double offset = unix_offset();
+    FILE *file = getenv( "PACE_TRACE" ) ? fopen( getenv( "PACE_TRACE" ), "w" ) : NULL;
+
+    if (!file) return;
+    for (int n = 1; n < last; n++)
+        fprintf( file, "%d %d %.3f %.3f\n", phase_of[n], n, inputs[n] + offset, done[n] ? done[n] + offset : 0 );
+    fclose( file );
 }
 
 static void report( int last )
@@ -232,7 +266,7 @@ int main( int argc, char **argv )
     for (UINT64 n = 1; n < MAX_FRAMES; n++)
     {
         D3D12_RESOURCE_BARRIER barrier = { D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
-        float colour[4] = { (n & 1) ? 0.9f : 0.1f, 0.5f, 0.3f, 1.0f };
+        float colour[4] = { (n & 255) / 255.0f, 0.5f, 0.3f, 1.0f };
         D3D12_CPU_DESCRIPTOR_HANDLE view;
         int slot = n % INFLIGHT, copies;
         UINT index;
@@ -240,7 +274,7 @@ int main( int argc, char **argv )
 
         if (now_ms() > phase_end)
         {
-            if (phase_index + 1 == phase_count) { report( (int)n ); ExitProcess( 0 ); }
+            if (phase_index + 1 == phase_count) { report( (int)n ); trace( (int)n ); ExitProcess( 0 ); }
             phase_end = now_ms() + phases[phase_index + 1].seconds * 1000;
             InterlockedIncrement( &phase_index );
         }

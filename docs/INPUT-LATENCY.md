@@ -1,4 +1,4 @@
-# Input latency: mouse to screen (#202, #494)
+# Input latency: mouse to screen (#150, #202, #494)
 
 A player on 2.3.1 reported a camera that trails the mouse. This is what the
 time from a mouse movement to the moved picture is made of, measured on the
@@ -19,7 +19,7 @@ RTX 4060 with NVIDIA 550.163, headless gamescope at 1600x900 and 60 Hz.
 | … *Keep the mouse inside the window* (Wine virtual desktop) | 72 [66–78] | 138 [132–145] |
 | … paced by vkd3d-proton at 60 FPS (`BOL_FRAME_RATE=60`) | 61 [53–68] | 88 [81–94] |
 | … paced at 59.82 FPS, just under the display (this change) | 60 [53–67] | **75** [57–92] |
-| X11, vsync off, the launcher's 60 FPS cap | 61 [54–68] | 113 [95–125] |
+| X11, vsync off, a 60 FPS cap (the launcher's up to 3.0.4) | 61 [54–68] | 113 [95–125] |
 | X11, vsync off, uncapped (~1050 FPS) | 18 [15–19] | 42 [35–49] |
 | cage (wlroots) + Xwayland, vsync on | 72 [65–79] | 154 [146–160] |
 | cage + winewayland (`BOL_INPUT=wayland`), vsync on | 61 [53–67] | **73** [65–78] |
@@ -206,7 +206,7 @@ player's makes 50 FPS; *CPU 18 ms* spends the same time on the CPU instead.
 |---|---|---|
 | light, vsync on | 89.9 [84.5–96.5], 16.3 ms | 25.7 [19.8–30.6], 16.6 ms |
 | light, vsync on, paced at 59.88 FPS | 33.4 [18.1–46.5] | 23.4 [16.6–30.5] |
-| light, vsync off, the launcher's 60 FPS cap | 26.9 [13.8–39.0] | 17.1 [5.2–31.4] |
+| light, vsync off, a 60 FPS cap | 26.9 [13.8–39.0] | 17.1 [5.2–31.4] |
 | light, vsync off, paced at 59.88 FPS | 30.2 [22.5–37.8], 16.7 ms | 17.9 [10.4–27.1], 16.7 ms |
 | light, vsync off, uncapped | 25.2 [19.5–31.9], 0.7 ms | 10.2 [4.6–16.8], 0.3 ms |
 | GPU 18 ms, vsync on | 56.5 [46.2–67.2], 18.3 ms | 46.8 [35.2–58.8], **32.5 ms** |
@@ -324,7 +324,7 @@ simulation reading it to the GPU finishing the frame that shows it.
 
 Three phases of five seconds each: 6 ms of CPU and 14 ms of GPU a frame, 3 and
 4 ms, then the first again. The virtual display is at 60 Hz; the game is paced
-at 60 with vsync off, as the launcher does.
+at 60 with vsync off, as the launcher did then.
 
 | 6 ms CPU + 14 ms GPU | FPS before | FPS after | input before | input after |
 |---|---|---|---|---|
@@ -358,6 +358,38 @@ that is lower. Set it to 0 to keep the latency at 1 whatever happens.
 Not measured: an Iris Xe, KDE, and the game itself on them. A software driver
 shares the processor with the game, so the gain on a real card may be larger
 or smaller than here.
+
+## The cap on an unlimited game (#150, #202, 2026-12-28)
+
+With vsync off and *Max Framerate* on Unlimited the launcher caps the game, or
+its menu draws a still picture at four figures of FPS and takes most of the
+GPU (#150). Up to 3.0.4 that cap was the display's rate. The first table shows
+what it cost: 113 ms from the mouse to the screen at 60 FPS, 42 without it.
+Minecraft's input goes through a pipeline counted in frames, so shorter frames
+show it sooner even when the display cannot show them all.
+
+`scripts/engine-bench/lag.py` measures the caps with the frame loop above, on
+a plain X server that shows a frame as soon as it has it, reading the frame's
+number back from the screen (`shown.c`). Input to screen, mean of three
+runs (two at 120):
+
+| CPU + GPU per frame | 60 FPS cap | 120 | 240 | no cap |
+|---|---|---|---|---|
+| 1 + 1 ms | 37 ms | 20 ms | **12 ms** | 10 ms (317 FPS) |
+| 3 + 4 ms | 42 ms | 25 ms | **25 ms** (125 FPS) | 24 ms |
+| 6 + 14 ms (48 FPS) | 63 ms | 64 ms | **62 ms** | 61 ms |
+
+So the cap is now 240 FPS, or the next multiple of the display's rate: 240 at
+60 and 120 Hz, 288 at 144, 330 at 165. That is most of what no cap gives, for
+an eighth of the menu's frames. A machine that cannot reach the display's rate
+is not held by either cap and keeps the delay it had. The cost is the GPU's
+work between the two caps, which is what a player who turns vsync off and the
+limit up has asked for; *Max Framerate* in the game's Video settings and
+`BOL_FRAME_RATE` still set a lower one.
+
+Not measured: this cap in the game itself on an idle machine (the loaded one
+above shows 94 ms at 60 and 87 at 240), and vsync on without a compositor,
+where the driver of the bench waits for ever. Vsync on is as it was.
 
 ## How it was measured
 

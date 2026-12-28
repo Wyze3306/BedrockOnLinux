@@ -14,7 +14,8 @@
 #   a real GNOME Shell on a virtual monitor, judged on screenshots (#324).
 # - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
 #   vkd3d-proton and its pending patches, for its frame rate and the age of
-#   the input it shows (#494).
+#   the input it shows (#494), then what the launcher's cap on an unlimited
+#   game does to that age on the screen (#202).
 #
 # It publishes nothing: engines come from build-winegdk.yml and
 # build-engine.yml. By hand, "changes" takes a gzipped and base64-encoded
