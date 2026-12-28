@@ -1,0 +1,229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 11:59:59 -0500
+Subject: [PATCH] xodus-cli: add license-token subcommand for a title's proof
+ of ownership
+
+A title can ask the Store for a token in which Microsoft's licensing
+service states, signed, which products the account owns, and have its own
+service check it: XStoreQueryLicenseTokenAsync. Minecraft Dungeons does so
+after signing its player in, and does not start without an answer.
+
+The library already had the request, get_license_token(), and nothing
+called it. `license-token PRODUCT [PRODUCTS]...` does, with the device and
+account tickets `license` uses, which are now obtained in one place. The
+title's own string is read from standard input, byte for byte: it comes
+back in the token, where the title's service looks for it. The token alone
+goes to standard output.
+
+A refusal by the service is reported with its status and reason, as it is
+for a content license, instead of as a response that could not be decoded.
+---
+ crates/xodus-cli/src/commands.rs              |  1 +
+ .../xodus-cli/src/commands/license_token.rs   | 42 +++++++++++++
+ crates/xodus-cli/src/license.rs               | 59 ++++++++++++++++---
+ crates/xodus-cli/src/main.rs                  | 10 ++++
+ crates/xodus/src/licensing/content.rs         | 10 +++-
+ 5 files changed, 114 insertions(+), 8 deletions(-)
+ create mode 100644 crates/xodus-cli/src/commands/license_token.rs
+
+diff --git a/crates/xodus-cli/src/commands.rs b/crates/xodus-cli/src/commands.rs
+index a289e02..c2094c4 100644
+--- a/crates/xodus-cli/src/commands.rs
++++ b/crates/xodus-cli/src/commands.rs
+@@ -3,6 +3,7 @@ pub mod download;
+ pub mod extract;
+ pub mod extract_eappx;
+ pub mod license;
++pub mod license_token;
+ pub mod login;
+ pub mod logout;
+ #[cfg(unix)]
+diff --git a/crates/xodus-cli/src/commands/license_token.rs b/crates/xodus-cli/src/commands/license_token.rs
+new file mode 100644
+index 0000000..849fa46
+--- /dev/null
++++ b/crates/xodus-cli/src/commands/license_token.rs
+@@ -0,0 +1,42 @@
++use std::process::ExitCode;
++
++use tokio::io::AsyncReadExt;
++use xodus::tokens::TokenManager;
++
++use crate::license::get_license_token;
++
++/// The title's own string comes on standard input, byte for byte: it goes into
++/// the token, and the title's service compares it with the one it gave out.
++pub async fn run(
++    client: &reqwest::Client,
++    tokens: &TokenManager,
++    product: String,
++    mut products: Vec<String>,
++) -> ExitCode {
++    let mut developer_string = String::new();
++    if let Err(err) = tokio::io::stdin()
++        .read_to_string(&mut developer_string)
++        .await
++    {
++        eprintln!("could not read the developer string: {err}");
++        return ExitCode::FAILURE;
++    }
++    if developer_string.is_empty() {
++        eprintln!("a license token needs a developer string on standard input");
++        return ExitCode::FAILURE;
++    }
++    if products.is_empty() {
++        products.push(product.clone());
++    }
++
++    match get_license_token(client, tokens, product, products, developer_string).await {
++        Ok(token) => {
++            println!("{token}");
++            ExitCode::SUCCESS
++        }
++        Err(err) => {
++            eprintln!("{err}");
++            ExitCode::FAILURE
++        }
++    }
++}
+diff --git a/crates/xodus-cli/src/license.rs b/crates/xodus-cli/src/license.rs
+index 549a32f..2ea4e2d 100644
+--- a/crates/xodus-cli/src/license.rs
++++ b/crates/xodus-cli/src/license.rs
+@@ -65,12 +65,18 @@ fn worth_a_fresh_session(err: &RSTError) -> bool {
+     !matches!(err, RSTError::Request(_))
+ }
+ 
+-pub async fn get_license(
++/// What Microsoft's licensing service identifies a request by: this device's
++/// ticket, the account's, and the account the second one stands for.
++struct StoreTickets {
++    device: String,
++    user: String,
++    puid: String,
++}
++
++async fn store_tickets(
+     client: &reqwest::Client,
+     tokens: &TokenManager,
+-    content_id: String,
+-    market: String,
+-) -> std::result::Result<(DeviceKey, SPLicense), String> {
++) -> std::result::Result<StoreTickets, String> {
+     let dev_token = device_sts_token(tokens)?;
+     let user = tokens
+         .get_user()
+@@ -178,11 +184,50 @@ pub async fn get_license(
+         return Err("Unsupported token".to_string());
+     };
+ 
++    Ok(StoreTickets {
++        device: ms_device_token,
++        user: user_token,
++        puid: user.puid,
++    })
++}
++
++/// The signed token with which Microsoft tells a title's own service which of
++/// `products` the signed-in account owns: what `XStoreQueryLicenseTokenAsync`
++/// gives a title on Windows.
++pub async fn get_license_token(
++    client: &reqwest::Client,
++    tokens: &TokenManager,
++    parent_product: String,
++    products: Vec<String>,
++    developer_string: String,
++) -> std::result::Result<String, String> {
++    let tickets = store_tickets(client, tokens).await?;
++    xodus::licensing::content::get_license_token(
++        client,
++        tickets.device,
++        tickets.user,
++        tickets.puid,
++        parent_product,
++        products,
++        developer_string,
++    )
++    .await
++    .map_err(|err| err.to_string())
++}
++
++pub async fn get_license(
++    client: &reqwest::Client,
++    tokens: &TokenManager,
++    content_id: String,
++    market: String,
++) -> std::result::Result<(DeviceKey, SPLicense), String> {
++    let tickets = store_tickets(client, tokens).await?;
++
+     let (_content, game_license) = xodus::licensing::content::get_license_content(
+         client,
+-        ms_device_token,
+-        user_token,
+-        user.puid,
++        tickets.device,
++        tickets.user,
++        tickets.puid,
+         content_id,
+         market,
+     )
+diff --git a/crates/xodus-cli/src/main.rs b/crates/xodus-cli/src/main.rs
+index e26e7a1..daeadfb 100644
+--- a/crates/xodus-cli/src/main.rs
++++ b/crates/xodus-cli/src/main.rs
+@@ -34,6 +34,13 @@ enum SubCommand {
+         #[arg(short, long)]
+         market: Option<String>,
+     },
++    #[command(about = "Print the signed token that tells a title's service what the account owns")]
++    LicenseToken {
++        #[clap(help = "Product Id of the title that asks")]
++        product: String,
++        #[clap(help = "Product Ids it asks about, the title itself when there are none")]
++        products: Vec<String>,
++    },
+     #[command(about = "Extract locally stored msixvc file")]
+     Extract {
+         path: String,
+@@ -246,6 +253,9 @@ async fn main() -> ExitCode {
+             ClepAction::Decrypt { data } => commands::clep::decrypt(data),
+         },
+         SubCommand::SpLicense { block } => commands::splicense::run(block),
++        SubCommand::LicenseToken { product, products } => {
++            commands::license_token::run(&client, &tokens, product, products).await
++        }
+         SubCommand::XblTicket { client_id } => {
+             commands::xbl_ticket::run(&client, &tokens, client_id).await
+         }
+diff --git a/crates/xodus/src/licensing/content.rs b/crates/xodus/src/licensing/content.rs
+index a26af55..94b5036 100644
+--- a/crates/xodus/src/licensing/content.rs
++++ b/crates/xodus/src/licensing/content.rs
+@@ -128,7 +128,7 @@ pub async fn get_license_token(
+     parent_product_id: String,
+     products: Vec<String>,
+     custom_developer_string: String,
+-) -> Result<String, Box<dyn std::error::Error>> {
++) -> Result<String, LicenseContentError> {
+     let response = client
+         .post("https://licensing.mp.microsoft.com/v8.0/licenseToken")
+         .header("from", "XboxLicenseManager")
+@@ -151,6 +151,14 @@ pub async fn get_license_token(
+         .send()
+         .await?;
+ 
++    let status = response.status();
++    if !status.is_success() {
++        let body = response.text().await.unwrap_or_default();
++        return Err(LicenseContentError::Refused {
++            status: status.as_u16(),
++            reason: refusal_reason(&body),
++        });
++    }
+     let token_resp: LicenseTokenResponse = response.json().await?;
+ 
+     Ok(token_resp.license_token)
+-- 
+2.56.1
+
