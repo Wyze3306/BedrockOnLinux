@@ -171,6 +171,19 @@ of the keyboard, which the window manager needs to open its overview.
 An engine that carries it needs no warning: `ctrl_key_problem` in
 `bol/locatepointer.py` is then for older ones only.
 
+## 0040: save the vector registers xsavec leaves out
+
+Windows keeps `xmm6` to `xmm15` over a system call. Wine saves them with
+`xsavec`, which leaves out registers that are all zero and says so in a header,
+then reads them back without looking at the header. A program whose sixteen
+vector registers were zero when it called Windows got those of an earlier call
+back instead. This is Wine's own fix of December 2026 (its bug 60504) on our
+base, for every title.
+
+`scripts/engine-bench/syscalls.py` checks it with calls made through
+`ntdll.dll`, which the published engine fails, and with direct ones, which an
+engine with 0036 alone fails too. No report is known to come from this.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:

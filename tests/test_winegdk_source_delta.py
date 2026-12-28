@@ -1786,6 +1786,18 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn('env["WINEGDK_DIRECT_SYSCALLS"] = "1"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
 
+    def test_a_system_call_keeps_vector_registers_that_are_all_zero(self):
+        # xsavec leaves them out, and the way back read what was there before
+        # (Wine bug 60504): all ten that Windows keeps are saved by hand then.
+        found = list(DELTA.glob("**/*-the-vector-registers-xsavec-leaves-out"
+                                ".patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn('"testl $2,0x2c0(%rcx)', added)
+        for register in range(6, 16):
+            place = 0x1c0 + 16 * (register - 6)
+            self.assertIn(f'"movdqa %xmm{register},{place:#x}(%rcx)', added)
+
     def test_the_first_gdk_builds_have_their_file_picker(self):
         # Minecraft 1.21.120 imports a skin through the UWP class and closed
         # without it (#556). The launcher registers it.

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 12:00:00 +0100
+Subject: [PATCH] ntdll: save the vector registers xsavec leaves out
+
+A Windows system call leaves xmm6 to xmm15 as they were. The dispatcher saves
+them with xsavec, which does not write registers that are in their initial
+state, all zero: it says so in the header instead. The way back copies them
+out of the save area without looking at that, so a program whose sixteen
+vector registers were zero got back what an earlier call had left there.
+
+This is Wine's own fix, brought back to the version this engine is built
+from:
+
+  1d50ae9762 ntdll: Save the SSE register state if xsavec didn't.
+  https://bugs.winehq.org/show_bug.cgi?id=60504
+---
+ dlls/ntdll/unix/signal_x86_64.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index bf729e6..4685e79 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -3199,7 +3199,19 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
+                    /* The xsavec instruction is not supported by
+                     * binutils < 2.25. */
+                    ".byte 0x48, 0x0f, 0xc7, 0xa1, 0xc0, 0x00, 0x00, 0x00\n\t" /* xsavec64 0xc0(%rcx) */
++                   "testl $2,0x2c0(%rcx)\n\t"      /* frame->xstate.Mask */
++                   "jnz 3f\n\t"
+                    "stmxcsr 0xd8(%rcx)\n\t"        /* frame->xsave.MxCsr */
++                   "movdqa %xmm6,0x1c0(%rcx)\n\t"
++                   "movdqa %xmm7,0x1d0(%rcx)\n\t"
++                   "movdqa %xmm8,0x1e0(%rcx)\n\t"
++                   "movdqa %xmm9,0x1f0(%rcx)\n\t"
++                   "movdqa %xmm10,0x200(%rcx)\n\t"
++                   "movdqa %xmm11,0x210(%rcx)\n\t"
++                   "movdqa %xmm12,0x220(%rcx)\n\t"
++                   "movdqa %xmm13,0x230(%rcx)\n\t"
++                   "movdqa %xmm14,0x240(%rcx)\n\t"
++                   "movdqa %xmm15,0x250(%rcx)\n\t"
+                    "jmp 3f\n"
+                    "1:\txsave64 0xc0(%rcx)\n\t"
+                    "jmp 3f\n"

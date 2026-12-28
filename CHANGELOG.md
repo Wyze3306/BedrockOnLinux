@@ -166,6 +166,10 @@
   program that makes the same requests, not in the game itself. A player who
   compiled an engine of their own no longer has this crash, but the game then
   stops on another one, whose cause is not known yet.
+- **A game gets back what it left in the processor when it calls Windows.**
+  When its sixteen vector registers were all zero, Wine could return ten of
+  them with older values. This is Wine's own fix of December 2026; no report
+  is known to come from it. Needs the next engine.
 - **Importing a skin or a world no longer closes Minecraft 1.21.120 (#556).**
   Builds of that time open the file dialog through an older part of Windows
   than today's do, and it was missing. Needs the next engine. Tried with a
