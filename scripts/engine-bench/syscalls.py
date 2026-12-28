@@ -19,7 +19,9 @@ from bol import crashdump  # noqa: E402
 
 AEDEBUG = "HKLM\\" + crashdump.AEDEBUG_KEY
 # Linux keeps the low byte of it. 84 would be that of
-# STATUS_DEBUGGER_INACTIVE: the debugger went before it was done.
+# STATUS_DEBUGGER_INACTIVE: the debugger went before it was done. It ends the
+# program itself, now and then with 0 (12 of 160 crashes with native34, 9 with
+# native35, and a good dump each time).
 ILLEGAL_INSTRUCTION = 0xC000001D
 UD2 = b"\x0f\x0b"
 # No result at all, above the bits the program has for its steps.
@@ -81,7 +83,7 @@ def main():
             code = code[found.address - start:][:2] if code else b""
             what = f"{found.code:#x} at {found.address:#x} on {code.hex(' ')}"
             ok = (found.code == ILLEGAL_INSTRUCTION and code == UD2
-                  and done.returncode == ILLEGAL_INSTRUCTION & 0xFF)
+                  and done.returncode in (ILLEGAL_INSTRUCTION & 0xFF, 0))
         print(f"{title}: exit status {done.returncode}, {what}: "
               f"{'ok' if ok else 'FAILED'}", flush=True)
         if not ok:
