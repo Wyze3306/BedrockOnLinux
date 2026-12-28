@@ -457,6 +457,8 @@ class Forwarder:
         self._unlocked = unlocked or (lambda _title: None)
         self._tell = tell or announce
         self._known = None
+        # Whether the last look got the list at all.
+        self._listed = False
         self._looks = []
         self.new_achievements = 0
         # Why the last upload failed, if it did.
@@ -671,6 +673,7 @@ class Forwarder:
     def _look(self):
         """Tell the player what Xbox Live unlocked since the last look."""
         current = self._unlocked(self.title)
+        self._listed = current is not None
         if current is None:
             return
         known, self._known = self._known, current
@@ -720,7 +723,7 @@ class Forwarder:
                 if self._looks:
                     time.sleep(LAST_LOOK_SECONDS)
                     self._look()
-                if not self.new_achievements:
+                if self._listed and not self.new_achievements:
                     info("Xbox Live lists no new achievement after this "
                          "session.")
         except Exception:

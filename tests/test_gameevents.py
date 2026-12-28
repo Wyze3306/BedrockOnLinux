@@ -443,6 +443,22 @@ class ForwarderTests(unittest.TestCase):
         said.assert_called_once()
         self.assertIn("no new achievement", said.call_args.args[0])
 
+    def test_a_list_that_could_not_be_read_again_says_nothing(self):
+        # It read "no new achievement" with the network gone as well.
+        answers = iter([{}])
+        forwarder = gameevents.Forwarder(
+            self.path, TITLE, mint=_tickets().get,
+            post=lambda *_a: self.status,
+            unlocked=lambda _title: next(answers, None))
+        with mock.patch.object(gameevents, "LAST_LOOK_SECONDS", 0.01), \
+                mock.patch.object(gameevents, "info") as said:
+            thread = forwarder.start()._thread
+            self._write(json.dumps(RECORD) + "\n")
+            forwarder.stop(timeout=10)
+            thread.join(10)
+        self.assertEqual(forwarder.awarded, 1)
+        said.assert_not_called()
+
     def test_the_accounts_unlocked_achievements(self):
         cache = Path(tempfile.mkdtemp()) / "device.json"
         cache.write_text(json.dumps({

@@ -130,6 +130,9 @@
   (#225).** Pressing PLAY again while the last reports were still on their way
   to Xbox Live erased them if they then failed. So did a session played with
   another account. They wait for up to a week now.
+- **The log no longer says that nothing was unlocked without having looked
+  (#225).** "No new achievement" was also written when Xbox Live could not be
+  asked.
 - **A sign-in window that stays blank is opened again (#585).** On X11, when
   its page has loaded and nothing of it shows, the window comes back with
   WebKitGTK's own renderer. The sign-in logs say which renderer was used.
