@@ -105,6 +105,10 @@
   screens it could open on another one than the launcher, which then took no
   click with nothing in sight to say why. It now follows the launcher's window,
   and so do the launcher's message boxes.
+- **The launcher no longer closes by itself after a few of its boxes.** Each
+  box asks Qt which screen it is on, and with the version of Qt in the
+  packages, two of them cleaned up at the same moment could take that screen
+  away: the launcher crashed as it opened its next window.
 - **The Microsoft sign-in no longer waits behind a proxy that leads nowhere
   (#584).** One the launcher found by itself on this computer is left out when
   it does not reach Microsoft and the direct connection does.

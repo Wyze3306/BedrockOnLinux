@@ -207,6 +207,7 @@ from .mc_style import (
     make_news_pixmap,
     make_settings_pixmap,
     make_steam_pixmap,
+    screen_area,
     ui_font,
     wrap_ore_dialog,
 )
@@ -2141,15 +2142,16 @@ class NetworkChoiceDialog(StaysOverWindow, TabShowsFocus, QDialog):
             half = min(200, self.disclosure_box.height()) // 2
             self.body_scroll.ensureVisible(0, top + half, 0, half)
 
-    def _room(self, screen):
+    def _room(self, area):
         """The height the screen has for the dialog, with a little air."""
-        if screen is None:
+        if area is None:
             return 16777215
-        return max(240, screen.availableGeometry().height() - 24)
+        return max(240, area.height() - 24)
 
-    def _fit(self, middle=None, left=None, screen=None):
+    def _fit(self, middle=None, left=None, area=None):
         """As tall as what it says, and no taller than the screen."""
-        screen = screen or self.screen() or QApplication.primaryScreen()
+        if area is None:
+            area = screen_area(self)
         scroll = self.body_scroll
         self.layout().activate()
         # What the title bar, the margins and the buttons take: the scroll
@@ -2158,7 +2160,7 @@ class NetworkChoiceDialog(StaysOverWindow, TabShowsFocus, QDialog):
         # The wrapped lines get their height for the width they have; the
         # scroll area has none of its own to give.
         wanted = scroll.widget().layout().totalHeightForWidth(scroll.width())
-        room = max(120, self._room(screen) - chrome)
+        room = max(120, self._room(area) - chrome)
         # No scroll bar at all when everything fits. Once shown, the bar took
         # its width from the text, which in some fonts then wrapped onto one
         # more line and kept the bar for good, with 15 px to scroll (DejaVu
@@ -2166,14 +2168,13 @@ class NetworkChoiceDialog(StaysOverWindow, TabShowsFocus, QDialog):
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarAlwaysOff if wanted <= room else Qt.ScrollBarAsNeeded)
         self.setFixedHeight(chrome + min(wanted, room))
-        self._keep_on_screen(screen, middle, left)
+        self._keep_on_screen(area, middle, left)
 
-    def _keep_on_screen(self, screen, middle=None, left=None):
+    def _keep_on_screen(self, avail, middle=None, left=None):
         """Centred on ``middle`` if given, and inside the screen: grown
         downwards, the bottom with Continue could leave it."""
-        if screen is None or not self.isVisible():
+        if avail is None or not self.isVisible():
             return
-        avail = screen.availableGeometry()
         frame = self.frameGeometry()
         top = frame.top() if middle is None else middle - frame.height() // 2
         top = max(avail.top(), min(top, avail.bottom() + 1 - frame.height()))
@@ -2189,9 +2190,11 @@ class NetworkChoiceDialog(StaysOverWindow, TabShowsFocus, QDialog):
         window = self.parentWidget()
         place = window.frameGeometry()
         # The window's screen: Qt says of the dialog the one it is on now.
+        screen = QApplication.screenAt(place.center())
         self._fit(place.center().y(),
                   place.left() + (place.width() - self.width()) // 2,
-                  QApplication.screenAt(place.center()) or window.screen())
+                  screen.availableGeometry() if screen is not None
+                  else screen_area(window))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2451,9 +2454,8 @@ class SettingComboBox(_HoverAnimMixin, QComboBox):
 
         # Place cleanly below the combo (or above if near the bottom screen edge)
         below = self.mapToGlobal(QPoint(0, self.height() + 3))
-        screen = self.screen() or QApplication.primaryScreen()
-        if screen is not None:
-            sg = screen.availableGeometry()
+        sg = screen_area(self)
+        if sg is not None:
             x = min(max(sg.left() + 4, below.x()), sg.right() - popup_w - 4)
             y = below.y()
             if y + popup_h > sg.bottom() - 6:
@@ -3036,7 +3038,7 @@ class Popup(QFrame):
         # popup away from its anchor; let the compositor constrain xdg_popup.
         if self._is_wayland():
             return pos
-        screen = anchor.screen().availableGeometry() if anchor.screen() else None
+        screen = screen_area(anchor)
         if screen is not None:
             x = max(screen.left(), min(pos.x(), screen.right() - self.width() + 1))
             y = max(screen.top(), min(pos.y(), screen.bottom() - self.height() + 1))
@@ -4526,10 +4528,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         """
         if not single_window_session():
             return
-        screen = self.screen()
-        if screen is None:
+        area = screen_area(self)
+        if area is None:
             return
-        size = screen.availableGeometry().size()
+        size = area.size()
         minimum = self.minimumSize()
         if size.width() >= minimum.width() and \
                 size.height() >= minimum.height():
@@ -4545,10 +4547,10 @@ class MainWindow(TabShowsFocus, QMainWindow):
         """
         if single_window_session():
             return
-        screen = self.screen()
-        if screen is None:
+        area = screen_area(self)
+        if area is None:
             return
-        room = screen.availableGeometry().size()
+        room = area.size()
         least = self.minimumSize()
         if room.width() < least.width() or room.height() < least.height():
             return          # smaller than the window may be: nothing to gain

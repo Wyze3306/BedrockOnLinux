@@ -41,6 +41,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QRadialGradient,
+    QScreen,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -66,9 +67,44 @@ from PySide6.QtWidgets import (
 from .i18n import tr
 from .navigation import TabShowsFocus
 
+try:
+    import shiboken6
+except ImportError:  # pragma: no cover - shiboken6 ships alongside PySide6
+    shiboken6 = None
+
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 _MC_FONT_FAMILY: Optional[str] = None
 _LOGO_CACHE: dict[bool, Optional[QPixmap]] = {}
+
+
+def _of_screen(widget, read):
+    """``read(screen)`` for the screen ``widget`` is on, None without one.
+
+    The only place that may call ``QWidget.screen()``. PySide makes the
+    screen it returns a child of the widget, as if the widget had created
+    it. When two widgets that both asked go in the same garbage collection,
+    it deletes the screen itself, which belongs to Qt, and the next window
+    crashes the launcher. Letting go of the Python object as soon as it was
+    read leaves PySide nothing to delete.
+    """
+    screen = widget.screen()
+    if screen is None:
+        return None
+    try:
+        return read(screen)
+    finally:
+        if shiboken6 is not None and isinstance(screen, QScreen):
+            shiboken6.invalidate(screen)
+
+
+def screen_area(widget) -> Optional[QRect]:
+    """What the panels leave of the screen ``widget`` is on."""
+    return _of_screen(widget, lambda screen: screen.availableGeometry())
+
+
+def screen_rate(widget) -> Optional[float]:
+    """The refresh rate of the screen ``widget`` is on, in Hz."""
+    return _of_screen(widget, lambda screen: float(screen.refreshRate()))
 
 
 def load_minecraft_font() -> str:
@@ -3149,8 +3185,7 @@ class _SmoothScrollController(QObject):
         an analytically-integrated position with zero beat-drift stutter."""
         try:
             win = self._area.window()
-            screen = win.screen() if win is not None else None
-            hz = float(screen.refreshRate()) if screen is not None else 60.0
+            hz = (screen_rate(win) if win is not None else None) or 60.0
             if 30.0 <= hz <= 240.0:
                 ms = max(4, min(8, int(round(500.0 / hz))))
             else:
@@ -3549,9 +3584,9 @@ def _fit_dialog_size(dlg: QDialog):
     if layout is None or not layout.hasHeightForWidth():
         return
     needed = layout.totalHeightForWidth(dlg.width())
-    screen = dlg.screen()
-    if screen is not None:
-        needed = min(needed, screen.availableGeometry().height())
+    area = screen_area(dlg)
+    if area is not None:
+        needed = min(needed, area.height())
     if needed > dlg.height():
         dlg.resize(dlg.width(), needed)
 
