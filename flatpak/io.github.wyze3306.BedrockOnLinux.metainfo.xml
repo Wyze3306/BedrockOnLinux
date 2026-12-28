@@ -81,6 +81,24 @@
   </supports>
 
   <releases>
+    <release version="3.0.5" date="2026-12-28">
+      <description>
+        <p>A new engine, a better Servers page, and fixes for reports on
+           3.0.4.</p>
+        <ul>
+          <li>more frames on a GPU that cannot keep up with the display</li>
+          <li>less mouse delay with vsync off</li>
+          <li>the Servers page reads like the game's own, with players and
+              pictures</li>
+          <li>Microsoft's events are back on the Servers page</li>
+          <li>A, S and D work under Wayland on recent Plasma desktops</li>
+          <li>Minecraft Dungeons signs in and checks that you own it</li>
+          <li>fullscreen no longer stays black on GNOME</li>
+          <li>a first start and a download get through a connection that
+              drops</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.4" date="2026-12-23">
       <description>
         <p>Java Edition, a second engine to choose from, and fixes for

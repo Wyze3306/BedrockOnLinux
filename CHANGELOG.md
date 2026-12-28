@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 3.0.5 — 2026-12-28
+
+The engine is rebuilt (native35, arm64ec-native5) with fixes for games that
+closed, keys that did nothing, a black window and yellow lines, and with more
+frames where the GPU cannot keep up. The Servers page reads like Minecraft's
+own, with players and pictures, and Microsoft's events are back on it. The
+mouse is quicker with vsync off, the settings are shorter to read, and a
+first start or a download gets through a connection that drops.
 
 ### Added
 
@@ -151,15 +158,15 @@
   (#592).** Wine already drew the game through Wayland there, but the launcher
   set it up for XWayland and asked to install it at every launch.
 - **A, S and D walk without holding Ctrl on Wayland (#591, #592).** Plasma 6.7
-  and newer took those keys to offer accented letters, as in a text field.
-  Needs the next engine. Not tried on such a desktop yet.
+  and newer took those keys to offer accented letters, as in a text field. Not
+  tried on such a desktop yet.
 - **Left Ctrl works while the desktop uses it to show the pointer (#504).**
   With *Show position of pointer when the Control key is pressed* on in
   Cinnamon, or *Locate Pointer* in GNOME, on X11, the game never saw Left Ctrl
-  pressed: Ctrl+C, Ctrl+V and Ctrl+A did nothing in the chat. It is told of the
-  key now. Needs the next engine; until then, Right Ctrl works, and so does
-  turning the option off. Tried with a test program under Cinnamon's window
-  manager, not in the game itself.
+  pressed: Ctrl+C, Ctrl+V and Ctrl+A did nothing in the chat. It is told of
+  the key now, and PLAY warns of the option only with an engine that still
+  loses it. Tried with a test program under Cinnamon's window manager, not in
+  the game itself.
 - **A report from the Flatpak no longer says OK about what it cannot read
   (#497, #504).** The desktop's settings are out of its reach, so `doctor` and
   problem reports now say that KDE's option that keeps the middle button, and
@@ -167,24 +174,31 @@
 - **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,
   then stopped at a black window: the page is drawn by a second program of the
   game's, which is encrypted on disk like the first, and Wine could not start
-  it. It takes the copy the launcher already prepares for it now. Needs the
-  next engine. Tried with test programs, not in the game itself.
+  it. It takes the copy the launcher already prepares for it now. Tried with
+  test programs, not in the game itself.
+- **Minecraft Dungeons no longer stops on "Unable to verify game ownership"
+  (#599, thanks Iceman253).** After the sign-in the game asks Microsoft for a
+  signed statement that the account owns it, and Wine had no answer. The
+  launcher now asks Microsoft with the player's own Store account and hands
+  the game what it gets. An account that does not own the game is refused as
+  it is on Windows. Iceman253 got into the game with it, on an NVIDIA laptop.
+  Dungeons II was not tried and does not use it yet.
 - **Minecraft Dungeons II gets past the crash that closed it while it loads
-  (#537, #555, #588, #589).** The game talks to the Windows kernel directly for some
-  things, and Linux took those requests for its own: one that asks for memory
-  came back empty, and the game read address 0. They are answered now, for
-  this game only. Needs the next engine and Linux 5.11. Tried with a test
-  program that makes the same requests, not in the game itself. A player who
-  compiled an engine of their own no longer has this crash, but the game then
-  stops on another one, whose cause is not known yet.
+  (#537, #555, #588, #589).** The game talks to the Windows kernel directly
+  for some things, and Linux took those requests for its own: one that asks
+  for memory came back empty, and the game read address 0. They are answered
+  now, for this game only. Needs Linux 5.11. Tried with a test program that
+  makes the same requests, not in the game itself. A player who compiled an
+  engine of their own no longer has this crash, but the game then stops on
+  another one, whose cause is not known yet.
 - **A game gets back what it left in the processor when it calls Windows.**
   When its sixteen vector registers were all zero, Wine could return ten of
   them with older values. This is Wine's own fix of December 2026; no report
-  is known to come from it. Needs the next engine.
+  is known to come from it.
 - **Importing a skin or a world no longer closes Minecraft 1.21.120 (#556).**
   Builds of that time open the file dialog through an older part of Windows
-  than today's do, and it was missing. Needs the next engine. Tried with a
-  test program, not in the game itself.
+  than today's do, and it was missing. Tried with a test program, not in the
+  game itself.
 - **A Vulkan driver that no longer loads does not keep Minecraft from starting
   (#526).** A system update that takes a library away from that driver left the
   game without a graphics card, and it closed before its window at every PLAY.
@@ -195,8 +209,7 @@
   engine, not in the game itself.
 - **No more yellow lines between blocks with the Legacy compatibility renderer
   (#534).** With anti-aliasing above 1, the edges of blocks took a pixel of
-  the texture next to theirs. Until the next engine, which this needs,
-  anti-aliasing at 1 hides them. Tried with a test program, not in the game
+  the texture next to theirs. Tried with a test program, not in the game
   itself, and #534 does not say which renderer it is about.
 - **On Guix, the game finds the graphics driver when the system's WebKitGTK
   is used (#249).** The wrapper Guix puts around GTK programs names the
@@ -205,19 +218,18 @@
   game.
 - **Minecraft started in fullscreen on GNOME no longer stays black until F11
   (#324).** Nor does it show a title bar over a picture that ends above the
-  bottom of the screen. Wine asked GNOME to make the window fullscreen, then no
-  longer maximized, and GNOME stops showing a window at each request until its
-  size changes. The second one did not always change it. The window stays
-  maximized behind the fullscreen now, so there is one request each way. Needs
-  the next engine.
+  bottom of the screen. Wine asked GNOME to make the window fullscreen, then
+  no longer maximized, and GNOME stops showing a window at each request until
+  its size changes. The second one did not always change it. The window stays
+  maximized behind the fullscreen now, so there is one request each way. Tried
+  with a test program under GNOME 49, not in the game itself.
 - **A GPU that cannot keep up gives more frames, and shows the mouse sooner
   (#494).** With 6 ms of processor and 14 ms of GPU work a frame, a test
   program went from 48 to 60 FPS on a 60 Hz display and showed its input 6 ms
   sooner; with vsync on, from 26 to 39 FPS and 24 ms sooner. The processor and
   the GPU took turns, because the game asks for the lowest latency. It may
   start one frame early now while frames miss the display's rate, and no
-  longer once they fit. Needs the next engine. Not measured on an Intel GPU or
-  in the game itself.
+  longer once they fit. Not measured on an Intel GPU or in the game itself.
 - **PLAY no longer refuses until a reboot because a video part of the graphics
   chip did not stop (#564).** On Ryzen AI laptops the kernel can write "VPE
   queue reset failed", most likely when the computer goes to sleep, and the

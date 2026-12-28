@@ -351,7 +351,7 @@ while frames miss the rate they are wanted at, takes that back once they fit
 again, and also when it gained nothing: a compositor slower than the display's
 rate looks like a slow GPU to a driver without present wait, and the frame
 would only wait in the queue there, which is the last row
-(`third_party/vkd3d-proton-universal/pending/`). The launcher tells it that
+(`third_party/vkd3d-proton-universal/`, since native35). The launcher tells it that
 rate, `VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE`: the display's, or the pace when
 that is lower. Set it to 0 to keep the latency at 1 whatever happens.
 
