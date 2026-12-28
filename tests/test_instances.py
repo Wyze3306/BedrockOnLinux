@@ -41,6 +41,7 @@ class FakeWindows:
         self.override = set()
         self.props = {}
         self.closed = []
+        self.fullscreen = set()
 
     def add(self, wm_class=GAME, pid=None, mapped=True, framed=True,
             override=False):
@@ -55,6 +56,17 @@ class FakeWindows:
         if override:
             self.override.add(window)
         return window
+
+    def add_desktop(self, pid, *inside):
+        """A virtual desktop of Wine's, and the (class, mapped) in it."""
+        desktop = self.add(wm_class="explorer.exe", pid=pid)
+        windows = []
+        for wm_class, mapped in inside:
+            windows.append(self._new(desktop))
+            self.classes[windows[-1]] = (wm_class, wm_class)
+            self.mapped[windows[-1]] = mapped
+            self.override.add(windows[-1])
+        return (desktop, *windows)
 
     def _new(self, parent):
         self._next += 1
@@ -95,6 +107,16 @@ class FakeWindows:
 
     def withdraw(self, window):
         self.mapped[window] = False
+        # As every window manager does with the state of one that left.
+        self.fullscreen.discard(window)
+        return True
+
+    def is_fullscreen(self, window):
+        return window in self.fullscreen
+
+    def set_fullscreen(self, window, on):
+        assert on and self.mapped[window], "asked of a window that is away"
+        self.fullscreen.add(window)
         return True
 
     def map(self, window):
@@ -171,6 +193,55 @@ class WindowControlTests(unittest.TestCase):
             self.assertEqual(x11.hide_instance_windows(GAME, {1}), 0)
             self.assertEqual(x11.show_instance_windows(GAME, {1}), 0)
             self.assertEqual(x11.close_instance_windows(GAME, {1}), 0)
+
+
+class VirtualDesktopTests(unittest.TestCase):
+    """"Keep the mouse inside the window": the window on the player's desktop
+    is explorer.exe's, and the game's own is in it."""
+
+    PIDS = (10, 11)
+
+    def setUp(self):
+        self.windows = FakeWindows()
+        self.game = instances.Instance(id="a", display=":0", wm_class=GAME)
+
+    def _scan(self, _game):
+        return list(self.PIDS)
+
+    def _do(self, change):
+        return instances._on_windows(change, self.game, windows=self.windows,
+                                     scan=self._scan)
+
+    def test_it_is_hidden_and_shown_fullscreen_again(self):
+        desktop, _game = self.windows.add_desktop(11, (GAME, True))
+        other, _app = self.windows.add_desktop(20, (GAME, True))
+        self.windows.fullscreen.add(desktop)
+        self.assertEqual(self._do(x11.hide_instance_windows), 1)
+        self.assertFalse(self.windows.mapped[desktop])
+        self.assertTrue(self.windows.mapped[other])
+        self.assertEqual(self._do(x11.show_instance_windows), 1)
+        self.assertTrue(self.windows.mapped[desktop])
+        self.assertTrue(self.windows.is_fullscreen(desktop))
+
+    def test_one_that_was_not_fullscreen_does_not_become_it(self):
+        desktop, _game = self.windows.add_desktop(11, (GAME, True))
+        self._do(x11.hide_instance_windows)
+        self._do(x11.show_instance_windows)
+        self.assertFalse(self.windows.is_fullscreen(desktop))
+
+    def test_the_game_in_it_is_asked_to_close(self):
+        """Wine ends the programs of a desktop that is asked to close."""
+        _desktop, game, _helper, _app = self.windows.add_desktop(
+            11, (GAME, True), (GAME, False), ("steam.exe", True))
+        self.assertEqual(self._do(x11.close_instance_windows), 1)
+        self.assertEqual(self.windows.closed, [game])
+
+    def test_whose_it_is_has_to_be_known(self):
+        desktop, _game = self.windows.add_desktop(20, (GAME, True))
+        with mock.patch.object(instances, "list_instances", return_value=[]):
+            self.assertEqual(instances.apply_hidden(
+                self.game, windows=self.windows, scan=lambda _game: []), 0)
+        self.assertTrue(self.windows.mapped[desktop])
 
 
 class RegistryTests(unittest.TestCase):

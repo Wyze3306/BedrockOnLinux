@@ -420,6 +420,22 @@ def _window_pids(instance, root=None, scan=None):
     return None if not others else set()
 
 
+def _on_windows(change, instance, root=None, windows=None, scan=None) -> int:
+    """Run one of :mod:`bol.x11`'s changes on this game's windows."""
+    from .virtual_desktop import DESKTOP_CLASS
+    return change(instance.wm_class, _window_pids(instance, root, scan),
+                  display=instance.display, windows=windows,
+                  desktop_class=DESKTOP_CLASS)
+
+
+def bring_forward(instance, windows=None, scan=None) -> int:
+    """Raise and focus this game's windows; how many are on the desktop."""
+    if not instance.can_hide:
+        return 0
+    return _on_windows(x11.bring_instance_windows_forward, instance,
+                       windows=windows, scan=scan)
+
+
 def _require_hideable(instance):
     if instance.can_hide:
         return
@@ -439,9 +455,8 @@ def apply_hidden(instance, root=None, windows=None, scan=None) -> int:
     """Withdraw this game's on-screen windows; how many were."""
     if not instance.can_hide:
         return 0
-    return x11.hide_instance_windows(
-        instance.wm_class, _window_pids(instance, root, scan),
-        display=instance.display, windows=windows)
+    return _on_windows(x11.hide_instance_windows, instance, root, windows,
+                       scan)
 
 
 def set_hidden(instance, hidden, root=None, windows=None, scan=None) -> int:
@@ -455,13 +470,9 @@ def set_hidden(instance, hidden, root=None, windows=None, scan=None) -> int:
     if update(instance.id, root, hidden=hidden) is None:
         raise BolError(f"Instance {instance.id} is no longer running.")
     instance.hidden = hidden
-    pids = _window_pids(instance, root, scan)
-    if hidden:
-        return x11.hide_instance_windows(
-            instance.wm_class, pids, display=instance.display,
-            windows=windows)
-    return x11.show_instance_windows(
-        instance.wm_class, pids, display=instance.display, windows=windows)
+    return _on_windows(x11.hide_instance_windows if hidden
+                       else x11.show_instance_windows,
+                       instance, root, windows, scan)
 
 
 def _game_running(instance, scan, image) -> bool:
@@ -494,9 +505,8 @@ def close_instance(instance, root=None, grace=CLOSE_GRACE_S, force=False,
     asked = 0
     if not force and instance.backend == BACKEND_X11 and instance.display \
             and instance.wm_class:
-        asked = x11.close_instance_windows(
-            instance.wm_class, _window_pids(instance, root, scan),
-            display=instance.display, windows=windows)
+        asked = _on_windows(x11.close_instance_windows, instance, root,
+                            windows, scan)
     closed = False
     if asked:
         deadline = clock() + max(0.0, grace)

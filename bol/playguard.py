@@ -20,7 +20,7 @@ goes along with that one (:mod:`bol.windowless`).
 import time
 from pathlib import Path
 
-from . import instances, prefix, sessionkeeper, windowless, x11
+from . import instances, prefix, sessionkeeper, windowless
 from .log import info, warn
 
 # How long after it started a game may still be without a window. Minecraft
@@ -57,16 +57,17 @@ def bring_forward(game):
     """Show and raise one game's windows; how many it has on the desktop."""
     if not game.can_hide:
         return 0
+    shown = 0
     if game.hidden:
         # A game started hidden keeps its window off the desktop until it
         # is shown, and PLAY is asking to see it.
         try:
-            instances.set_hidden(game, False)
+            shown = instances.set_hidden(game, False)
             info(f"Minecraft ({game.id}) was running hidden: shown.")
         except Exception:  # noqa: BLE001 - raising it below still helps
             pass
-    return x11.bring_instance_windows_forward(
-        game.wm_class, instances._window_pids(game), display=game.display)
+    # The window manager may not have put it back on screen yet.
+    return instances.bring_forward(game) or shown
 
 
 def stop_game(game):

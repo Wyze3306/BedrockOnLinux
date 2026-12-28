@@ -1158,6 +1158,25 @@ def _instance_windows(windows, wm_class, pids):
     return [window for window in found if windows.pid(window) in owned]
 
 
+def _virtual_desktops(windows, desktop_class, pids):
+    """The windows of Wine's virtual desktops that are one of `pids`'.
+
+    "Keep the mouse inside the window" puts the game in one: the window on
+    the player's desktop is then explorer.exe's. Any Wine program may have
+    one, so none is taken without the PIDs that say whose it is.
+    """
+    return _instance_windows(windows, desktop_class, pids) if pids else []
+
+
+def _inside(windows, desktop, wm_class):
+    """The game's own windows in a virtual desktop, mapped or not: its
+    direct children, which no window manager looks after."""
+    wanted = str(wm_class or "").strip().lower()
+    return [child for child in windows.children(desktop)
+            if wanted in (str(name).lower()
+                          for name in windows.wm_classes(child))]
+
+
 def _with_window_control(display, windows, action, default=0):
     """Run `action(windows)` on an open display; `default` when there is
     none."""
@@ -1183,17 +1202,21 @@ def count_instance_windows(wm_class, pids=None, display=None, windows=None):
         lambda opened: len(_instance_windows(opened, wm_class, pids)))
 
 
-def hide_instance_windows(wm_class, pids=None, display=None, windows=None):
+def hide_instance_windows(wm_class, pids=None, display=None, windows=None,
+                          desktop_class=""):
     """Withdraw every on-screen window of one game; how many were.
 
     Zero, never an error, when the display or libX11 is not there.
     """
     def action(opened):
         hidden = 0
-        for window in _instance_windows(opened, wm_class, pids):
+        for window in _instance_windows(opened, wm_class, pids) \
+                + _virtual_desktops(opened, desktop_class, pids):
             if not opened.is_presentable(window):
                 continue
-            opened.set_cardinal(window, HIDDEN_PROPERTY, 1)
+            # The window manager forgets a withdrawn window was fullscreen.
+            opened.set_cardinal(window, HIDDEN_PROPERTY,
+                                2 if opened.is_fullscreen(window) else 1)
             if opened.withdraw(window):
                 hidden += 1
         opened.flush()
@@ -1202,16 +1225,21 @@ def hide_instance_windows(wm_class, pids=None, display=None, windows=None):
     return _with_window_control(display, windows, action)
 
 
-def show_instance_windows(wm_class, pids=None, display=None, windows=None):
+def show_instance_windows(wm_class, pids=None, display=None, windows=None,
+                          desktop_class=""):
     """Map back the windows hide_instance_windows withdrew; how many."""
     def action(opened):
         shown = 0
-        for window in _instance_windows(opened, wm_class, pids):
-            if not opened.cardinal(window, HIDDEN_PROPERTY):
+        for window in _instance_windows(opened, wm_class, pids) \
+                + _virtual_desktops(opened, desktop_class, pids):
+            hidden = opened.cardinal(window, HIDDEN_PROPERTY)
+            if not hidden:
                 continue
             opened.delete_property(window, HIDDEN_PROPERTY)
             if not opened.is_mapped(window):
                 opened.map(window)
+            if hidden == 2:
+                opened.set_fullscreen(window, True)
             shown += 1
         opened.flush()
         return shown
@@ -1219,10 +1247,20 @@ def show_instance_windows(wm_class, pids=None, display=None, windows=None):
     return _with_window_control(display, windows, action)
 
 
-def close_instance_windows(wm_class, pids=None, display=None, windows=None):
-    """Ask one game's windows to close, hidden ones included; how many."""
+def close_instance_windows(wm_class, pids=None, display=None, windows=None,
+                           desktop_class=""):
+    """Ask one game's windows to close, hidden ones included; how many.
+
+    In a virtual desktop it is the game's window that is asked, as without
+    one. Wine answers for the desktop by ending every program in it, which
+    leaves the game no time to save the open world.
+    """
     def action(opened):
         asked = 0
+        for desktop in _virtual_desktops(opened, desktop_class, pids):
+            asked += sum(bool(opened.ask_to_close(window))
+                         for window in _inside(opened, desktop, wm_class)
+                         if opened.is_mapped(window))
         for window in _instance_windows(opened, wm_class, pids):
             mapped = opened.is_presentable(window)
             if not mapped and not opened.cardinal(window, HIDDEN_PROPERTY):
@@ -1237,15 +1275,20 @@ def close_instance_windows(wm_class, pids=None, display=None, windows=None):
 
 
 def bring_instance_windows_forward(wm_class, pids=None, display=None,
-                                   windows=None):
+                                   windows=None, desktop_class=""):
     """Raise and focus one game's windows; how many it has on the desktop.
 
     Zero when it has none -- only the windows Wine keeps unmapped for
     itself, or none at all -- and when the display or libX11 is not there.
+    A virtual desktop is there before the game is: it counts once the game
+    has a window in it, one that is minimized there included.
     """
     def action(opened):
         shown = 0
-        for window in _instance_windows(opened, wm_class, pids):
+        for window in _instance_windows(opened, wm_class, pids) + [
+                desktop for desktop in _virtual_desktops(
+                    opened, desktop_class, pids)
+                if _inside(opened, desktop, wm_class)]:
             if not opened.is_on_desktop(window):
                 continue
             opened.activate(window)

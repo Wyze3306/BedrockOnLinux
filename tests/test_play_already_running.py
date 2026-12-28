@@ -152,16 +152,21 @@ class BringForwardTests(unittest.TestCase):
     """x11.bring_instance_windows_forward, on a fake display."""
 
     class _Windows:
-        def __init__(self, tops):
+        def __init__(self, tops, inside=None):
             # window -> (class, pid, on_desktop)
             self.tops = tops
+            # A virtual desktop's window -> those of the programs in it.
+            self.inside = inside or {}
             self.activated = []
 
         def root(self):
             return 1
 
         def children(self, window):
-            return tuple(self.tops) if window == 1 else ()
+            if window == 1:
+                within = {w for some in self.inside.values() for w in some}
+                return tuple(w for w in self.tops if w not in within)
+            return tuple(self.inside.get(window, ()))
 
         def wm_classes(self, window):
             return (self.tops[window][0],)
@@ -193,6 +198,30 @@ class BringForwardTests(unittest.TestCase):
             "minecraft.windows.exe", {100}, windows=windows)
         self.assertEqual(shown, 1)
         self.assertEqual(windows.activated, [10])
+
+    def _bring(self, windows):
+        game = instances.Instance(id="a", display=":0",
+                                  wm_class="minecraft.windows.exe")
+        return instances.bring_forward(game, windows=windows,
+                                       scan=lambda _game: [100, 101])
+
+    def test_the_desktop_a_game_keeps_its_mouse_in_is_its_window(self):
+        """PLAY saw no window there, and stopped a game that was played."""
+        tops = {
+            10: ("explorer.exe", 100, True),
+            11: ("explorer.exe", 200, True),    # another Wine program's
+            20: ("minecraft.windows.exe", 101, False),
+        }
+        windows = self._Windows(tops, {10: [20]})
+        self.assertEqual(self._bring(windows), 1)
+        self.assertEqual(windows.activated, [10])
+
+    def test_that_desktop_is_there_before_the_game_is(self):
+        """A game stuck before it has a window is still started again."""
+        windows = self._Windows({10: ("explorer.exe", 100, True),
+                                 20: ("steam.exe", 101, True)}, {10: [20]})
+        self.assertEqual(self._bring(windows), 0)
+        self.assertEqual(windows.activated, [])
 
     def test_no_display_is_no_window(self):
         self.assertEqual(x11.bring_instance_windows_forward(
@@ -279,6 +308,17 @@ class SettleRunningGameTests(unittest.TestCase):
                 mock.patch.object(playguard, "info"):
             self.assertEqual(playguard.bring_forward(game), 1)
         unhide.assert_called_once_with(game, False)
+
+
+    def test_a_hidden_game_that_is_not_back_on_screen_yet_is_found(self):
+        """The window manager maps it when it gets to it. The look right
+        after stopped a game older than two minutes."""
+        game = self._game(hidden=True)
+        with mock.patch.object(instances, "set_hidden", return_value=1), \
+                mock.patch.object(instances, "bring_forward",
+                                  return_value=0), \
+                mock.patch.object(playguard, "info"):
+            self.assertEqual(playguard.bring_forward(game), 1)
 
 
 class PlayProblemTests(unittest.TestCase):

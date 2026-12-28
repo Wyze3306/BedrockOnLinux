@@ -88,6 +88,16 @@
   Snowball Showdown included, and with it the way into the event. The banner
   and Microsoft's own lists of servers are kept now, and the search finds what
   they hold.
+- **PLAY no longer stops a game that is being played with "Keep the mouse inside
+  the window".** That option puts the game in a window of Wine's, which the
+  launcher did not take for the game's. PLAY in a launcher opened again, or a
+  shortcut that opens the launcher, found no window after two minutes of play
+  and ended the game to start it again. It brings the window to the front now.
+  On the Profiles page, Hide and Show work with that option, and Close asks the
+  game before it is ended, as without it.
+- **A game hidden in fullscreen comes back in fullscreen.** Show on the Profiles
+  page left it to the desktop, which gives such a window back in a frame or
+  under its panels.
 - **The Servers tab opens on the server it lists first.** Linesia is at the top
   of the list, but the pane beside it showed one of Microsoft's partners, and
   PLAY joined that one. A server of the player's own with "Linesia" in its name
