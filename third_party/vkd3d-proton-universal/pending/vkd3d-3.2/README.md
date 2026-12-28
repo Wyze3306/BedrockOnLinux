@@ -51,8 +51,13 @@ wrong. The patch follows the v3.0.1 one, with these differences:
   close, as it does for DXVK (`dxvk_refusal()` in `bol/gpus.py`).
 * `VK_EXT_descriptor_heap` is new and used by default;
   `VKD3D_CONFIG=no_descriptor_heap` is the way out for a player it breaks.
-* `VKD3D_CONFIG=force_raw_va_cbv`, `VKD3D_FRAME_RATE`, the present mode and
-  the log lines `bol/raytracing.py` and `bol/report.py` read are still there.
+* `VKD3D_CONFIG=force_raw_va_cbv`, `VKD3D_FRAME_RATE` and the present mode are
+  still there. With descriptor heaps the first one changes nothing: v3.2 sets
+  raw addresses itself.
+* Three log lines the launcher reads are not the same. `bol/raytracing.py`
+  looks for `DXR on Deck.`, now `DXR on Deck/Frame.`; with descriptor heaps on
+  its `(EXT_dgc)` line and the `Device supports` lines of `bol/report.py` are
+  not written, and `VK_EXT_descriptor_heap enabled` comes instead.
 
 ## Wiring it in
 
@@ -79,7 +84,12 @@ The three patches together compile for x86_64 and i686 with llvm-mingw
 20261215, glslang 16.7 and Meson 1.13, without a warning in `libs/vkd3d`. The
 shaders ask for no GLSL extension v3.0.1 did not.
 
-Not done: a build with the reviewed Debian toolchain or as ARM64X, and any run
-at all, on any GPU. Before it ships, the bench's `pace` check and a real game
+With them, v3.2 also builds in the engine bench (Fedora 43, GCC 15.2.1), its
+submodules are those of `submodules.lock`, and it passed the `pace` check as
+v3.0.1 does, on Mesa's software Vulkan with `force_raw_va_cbv`. That was its
+first run; it says nothing of #539.
+
+Not done: a build with the reviewed Debian toolchain or as ARM64X, and a run on
+any real GPU or of any game. Before it ships, the bench's `pace` check and a real game
 on an NVIDIA driver without the EXT extension, one with it, RADV and Intel
 should come first.
