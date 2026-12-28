@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -224,8 +225,8 @@ class ProxyApplyToggleTests(unittest.TestCase):
             self.assertNotIn("http_proxy", child)
 
 
-class DeadGuessTests(unittest.TestCase):
-    """A proxy client that listens with no working server behind it (#584)."""
+class GuessedProxyCase(unittest.TestCase):
+    """A proxy client that listens on this computer."""
 
     URL = "https://login.example.test/"
 
@@ -258,6 +259,10 @@ class DeadGuessTests(unittest.TestCase):
             self.asked.append(through)
             return through in working
         return proxy.leave_dead_guess(self.URL, answers=answers)
+
+
+class DeadGuessTests(GuessedProxyCase):
+    """One with no working server behind it (#584)."""
 
     def test_a_guess_that_does_not_get_through_is_left_out(self):
         proxy.apply(settings={})
@@ -303,6 +308,56 @@ class DeadGuessTests(unittest.TestCase):
         self.assertFalse(proxy.apply(settings={}).active)
         proxy.apply(settings={proxy.SETTING: False})
         self.assertTrue(proxy.apply(settings={}).active)
+
+
+class OwnRequestsTests(GuessedProxyCase):
+    """urllib reads the proxies at its first request, and keeps them."""
+
+    def setUp(self):
+        super().setUp()
+        kept = urllib.request._opener
+        self.addCleanup(urllib.request.install_opener, kept)
+        urllib.request.install_opener(None)
+
+    def _goes_to(self):
+        """The host and port a request of the launcher's connects to."""
+        went = []
+
+        def connect(address, *_a, **_kw):
+            went.append(address)
+            raise ConnectionRefusedError
+
+        with mock.patch.object(socket, "create_connection", connect), \
+                self.assertRaises(OSError):
+            urllib.request.urlopen("http://site.example.test/", timeout=1)
+        return went[0]
+
+    DIRECT = ("site.example.test", 80)
+
+    def test_a_proxy_found_after_the_first_request_is_used(self):
+        self.assertEqual(self._goes_to(), self.DIRECT)
+        desktop = proxy.DetectedProxy(http="http://127.0.0.1:3128",
+                                      https="http://127.0.0.1:3128",
+                                      source="gnome")
+        with mock.patch.object(proxy, "_detect_gnome", return_value=desktop):
+            proxy.apply(settings={})
+        self.assertEqual(self._goes_to(), ("127.0.0.1", 3128))
+        # And no longer once the player turns it off in the settings.
+        proxy.apply(settings={proxy.SETTING: False})
+        self.assertEqual(self._goes_to(), self.DIRECT)
+
+    def test_a_guess_is_used_once_it_was_seen_to_work(self):
+        self.assertEqual(self._goes_to(), self.DIRECT)
+        proxy.apply(settings={})
+        self.assertEqual(self._goes_to(), self.DIRECT)
+        self._leave("http://127.0.0.1:10808", None)
+        self.assertEqual(self._goes_to(), ("127.0.0.1", 10808))
+
+    def test_a_guess_that_is_left_out_is_left_by_them_too(self):
+        proxy.apply(settings={})
+        self.assertEqual(self._goes_to(), ("127.0.0.1", 10808))
+        self.assertTrue(self._leave(None))
+        self.assertEqual(self._goes_to(), self.DIRECT)
 
 
 class AnswersTests(unittest.TestCase):

@@ -100,6 +100,8 @@ _LAST_RESULT: Optional["DetectedProxy"] = None
 # Ports of guessed proxies that turned out not to reach Microsoft, left out
 # until the launcher is started again or the setting turned off.
 _DEAD_PORTS: set[int] = set()
+# The proxies urllib.request.urlopen() was last given by _follow_locked().
+_FOLLOWED: Optional[dict[str, str]] = None
 
 
 @dataclass(frozen=True)
@@ -500,6 +502,24 @@ def _write_proxy_to_mapping(target: MutableMapping[str, str],
             track.add(key)
 
 
+def _follow_locked():
+    """Send what urlopen() asks for the way the environment now says.
+
+    urllib.request.urlopen() reads the proxies at the first request of the
+    process and keeps them. When that request came before a proxy was looked
+    for, xodus-cli went through the proxy and the Xbox Live requests that
+    follow its answer did not; when it came after, a proxy left out or turned
+    off since was still used.
+    """
+    global _FOLLOWED
+    proxies = urllib.request.getproxies_environment()
+    if proxies != _FOLLOWED:
+        # A new opener rather than None, which urlopen() in another thread
+        # could read between its check and its use.
+        urllib.request.install_opener(urllib.request.build_opener())
+        _FOLLOWED = proxies
+
+
 def _still_reachable(detected: DetectedProxy, reachable=None) -> bool:
     if not detected.active:
         return False
@@ -548,6 +568,7 @@ def apply(settings=None, environ: Optional[MutableMapping[str, str]] = None,
         if not enabled(settings, os.environ):
             _DEAD_PORTS.clear()
             _restore_process_env_locked()
+            _follow_locked()
             _LAST_RESULT = DetectedProxy(source="none")
             return _LAST_RESULT
 
@@ -562,6 +583,9 @@ def apply(settings=None, environ: Optional[MutableMapping[str, str]] = None,
             _LAST_RESULT = detected
         else:
             _LAST_RESULT = DetectedProxy(source="none")
+        # A guess waits until leave_dead_guess() has tried it.
+        if _LAST_RESULT.source != "probe" or _FOLLOWED:
+            _follow_locked()
         return _LAST_RESULT
 
 
@@ -677,13 +701,17 @@ def leave_dead_guess(url: str = "https://login.live.com/",
         info(f"The proxy found on this computer (port {port}) does not reach "
              f"{urllib.parse.urlsplit(url).hostname}, and the connection "
              "without it does: leaving it out.")
+    if dropped or guessed():
+        with _LOCK:
+            _follow_locked()
     return dropped
 
 
 def _reset_for_tests():
     """Reset module-level snapshot state (for isolated unit tests)."""
-    global _INHERITED_ENV, _LAST_RESULT
+    global _INHERITED_ENV, _LAST_RESULT, _FOLLOWED
     _DEAD_PORTS.clear()
+    _FOLLOWED = None
     with _LOCK:
         _restore_process_env_locked()
         _INHERITED_ENV = None

@@ -117,6 +117,9 @@
   (#584).** One the launcher found by itself on this computer is left out when
   it does not reach Microsoft and the direct connection does. PLAY leaves it
   out as well, where the game could only start offline.
+- **The launcher's own requests to Xbox Live take the proxy it found (#584).**
+  They could go on without it, or through one already left out or turned off,
+  until the launcher was started again.
 - **A connection that drops as you press PLAY no longer means playing offline
   (#516).** The first request to Microsoft was sent only once. It is sent again
   two seconds later when it did not get through.
