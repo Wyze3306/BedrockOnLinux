@@ -347,12 +347,11 @@ XODUS_SOURCE_COMMIT = "64d39eb87a56c7d0d7e7fde0b233654ac5477b0f"
 # archive the workflow's assert cannot find -- which is the intended failure,
 # not a silent replacement of a published one.
 XODUS_REV = "64d39eb87a56-p18"
-# Empty until the p18 archive is built and reviewed (third_party/xodus/README.md).
-XODUS_ARCHIVE_SHA256 = ""
+XODUS_ARCHIVE_SHA256 = "b6f85f719ade31ab88606526987ba8941aaf99cc37099a64290cdad1c7b0d088"
 # The same rev built for aarch64 (experimental ARM64EC engine, #250), released
 # under xodus-<rev>-aarch64 as xodus-cli-<rev>-aarch64.tar.gz. Empty = never
 # published: the launcher then offers no native xodus-cli on ARM.
-XODUS_ARM64_ARCHIVE_SHA256 = ""
+XODUS_ARM64_ARCHIVE_SHA256 = "6eaa8c7ce31ed8c6630b339e16e2bc1c74b5e04de0111acc9ac1a72305fe060a"
 XODUS_DIR = DATA / "xodus"
 XODUS_BIN = XODUS_DIR / "xodus-cli"
 # xodus-cli links wry/tao unconditionally, so libwebkit2gtk-4.1 has to be
