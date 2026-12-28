@@ -120,6 +120,9 @@
 - **The launcher's own requests to Xbox Live take the proxy it found (#584).**
   They could go on without it, or through one already left out or turned off,
   until the launcher was started again.
+- **A proxy the launcher found is not taken for yours after a restart (#584).**
+  After an update, or a change of language or profile, it stayed in use even
+  when it led nowhere, and turning the setting off did not remove it.
 - **A connection that drops as you press PLAY no longer means playing offline
   (#516).** The first request to Microsoft was sent only once. It is sent again
   two seconds later when it did not get through.

@@ -309,6 +309,34 @@ class DeadGuessTests(GuessedProxyCase):
         proxy.apply(settings={proxy.SETTING: False})
         self.assertTrue(proxy.apply(settings={}).active)
 
+    def _restart_in_place(self):
+        """What an update, a language or a profile does: the same process
+        starts over with the environment it had."""
+        kept = dict(os.environ)
+        proxy._reset_for_tests()
+        os.environ.clear()
+        os.environ.update(kept)
+
+    def test_a_restart_in_place_does_not_make_it_the_players(self):
+        os.environ["no_proxy"] = "intranet"
+        proxy.apply(settings={})
+        self.assertIn("https_proxy", os.environ)
+        self._restart_in_place()
+        proxy.apply(settings={})
+        self.assertTrue(proxy.guessed())
+        self.assertTrue(self._leave(None))
+        self.assertNotIn("https_proxy", os.environ)
+        self.assertEqual(os.environ["no_proxy"], "intranet")
+
+    def test_one_the_player_sets_after_that_is_theirs(self):
+        proxy.apply(settings={})
+        self._restart_in_place()
+        for key in ("https_proxy", "HTTPS_PROXY"):
+            os.environ[key] = "http://192.0.2.1:3128"
+        proxy.apply(settings={})
+        self.assertFalse(proxy.guessed())
+        self.assertEqual(os.environ["https_proxy"], "http://192.0.2.1:3128")
+
 
 class OwnRequestsTests(GuessedProxyCase):
     """urllib reads the proxies at its first request, and keeps them."""

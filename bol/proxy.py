@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import configparser
 import http.client
+import json
 import os
 import re
 import shutil
@@ -100,6 +101,11 @@ _LAST_RESULT: Optional["DetectedProxy"] = None
 # Ports of guessed proxies that turned out not to reach Microsoft, left out
 # until the launcher is started again or the setting turned off.
 _DEAD_PORTS: set[int] = set()
+# {variable: [the value this module gave it, the one it had]} as JSON, for a
+# restart in place (an update, a language, a profile): the same environment
+# goes to the launcher that follows, which took a proxy guessed here for one
+# the player had set, and kept it whether it worked or not.
+_INJECTED_ENV = "BOL_DETECTED_PROXY"
 # The proxies urllib.request.urlopen() was last given by _follow_locked().
 _FOLLOWED: Optional[dict[str, str]] = None
 
@@ -462,9 +468,25 @@ def detect(environ=None, *, probe_ports: bool = True, runner=None,
     return DetectedProxy(source="none")
 
 
+def _take_back_injected():
+    """Undo what the launcher this one replaced had put in the environment."""
+    try:
+        injected = json.loads(os.environ.pop(_INJECTED_ENV, None) or "{}")
+        for key, (ours, before) in injected.items():
+            if key not in PROXY_ENV_KEYS or os.environ.get(key) != ours:
+                continue
+            if before is None:
+                del os.environ[key]
+            else:
+                os.environ[key] = before
+    except (AttributeError, TypeError, ValueError):
+        pass
+
+
 def _snapshot_inherited_locked() -> dict[str, Optional[str]]:
     global _INHERITED_ENV
     if _INHERITED_ENV is None:
+        _take_back_injected()
         _INHERITED_ENV = {key: os.environ.get(key) for key in PROXY_ENV_KEYS}
     return _INHERITED_ENV
 
@@ -478,6 +500,7 @@ def _restore_process_env_locked():
         else:
             os.environ[key] = original
     _INJECTED_KEYS.clear()
+    os.environ.pop(_INJECTED_ENV, None)
 
 
 def _write_proxy_to_mapping(target: MutableMapping[str, str],
@@ -580,6 +603,10 @@ def apply(settings=None, environ: Optional[MutableMapping[str, str]] = None,
         _restore_process_env_locked()
         if enabled(settings, os.environ) and detected.active:
             _write_proxy_to_mapping(os.environ, detected, track=_INJECTED_KEYS)
+            before = _snapshot_inherited_locked()
+            os.environ[_INJECTED_ENV] = json.dumps(
+                {key: [os.environ[key], before.get(key)]
+                 for key in sorted(_INJECTED_KEYS)})
             _LAST_RESULT = detected
         else:
             _LAST_RESULT = DetectedProxy(source="none")
