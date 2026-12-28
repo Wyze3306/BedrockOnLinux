@@ -408,13 +408,13 @@ verify_reviewed_provenance() {
     "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551" \
     "vkd3d-proton LGPL notice"
   verify_sha256 "$root/provenance.env" \
-    "0c20d9c701382f42c1ee6245ad72ff584352698e5e64b1f5e1a8c4a4d840bcf4" \
+    "bf75b6425615858ce4b1bb168ef643b784f2926210d70b98cdba73179cd700fb" \
     "vkd3d-proton provenance lock"
   verify_sha256 "$root/submodules.lock" \
     "19ae5e28d0828ebf911fe99569e4de56328ea39e1a076a11506a78d98c76f3aa" \
     "vkd3d-proton submodule lock"
   verify_sha256 "$root/OUTPUT-SHA256SUMS" \
-    "32d230b6254d2a07a63423957a025bbe422ae69fd39246a76d3c17866c93290a" \
+    "942a1f56b007ea0fae0a2775273d6119aa6a8bab368300c988a152c89f0c0a43" \
     "vkd3d-proton output hash lock"
   verify_sha256 "$root/restore-nv-dgc.patch" \
     "91878d389dc0e315f770fa6c7fffea8f78f410a04796c38e2a6410ff0b9b4a33" \

@@ -194,7 +194,9 @@ native23, a pre-release built for 3.0.0, is the first engine with this fix:
 
 `start-frames-early-while-they-miss-the-display.patch` has been part of
 the payload since engine `wow64-archs-native35`, and of the ARM64X one since
-`arm64ec-native5`. `scripts/engine-bench/pace.py` measures it.
+`arm64ec-native5`: `vkd3d-3.0.1-nv-dgc-942a1f56b007`, in which only the two
+`d3d12core.dll` differ from native23's payload. `scripts/engine-bench/pace.py`
+measures it.
 
 Minecraft asks DXGI for a maximum frame latency of 1 and waits for the swap
 chain's waitable object before each frame. vkd3d-proton releases that object

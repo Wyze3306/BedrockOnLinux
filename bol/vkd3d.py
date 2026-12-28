@@ -143,13 +143,13 @@ REQUIRED_VARIANT_HASHES = {
             "d6f4e30131e5f05f9167f93c2277652b7d2299ef43a4f623990ee4fd8a34cc4c",
         ("files/lib/wine/vkd3d-proton/x86_64-windows/"
          "d3d12core.dll.bol-ext-dgc"):
-            "fb087ac16045927ffe2003ef210925b53d701add127927957fc0e8647c89b8aa",
+            "1a02f2c197dd9c8953a08e7bc709ab235f7c76f8777021b8f1c2a431a9c92ba9",
         ("files/lib/wine/vkd3d-proton/i386-windows/"
          "d3d12.dll.bol-ext-dgc"):
             "aac73e3555cb3ca893b3ef11ab033e42a0ffa3139e3ac4ae8ded1667cd321190",
         ("files/lib/wine/vkd3d-proton/i386-windows/"
          "d3d12core.dll.bol-ext-dgc"):
-            "ec67019917132762cda430bd0f12df2d352937bb98345b336f5a2f93bab9ddb0",
+            "b28dc1823eeba7e7d7a12e5da15b337d1669a56a774ea1f4cf7acd7a14537b04",
     },
     NV_DGC: {
         ("files/lib/wine/vkd3d-proton/x86_64-windows/"
@@ -157,13 +157,13 @@ REQUIRED_VARIANT_HASHES = {
             "d6f4e30131e5f05f9167f93c2277652b7d2299ef43a4f623990ee4fd8a34cc4c",
         ("files/lib/wine/vkd3d-proton/x86_64-windows/"
          "d3d12core.dll.bol-nv-dgc"):
-            "fb087ac16045927ffe2003ef210925b53d701add127927957fc0e8647c89b8aa",
+            "1a02f2c197dd9c8953a08e7bc709ab235f7c76f8777021b8f1c2a431a9c92ba9",
         ("files/lib/wine/vkd3d-proton/i386-windows/"
          "d3d12.dll.bol-nv-dgc"):
             "aac73e3555cb3ca893b3ef11ab033e42a0ffa3139e3ac4ae8ded1667cd321190",
         ("files/lib/wine/vkd3d-proton/i386-windows/"
          "d3d12core.dll.bol-nv-dgc"):
-            "ec67019917132762cda430bd0f12df2d352937bb98345b336f5a2f93bab9ddb0",
+            "b28dc1823eeba7e7d7a12e5da15b337d1669a56a774ea1f4cf7acd7a14537b04",
     },
 }
 
@@ -232,7 +232,7 @@ ARM64X_VKD3D_HASHES = {
     "d3d12.dll":
         "b0869a4115ff4bce669338f366a9706a984be4ae5b1b0e08e14598470f720cd7",
     "d3d12core.dll":
-        "bed5f343f7ffe840b821a0bb173bcf2aa4e8ad59ea0e0a0dc4ffa6f52f2b87eb",
+        "df05dbd0c0b3a3af432276cf0aed242fdc30f79856238f20e6f644fd9d0377f3",
 }
 REQUIRED_VARIANT_HASHES_ARM64: Dict[str, Dict[str, str]] = {
     variant: {
