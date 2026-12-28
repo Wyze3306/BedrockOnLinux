@@ -281,7 +281,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # sends the Left Ctrl a desktop keeps to show the pointer (0039, #504), saves
 # the vector registers xsavec leaves out (0040), and draws block edges from
 # their own tile with the Legacy renderer (0041, #534).
-WINEGDK_ARCHIVE_SHA256 = "11c2981832d71ee6e46bba3a148c69b9f1f00e144b6dfb065f366f45cb0d59e8"
+WINEGDK_ARCHIVE_SHA256 = "6a1b26bf437039017e9f369f9e2514aafa8573290553be981744c168c9a76c5f"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "d0f1a2f951795cce7046d166b355030971a92c36173c99a7e4912ab8733afdd5"
 
