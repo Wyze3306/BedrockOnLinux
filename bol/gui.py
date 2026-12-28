@@ -220,6 +220,7 @@ from .profiles import (
     current_profile_info,
     current_profile_name,
     delete_profile,
+    is_python_script,
     list_profiles,
     open_profile_window,
     play_launch_command,
@@ -11512,6 +11513,9 @@ class MainWindow(TabShowsFocus, QMainWindow):
             if main_spec and main_spec.name == "bol.__main__":
                 os.execv(sys.executable, [sys.executable, "-m", "bol", "gui"])
             tgt = os.path.realpath(sys.argv[0] or __file__)
+            if not is_python_script(tgt):
+                # Nix gives its scripts the name of the wrapper around them.
+                os.execv(tgt, [tgt, "gui"])
             os.execv(sys.executable, [sys.executable, tgt, "gui"])
         except Exception:
             QApplication.instance().quit()

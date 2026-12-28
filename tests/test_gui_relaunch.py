@@ -14,6 +14,7 @@ refused every PLAY as a launch of its own still under way.
 import importlib.machinery
 import os
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -60,6 +61,17 @@ class RelaunchTests(unittest.TestCase):
              [sys.executable, os.path.realpath("/usr/bin/bedrock-on-linux"),
               "gui"]))
 
+    def test_a_wrapper_restarts_itself(self):
+        # Nix hands its Python scripts the name of the program around them.
+        with tempfile.TemporaryDirectory() as folder:
+            wrapper = os.path.join(os.path.realpath(folder),
+                                   "bedrock-on-linux")
+            for first in (b"\x7fELF\x02\x01", b"#!/bin/bash -e\n"):
+                with open(wrapper, "wb") as program:
+                    program.write(first)
+                with self.subTest(first=first):
+                    self.assertEqual(_first_exec(None, wrapper),
+                                     (wrapper, [wrapper, "gui"]))
 
 
 class RestartingDuringALaunchTests(unittest.TestCase):

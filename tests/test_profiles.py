@@ -708,8 +708,8 @@ def _script(path, first_line):
 
 
 def test_a_shell_wrapper_named_like_the_launcher_runs_itself(tmp_path):
-    # The flake's makeWrapper and Guix's wrap-program put one on PATH; given
-    # to Python, it stopped at a SyntaxError and no window opened.
+    # Guix's wrap-program puts one on PATH; given to Python, it stopped at a
+    # SyntaxError and no window opened.
     wrapper = _script(tmp_path / "bedrock-on-linux",
                       "#! /nix/store/abc-bash-5.3/bin/bash -e")
     with mock.patch("subprocess.Popen") as popen, \
@@ -717,6 +717,18 @@ def test_a_shell_wrapper_named_like_the_launcher_runs_itself(tmp_path):
                        return_value=wrapper):
         open_profile_window(tmp_path / "profile")
     assert popen.call_args[0][0] == [wrapper, "gui"]
+
+
+def test_a_program_named_like_the_launcher_runs_itself(tmp_path):
+    # Nix's makeBinaryWrapper; Python reads "source code cannot contain null
+    # bytes" out of one.
+    wrapper = tmp_path / "bedrock-on-linux"
+    wrapper.write_bytes(b"\x7fELF\x02\x01\x01" + bytes(57))
+    with mock.patch("subprocess.Popen") as popen, \
+            mock.patch("bol.profiles.launcher_executable",
+                       return_value=str(wrapper)):
+        open_profile_window(tmp_path / "profile")
+    assert popen.call_args[0][0] == [str(wrapper), "gui"]
 
 
 def test_the_python_launcher_script_runs_under_this_interpreter(tmp_path):

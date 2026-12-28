@@ -641,11 +641,11 @@ def launcher_executable(explicit=None):
 
 def _launcher_argv(exe, *arguments):
     """Run the launcher at `exe` with `arguments`, under this interpreter if
-    it is a Python script. The Nix flake's makeWrapper and Guix's
-    wrap-program put a shell script by that name on PATH, and Python cannot
-    read one."""
+    it is a Python script. Guix's wrap-program puts a shell script by that
+    name on PATH and Nix's makeBinaryWrapper a program, and Python can read
+    neither."""
     if exe.endswith(".py") or (Path(exe).name == APP
-                               and _is_python_script(exe)):
+                               and is_python_script(exe)):
         return [sys.executable, exe, *arguments]
     return [exe, *arguments]
 
@@ -654,12 +654,16 @@ def _gui_command(exe):
     return _launcher_argv(exe, "gui")
 
 
-def _is_python_script(path):
+def is_python_script(path):
+    """Whether Python can run the launcher's file at `path`: a script of its
+    own or a .pyz, not a wrapper around one."""
     try:
         with open(path, "rb") as script:
             first = script.readline(256)
     except OSError:
         return True
+    if first.startswith(b"\x7fELF"):
+        return False
     return not first.startswith(b"#!") or b"python" in first
 
 
