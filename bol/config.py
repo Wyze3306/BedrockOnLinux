@@ -170,13 +170,13 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
 # installs Wine's modules without their debugging sections.
 WINEGDK_PREFIX_RECIPE = "stripped"
-WINEGDK_BUILD_REV = "wow64-archs-native34"
+WINEGDK_BUILD_REV = "wow64-archs-native35"
 # native22 carries the ntdll loader patches the Microsoft Store packages need:
 # 0007 maps the main image from a descriptor, 0008 from a path so it survives
 # the Steam Linux Runtime container. Their game executable stays encrypted on
@@ -271,6 +271,16 @@ WINEGDK_BUILD_REV = "wow64-archs-native34"
 # native34 serves the XGameInvite class Minecraft Dungeons registers with
 # while it starts (0032, #541), and leaves an Unreal Engine title's main
 # thread its COM apartment when the launcher asks for it (0033).
+#
+# native35 starts a Store title's other executables from the image map, which
+# Minecraft Dungeons' sign-in page is drawn by (0034), keeps a window maximized
+# behind its fullscreen, which left Minecraft black on GNOME (0035, #324),
+# serves Minecraft Dungeons II's direct system calls when the launcher asks
+# (0036, #537), implements the file open picker of Minecraft 1.21.120 (0037,
+# #556), leaves held keys to the game under Plasma's Wayland (0038, #591),
+# sends the Left Ctrl a desktop keeps to show the pointer (0039, #504), saves
+# the vector registers xsavec leaves out (0040), and draws block edges from
+# their own tile with the Legacy renderer (0041, #534).
 WINEGDK_ARCHIVE_SHA256 = "11c2981832d71ee6e46bba3a148c69b9f1f00e144b6dfb065f366f45cb0d59e8"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "0a6bd65e8bc8319a920558e50939d7b8c3af1920f1b8c289f3a78dcd07c3f116"

@@ -62,8 +62,9 @@ REQUIRED_COMPONENTS = {
 # fixes in xgameruntime, ntdll, winex11 and winevulkan, native30 a
 # windows.storage save picker, native31 an xgameruntime config fix,
 # native32 an ntdll export for FEX-Emu, native33 fixes in xgameruntime,
-# ntdll and wininet, and native34 an xgameruntime class and COM fix.
-REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native34"
+# ntdll and wininet, native34 an xgameruntime class and COM fix, and native35
+# fixes in ntdll, winex11, winewayland, windows.storage and wined3d.
+REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native35"
 REQUIRED_ENGINE_GLIBC_MAX = "2.31"
 REQUIRED_VKD3D_BASE_COMMIT = "3b10bd7a7ec6a7347e616cf8bea59333afec2255"
 REQUIRED_VKD3D_REVERT = "76c11d2e2b90b0a46dc894508e67e2aaacc2c04d"

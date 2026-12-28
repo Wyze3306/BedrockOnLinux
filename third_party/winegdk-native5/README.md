@@ -224,9 +224,9 @@ and 250 FPS. The machine was shared with other workloads, so FPS varied by
 run more than by mode; the wineserver figures did not.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0033`. The Bullseye builder applies
+native5 delta and its follow-ups through `0041`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0033`, then verifies the complete resulting
+always applies `0002` through `0041`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -481,3 +481,131 @@ line it traces.
 
 Neither patch was run with its game before it shipped: native34 and
 arm64ec-native4 are the first engines built with them.
+
+`0034` starts a title's other executables from the image map. Minecraft
+Dungeons reaches its menu and shows its Microsoft sign-in window, which stays
+black: the page is drawn by Unreal Engine's embedded browser, through
+`Engine/Binaries/Win64/UnrealCEFSubProcess.exe`. Like every executable of a
+Store package it is ciphertext on disk; the launcher stages its plaintext and
+lists it in `WINE_DLL_FILE_MAP`, but `0007` and `0008` only read the main image
+from there, and `NtCreateUserProcess` read the file on disk and refused it. The
+process whose main image comes from the map now opens the others as well and
+unlinks them, so that nothing is left staged behind it, and rewrites the
+variable with descriptors for the processes it starts. `NtCreateUserProcess`
+and the new process's loader both find an image by the inode of the file it
+stands for. The descriptors are close-on-exec except across the start of
+another Wine process, so a native program the title opens, a browser for
+instance, inherits none of them. The packager refuses a Unix `ntdll.so`
+without the line it traces.
+
+The browser's own log says `WSALookupServiceBegin failed with: 8` at the same
+moment (#565, #570). That is not the cause: Wine has only a stub of this
+function, which always answers so, and Chromium then counts the network as
+present. `scripts/engine-bench/mapped.py` runs a title whose two executables
+are scrambled on disk: it starts the second one directly, by a path in another
+case, and from the second one itself.
+
+`0035` keeps a maximized window maximized while it is fullscreen. Minecraft
+that starts in fullscreen on GNOME stayed black, or showed a title bar over a
+black window that ends above the bottom of the screen, until F11 (#324). Wine
+asked the window manager to make the window fullscreen, then no longer
+maximized. GNOME Shell animates both: it takes a picture of the window, stops
+taking new ones from Xwayland (`_XWAYLAND_ALLOW_COMMITS = 0` on its frame), and
+goes on once Mutter has moved or resized the window. The second request does
+not always do that. The maximized state now stays as it is while the window is
+fullscreen, which is also what other applications do, so going fullscreen and
+back is one request each way. `scripts/engine-bench/gnome.py` starts the test
+window in fullscreen on a real GNOME Shell 49, half of the time with a thread
+that looks at its messages every 400 ms: 7 of 40 starts stayed black with
+native34, none of 40 with the patch.
+
+`0036` serves a title's direct system calls when `WINEGDK_DIRECT_SYSCALLS=1`
+asks for it, which `bol/launch.py` does for Minecraft Dungeons II alone (#537,
+#555). That title makes some of its system calls itself, with a `syscall`
+instruction in its own code and Windows' numbers, instead of going through
+`ntdll.dll`, and Linux ran them as its own: number 0x18 is
+`NtAllocateVirtualMemory` on Windows and `sched_yield` on Linux, so the title
+was told nothing went wrong, got no memory, and read address 0. Wine 11.5
+catches them with the kernel's Syscall User Dispatch (Linux 5.11), and this is
+that work on our base. It is asked for because every system call of the process
+then costs the kernel a look at a flag. It makes Wine answer as Windows does;
+nothing of the title or of its protection is read or changed.
+
+Windows has a second way in, interrupt 0x2e, and says in
+`KUSER_SHARED_DATA.SystemCall` which one a program is to use. Wine sets that
+value to the one that asks for the interrupt, then refused it with an access
+violation. It is served as well, with Wine's fix of November 2026, and for
+every title: Linux has no system calls there to take it for. A direct call is
+also served when `%gs` does not lead to the thread's own data, which some
+protections do; that part is ours. `scripts/engine-bench/syscalls.py` runs a
+program that makes its own calls, by both ways, and passes on Windows 11
+itself. The packager refuses a Unix `ntdll.so` that does not read the variable.
+
+`0037` implements `Windows.Storage.Pickers.FileOpenPicker`. Choosing a skin or
+a world to import closed Minecraft 1.21.120 (#556): those first GDK builds open
+the dialog through this class, later ones through the Windows App SDK's class
+of the same name, the only one served so far. The game does not catch the
+exception it throws for a class that is not registered. It is served next to
+the save picker of the same namespace, `0010`, with the same dialog, and the
+launcher registers it in the prefix as it does the others
+(`wine_apply_winegdk_prereqs` in `bol/auth.py`).
+`scripts/engine-bench/pickers.py` activates it as the game does and answers its
+dialogs. The packager refuses a `windows.storage.dll` without it in either
+architecture.
+
+`0038` leaves the keys to the focused window. With Minecraft drawn through
+Wayland on Plasma, W walked and A, S and D did nothing unless Ctrl was held,
+though all four could be typed in the chat (#591, #592). Since Plasma 6.7,
+Plasma's keyboard shows the accented variants of a letter while its key is held
+in a text field, and sends the window a press and a release at once.
+`winewayland` declares every focused window an ordinary text field, for as long
+as it has the focus, so the whole game was one. The driver now names the
+terminal purpose, which that keyboard has let every key through for since the
+first version of this feature (read up to 6.8.4). Input methods still compose,
+so the chat keeps them. This comes from reading the sources of the driver, of
+KWin and of Plasma's keyboard: it has not been tried on a desktop, and the
+bench builds Wine without its Wayland driver.
+
+`0039` sends the modifiers a keyboard grab kept from the window. Cinnamon and
+GNOME can show where the pointer is when Left Ctrl is pressed. On X11 their
+window manager takes the key for that with a grab, and gives the window only
+the key that follows it, so the game saw a plain C for Ctrl+C (#504). The
+driver now sends the press of Ctrl when the grab starts. Should the game look
+at its messages only once the grab is over, the press goes out right before the
+key that ended it, and Shift and Alt with it if they are down. No other key is
+sent, so the Tab of an Alt+Tab stays out of the game. The release of Right
+Ctrl, when it was found after a grab, was sent as Left Ctrl's.
+`scripts/engine-bench/keys.py` presses the shortcuts under Cinnamon's own
+window manager, Muffin, with that option on: with native34 every one that has
+Left Ctrl fails, with the patch none does. One thing stays: the pointer can
+leave the window while Left Ctrl is held and no other key has been pressed
+since, because Wine gives the pointer up during any grab of the keyboard. The
+packager refuses a `winex11.so` without the line it traces. An engine that
+carries it needs no warning: `ctrl_key_problem` in `bol/locatepointer.py` is
+then for older ones only.
+
+`0040` saves the vector registers `xsavec` leaves out. Windows keeps `xmm6` to
+`xmm15` over a system call. Wine saves them with `xsavec`, which leaves out
+registers that are all zero and says so in a header, then reads them back
+without looking at the header, so a program whose sixteen vector registers were
+zero got those of an earlier call back instead. This is Wine's own fix of
+December 2026 (its bug 60504) on our base, for every title.
+`scripts/engine-bench/syscalls.py` checks it. No report is known to come from
+this.
+
+`0041` interpolates at the centroid when a shader asks. With anti-aliasing on,
+the edges of far blocks had thin yellow, black or reddish lines, the colours of
+other blocks (#534, and the pictures of #63). A pixel at the edge of a face is
+shaded once, for its centre, which can be outside the face, and the shader then
+reads the tile next to the right one in the texture atlas. Minecraft avoids
+that by asking for the coordinate inside the face (`linear centroid`). Wine's
+own Direct3D 11, which draws through OpenGL and which the launcher uses for the
+Legacy compatibility renderer, dropped the word; DXVK and vkd3d-proton keep it.
+It is passed on now, to both shader stages: Mesa does not link a pair in which
+only one has it. `scripts/engine-bench/edges.py` draws a wall of one grey tile
+with 4 samples: 22213 of 161257 pixels took a neighbour's colour with native34,
+none with the patch. The packager refuses a `wined3d.dll` without it in either
+architecture.
+
+None of `0034` to `0041` was run with its game before native35, the first
+engine built with them.

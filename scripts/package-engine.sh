@@ -378,6 +378,14 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch
   0032-xgameruntime-serve-the-XGameInvite-class.patch
   0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch
+  0034-ntdll-start-a-title-s-other-executables-from-the-image-map.patch
+  0035-winex11-keep-a-maximized-window-maximized-while-it-is-fullscreen.patch
+  0036-ntdll-serve-direct-system-calls-when-asked.patch
+  0037-windows.storage-implement-the-file-open-picker.patch
+  0038-winewayland-leave-the-keys-to-the-focused-window.patch
+  0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch
+  0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch
+  0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch
 )
 
 verify_sha256() {
@@ -430,10 +438,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "d6bb44e29d3d80993fe3f448d1f54be5a9d8ce0b2ea04f0e576d475af7ee8777" \
+    "97b8db164004c384b7e6f0f1ded8fd30b4991780f4d60f12b0888e59f27ade3e" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e" \
+    "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -567,6 +575,38 @@ verify_winegdk_source_provenance() {
     "$native_root/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch" \
     "c9feaf96398b9f59c4763404b32f8bd368465fa82ad8c9641a1b26bca08ea43c" \
     "WineGDK title apartment"
+  verify_sha256 \
+    "$native_root/0034-ntdll-start-a-title-s-other-executables-from-the-image-map.patch" \
+    "e99ab6904f3b2218ad582961ce3f3643957a9141647a085953b4667771b9353c" \
+    "WineGDK title programs from the image map"
+  verify_sha256 \
+    "$native_root/0035-winex11-keep-a-maximized-window-maximized-while-it-is-fullscreen.patch" \
+    "6abc2f6ccce93c334c5b3d5765b99c9c55d701a77c50bc5f07cf609241be4513" \
+    "WineGDK winex11 maximized while fullscreen"
+  verify_sha256 \
+    "$native_root/0036-ntdll-serve-direct-system-calls-when-asked.patch" \
+    "e813b56a67bb9f5623bcffe258f112f50a7d31269659d45f9f2ce2cd9c7a0ddd" \
+    "WineGDK direct system call"
+  verify_sha256 \
+    "$native_root/0037-windows.storage-implement-the-file-open-picker.patch" \
+    "8ac03fc3b60244bfa924bbdb1741d175ceea88283a70bff8a5907bda744dd78a" \
+    "WineGDK UWP FileOpenPicker"
+  verify_sha256 \
+    "$native_root/0038-winewayland-leave-the-keys-to-the-focused-window.patch" \
+    "fc46e54a218f5fa31a7346e06ff3bb0b6e29380931295c466b9ec402d27e6259" \
+    "WineGDK winewayland held keys"
+  verify_sha256 \
+    "$native_root/0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch" \
+    "af3444aa7f3127f7ad0d822143ef7f134e846863f8535d7f23ff293107678cf3" \
+    "WineGDK winex11 grabbed modifiers"
+  verify_sha256 \
+    "$native_root/0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch" \
+    "1171fb5e5cefb5795f684a257d7d61fd49cbcc606784eca77970d7d1b4d409f2" \
+    "WineGDK vector register"
+  verify_sha256 \
+    "$native_root/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch" \
+    "da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5" \
+    "WineGDK wined3d centroid"
 }
 
 has_marker() {
@@ -582,15 +622,16 @@ has_text() {
 }
 
 has_file_picker_registration() {
-  python3 - "$1" "${2:-FileOpenPicker}" <<'PY'
+  # A class of the Windows App SDK, or of Windows itself with a third argument.
+  python3 - "$1" "${2:-FileOpenPicker}" \
+    "${3:-ForceRemove Microsoft.Windows.Storage.Pickers}" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 data = Path(sys.argv[1]).read_bytes()
 registration = re.compile(
-    rb"ForceRemove Microsoft[.]Windows[.]Storage[.]Pickers[.]"
-    + re.escape(sys.argv[2].encode())
+    re.escape(f"{sys.argv[3]}.{sys.argv[2]}".encode())
     + rb"\s*[{]\s*val 'DllPath' = s '%MODULE%'\s*[}]"
 )
 raise SystemExit(0 if registration.search(data) else 1)
@@ -895,6 +936,16 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK Windows App SDK FileSavePicker registration missing for $arch" >&2
     exit 1
   }
+  # Minecraft 1.21.120 imports a skin or a world through this one (0037, #556).
+  has_text "$storage" ": uwp_file_open_picker.cs" || {
+    echo "!! WineGDK Windows FileOpenPicker (0037) missing for $arch" >&2
+    exit 1
+  }
+  has_file_picker_registration "$storage" FileOpenPicker \
+    "ForceRemove Windows.Storage.Pickers" || {
+    echo "!! WineGDK Windows FileOpenPicker registration missing for $arch" >&2
+    exit 1
+  }
   # Minecraft Dungeons' MicrosoftGame.config has no MSAAppId (#420, #425).
   has_text "$xgdk" "is not sixteen hexadecimal digits, leaving it out" || {
     echo "!! WineGDK MicrosoftGame.config without an MSAAppId (0027) missing for $arch" >&2
@@ -931,6 +982,12 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK title apartment (0033) missing for $arch" >&2
     exit 1
   }
+  # The Legacy renderer's edges between blocks (0041, #534).
+  has_text "$STAGED_ENGINE/files/lib/wine/$arch/wined3d.dll" \
+    "noperspective centroid in " || {
+    echo "!! WineGDK wined3d centroid (0041) missing for $arch" >&2
+    exit 1
+  }
   if has_text "$xgdk" "online patches skipped:" ||
      has_text "$xgdk" "committed XblInitialize gate"; then
     echo "!! legacy Minecraft memory-patch code remains in $arch" >&2
@@ -945,6 +1002,16 @@ for arch in "${ARCHES[@]}"; do
     exit 1
   fi
 done
+
+# The Unix halves: a title's other executables (0034), its direct system calls
+# (0036, #537) and the Ctrl a desktop keeps for itself (0039, #504).
+unix_dir="$STAGED_ENGINE/files/lib/wine/x86_64-unix"
+has_text "$unix_dir/ntdll.so" "starting its plaintext, fd" || {
+  echo "!! WineGDK title programs from the image map (0034) missing" >&2; exit 1; }
+has_text "$unix_dir/ntdll.so" "WINEGDK_DIRECT_SYSCALLS" || {
+  echo "!! WineGDK direct system calls (0036) missing" >&2; exit 1; }
+has_text "$unix_dir/winex11.so" "Sending the missed press of vkey" || {
+  echo "!! WineGDK winex11 grabbed modifiers (0039) missing" >&2; exit 1; }
 
 # Hash the exact bytes that users will run. _wire_winegdk() applies these
 # compatibility patches after installation, so doing it only at runtime would
@@ -1135,6 +1202,14 @@ for relative_root, names in (
         "native5/0031-wininet-accept-INTERNET_OPTION_LISTEN_TIMEOUT-on-a-handle.patch",
         "native5/0032-xgameruntime-serve-the-XGameInvite-class.patch",
         "native5/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch",
+        "native5/0034-ntdll-start-a-title-s-other-executables-from-the-image-map.patch",
+        "native5/0035-winex11-keep-a-maximized-window-maximized-while-it-is-fullscreen.patch",
+        "native5/0036-ntdll-serve-direct-system-calls-when-asked.patch",
+        "native5/0037-windows.storage-implement-the-file-open-picker.patch",
+        "native5/0038-winewayland-leave-the-keys-to-the-focused-window.patch",
+        "native5/0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch",
+        "native5/0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch",
+        "native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

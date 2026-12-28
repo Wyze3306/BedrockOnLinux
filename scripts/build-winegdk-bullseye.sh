@@ -89,8 +89,24 @@ readonly VENDORED_GAME_INVITE_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0
 readonly VENDORED_GAME_INVITE_PATCH_SHA256="594bfc41f33ae54e65ddee685a8c1db4c3a69fff47da262360626df74c9c13d9"
 readonly VENDORED_TITLE_APARTMENT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch"
 readonly VENDORED_TITLE_APARTMENT_PATCH_SHA256="c9feaf96398b9f59c4763404b32f8bd368465fa82ad8c9641a1b26bca08ea43c"
+readonly VENDORED_TITLE_PROGRAMS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0034-ntdll-start-a-title-s-other-executables-from-the-image-map.patch"
+readonly VENDORED_TITLE_PROGRAMS_PATCH_SHA256="e99ab6904f3b2218ad582961ce3f3643957a9141647a085953b4667771b9353c"
+readonly VENDORED_KEEP_MAXIMIZED_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0035-winex11-keep-a-maximized-window-maximized-while-it-is-fullscreen.patch"
+readonly VENDORED_KEEP_MAXIMIZED_PATCH_SHA256="6abc2f6ccce93c334c5b3d5765b99c9c55d701a77c50bc5f07cf609241be4513"
+readonly VENDORED_DIRECT_SYSCALLS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0036-ntdll-serve-direct-system-calls-when-asked.patch"
+readonly VENDORED_DIRECT_SYSCALLS_PATCH_SHA256="e813b56a67bb9f5623bcffe258f112f50a7d31269659d45f9f2ce2cd9c7a0ddd"
+readonly VENDORED_UWP_OPEN_PICKER_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0037-windows.storage-implement-the-file-open-picker.patch"
+readonly VENDORED_UWP_OPEN_PICKER_PATCH_SHA256="8ac03fc3b60244bfa924bbdb1741d175ceea88283a70bff8a5907bda744dd78a"
+readonly VENDORED_WAYLAND_KEYS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0038-winewayland-leave-the-keys-to-the-focused-window.patch"
+readonly VENDORED_WAYLAND_KEYS_PATCH_SHA256="fc46e54a218f5fa31a7346e06ff3bb0b6e29380931295c466b9ec402d27e6259"
+readonly VENDORED_GRABBED_CTRL_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch"
+readonly VENDORED_GRABBED_CTRL_PATCH_SHA256="af3444aa7f3127f7ad0d822143ef7f134e846863f8535d7f23ff293107678cf3"
+readonly VENDORED_VECTOR_REGISTERS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch"
+readonly VENDORED_VECTOR_REGISTERS_PATCH_SHA256="1171fb5e5cefb5795f684a257d7d61fd49cbcc606784eca77970d7d1b4d409f2"
+readonly VENDORED_CENTROID_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch"
+readonly VENDORED_CENTROID_PATCH_SHA256="da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
+readonly SOURCE_SHA256SUMS_SHA256="158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -739,6 +755,46 @@ fi
 [[ "$(sha256sum "$VENDORED_TITLE_APARTMENT_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_TITLE_APARTMENT_PATCH_SHA256" ]] ||
   die "vendored title apartment patch SHA-256 mismatch"
+[[ -f "$VENDORED_TITLE_PROGRAMS_PATCH" ]] ||
+  die "vendored title programs from the image map patch is missing"
+[[ "$(sha256sum "$VENDORED_TITLE_PROGRAMS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_TITLE_PROGRAMS_PATCH_SHA256" ]] ||
+  die "vendored title programs from the image map patch SHA-256 mismatch"
+[[ -f "$VENDORED_KEEP_MAXIMIZED_PATCH" ]] ||
+  die "vendored winex11 maximized while fullscreen patch is missing"
+[[ "$(sha256sum "$VENDORED_KEEP_MAXIMIZED_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_KEEP_MAXIMIZED_PATCH_SHA256" ]] ||
+  die "vendored winex11 maximized while fullscreen patch SHA-256 mismatch"
+[[ -f "$VENDORED_DIRECT_SYSCALLS_PATCH" ]] ||
+  die "vendored direct system call patch is missing"
+[[ "$(sha256sum "$VENDORED_DIRECT_SYSCALLS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_DIRECT_SYSCALLS_PATCH_SHA256" ]] ||
+  die "vendored direct system call patch SHA-256 mismatch"
+[[ -f "$VENDORED_UWP_OPEN_PICKER_PATCH" ]] ||
+  die "vendored UWP FileOpenPicker patch is missing"
+[[ "$(sha256sum "$VENDORED_UWP_OPEN_PICKER_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_UWP_OPEN_PICKER_PATCH_SHA256" ]] ||
+  die "vendored UWP FileOpenPicker patch SHA-256 mismatch"
+[[ -f "$VENDORED_WAYLAND_KEYS_PATCH" ]] ||
+  die "vendored winewayland held keys patch is missing"
+[[ "$(sha256sum "$VENDORED_WAYLAND_KEYS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_WAYLAND_KEYS_PATCH_SHA256" ]] ||
+  die "vendored winewayland held keys patch SHA-256 mismatch"
+[[ -f "$VENDORED_GRABBED_CTRL_PATCH" ]] ||
+  die "vendored winex11 grabbed modifiers patch is missing"
+[[ "$(sha256sum "$VENDORED_GRABBED_CTRL_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_GRABBED_CTRL_PATCH_SHA256" ]] ||
+  die "vendored winex11 grabbed modifiers patch SHA-256 mismatch"
+[[ -f "$VENDORED_VECTOR_REGISTERS_PATCH" ]] ||
+  die "vendored vector register patch is missing"
+[[ "$(sha256sum "$VENDORED_VECTOR_REGISTERS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_VECTOR_REGISTERS_PATCH_SHA256" ]] ||
+  die "vendored vector register patch SHA-256 mismatch"
+[[ -f "$VENDORED_CENTROID_PATCH" ]] ||
+  die "vendored wined3d centroid patch is missing"
+[[ "$(sha256sum "$VENDORED_CENTROID_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_CENTROID_PATCH_SHA256" ]] ||
+  die "vendored wined3d centroid patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -812,6 +868,14 @@ vendored_wake_address_patch_sha256=$VENDORED_WAKE_ADDRESS_PATCH_SHA256
 vendored_listen_timeout_patch_sha256=$VENDORED_LISTEN_TIMEOUT_PATCH_SHA256
 vendored_game_invite_patch_sha256=$VENDORED_GAME_INVITE_PATCH_SHA256
 vendored_title_apartment_patch_sha256=$VENDORED_TITLE_APARTMENT_PATCH_SHA256
+vendored_title_programs_patch_sha256=$VENDORED_TITLE_PROGRAMS_PATCH_SHA256
+vendored_keep_maximized_patch_sha256=$VENDORED_KEEP_MAXIMIZED_PATCH_SHA256
+vendored_direct_syscalls_patch_sha256=$VENDORED_DIRECT_SYSCALLS_PATCH_SHA256
+vendored_uwp_open_picker_patch_sha256=$VENDORED_UWP_OPEN_PICKER_PATCH_SHA256
+vendored_wayland_keys_patch_sha256=$VENDORED_WAYLAND_KEYS_PATCH_SHA256
+vendored_grabbed_ctrl_patch_sha256=$VENDORED_GRABBED_CTRL_PATCH_SHA256
+vendored_vector_registers_patch_sha256=$VENDORED_VECTOR_REGISTERS_PATCH_SHA256
+vendored_centroid_patch_sha256=$VENDORED_CENTROID_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -999,6 +1063,38 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_TITLE_APARTMENT_PATCH" ||
   die "vendored title apartment patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_TITLE_APARTMENT_PATCH" ||
   die "could not apply vendored title apartment patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_TITLE_PROGRAMS_PATCH" ||
+  die "vendored title programs from the image map patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_TITLE_PROGRAMS_PATCH" ||
+  die "could not apply vendored title programs from the image map patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_KEEP_MAXIMIZED_PATCH" ||
+  die "vendored winex11 maximized while fullscreen patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_KEEP_MAXIMIZED_PATCH" ||
+  die "could not apply vendored winex11 maximized while fullscreen patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_DIRECT_SYSCALLS_PATCH" ||
+  die "vendored direct system call patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_DIRECT_SYSCALLS_PATCH" ||
+  die "could not apply vendored direct system call patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_UWP_OPEN_PICKER_PATCH" ||
+  die "vendored UWP FileOpenPicker patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_UWP_OPEN_PICKER_PATCH" ||
+  die "could not apply vendored UWP FileOpenPicker patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_WAYLAND_KEYS_PATCH" ||
+  die "vendored winewayland held keys patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_WAYLAND_KEYS_PATCH" ||
+  die "could not apply vendored winewayland held keys patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_GRABBED_CTRL_PATCH" ||
+  die "vendored winex11 grabbed modifiers patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_GRABBED_CTRL_PATCH" ||
+  die "could not apply vendored winex11 grabbed modifiers patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_VECTOR_REGISTERS_PATCH" ||
+  die "vendored vector register patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_VECTOR_REGISTERS_PATCH" ||
+  die "could not apply vendored vector register patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_CENTROID_PATCH" ||
+  die "vendored wined3d centroid patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_CENTROID_PATCH" ||
+  die "could not apply vendored wined3d centroid patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

@@ -129,6 +129,30 @@ GAME_INVITE_PATCH = (
 TITLE_APARTMENT_PATCH = (
     DELTA / "0033-xgameruntime-leave-the-title-s-thread-its-COM-apartment-when-asked.patch"
 )
+TITLE_PROGRAMS_PATCH = (
+    DELTA / "0034-ntdll-start-a-title-s-other-executables-from-the-image-map.patch"
+)
+KEEP_MAXIMIZED_PATCH = (
+    DELTA / "0035-winex11-keep-a-maximized-window-maximized-while-it-is-fullscreen.patch"
+)
+DIRECT_SYSCALLS_PATCH = (
+    DELTA / "0036-ntdll-serve-direct-system-calls-when-asked.patch"
+)
+UWP_OPEN_PICKER_PATCH = (
+    DELTA / "0037-windows.storage-implement-the-file-open-picker.patch"
+)
+WAYLAND_KEYS_PATCH = (
+    DELTA / "0038-winewayland-leave-the-keys-to-the-focused-window.patch"
+)
+GRABBED_CTRL_PATCH = (
+    DELTA / "0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch"
+)
+VECTOR_REGISTERS_PATCH = (
+    DELTA / "0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch"
+)
+CENTROID_PATCH = (
+    DELTA / "0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -138,7 +162,11 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 DEVICE_NAME_PATCH, APP_SAVE_PICKER_PATCH, GAME_CONFIG_PATCH,
                 WOW64_SUSPEND_PATCH, PLAIN_HTTP_PATCH,
                 WAKE_ADDRESS_PATCH, LISTEN_TIMEOUT_PATCH,
-                GAME_INVITE_PATCH, TITLE_APARTMENT_PATCH)
+                GAME_INVITE_PATCH, TITLE_APARTMENT_PATCH,
+                TITLE_PROGRAMS_PATCH, KEEP_MAXIMIZED_PATCH,
+                DIRECT_SYSCALLS_PATCH, UWP_OPEN_PICKER_PATCH,
+                WAYLAND_KEYS_PATCH, GRABBED_CTRL_PATCH,
+                VECTOR_REGISTERS_PATCH, CENTROID_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -165,6 +193,7 @@ CHANGED_FILES = {
     "dlls/ntdll/unix/loader.c",
     "dlls/ntdll/unix/process.c",
     "dlls/ntdll/unix/server.c",
+    "dlls/ntdll/unix/signal_x86_64.c",
     "dlls/ntdll/unix/sync.c",
     "dlls/ntdll/unix/system.c",
     "dlls/ntdll/unix/unix_private.h",
@@ -177,14 +206,19 @@ CHANGED_FILES = {
     "dlls/windows.storage/Makefile.in",
     "dlls/windows.storage/classes.idl",
     "dlls/windows.storage/main.c",
+    "dlls/windows.storage/openpicker.c",
     "dlls/windows.storage/pickers.c",
     "dlls/windows.storage/private.h",
     "dlls/windows.storage/savepicker.c",
     "dlls/windows.storage/tests/storage.c",
     "dlls/windows.storage/vector.c",
     "dlls/windows.storage/winappsavepicker.c",
+    "dlls/wined3d/glsl_shader.c",
     "dlls/winevulkan/loader.c",
     "dlls/winewayland.drv/wayland.c",
+    "dlls/winewayland.drv/wayland_text_input.c",
+    "dlls/winex11.drv/event.c",
+    "dlls/winex11.drv/keyboard.c",
     "dlls/winex11.drv/window.c",
     "dlls/winex11.drv/x11drv.h",
     "dlls/wininet/internet.c",
@@ -1697,6 +1731,27 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertLess(marker, text.index("\ndone", arch_loop))
         self.assertIn('WARN( "short write of an event record',
                       self._additions(GAME_EVENT_PATCH))
+
+    def test_packager_refuses_an_engine_without_what_native35_adds(self):
+        # Each check looks for a string of the code itself: a stripped module
+        # carries no symbols.
+        text = PACKAGER.read_text(encoding="utf-8")
+        start = text.index('for arch in "${ARCHES[@]}"; do',
+                           text.index("# The native engine must expose"))
+        end = text.index("\ndone", start)
+        both, unix = text[start:end], text[end:text.index(
+            "# Hash the exact bytes that users will run.")]
+        for patch, checks, string in (
+                (UWP_OPEN_PICKER_PATCH, both, ": uwp_file_open_picker.cs"),
+                (CENTROID_PATCH, both, "noperspective centroid in "),
+                (TITLE_PROGRAMS_PATCH, unix, "starting its plaintext, fd"),
+                (DIRECT_SYSCALLS_PATCH, unix, "WINEGDK_DIRECT_SYSCALLS"),
+                (GRABBED_CTRL_PATCH, unix, "Sending the missed press of vkey")):
+            with self.subTest(patch=patch.name):
+                self.assertIn(f'"{string}" || {{', checks)
+                self.assertIn(string, self._additions(patch))
+        self.assertIn('has_file_picker_registration "$storage" FileOpenPicker '
+                      '\\\n    "ForceRemove Windows.Storage.Pickers" || {', both)
 
     def test_every_vendored_patch_is_applied_and_attested(self):
         """A patch in third_party ships only if the builders apply it.
