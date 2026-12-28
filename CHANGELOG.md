@@ -126,6 +126,10 @@
 - **A connection that drops as you press PLAY no longer means playing offline
   (#516).** The first request to Microsoft was sent only once. It is sent again
   two seconds later when it did not get through.
+- **Achievements of a session are kept when the next one starts at once
+  (#225).** Pressing PLAY again while the last reports were still on their way
+  to Xbox Live erased them if they then failed. So did a session played with
+  another account. They wait for up to a week now.
 - **A sign-in window that stays blank is opened again (#585).** On X11, when
   its page has loaded and nothing of it shows, the window comes back with
   WebKitGTK's own renderer. The sign-in logs say which renderer was used.

@@ -89,12 +89,15 @@ class TitleAndPathTests(unittest.TestCase):
         """What the next PLAY's event file starts with."""
         (self.game / "MicrosoftGame.Config").write_text(
             f"<Game><TitleId>{title}</TitleId></Game>")
+        env = {}
         with mock.patch.object(gameevents, "LOGS", logs), \
                 mock.patch.object(gameevents, "_account_xuid",
                                   return_value=xuid):
-            gameevents.prepare({}, {}, self.game, True, {})
+            gameevents.prepare(env, {}, self.game, True, {})
+        name = env["BOL_GAME_EVENT_LOG"].rpartition("\\")[2]
+        self.path = logs / name
         return [json.loads(line) for line in
-                (logs / gameevents.LOG_NAME).read_text().splitlines()]
+                self.path.read_text().splitlines()]
 
     def _session(self, logs, answers, *records):
         """A session of ``records``, one upload each, answered in turn."""
@@ -147,6 +150,69 @@ class TitleAndPathTests(unittest.TestCase):
         with mock.patch.object(gameevents, "_LAST", [ended]), \
                 mock.patch.object(gameevents, "STOP_TIMEOUT_SECONDS", 0.01):
             self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+
+    def _relaunch_during_the_last_upload(self, answer):
+        """PLAY again while the last session's upload hangs, which ends with
+        ``answer`` once the new session wrote an event; what the session
+        after both starts with."""
+        logs = Path(tempfile.mkdtemp())
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        answered = threading.Event()
+        self.addCleanup(answered.set)
+
+        def post(*_args):
+            answered.wait(20)
+            return answer
+
+        with mock.patch.object(gameevents, "_LAST", []), \
+                mock.patch.object(gameevents, "STOP_TIMEOUT_SECONDS", 0.05), \
+                mock.patch.object(gameevents, "_account_xuid",
+                                  return_value=RECORD["xuid"]), \
+                mock.patch.object(gameevents, "unlocked_achievements",
+                                  return_value=None), \
+                mock.patch.object(gameevents, "_mint", _tickets().get), \
+                mock.patch.object(gameevents, "_post", post), \
+                mock.patch.object(gameevents, "info"):
+            self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+            ended = gameevents.start_session(TITLE)
+            with open(self.path, "a") as handle:
+                handle.write(json.dumps(
+                    {**RECORD, "time": now, "event": "Before"}) + "\n")
+            gameevents.stop_session(ended, background=True)
+            self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+            with open(self.path, "a") as handle:
+                handle.write(json.dumps(
+                    {**RECORD, "time": now, "event": "After"}) + "\n")
+            answered.set()
+            self.assertTrue(ended.settled.wait(10))
+            return sorted(record["event"] for record in
+                          self._next_session(logs, RECORD["xuid"]))
+
+    def test_an_upload_that_fails_after_the_next_play_loses_nothing(self):
+        # #225: PLAY emptied the file five seconds into that upload, whose
+        # line in the log then said "kept for the next session".
+        self.assertEqual(
+            self._relaunch_during_the_last_upload((None, "TimeoutError")),
+            ["After", "Before"])
+
+    def test_an_upload_that_ends_after_the_next_play_is_not_that_plays(self):
+        self.assertEqual(
+            self._relaunch_during_the_last_upload((200, '{"acc":1}')),
+            ["After"])
+
+    def test_another_account_in_between_leaves_them_waiting(self):
+        logs = Path(tempfile.mkdtemp())
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        self.assertEqual(self._next_session(logs, RECORD["xuid"]), [])
+        self._session(logs, [(None, "URLError")], {**RECORD, "time": now})
+        for _ in range(2):
+            self.assertEqual(self._next_session(logs, "42"), [])
+        kept = self._next_session(logs, RECORD["xuid"])
+        self.assertEqual([(r["event"], r["title"]) for r in kept],
+                         [("AwardAchievement", TITLE)])
+        # One file again, now that nothing waits for someone else.
+        self.assertEqual([path.name for path in logs.glob("*.jsonl")],
+                         [gameevents.LOG_NAME])
 
     def test_prepare_does_nothing_offline_or_switched_off(self):
         (self.game / "MicrosoftGame.Config").write_text(

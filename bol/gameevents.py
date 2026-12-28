@@ -32,7 +32,8 @@ upload runs on a thread of its own.
 
 Events Xbox Live did not take -- no network, no ticket, a launcher killed
 with the game -- wait for the next session, as Windows keeps them: a file
-beside the engine's says how far it was sent.
+beside the engine's says how far it was sent. A session still sending when
+the next one starts keeps its file, and the next one writes another.
 
 The collector takes an event without a word on what became of it, so the
 account's own list of achievements is read again after a report of one. What
@@ -43,6 +44,7 @@ and here nothing did.
 
 import atexit
 import calendar
+import itertools
 import json
 import os
 import random
@@ -66,6 +68,8 @@ COLLECTOR_URL = "https://vortex.data.microsoft.com/collect/v1"
 UPLOADER_RELYING_PARTY = "http://vortex.microsoft.com"
 PLAYER_RELYING_PARTY = "http://events.xboxlive.com"
 LOG_NAME = "game-events.jsonl"
+# What other accounts than the one that plays now have left to send.
+OTHERS_NAME = "game-events-others.jsonl"
 # Gameplay events come in bursts (a block broken, an item picked up); one
 # request every few seconds is what the SDK's own uploader does too.
 FLUSH_SECONDS = 5.0
@@ -109,9 +113,12 @@ def enabled(settings=None, environ=None):
     return bool((settings or {}).get("xbl_game_events", True))
 
 
-def log_path():
-    """Where the engine writes this session's events."""
-    return LOGS / LOG_NAME
+def log_path(number=1):
+    """Where the engine writes this session's events; from 2 on, while an
+    earlier session is still sending those of the first file."""
+    if number == 1:
+        return LOGS / LOG_NAME
+    return LOGS / ("game-events-%d.jsonl" % number)
 
 
 def wine_path(path):
@@ -174,20 +181,21 @@ def _written_at(record):
 
 
 def _unsent(path, xuid):
-    """The events of earlier sessions Xbox Live never took, one a line.
+    """The events in ``path`` Xbox Live never took, one a line: those of the
+    account that plays now, and those of others.
 
-    Only those of the account that plays now: a ticket vouches for no one
-    else. A file without its state is from a launcher that kept none, and
+    A ticket vouches for no one else, so the second wait for their own
+    account. A file without its state is from a launcher that kept none, and
     what it holds may have been sent.
     """
+    mine, others = [], []
     try:
         state = json.loads(_state_path(path).read_text())
         with open(path, "rb") as handle:
             handle.seek(int(state["sent"]))
             lines = handle.read().split(b"\n")[:-1]
     except (OSError, ValueError, TypeError, KeyError):
-        return b""
-    kept = []
+        return mine, others
     for line in lines[-MAX_PENDING:]:
         try:
             record = json.loads(line)
@@ -198,10 +206,12 @@ def _unsent(path, xuid):
         if str(record.get("xuid") or "0") == "0":
             record["xuid"] = state.get("xuid")
         record.setdefault("title", state.get("title"))
-        if (xuid and record["xuid"] == xuid
-                and time.time() - _written_at(record) < KEEP_SECONDS):
-            kept.append(json.dumps(record).encode() + b"\n")
-    return b"".join(kept)
+        if (not record["xuid"]
+                or time.time() - _written_at(record) >= KEEP_SECONDS):
+            continue
+        kept = mine if record["xuid"] == xuid else others
+        kept.append(json.dumps(record).encode() + b"\n")
+    return mine, others
 
 
 def prepare(env, settings, game_dir, online, environ=None):
@@ -217,18 +227,37 @@ def prepare(env, settings, game_dir, online, environ=None):
     title = title_id(game_dir)
     if title is None:
         return None
-    path = log_path()
     xuid = _account_xuid()
     # The session that just ended may still be sending its last events. Those
-    # are its own until it is done, or they would count twice.
-    last = _LAST[0]
-    settled = last is None or last.settled.wait(STOP_TIMEOUT_SECONDS)
+    # are its own until it is done, or they would count twice; what it could
+    # not send then waits in its file for the session after this one.
+    deadline = time.monotonic() + STOP_TIMEOUT_SECONDS
+    for last in _LAST:
+        last.settled.wait(max(0, deadline - time.monotonic()))
+    sending = {last.path for last in _LAST if not last.settled.is_set()}
+    path = next(candidate for candidate in map(log_path, itertools.count(1))
+                if candidate not in sending)
+    waiting = path.with_name(OTHERS_NAME)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        _write_private(path, _unsent(path, xuid) if settled else b"")
+        ended = [entry for entry in path.parent.glob("game-events*.jsonl")
+                 if entry not in sending]
+        mine, others = [], []
+        for entry in sorted(ended):
+            for kept, found in zip((mine, others), _unsent(entry, xuid)):
+                kept.extend(found)
+        if others:
+            _write_private(waiting, b"".join(others[-MAX_PENDING:]))
+            _store_state(waiting, None, None, 0)
+        _write_private(path, b"".join(mine))
         _store_state(path, title, xuid, 0)
+        for entry in ended:
+            if entry != path and not (others and entry == waiting):
+                entry.unlink(missing_ok=True)
+                _state_path(entry).unlink(missing_ok=True)
     except OSError:
         return None
+    _PREPARED[0] = path
     env["BOL_GAME_EVENT_LOG"] = wine_path(path)
     return title
 
@@ -403,8 +432,10 @@ def _finish_at_exit(until=None):
 
 
 atexit.register(_finish_at_exit)
-# The forwarder of this process's last session.
-_LAST = [None]
+# The forwarders of this process's sessions, but for those that are done.
+_LAST = []
+# The file prepare() chose for the session that starts next.
+_PREPARED = [None]
 
 
 class Forwarder:
@@ -722,10 +753,12 @@ class Forwarder:
 def start_session(title, path=None):
     """Forward this session's events; always returns a :class:`Forwarder`."""
     try:
-        forwarder = Forwarder(path=path, title=title, xuid=_account_xuid(),
+        forwarder = Forwarder(path=path or _PREPARED[0], title=title,
+                              xuid=_account_xuid(),
                               unlocked=unlocked_achievements)
         if forwarder.active:
-            _LAST[0] = forwarder
+            _LAST[:] = [last for last in _LAST if not last.settled.is_set()]
+            _LAST.append(forwarder)
             forwarder.start()
         return forwarder
     except Exception:
