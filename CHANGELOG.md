@@ -83,7 +83,7 @@
 
 ### Fixed
 
-- **Microsoft's events are back on the Servers page (#581, #593).** The page
+- **Microsoft's events are back on the Servers page (#581).** The page
   the launcher fills left out everything Microsoft puts there, the banner of
   Snowball Showdown included, and with it the way into the event. The banner
   and Microsoft's own lists of servers are kept now, and the search finds what
@@ -123,9 +123,10 @@
 - **A proxy the launcher found is not taken for yours after a restart (#584).**
   After an update, or a change of language or profile, it stayed in use even
   when it led nowhere, and turning the setting off did not remove it.
-- **A connection that drops as you press PLAY no longer means playing offline
-  (#516).** The first request to Microsoft was sent only once. It is sent again
-  two seconds later when it did not get through.
+- **A connection that drops for a second or two as you press PLAY no longer
+  means playing offline (#516).** The first request to Microsoft was sent only
+  once. It is sent again two seconds later when it did not get through. Whether
+  that is what happened in #516 is not known.
 - **Achievements of a session are kept when the next one starts at once
   (#225).** Pressing PLAY again while the last reports were still on their way
   to Xbox Live erased them if they then failed. So did a session played with
