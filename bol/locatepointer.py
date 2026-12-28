@@ -12,6 +12,10 @@ and Ctrl+A do nothing in the chat and in a command block, while Right Ctrl,
 which the desktop does not take, works (#504). On Wayland, Mutter hands the
 key on once it has seen it, so only X11 sessions lose it.
 
+Engines from native35 and arm64ec-native5 on hand that key to the game (patch
+0039), so nothing is said with one of them. An older engine a player chose, and
+GDK-Proton-CachyOS, still lose it.
+
 Only the desktop's own settings are read, with gsettings, and nothing is
 changed. A launcher in Flatpak sees the settings of its sandbox rather than
 the desktop's: PLAY says nothing there, and a problem report that the option
@@ -23,9 +27,11 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import shutil
 import subprocess
 
+from . import engine_arch
 from .steamlaunch import in_flatpak
 
 # For each desktop: a name in XDG_CURRENT_DESKTOP, the schema and key of the
@@ -46,6 +52,10 @@ _DESKTOPS = (
 
 _KEY_NAMES = {"Control_L": "Left Ctrl", "Control_R": "Right Ctrl"}
 _OTHER_KEY = {"Control_L": "Right Ctrl", "Control_R": "Left Ctrl"}
+
+# The first engines with patch 0039.
+_HANDED_ON_SINCE = {"wow64-archs-native": 35, "arm64ec-native": 5}
+_REV_RE = re.compile(r"(wow64-archs-native|arm64ec-native)(\d+)")
 
 SILENCE = "Silence this notice with BOL_SKIP_CTRL_CHECK=1."
 
@@ -126,9 +136,20 @@ def taken_ctrl_key(environ=None, runner=None):
     return None
 
 
-def ctrl_key_problem(environ=None, runner=None):
-    """Ready-to-print notice when the desktop keeps a Ctrl key from the game,
-    else None."""
+def handed_on(engine):
+    """Whether the engine installed at ``engine`` hands the game a Ctrl key
+    the desktop took. False when that cannot be told."""
+    if engine is None:
+        return False
+    match = _REV_RE.fullmatch(engine_arch.installed_rev(engine) or "")
+    return bool(match) and int(match[2]) >= _HANDED_ON_SINCE[match[1]]
+
+
+def ctrl_key_problem(environ=None, runner=None, engine=None):
+    """Ready-to-print notice when the desktop keeps a Ctrl key from the game
+    run by ``engine``, else None."""
+    if handed_on(engine):
+        return None
     taken = taken_ctrl_key(environ, runner)
     if taken is None:
         return None
@@ -141,12 +162,13 @@ def ctrl_key_problem(environ=None, runner=None):
         f"off. {SILENCE}")
 
 
-def summary(environ=None, runner=None):
+def summary(environ=None, runner=None, engine=None):
     """One line for the doctor and for problem reports."""
     taken = taken_ctrl_key(environ, runner)
     if taken is not None:
         return (f"{_KEY_NAMES[taken[0]]} taken by the desktop to locate the "
-                "pointer")
+                "pointer" + (", and handed to the game by this engine"
+                             if handed_on(engine) else ""))
     source = os.environ if environ is None else environ
     if in_flatpak(source) and _desktop(source) and not _wayland(source):
         return "not checked (the Flatpak cannot read the desktop's settings)"

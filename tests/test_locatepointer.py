@@ -1,11 +1,14 @@
 """Tests for the desktop option that keeps Left Ctrl from the game (#504)."""
 # SPDX-License-Identifier: MIT
 
+import json
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from bol import launch, locatepointer
+from bol import config, launch, locatepointer
 
 CINNAMON_X11 = {"XDG_CURRENT_DESKTOP": "X-Cinnamon", "XDG_SESSION_TYPE": "x11"}
 GNOME_X11 = {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "XDG_SESSION_TYPE": "x11"}
@@ -140,6 +143,31 @@ class TakenCtrlKeyTests(unittest.TestCase):
             locatepointer.summary(CINNAMON_X11, _gsettings({})),
             "OK (nothing found)")
 
+    def test_an_engine_that_hands_the_key_on_is_not_warned_about(self):
+        gsettings = _gsettings(CINNAMON_ON)
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder, "engine-manifest.json")
+            for rev, fixed in (("wow64-archs-native34", False),
+                               ("wow64-archs-native35", True),
+                               ("wow64-archs-native100", True),
+                               ("arm64ec-native4", False),
+                               ("arm64ec-native5", True),
+                               ("cachyos", False),
+                               (config.WINEGDK_BUILD_REV, True),
+                               (config.WINEGDK_ARM64_BUILD_REV, True)):
+                with self.subTest(rev=rev):
+                    manifest.write_text(json.dumps({"build_rev": rev}),
+                                        encoding="utf-8")
+                    problem = locatepointer.ctrl_key_problem(
+                        CINNAMON_X11, gsettings, engine=folder)
+                    self.assertEqual(problem is None, fixed)
+                    found = locatepointer.summary(
+                        CINNAMON_X11, gsettings, engine=folder)
+                    self.assertEqual("handed to the game" in found, fixed)
+            manifest.unlink()
+            self.assertIsNotNone(locatepointer.ctrl_key_problem(
+                CINNAMON_X11, gsettings, engine=folder))
+
     def test_a_flatpak_does_not_clear_an_option_it_cannot_read(self):
         # gsettings answers there from the sandbox: false, whatever the
         # desktop has. A report said OK about it.
@@ -161,8 +189,9 @@ class LaunchWarningTests(unittest.TestCase):
         with mock.patch.object(launch, "ctrl_key_problem",
                                return_value="Left Ctrl shortcuts ...") as \
                 problem, mock.patch.object(launch, "warn") as warn:
-            launch._warn_if_ctrl_key_taken(environ=CINNAMON_X11)
-        problem.assert_called_once_with(CINNAMON_X11)
+            launch._warn_if_ctrl_key_taken(environ=CINNAMON_X11,
+                                           engine="engine")
+        problem.assert_called_once_with(CINNAMON_X11, engine="engine")
         warn.assert_called_once_with("Left Ctrl shortcuts ...")
 
     def test_silent_when_nothing_is_taken(self):

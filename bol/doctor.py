@@ -316,8 +316,8 @@ def doctor(acknowledge_gpu_crash=False):
     print(f"  {'hidraw':12} : {hidraw_summary()}")
     # A desktop option can take Left Ctrl before Wine sees it, and with it
     # every Ctrl shortcut in the game's text fields (#504).
-    print(f"  {'left ctrl':12} : {ctrl_key_summary()}")
-    ctrl_problem = ctrl_key_problem()
+    print(f"  {'left ctrl':12} : {ctrl_key_summary(engine=engine)}")
+    ctrl_problem = ctrl_key_problem(engine=engine)
     if ctrl_problem:
         warn(ctrl_problem)
     # KDE can use the middle button to scroll, and Minecraft then never sees

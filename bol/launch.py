@@ -1292,19 +1292,20 @@ def _warn_if_performance_degraded(environ=None, settings=None):
         warn(problem)
 
 
-def _warn_if_ctrl_key_taken(environ=None):
+def _warn_if_ctrl_key_taken(environ=None, engine=None):
     """Pre-launch heads-up when the desktop keeps a Ctrl key from the game.
 
     Cinnamon and GNOME on X11 can take Left Ctrl to show where the pointer
     is. The game then never sees it pressed, so Ctrl+C, Ctrl+V and Ctrl+A do
     nothing in its text fields while Right Ctrl works, and nothing in a log
-    says why (#504). Two gsettings reads, on those desktops only. Advisory,
-    not a block; BOL_SKIP_CTRL_CHECK=1 silences it.
+    says why (#504). Silent when ``engine`` hands the key on. Two gsettings
+    reads, on those desktops only. Advisory, not a block;
+    BOL_SKIP_CTRL_CHECK=1 silences it.
     """
     source = os.environ if environ is None else environ
     if source.get("BOL_SKIP_CTRL_CHECK") == "1":
         return
-    problem = ctrl_key_problem(source)
+    problem = ctrl_key_problem(source, engine=engine)
     if problem:
         warn(problem)
 
@@ -2144,7 +2145,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     _warn_if_performance_degraded(settings=s)
     # And for the desktop options that keep Left Ctrl or the middle mouse
     # button from the game.
-    _warn_if_ctrl_key_taken()
+    _warn_if_ctrl_key_taken(engine=proton_path())
     _warn_if_middle_button_held_back()
     # Only completed, idle wrappers can retire a current-boot marker.
     retire_idle_current_boot_marker()
