@@ -126,6 +126,18 @@ class HeldBackTests(unittest.TestCase):
             middlebutton.summary(PLASMA, self.home, self.devices),
             "OK (nothing found)")
 
+    def test_a_flatpak_does_not_clear_an_option_it_cannot_read(self):
+        # A report from there said OK about a file it never saw.
+        flatpak = {**PLASMA, "FLATPAK_ID": "launcher"}
+        found = middlebutton.summary(flatpak, self.home, self.devices)
+        self.assertTrue(found.startswith("not checked"), found)
+        for elsewhere in ({"XDG_CURRENT_DESKTOP": "GNOME"},
+                          {"XDG_SESSION_TYPE": "x11"}):
+            self.assertEqual(
+                middlebutton.summary({**flatpak, **elsewhere}, self.home,
+                                     self.devices),
+                "OK (nothing found)")
+
 
 class LaunchWarningTests(unittest.TestCase):
     def test_warns_before_launch(self):

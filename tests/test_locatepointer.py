@@ -140,6 +140,21 @@ class TakenCtrlKeyTests(unittest.TestCase):
             locatepointer.summary(CINNAMON_X11, _gsettings({})),
             "OK (nothing found)")
 
+    def test_a_flatpak_does_not_clear_an_option_it_cannot_read(self):
+        # gsettings answers there from the sandbox: false, whatever the
+        # desktop has. A report said OK about it.
+        sandbox = _gsettings({**CINNAMON_ON, (
+            "org.cinnamon.desktop.peripherals.mouse",
+            "locate-pointer"): "false"})
+        flatpak = {**CINNAMON_X11, "FLATPAK_ID": "launcher"}
+        found = locatepointer.summary(flatpak, sandbox)
+        self.assertTrue(found.startswith("not checked"), found)
+        for elsewhere in ({"XDG_CURRENT_DESKTOP": "XFCE"},
+                          {"XDG_SESSION_TYPE": "wayland"}):
+            self.assertEqual(
+                locatepointer.summary({**flatpak, **elsewhere}, sandbox),
+                "OK (nothing found)")
+
 
 class LaunchWarningTests(unittest.TestCase):
     def test_warns_before_launch(self):

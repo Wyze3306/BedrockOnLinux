@@ -16,8 +16,8 @@ mouse's own device shows ordinary presses (#497).
 KWin applies the option on Wayland and keeps it per mouse, in the group
 [Libinput][vendor][product][name] of kcminputrc. That file and the kernel's
 list of input devices are only read, and nothing is changed. A launcher in
-Flatpak is not given the desktop's kcminputrc, so it finds nothing and says
-nothing.
+Flatpak is not given the desktop's kcminputrc: PLAY says nothing there, and a
+problem report that the option was not checked.
 """
 # SPDX-License-Identifier: MIT
 
@@ -26,6 +26,8 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+
+from .steamlaunch import in_flatpak
 
 PROC_DEVICES = "/proc/bus/input/devices"
 
@@ -156,6 +158,9 @@ def middle_button_problem(environ=None, config_home=None,
 
 def summary(environ=None, config_home=None, proc_devices=PROC_DEVICES):
     """One line for the doctor and for problem reports."""
-    if not held_back(environ, config_home, proc_devices):
-        return "OK (nothing found)"
-    return "kept by KDE to scroll with"
+    if held_back(environ, config_home, proc_devices):
+        return "kept by KDE to scroll with"
+    source = os.environ if environ is None else environ
+    if in_flatpak(source) and _on_plasma_wayland(source):
+        return "not checked (the Flatpak cannot read KDE's mouse settings)"
+    return "OK (nothing found)"

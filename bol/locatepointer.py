@@ -14,7 +14,8 @@ key on once it has seen it, so only X11 sessions lose it.
 
 Only the desktop's own settings are read, with gsettings, and nothing is
 changed. A launcher in Flatpak sees the settings of its sandbox rather than
-the desktop's, so it finds nothing and says nothing.
+the desktop's: PLAY says nothing there, and a problem report that the option
+was not checked.
 """
 # SPDX-License-Identifier: MIT
 
@@ -24,6 +25,8 @@ import ast
 import os
 import shutil
 import subprocess
+
+from .steamlaunch import in_flatpak
 
 # For each desktop: a name in XDG_CURRENT_DESKTOP, the schema and key of the
 # switch, the schema and key of the key the window manager then takes, and
@@ -139,9 +142,12 @@ def ctrl_key_problem(environ=None, runner=None):
 
 
 def summary(environ=None, runner=None):
-    """One line for the doctor."""
+    """One line for the doctor and for problem reports."""
     taken = taken_ctrl_key(environ, runner)
-    if taken is None:
-        return "OK (nothing found)"
-    return (f"{_KEY_NAMES[taken[0]]} taken by the desktop to locate the "
-            "pointer")
+    if taken is not None:
+        return (f"{_KEY_NAMES[taken[0]]} taken by the desktop to locate the "
+                "pointer")
+    source = os.environ if environ is None else environ
+    if in_flatpak(source) and _desktop(source) and not _wayland(source):
+        return "not checked (the Flatpak cannot read the desktop's settings)"
+    return "OK (nothing found)"

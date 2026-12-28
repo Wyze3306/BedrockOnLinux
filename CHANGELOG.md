@@ -142,6 +142,10 @@
 - **A, S and D walk without holding Ctrl on Wayland (#591, #592).** Plasma 6.7
   and newer took those keys to offer accented letters, as in a text field.
   Needs the next engine. Not tried on such a desktop yet.
+- **A report from the Flatpak no longer says OK about what it cannot read
+  (#497, #504).** The desktop's settings are out of its reach, so `doctor` and
+  problem reports now say that KDE's option that keeps the middle button, and
+  Cinnamon's or GNOME's that keeps Left Ctrl, were not checked.
 - **Minecraft Dungeons shows its Microsoft sign-in page.** The game started,
   then stopped at a black window: the page is drawn by a second program of the
   game's, which is encrypted on disk like the first, and Wine could not start
