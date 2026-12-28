@@ -2958,14 +2958,21 @@ def _retry_licence_once(attempt, reaches_microsoft=None):
     again is what the player would have done next. When the second request
     fails too while the launcher still gets through, the connection is not
     what is missing, and the message says what stops that one program.
+    Whoever stopped the game did not ask for it to start again.
     """
     reaches_microsoft = reaches_microsoft or _reaches_microsoft
+    kills = prefix_mod.kill_requests
+
+    def stopped():
+        return (prefix_mod.kill_requests != kills
+                or supervision.stop_requested_for() is not None)
+
     try:
         return attempt()
     except BolError as exc:
-        if (str(exc) != LICENCE_UNREACHABLE
-                or supervision.stop_requested_for() is not None
-                or not reaches_microsoft()):
+        # Asked again after the look at the connection, which takes seconds.
+        if (str(exc) != LICENCE_UNREACHABLE or stopped()
+                or not reaches_microsoft() or stopped()):
             raise
     info("Minecraft's licence request did not reach Microsoft, but this "
          "computer reaches it now, so the connection dropped for a moment. "

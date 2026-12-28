@@ -1782,6 +1782,24 @@ class LicenceRetryTests(unittest.TestCase):
         self.assertEqual(calls, ["attempt", "probe", "attempt"])
         self.assertIn("once more", info.call_args.args[0])
 
+    def test_kill_during_the_look_at_the_connection_is_heard(self):
+        attempts = []
+
+        def attempt():
+            attempts.append(1)
+            raise self._unreachable()
+
+        def reaches():
+            launch.prefix_mod.kill_requests += 1        # KILL
+            return True
+
+        with mock.patch.object(launch.supervision, "stop_requested_for",
+                               return_value=None), \
+                mock.patch.object(launch.prefix_mod, "kill_requests", 4), \
+                self.assertRaises(launch.BolError):
+            launch._retry_licence_once(attempt, reaches)
+        self.assertEqual(attempts, [1])
+
     def test_offline_the_offline_message_stands(self):
         result, calls, _info = self._run([self._unreachable()], [False])
         self.assertEqual(str(result), launch.LICENCE_UNREACHABLE)
