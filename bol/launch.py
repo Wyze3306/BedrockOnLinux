@@ -27,6 +27,7 @@ from . import (
     saves,
     sessionkeeper,
     slr_locales,
+    storebroker,
     supervision,
     uwp,
     virtual_desktop,
@@ -2306,6 +2307,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Achievements are graded by Xbox Live from the events the game writes;
     # the engine records them and the session forwards them (#152).
     event_title = gameevents.prepare(env, s, gd, online)
+    # Dungeons has Microsoft confirm to its own service that the account
+    # owns it; the engine leaves that question to the launcher.
+    store = storebroker.prepare(env, edition_entry, online)
     if is_unreal_game(gd, game_exe):
         # The runtime otherwise takes the game's main thread into COM's
         # multithreaded apartment before Unreal makes it single-threaded,
@@ -2671,6 +2675,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
             xbl = xbl_presence.start_session(s)
             xbl_presence.warn_if_unavailable(xbl, s)
         game_events = gameevents.start_session(event_title)
+        store.start()
         announced = False
         # There is no window yet to give Steam's identity to, so this watches
         # for one on the same tick that waits on the game process rather than
@@ -2746,6 +2751,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # cut off with the process at a shutdown.
         xbl.stop(background=True)
         gameevents.stop_session(game_events, background=True)
+        store.stop()
         prefix_idle = None
         if game_returned and gpu_marker_token:
             try:

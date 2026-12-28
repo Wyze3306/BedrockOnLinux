@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from bol import storebroker
 from bol.config import (
     WINEGDK_SOURCE_COMMIT,
     WINEGDK_SOURCE_MANIFEST_SHA256,
@@ -1752,6 +1753,20 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn("IsEqualGUID( runtimeClassId, &CLSID_XGameInviteImpl )",
                       added)
         self.assertIn("GDKComponent/System/XGameInvite.c", added)
+
+    def test_the_license_token_is_asked_of_the_launcher(self):
+        # The names both sides use (bol/storebroker.py), and that the engine
+        # gives up after the launcher does, not before.
+        found = list(DELTA.glob("**/*-for-the-title-s-license-token.patch"))
+        self.assertEqual(len(found), 1)
+        added = self._additions(found[0])
+        self.assertIn(f'L"{storebroker.VARIABLE}"', added)
+        self.assertIn('"license-token\\n%u\\n"', added)
+        self.assertIn('L"%s\\\\%u-%u.request"', added)
+        self.assertIn('L"%s\\\\%u-%u.answer"', added)
+        timeout = re.search(r"#define ANSWER_TIMEOUT_MS +([0-9]+)", added)
+        self.assertGreater(int(timeout[1]),
+                           storebroker.ASK_TIMEOUT_SECONDS * 1000)
 
     def test_the_apartment_is_the_title_s_only_when_asked(self):
         # The launcher asks for Unreal games alone (bol/launch.py).

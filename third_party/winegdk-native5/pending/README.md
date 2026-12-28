@@ -209,6 +209,26 @@ asks or not; with this patch there is none when it asks, and none through
 DXVK 3.0.1 either. The game itself has not been tried, and #534 does not say
 which renderer its player uses.
 
+## 0042: ask the launcher for the title's license token
+
+Minecraft Dungeons signs its player in and stops on "Unable to verify game
+ownership", also for an account that owns it. It asks
+`XStoreQueryLicenseTokenAsync` for a token in which Microsoft's licensing
+service states, signed, what the account owns, and has its own service check
+it. The runtime answered `E_NOTIMPL`.
+
+The query now goes to the launcher, which has the player's Store session: a
+request file in the folder `BOL_STORE_REQUESTS` names, and an answer beside it
+(the format is at the top of `XStoreLicenseToken.c`). `bol/storebroker.py` gets
+the token from Microsoft with `xodus-cli license-token`. The token is
+Microsoft's or there is none; an account without the game is refused as it is
+on Windows. An engine without this patch ignores the variable, and without the
+variable the query fails as before.
+
+`tools/licensetoken-probe.c` plays both the title and the launcher, and checks
+a token, a refusal, an answer that is no token, a title that gives up, and
+that nothing is left in the folder. It needs no account.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:
