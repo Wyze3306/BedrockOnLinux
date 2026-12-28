@@ -33,6 +33,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -706,7 +707,9 @@ def leave_dead_guess(url: str = "https://login.live.com/",
     anything, so the port probe takes it for a proxy. Downloads go around one
     like that on their own. The sign-in window cannot: it gets its proxy
     once, and stays white while the page never comes (#584). One the player
-    set in the shell or the desktop is never touched.
+    set in the shell or the desktop is never touched. One that fails at once
+    is asked a second time: a client whose server cut one connection, or that
+    is still connecting, would be left out for as long as the launcher runs.
     """
     global _LAST_RESULT
     ask = answers or _answers
@@ -715,10 +718,16 @@ def leave_dead_guess(url: str = "https://login.live.com/",
     for _ in range(3):
         apply_to_env(os.environ.copy())
         state = current_status()
+        began = time.monotonic()
         if not guessed() or ask(url, state.address, timeout):
             break
+        at_once = time.monotonic() - began < timeout / 2
         if not dropped and not ask(url, None, timeout):
             break
+        if at_once:
+            time.sleep(2)
+            if ask(url, state.address, timeout):
+                break
         port = _split_host_port(state.address)[1]
         with _LOCK:
             _DEAD_PORTS.add(port)

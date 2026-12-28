@@ -245,11 +245,19 @@ class GuessedProxyCase(unittest.TestCase):
                 mock.patch.object(proxy, "_is_http_proxy",
                                   lambda _host, port, *_a, **_kw:
                                   port in self.listening),
+                mock.patch.object(proxy.time, "monotonic",
+                                  lambda: self.clock),
+                mock.patch.object(proxy.time, "sleep", self._pass),
                 mock.patch.object(proxy, "info", self.said.append)):
             patch.start()
             self.addCleanup(patch.stop)
         proxy._reset_for_tests()
         self.addCleanup(proxy._reset_for_tests)
+
+    clock = 0
+
+    def _pass(self, seconds):
+        self.clock += seconds
 
     def _leave(self, *working):
         """Run leave_dead_guess() where only ``working`` ways get through."""
@@ -287,6 +295,31 @@ class DeadGuessTests(GuessedProxyCase):
         self.assertFalse(self._leave("http://127.0.0.1:10808", None))
         self.assertTrue(proxy.guessed())
         self.assertEqual(self.asked, ["http://127.0.0.1:10808"])
+
+    def _leave_when(self, *through_it, takes=0):
+        """What comes of a guess that answers so, one request after another,
+        each after ``takes`` seconds. The connection without it works."""
+        left = list(through_it)
+
+        def answers(_url, through, _timeout):
+            if through is None:
+                return True
+            self._pass(takes)
+            return left.pop(0)
+        dropped = proxy.leave_dead_guess(self.URL, answers=answers)
+        self.assertEqual(left, [])
+        return dropped
+
+    def test_one_connection_that_was_cut_does_not_leave_it_out(self):
+        self.assertFalse(self._leave_when(False, True))
+        self.assertTrue(proxy.guessed())
+        self.assertEqual(self.clock, 2)
+        # It is one that never gets through that goes.
+        self.assertTrue(self._leave_when(False, False))
+
+    def test_one_that_hangs_is_not_waited_for_twice(self):
+        self.assertTrue(self._leave_when(False, takes=10))
+        self.assertEqual(self.clock, 10)
 
     def test_a_guess_is_kept_when_nothing_gets_through(self):
         # Offline, or a country where only the proxy will ever get there.
