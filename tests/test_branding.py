@@ -171,21 +171,28 @@ class PartnerPatchShapes(unittest.TestCase):
         self.assertNotEqual(older, out)
         self.assertEqual(branding._partner_patch(older), (out, "already"))
 
-    def test_partners_say_as_much_in_every_language(self):
+    def test_partners_texts_fit_the_page(self):
         for p in branding.PARTNERS:
-            for lang in ("en", *p["translations"]):
-                with self.subTest(partner=p["label"], language=lang):
-                    here = branding._partner_in(p, lang)
-                    # What the game's banner has room for.
-                    self.assertLessEqual(len(here["short"]), 90)
-                    self.assertEqual(len(here["activities"]),
-                                     len(p["activities"]))
-                    for a in here["activities"]:
-                        self.assertTrue(a["title"] and a["subtitle"]
-                                        and a["description"] and a["image"])
-                    if lang != "en":
-                        for field in ("short", "description", "news"):
-                            self.assertNotEqual(here[field], p[field])
+            with self.subTest(partner=p["label"]):
+                # What the game's banner has room for.
+                self.assertLessEqual(len(p["message"]), 50)
+                self.assertLessEqual(len(p["short"]), 90)
+                for a in p["activities"]:
+                    self.assertTrue(a["title"] and a["subtitle"]
+                                    and a["description"] and a["image"])
+
+    def test_partners_pictures_have_the_shapes_of_microsofts(self):
+        # Another shape loses its edges in the game's frames.
+        from bol import serverbrowser
+        shapes = {"logo": (16, 9), "cover": (16, 9), "banner": (10, 3),
+                  "backdrop": (16, 9), "icon": (1, 1)}
+        for p in branding.PARTNERS:
+            for field, (w, h) in shapes.items():
+                with self.subTest(partner=p["label"], picture=field):
+                    wide, high = serverbrowser._image_dims(
+                        (Path(branding.__file__).parent / "partners"
+                         / p[field]).read_bytes())
+                    self.assertEqual(wide * h, high * w)
 
     def test_every_partner_image_is_bundled(self):
         for p in branding.PARTNERS:
@@ -225,7 +232,8 @@ class PartnerRuntime(unittest.TestCase):
         self.assertEqual(tiles[0]["type"], 0)
         self.assertEqual(tiles[0]["bolType"], 1)
         self.assertEqual(tiles[0]["label"], "Linesia")
-        self.assertEqual(tiles[0]["message"], "KitMap & KitFFA")
+        self.assertEqual(tiles[0]["message"],
+                         branding.PARTNERS[0]["message"])
         self.assertTrue(tiles[0]["image"].startswith("assets/bol-partner-"))
 
     def test_the_promoted_entry_leaves_the_players_own_list(self):

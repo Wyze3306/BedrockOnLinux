@@ -26,6 +26,11 @@ from unittest import mock
 from bol import branding
 from bol import serverbrowser as sb
 
+try:
+    from PySide6.QtGui import QGuiApplication, QImage
+except ImportError:
+    QGuiApplication = QImage = None
+
 NODE = shutil.which("node")
 
 _VANILLA_TAB = (
@@ -635,6 +640,227 @@ class Ping(unittest.TestCase):
         self.assertFalse(p["pinged"])
 
 
+class JoinStatus(unittest.TestCase):
+    """The players of the servers that only speak NetherNet."""
+
+    def test_the_answer_gives_the_player_counts(self):
+        self.assertEqual(sb.parse_join(
+            b'{"name":"My server","protocol":1000,"players":32,'
+            b'"maxPlayers":1300,"gameType":"Survival"}'),
+            {"o": 32, "m": 1300})
+        self.assertEqual(sb.parse_join(b'{"players":3}'), {"o": 3, "m": 0})
+        for odd in (b"", b"<html>", b"[]", b"7", b'{"players":"many"}',
+                    b'{"players":-1}', b'{"players":null}'):
+            with self.subTest(answer=odd):
+                self.assertIsNone(sb.parse_join(odd))
+
+    def _server(self, status, body):
+        import http.server
+        import threading
+        asked = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1], asked
+
+    def test_a_server_on_plain_http_is_asked_too(self):
+        port, asked = self._server(200, b'{"players":5,"maxPlayers":20}')
+        self.assertEqual(sb._ask_join("127.0.0.1", port, 5),
+                         {"o": 5, "m": 20})
+        self.assertEqual(asked, ["/v1/join"])
+
+    def test_another_page_or_nobody_is_no_answer(self):
+        port, _asked = self._server(404, b'{"players":5}')
+        self.assertIsNone(sb._ask_join("127.0.0.1", port, 5))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free = s.getsockname()[1]
+        self.assertIsNone(sb._ask_join("127.0.0.1", free, 5))
+
+    def test_every_server_is_asked_once_and_a_bad_one_hurts_no_other(self):
+        asked = []
+
+        def ask(host, port):
+            asked.append((host, port))
+            if host == "odd.example.org":
+                raise RuntimeError("odd")
+            return {"o": 1, "m": 2} if host == "up.example.org" else None
+        got = sb.join_status(
+            [("UP.example.org", 19132), ("up.example.org", 19132),
+             ("odd.example.org", 19132), ("down.example.org", 1)], ask=ask)
+        self.assertEqual(got, {"up.example.org:19132": {"o": 1, "m": 2}})
+        self.assertEqual(sorted(asked), [("down.example.org", 1),
+                                         ("odd.example.org", 19132),
+                                         ("up.example.org", 19132)])
+
+    def test_a_slow_server_does_not_hold_the_others(self):
+        import threading
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def ask(host, _port):
+            if host == "slow.example.org":
+                release.wait(20)
+            return {"o": 1, "m": 2}
+        began = time.monotonic()
+        got = sb.join_status([("slow.example.org", 1), ("b.example.org", 1)],
+                             budget=0.5, ask=ask)
+        self.assertEqual(got, {"b.example.org:1": {"o": 1, "m": 2}})
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_only_the_servers_silent_to_the_ping_are_asked(self):
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        asked, got = [], []
+
+        def join(targets):
+            asked.extend(targets)
+            return {"b.example.org:1": {"o": 2, "m": 3}}
+        with mock.patch.object(sb, "ping_servers", return_value={
+                "a.example.org:1": {"o": 1, "m": 1}}), \
+                mock.patch.object(sb, "join_status", side_effect=join):
+            sb.refresh_status([("a.example.org", 1), ("b.example.org", 1)],
+                              on_done=got.append, cache=cache).join()
+        self.assertEqual(asked, [("b.example.org", 1)])
+        self.assertEqual(got, [{"a.example.org:1": {"o": 1, "m": 1},
+                                "b.example.org:1": {"o": 2, "m": 3}}])
+
+    def test_the_partners_are_asked_first(self):
+        got = sb.ping_targets([{"ip": "a.example.org"}],
+                              {"mine.example.org:7": "Mine"},
+                              first=[("play.linesia.net", 19132)])
+        self.assertEqual(got, [("play.linesia.net", 19132),
+                               ("a.example.org", 19132),
+                               ("mine.example.org", 7)])
+
+
+@unittest.skipIf(QImage is None, "needs PySide6")
+class Cards(unittest.TestCase):
+    """The wide pictures drawn for the servers that have none."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QGuiApplication.instance() or QGuiApplication([])
+
+    def setUp(self):
+        self.cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.cache)
+        self.hbui = self.cache / "hbui"
+        (self.hbui / "assets").mkdir(parents=True)
+
+    def _picture(self, path, width, height, color):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = QImage(width, height, QImage.Format_RGB32)
+        image.fill(color)
+        self.assertTrue(image.save(str(path)))
+
+    def _entries(self):
+        return [{"id": k, "name": k.upper(), "ip": k + ".example.org"}
+                for k in ("logo", "cover", "name")]
+
+    def test_the_whole_logo_is_on_a_wide_card(self):
+        self._picture(self.cache / "logos" / "logo.png", 200, 200, 0xff0000)
+        self._picture(self.cache / "covers" / "cover.png", 640, 360, 0xff00)
+        self.assertEqual(sb.draw_cards(self._entries(), self.cache), 1)
+        cards = sb.cached_images(self.cache, sb.CARD_DIR)
+        # The one with a cover needs none; the one with no picture at all
+        # waits for a game whose landscapes to write its name on.
+        self.assertEqual([k.rsplit("-", 1)[0] for k in cards], ["logo"])
+        card = QImage(str(next(iter(cards.values()))))
+        self.assertEqual((card.width(), card.height()), (640, 360))
+
+        def red(x, y):
+            return card.pixelColor(x, y).red()
+        # Bright from its top to its bottom, on its own colours darkened.
+        self.assertGreater(min(red(320, 40), red(320, 320), red(190, 180),
+                               red(450, 180)), 240)
+        self.assertLess(max(red(20, 180), red(620, 180), red(320, 6)), 200)
+        self.assertEqual(sb.draw_cards(self._entries(), self.cache), 0)
+
+    def test_a_new_logo_makes_a_new_card(self):
+        logo = self.cache / "logos" / "logo.png"
+        self._picture(logo, 200, 200, 0xff0000)
+        entries = self._entries()[:1]
+        sb.draw_cards(entries, self.cache)
+        old = set(sb.cached_images(self.cache, sb.CARD_DIR))
+        logo.write_bytes(logo.read_bytes() + b"\0")
+        self.assertEqual(sb.draw_cards(entries, self.cache), 1)
+        new = set(sb.cached_images(self.cache, sb.CARD_DIR))
+        self.assertEqual(len(new), 1)
+        self.assertNotEqual(old, new)
+
+    def test_a_card_never_comes_without_its_name(self):
+        self._picture(self.hbui / "assets" / "screenshot_1.jpg", 320, 180,
+                      0x204080)
+        with mock.patch.object(sb.servercards, "_font_family",
+                               return_value=""), \
+                mock.patch("PySide6.QtGui.QFontDatabase.families",
+                           return_value=[]):
+            self.assertEqual(sb.draw_cards(self._entries(), self.cache,
+                                           self.hbui), 0)
+
+    def test_the_players_own_cards_outlive_a_round_without_them(self):
+        self.cache.joinpath(sb.CARD_DIR).mkdir()
+        own = sb.own_entries({"a.example.org:1": "Elsewhere"})
+        stem = next(sb._cards_of(own, self.cache))[3]
+        self._picture(self.cache / sb.CARD_DIR / (stem + ".jpg"), 64, 36, 7)
+        sb.draw_cards(self._entries(), self.cache)
+        self.assertIn(stem, sb.cached_images(self.cache, sb.CARD_DIR))
+        # Renamed: the old name's goes.
+        sb.draw_cards(sb.own_entries({"a.example.org:1": "Other"}),
+                      self.cache)
+        self.assertNotIn(stem, sb.cached_images(self.cache, sb.CARD_DIR))
+
+    def test_the_page_gets_the_cards(self):
+        self._picture(self.cache / "logos" / "logo.png", 200, 200, 0xff0000)
+        entries = self._entries()
+        sb.draw_cards(entries, self.cache)
+        images = sb.install_images(self.hbui, entries, self.cache)
+        name = images["logo"]["cd"][0]
+        self.assertTrue((self.hbui / name).is_file())
+        by = {s["n"]: s for s in sb.build_payload(
+            entries, images=images)["servers"]}
+        self.assertEqual(by["LOGO"]["cd"], name)
+        self.assertNotIn("cd", by["NAME"])
+
+
+class WarmUp(unittest.TestCase):
+    def test_nothing_is_fetched_for_a_page_that_is_off(self):
+        with mock.patch.object(sb, "fetch_list") as fetch:
+            self.assertIsNone(sb.warm_up({"server_browser": False}))
+        fetch.assert_not_called()
+
+    def test_the_counts_come_before_the_pictures(self):
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        done, thread = [], mock.Mock()
+        entries = [{"id": "a", "name": "A", "ip": "a.example.org"}]
+        with mock.patch.object(sb, "fetch_list", return_value=entries), \
+                mock.patch.object(sb, "refresh_status", side_effect=(
+                    lambda *a, **k: done.append("counts") or thread)), \
+                mock.patch.object(sb, "prefetch_images", side_effect=(
+                    lambda *a, **k: done.append("pictures") or thread)):
+            sb.warm_up({}, cache).join()
+            self.assertEqual(done, ["counts", "pictures"])
+            # Counted earlier today: PLAY asks again by itself.
+            sb.save_status({"a.example.org:19132": {"o": 1, "m": 2}}, cache)
+            sb.warm_up({}, cache).join()
+        self.assertEqual(done, ["counts", "pictures", "pictures"])
+
+
 class StatusRounds(unittest.TestCase):
     def test_a_round_that_lost_most_answers_keeps_the_last_counts(self):
         cache = Path(tempfile.mkdtemp())
@@ -642,17 +868,39 @@ class StatusRounds(unittest.TestCase):
         last = {f"s{i}:19132": {"o": i, "m": 99} for i in range(10)}
         sb.save_status(last, cache)
         rounds = [{"s1:19132": {"o": 50, "m": 99}},
-                  {f"s{i}:19132": {"o": 7, "m": 99} for i in range(1, 7)}]
+                  *({f"s{i}:19132": {"o": 7, "m": 99} for i in range(1, 7)}
+                    for _ in range(2))]
         got = []
         with mock.patch.object(sb, "ping_servers",
                                side_effect=lambda t: rounds.pop(0)):
-            for _ in range(2):
+            for _ in range(3):
                 sb.refresh_status([], on_done=got.append, cache=cache).join()
         self.assertEqual(len(got[0]), 10)  # 1 answer of 10: a lost round
         self.assertEqual(got[0]["s1:19132"]["o"], 50)
         self.assertEqual(got[0]["s4:19132"]["o"], 4)
-        self.assertEqual(len(got[1]), 6)  # 6 of 10: the others are down
-        self.assertEqual(sb.cached_status(cache), got[1])
+        # 6 of 10: the others may only have lost their answer, once.
+        self.assertEqual(len(got[1]), 10)
+        self.assertEqual((got[1]["s4:19132"]["o"], got[1]["s8:19132"]["o"]),
+                         (7, 8))
+        self.assertEqual(len(got[2]), 6)  # silent twice: they are down
+        self.assertEqual(sb.cached_status(cache), got[2])
+
+    def test_the_silent_ones_are_pinged_a_second_time(self):
+        cache = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cache)
+        pinged, got = [], []
+
+        def ping(targets):
+            pinged.append(list(targets))
+            return ({"big.example.org:1": {"o": 9000, "m": 9999}}
+                    if len(pinged) == 2 else
+                    {"a.example.org:1": {"o": 1, "m": 2}})
+        with mock.patch.object(sb, "ping_servers", side_effect=ping), \
+                mock.patch.object(sb, "join_status", return_value={}):
+            sb.refresh_status([("a.example.org", 1), ("big.example.org", 1)],
+                              on_done=got.append, cache=cache).join()
+        self.assertEqual(pinged[1], [("big.example.org", 1)])
+        self.assertEqual(got[0]["big.example.org:1"]["o"], 9000)
 
 
 class PlayerServers(unittest.TestCase):
@@ -834,19 +1082,16 @@ class TabLogic(unittest.TestCase):
     def test_rows_in_order_with_the_most_played_first(self):
         rows = self.rows()
         keys = [r[0] for r in rows]
-        self.assertEqual(keys[:4], ["mine", "featured", "local", "popular"])
-        self.assertEqual(keys[-1], "all")
-        self.assertIn("cat-Factions", keys)
+        self.assertEqual(keys, ["mine", "featured", "local", "popular"])
         mine = rows[0][2]
         self.assertEqual(mine, ["Server 3", "Elsewhere"])
         self.assertEqual(rows[1][2], ["Hive"])
         self.assertEqual(rows[2][1], "Les plus joués en français")
         self.assertEqual(rows[2][2][:3], ["Linesia", "Server 24",
                                           "Server 18"])
-        popular = rows[3][2]
-        self.assertEqual(popular[:2], ["Linesia", "Server 28"])
-        self.assertNotIn("Server 1", popular)  # down: not featured
-        every = rows[-1][2]
+        self.assertEqual(rows[3][1], "Les plus joués \u00b7 31 serveurs")
+        every = rows[3][2]
+        self.assertEqual(every[:2], ["Linesia", "Server 28"])
         self.assertEqual(len(every), 31)
         self.assertEqual(every[-1], "Server 29")  # down ones last
 
@@ -862,14 +1107,12 @@ class TabLogic(unittest.TestCase):
         self.assertEqual(found[:2], ["Server 28", "Server 26"])
         self.assertEqual(found[-1], "Server 29")
 
-    def test_silent_servers_stay_in_the_language_and_category_rows(self):
-        # Odd servers never answered the ping; many real networks never do.
+    def test_silent_servers_stay_in_the_language_row(self):
+        # Odd servers never answered; many real networks never do.
         rows = {r[0]: r[2] for r in self.rows()}
         self.assertEqual(rows["local"][-5:], ["Server 3", "Server 9",
                                               "Server 15", "Server 21",
                                               "Server 27"])
-        self.assertEqual(len(rows["cat-Skyblock"]), 15)
-        self.assertNotIn("Server 1", rows["popular"])
 
     def test_mode_filter(self):
         rows = self.rows(lang="fr", mode="Skyblock")
@@ -1032,21 +1275,25 @@ class TabLogic(unittest.TestCase):
 
     def test_catalogue_cards_carry_their_art(self):
         entries = [{"id": k, "name": k.upper(), "ip": k + ".example.org",
-                    "description": "x", "lang": "en"} for k in "abcd"]
+                    "description": "x", "lang": "en"} for k in "abcde"]
         payload = sb.build_payload(entries, images={
             "a": {"lg": ("assets/l.png", 100.0), "cv": ("assets/c.jpg", 56.25),
                   "g0": ("assets/g.jpg", 56.25)},
             "b": {"lg": ("assets/lb.png", 100.0),
                   "g0": ("assets/gb.jpg", 50.0)},
             "c": {"lg": ("assets/lc.png", 100.0),
-                  "img": ("assets/thin.gif", 12.82)}},
+                  "img": ("assets/thin.gif", 12.82)},
+            "d": {"lg": ("assets/ld.png", 100.0),
+                  "cd": ("assets/card.jpg", 56.25),
+                  "g0": ("assets/gd.jpg", 50.0)}},
             stock=["assets/screenshot_1.jpg"])
         got = self._run(payload, (
             'bol_cards({favs:[],partners:[],featured:[],creators:[]}).cat'
             '.map(function(c){return [c.logo,c.wide,c.shot,bol_cover(c),'
             'bol_pdpOf(c).experiencePdp.banner.url]})'))
-        # A card shows its cover, else a screenshot, else its logo; a
-        # server's page a wide picture only, never the thin list banner.
+        # A card shows its cover, else the one the launcher drew, else a
+        # screenshot, else its logo; a server's page a wide picture only,
+        # never the thin list banner.
         self.assertEqual(got, [
             ["assets/l.png", "assets/c.jpg", "assets/g.jpg", "assets/c.jpg",
              "bol:assets/c.jpg"],
@@ -1054,13 +1301,15 @@ class TabLogic(unittest.TestCase):
              "bol:assets/gb.jpg"],
             ["assets/lc.png", "", "", "assets/lc.png",
              "bol:assets/screenshot_1.jpg"],
+            ["assets/ld.png", "", "assets/gd.jpg", "assets/card.jpg",
+             "bol:assets/gd.jpg"],
             ["", "", "", "assets/screenshot_1.jpg",
              "bol:assets/screenshot_1.jpg"]])
 
     def _with_partner(self, snap_partners="[]"):
         """The payload with Linesia as a partner, silent to the ping."""
         payload = dict(self.payload)
-        payload["partners"] = branding.browser_partners(ui="fr")
+        payload["partners"] = branding.browser_partners()
         payload["servers"] = [dict(x) for x in payload["servers"]]
         for x in payload["servers"]:
             if x["a"] == "play.linesia.net":
@@ -1075,23 +1324,15 @@ class TabLogic(unittest.TestCase):
         got = self._run(payload, (
             '(function(){var out=[bol_uiOf("zh_TW"),bol_uiOf("pt_BR"),'
             'bol_uiOf("bg_BG"),bol_uiOf(""),bol_t("play")];'
-            'var pt=bol_data().partners[0];delete pt.tr.de;'
-            'out.push(pt.acts[0].st);'
+            'var pt=bol_data().partners[0],d=JSON.stringify(pt);'
             'bol_localize("de");out.push(bol_t("play"),bol_t("popularIn",'
-            '[bol_langName("fr",true)]),pt.d===pt.tr.en.d,'
-            'pt.acts[0].st===pt.tr.en.acts[0][1]);'
+            '[bol_langName("fr",true)]),JSON.stringify(pt)===d);'
             'bol_localize("es");out.push(bol_t("popularIn",'
-            '[bol_langName("fr",true)]));bol_localize("fr");'
-            'out.push(pt.d===pt.tr.fr.d,bol_t("play"),pt.s===pt.tr.fr.s,'
-            'pt.acts[2].t);return out})()'))
+            '[bol_langName("fr",true)]));return out})()'))
         self.assertEqual(got[:5], ["zh-TW", "pt", "en", "fr", "Jouer"])
-        fr_subtitle = got[5]
-        self.assertEqual(got[6:8], ["Spielen", "Meistgespielt: Französisch"])
-        self.assertEqual(got[8:10], [True, True])  # no German: English
-        self.assertEqual(got[10], "Los más jugados en francés")
-        self.assertEqual(got[11:], [True, "Jouer", True,
-                                    "Le Donjon de Glace"])
-        self.assertTrue(fr_subtitle)
+        self.assertEqual(got[5:7], ["Spielen", "Meistgespielt: Französisch"])
+        self.assertTrue(got[7])  # a partner's text is the partner's
+        self.assertEqual(got[8], "Los más jugados en francés")
 
     def test_the_partners_come_first(self):
         payload, snap = self._with_partner()
@@ -1109,7 +1350,56 @@ class TabLogic(unittest.TestCase):
         self.assertFalse(off)  # silent to the ping is not offline
         self.assertEqual(sid, "bol-linesia")  # the catalogue's entry
         self.assertEqual(acts, 4)
-        self.assertTrue(desc.startswith("Linesia est un serveur"))
+        self.assertTrue(desc.startswith("Linesia is a Minecraft Bedrock"))
+
+    def test_a_partner_shows_its_players(self):
+        # Counted by the launcher even when the list has no such server.
+        entries = sb._valid_entries(_entries())
+        status = {"play.linesia.net:19132": {"o": 1234, "m": 1300}}
+        payload = sb.build_payload(
+            [e for e in entries if e["ip"] != "play.linesia.net"], ui="fr",
+            partner_hosts=["play.linesia.net"], status=status,
+            partners=branding.browser_partners())
+        got = self._run(payload, (
+            '(function(){var c=bol_cards(%s).partners[0];bol_sb.all='
+            'bol_cards(%s);return [bol_count(c),bol_exp(c).listing.motd.value,'
+            'bol_counts([],"bol."+c.k)]})()' % (self.snap, self.snap)))
+        self.assertEqual(got[:2], [1234, "1.2k en ligne"])
+        self.assertEqual(got[2], [{"experienceId": "bol.pt-linesia",
+                                   "playerCount": 1234}])
+
+    def test_an_open_page_shows_the_players_once_they_are_known(self):
+        got = self._run(self.payload, (
+            '(function(){var theirs=bol_facet({playerCounts:[]}),seen=0,'
+            'f=bol_pulse(theirs);var same=f===bol_pulse(theirs);'
+            'var stop=f.observe(function(){seen++});var first=seen;'
+            'bol_beat.set(bol_beat.get()+1);var then=seen;stop();'
+            'bol_beat.set(bol_beat.get()+1);'
+            'return [same,then>first,seen===then]})()'))
+        self.assertEqual(got, [True, True, True])
+
+    def test_a_servers_page_shows_its_logo_whole(self):
+        entries = [{"id": "a", "name": "A", "ip": "a.example.org"}]
+        payload = sb.build_payload(entries, images={
+            "a": {"lg": ("assets/l.png", 100.0),
+                  "cd": ("assets/card.jpg", 56.25)}})
+        got = self._run(payload, (
+            '(function(){var p=bol_pdpOf(bol_cards({favs:[],partners:[],'
+            'featured:[],creators:[]}).cat[0]).experiencePdp;'
+            'return [p.logoImage.url,p.creatorImage.url]})()'))
+        self.assertEqual(got, ["bol:assets/card.jpg", "bol:assets/l.png"])
+
+    def test_the_players_own_servers_show_theirs_and_a_card(self):
+        entries = sb._valid_entries(_entries())
+        slug = sb.own_entries({"a.example.org:19132": "Elsewhere"})[0]["id"]
+        payload = sb.build_payload(
+            entries, ui="fr", mine={"a.example.org:19132": "Elsewhere"},
+            status={"a.example.org:19132": {"o": 7, "m": 20}},
+            images={slug: {"cd": ("assets/own.jpg", 56.25)}})
+        got = self._run(payload, (
+            '(function(){var c=bol_cards(%s).mine[1];return [c.n,'
+            'bol_count(c),bol_cover(c)]})()' % self.snap))
+        self.assertEqual(got, ["Elsewhere", 7, "assets/own.jpg"])
 
     def test_a_partner_in_the_players_list_is_theirs(self):
         payload, snap = self._with_partner('[{id:9,name:"Linesia"}]')
@@ -1152,7 +1442,9 @@ class TabLogic(unittest.TestCase):
                 # Where the game cuts them.
                 self.assertLessEqual(len(caption), 50)
                 self.assertLessEqual(len(text), 90)
-                self.assertTrue(caption.startswith("KitMap & KitFFA"))
+                self.assertEqual((caption, text), (
+                    branding.PARTNERS[0]["message"],
+                    branding.PARTNERS[0]["short"]))
                 self.assertTrue(logo.endswith("-logo.png"))
                 self.assertTrue(backdrop.endswith("-backdrop.jpg"))
 
@@ -1198,15 +1490,16 @@ class TabLogic(unittest.TestCase):
         before, after, featured = self._ms(
             'bol_msNews();bol_rebuild();var b=ids();give();'
             'timers.forEach(function(t){if(t)t[0]()});'
-            'return [b,ids(),bol_sb.vals["bol.f.l.featured"]'
-            '.pagedExperiences.experiences.map(function(e){'
-            'return e.title.value})]', payload, snap)
+            'return [b,ids(),bol_sb.vals["bol.f.l.featured"]||null]',
+            payload, snap)
         # Until they are in, what is certain to stay where it is.
         self.assertEqual(before, ["bol.f.bar", "bol.f.hero.pt-linesia"])
+        # Theirs, a list first: never one banner under another. Their lists
+        # have every featured server, so ours stays away.
         self.assertEqual(after[:6], [
-            "bol.f.bar", "bol.f.hero.pt-linesia", "ev", "bol.f.l.mine", "li",
-            "bol.f.l.featured"])
-        self.assertEqual(featured, ["Mob Maze"])  # the Hive is in theirs
+            "bol.f.bar", "bol.f.hero.pt-linesia", "bol.f.l.mine",
+            "bol.f.more.mine", "li", "ev"])
+        self.assertIsNone(featured)
 
     def test_without_microsofts_blocks_the_featured_row_is_ours(self):
         for how in ("bol_ms.busy=false;bol_ms.failed=true;bol_msNews();",
@@ -1219,7 +1512,8 @@ class TabLogic(unittest.TestCase):
                     'return [ids(),bol_sb.vals["bol.f.l.featured"]'
                     '.pagedExperiences.experiences.map(function(e){'
                     'return e.title.value})]')
-                self.assertEqual(got[:3], ["bol.f.bar", "bol.f.l.mine",
+                self.assertEqual(got[:4], ["bol.f.bar", "bol.f.l.mine",
+                                           "bol.f.more.mine",
                                            "bol.f.l.featured"])
                 self.assertEqual(names, ["Hive", "Mob Maze"])
 
@@ -1288,16 +1582,17 @@ class TabLogic(unittest.TestCase):
             'bol_fab("bol.nope").get().fetchStatus]})()' % self.snap))
         (ids, kind, variant, title, shown, more, name, motd, after,
          ours, unknown) = got
-        self.assertEqual(ids[:6], ["bol.f.bar", "bol.f.l.mine",
-                                   "bol.f.l.featured", "bol.f.l.local",
-                                   "bol.f.more.local", "bol.f.l.popular"])
-        self.assertEqual(ids[-2:], ["bol.f.l.all", "bol.f.more.all"])
-        self.assertEqual((kind, variant, title, shown),
-                         ("ExperienceListFab", "grid", "Les plus joués", 8))
+        self.assertEqual(ids, ["bol.f.bar", "bol.f.l.mine",
+                               "bol.f.more.mine", "bol.f.l.featured",
+                               "bol.f.l.local", "bol.f.more.local",
+                               "bol.f.l.popular", "bol.f.more.popular"])
+        self.assertEqual((kind, variant, title, shown), (
+            "ExperienceListFab", "grid",
+            "Les plus joués \u00b7 31 serveurs", 10))
         self.assertEqual(more, {"type": "bol:more", "list": "popular",
-                                "shown": 8, "left": 8})
+                                "shown": 10, "left": 21})
         self.assertEqual((name, motd), ("Linesia", "1k en ligne"))
-        self.assertEqual(after, 16)  # "Show more" opened the rest
+        self.assertEqual(after, 24)  # "Show more" opened the rest
         self.assertEqual((ours, unknown), (2, 3))
 
     def test_a_search_takes_the_old_blocks_away_first(self):

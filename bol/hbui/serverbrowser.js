@@ -17,8 +17,8 @@
 // fetches from Microsoft, each a big banner or a list of servers, drawn in
 // the game's own cards, grids and pages. The launcher points that page at
 // this file instead. Its layout becomes "bol.hub": a search bar, the
-// partners' banners, Microsoft's event banners, the player's own servers,
-// Microsoft's lists, then rows of the catalogue. Microsoft's blocks are the
+// partners' banner, the player's own servers, Microsoft's page as it is,
+// then the catalogue's most played servers. Microsoft's blocks are the
 // game's own, read from its layout and drawn as they are; the others come
 // from bol_layout and bol_fab rather than from the game's queries. A card
 // opens the game's own server page, its layout "bol.<card key>" served from
@@ -32,7 +32,7 @@
 // details pane does: straight away when the player has turned the safety
 // warning off, through the game's warning screen otherwise.
 
-var bol_ROW = 8;
+var bol_ROW = 10;
 var bol_PAGE = 24;
 var bol_ctx = {act: null, load: null, direct: null, router: null};
 var bol_ctxs = [];
@@ -63,25 +63,10 @@ function bol_uiOf(bol_locale) {
     bol_code = "zh-TW";
   return bol_all[bol_code] ? bol_code : "en";
 }
-// Switch the tab's text, fonts and partners' text to another language.
+// Switch the page's text to another language. A partner's own stays as it
+// wrote it, like every server's on Microsoft's page.
 function bol_localize(bol_code) {
   bol_cur = bol_code;
-  ((bol_data() || {}).partners || []).forEach(function (bol_pt) {
-    var bol_tr = bol_pt.tr || {};
-    var bol_x = bol_tr[bol_code] || bol_tr.en;
-    if (!bol_x) return;
-    bol_pt.s = bol_x.s;
-    bol_pt.d = bol_x.d;
-    bol_pt.news = bol_x.news;
-    (bol_pt.acts || []).forEach(function (bol_a, bol_i) {
-      var bol_y = bol_x.acts[bol_i] || (bol_tr.en || {acts: []}).acts[bol_i];
-      if (bol_y) {
-        bol_a.t = bol_y[0];
-        bol_a.st = bol_y[1];
-        bol_a.d = bol_y[2];
-      }
-    });
-  });
 }
 function bol_t(bol_key, bol_args) {
   var bol_d = bol_data() || {}, bol_all = bol_d.i18n || {};
@@ -189,8 +174,7 @@ function bol_partnerCards(bol_snap, bol_catByHost) {
     })[0];
     var bol_cat = bol_catByHost[String(bol_p.a).toLowerCase()];
     var bol_id = bol_own ? bol_own.id : bol_cat ? bol_cat.id : null;
-    // Some networks' proxies never answer the status ping: a partner that
-    // stayed silent is not called offline.
+    // A partner that stayed silent is not called offline.
     var bol_s = bol_cat ? bol_cat.s : null;
     if (bol_s && bol_s.off) {
       bol_s = bol_merge({}, bol_s);
@@ -200,7 +184,8 @@ function bol_partnerCards(bol_snap, bol_catByHost) {
             n: bol_p.n, o: bol_cat ? bol_cat.o : bol_i, fav: bol_id != null,
             pt: bol_p,
             s: bol_s || {i: bol_p.k, n: bol_p.n, a: bol_p.a, p: bol_p.p,
-                         d: bol_p.d, t: [], l: ""},
+                         d: bol_p.d, t: [], l: "", on: bol_p.on,
+                         mx: bol_p.mx},
             wide: bol_p.bn, wh: bol_p.bh || 30, logo: bol_p.lg, banner: ""};
   });
 }
@@ -222,16 +207,20 @@ function bol_cards(bol_snap) {
     var bol_c = {k: bol_s.i, kind: bol_id != null ? "mine" : "cat",
                  id: bol_id, n: bol_s.n, s: bol_s, o: bol_i,
                  wide: bol_s.cv || "", wh: bol_s.ch || 56.25,
-                 logo: bol_s.lg || "", shot: (bol_s.gl || [[""]])[0][0],
+                 logo: bol_s.lg || "", card: bol_s.cd || "",
+                 shot: (bol_s.gl || [[""]])[0][0],
                  fav: bol_id != null};
     if (bol_id != null) bol_catById[bol_id] = bol_c;
     if (bol_s.pt) bol_catByHost[String(bol_s.a).toLowerCase()] = bol_c;
     return bol_c;
   });
+  var bol_own = (bol_data() || {}).own || {};
   var bol_mine = bol_snap.favs.map(function (bol_f, bol_i) {
+    var bol_o = bol_own[String(bol_f.name).toLowerCase()] || {};
     return bol_catById[bol_f.id] || {
       k: "x" + bol_f.id, kind: "mine", id: bol_f.id, n: bol_f.name,
-      motd: bol_motd(bol_f.motd), o: bol_i, fav: true, s: null};
+      motd: bol_motd(bol_f.motd), o: bol_i, fav: true, s: null,
+      card: bol_o.cd || "", on: bol_o.on != null ? bol_o.on : null};
   });
   function bol_game(bol_list, bol_kind) {
     return bol_list.map(function (bol_e, bol_i) {
@@ -407,8 +396,8 @@ function bol_walk() {
   bol_walkTimer = null;
   if (!bol_sb.shown || bol_feat.hold || bol_sb.pages) return bol_yield();
   if (!bol_sb.hubs || !bol_sb.base) return;
-  // Those Microsoft's own lists show already have their picture there.
-  if (!bol_msDone()) return;
+  // Only for a row of ours: Microsoft's lists come with their pictures.
+  if (!bol_msDone() || bol_sb.ms && bol_sb.ms.lists) return;
   var bol_ids = bol_left(bol_sb.base.featured).map(function (bol_c) {
     return String(bol_c.id);
   });
@@ -448,10 +437,11 @@ function bol_msList(bol_f) {
   var bol_l = bol_f.pagedExperiences && bol_f.pagedExperiences.experiences;
   return bol_l ? Array.from(bol_l) : [];
 }
-// The blocks that came, as {banners, lists, cards}: ids to place on the
-// page, and a card for each server they hold.
+// The blocks that came, as {ids, lists, cards}: theirs in the order of
+// their page, the first list before the event banners so that no two banners
+// stand one under the other, how many lists, and a card for each server.
 function bol_msBlocks() {
-  var bol_out = {banners: [], lists: [], cards: []}, bol_seen = {};
+  var bol_out = {ids: [], lists: 0, cards: []}, bol_seen = {}, bol_list = -1;
   function bol_card(bol_x) {
     var bol_id = String(bol_x && bol_x.experienceId || "");
     if (!bol_id || bol_seen[bol_id]) return;
@@ -467,13 +457,16 @@ function bol_msBlocks() {
     if (!bol_f) return;
     if (bol_f.type === "ExperienceFab") {
       if (!bol_f.experience) return;
-      bol_out.banners.push(bol_id);
       bol_card(bol_f.experience);
-      return;
+    } else {
+      if (bol_list < 0) bol_list = bol_out.ids.length;
+      bol_out.lists++;
+      bol_msList(bol_f).forEach(bol_card);
     }
-    bol_out.lists.push(bol_id);
-    bol_msList(bol_f).forEach(bol_card);
+    bol_out.ids.push(bol_id);
   });
+  if (bol_list > 0)
+    bol_out.ids.unshift(bol_out.ids.splice(bol_list, 1)[0]);
   return bol_out;
 }
 // The game's featured servers no block of Microsoft's shows.
@@ -582,7 +575,7 @@ function bol_langName(bol_code, bol_inSentence) {
 
 function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
   var bol_d = bol_data() || {}, bol_out = [];
-  var bol_theirs = bol_all.ms || {banners: [], lists: [], cards: []};
+  var bol_theirs = bol_all.ms || {ids: [], lists: 0, cards: []};
   function bol_row(bol_key, bol_title, bol_cards, bol_variant, bol_limit) {
     if (bol_cards.length)
       bol_out.push({key: bol_key, title: bol_title, cards: bol_cards,
@@ -622,23 +615,18 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
             bol_found, "grid", bol_PAGE);
     return bol_out;
   }
-  // Every server, the ones that answered the ping first: many networks'
-  // proxies never answer it (Linesia among them), and they are no less
-  // played for that. Only the overall "most played" row keeps to those
-  // whose players it could count.
+  // Every server, the ones that answered first.
   var bol_ranked = bol_cat.slice().sort(bol_byPlayers);
-  var bol_live = bol_ranked.filter(function (bol_c) { return !bol_c.s.off; });
   if (!bol_any && bol_all.partners.length)
     bol_out.push({key: "partners", partner: true, cards: bol_all.partners});
   // Microsoft's blocks are still on their way.
   if (!bol_any && bol_all.wait) return bol_out;
-  if (!bol_any && bol_theirs.banners.length)
-    bol_out.push({key: "events", theirs: bol_theirs.banners});
   bol_row("mine", bol_t("myServers"), bol_all.mine.filter(bol_inLang),
-          "internal-servers");
-  if (!bol_any && bol_theirs.lists.length)
-    bol_out.push({key: "lists", theirs: bol_theirs.lists});
-  if (!bol_any)
+          "grid", bol_ROW);
+  if (!bol_any && bol_theirs.ids.length)
+    bol_out.push({key: "theirs", theirs: bol_theirs.ids});
+  // Microsoft's lists hold all of its servers: only without them.
+  if (!bol_any && !bol_theirs.lists)
     bol_row("featured", bol_t("featured"), bol_all.featured, "tile-grid");
   // The game's language, Brazilian servers for Portuguese included.
   var bol_ui = bol_uiNow().split("-")[0];
@@ -659,15 +647,10 @@ function bol_rowsFor(bol_all, bol_ws, bol_lg, bol_md) {
             bol_PAGE);
     return bol_out;
   }
-  bol_row("popular", bol_t("popular"), bol_live, "grid", bol_ROW);
-  (bol_d.cats || []).slice(0, 8).forEach(function (bol_cg) {
-    bol_row("cat-" + bol_cg[0], bol_cg[0], bol_ranked.filter(function (bol_c) {
-      return (bol_c.s.t || []).indexOf(bol_cg[0]) >= 0;
-    }), "row", 4);
-  });
-  bol_row("all", bol_t("everyServer") + " · "
-          + bol_t("count", [bol_ranked.length]), bol_ranked, "grid",
-          bol_ROW);
+  // One list of all of them, the most played first: "All servers" is also
+  // the title of one of Microsoft's.
+  bol_row("popular", bol_t("popular") + " · "
+          + bol_t("count", [bol_ranked.length]), bol_ranked, "grid", bol_ROW);
   return bol_out;
 }
 
@@ -692,6 +675,30 @@ function bol_facet(bol_v) {
       bol_ls.slice().forEach(function (bol_f) { bol_f(bol_n); });
     }
   };
+}
+
+// The game's player counts, told again each time ours change: a page open
+// when a server answers shows its players then.
+var bol_beat = bol_facet(0), bol_lives = [];
+function bol_pulse(bol_f) {
+  if (!bol_on()) return bol_f;
+  for (var bol_i = 0; bol_i < bol_lives.length; bol_i++)
+    if (bol_lives[bol_i][0] === bol_f) return bol_lives[bol_i][1];
+  var bol_w = {
+    get: function () { return bol_f.get(); },
+    observe: function (bol_cb) {
+      var bol_last = null;
+      var bol_offs = [
+        bol_f.observe(function (bol_v) { bol_last = bol_v; bol_cb(bol_v); }),
+        bol_beat.observe(function () {
+          if (bol_last) bol_cb(bol_merge({}, bol_last));
+        })];
+      return function () {
+        bol_offs.forEach(function (bol_off) { bol_off(); });
+      };
+    }};
+  bol_lives = bol_lives.slice(-3).concat([[bol_f, bol_w]]);
+  return bol_w;
 }
 
 var bol_HUB = "bol.hub";
@@ -756,21 +763,27 @@ function bol_merge(bol_a, bol_b) {
 // --------------------------------------------------------------------------
 // Experiences: a card as the game's cards read a server.
 
-// Players online, or null when the server did not say.
+// Players online, or null when the server did not say: what the game itself
+// read once it has the server's details, else the launcher's own count.
 function bol_count(bol_c) {
+  var bol_d = bol_detOf(bol_c);
+  if (bol_d && bol_d.ping > 0 && bol_d.on > 0) return bol_d.on;
   if (bol_c.on != null) return bol_c.on;
   var bol_s = bol_c.s;
   return bol_s && !bol_s.off && bol_s.on != null ? bol_s.on : null;
 }
-// A card's picture: its cover, else a screenshot of it, else its logo,
-// else one of the game's own. Never the thin 468x60 banners of the
-// server lists, which no frame of the game's shows whole.
+// A card's picture: its cover, else the card the launcher drew from its
+// logo or its name, else a screenshot of it, else one of the game's own. A
+// bare logo comes last: the card's wide frame cuts its top and bottom. Never
+// the thin 468x60 banners of the server lists, which no frame of the game's
+// shows whole.
 function bol_cover(bol_c) {
-  return bol_c.pt && bol_c.pt.cv || bol_c.wide || bol_c.shot || bol_c.logo || bol_stock(bol_c.k);
+  return bol_c.pt && bol_c.pt.cv || bol_c.wide || bol_c.card || bol_c.shot
+    || bol_c.logo || bol_stock(bol_c.k);
 }
 // The line under a server's name: its categories and language, as many as
 // the card has room for (the game cuts the line where the card ends).
-var bol_NARROW = 27, bol_WIDE = 44;
+var bol_NARROW = 27, bol_WIDE = 34;
 function bol_kinds(bol_c, bol_room) {
   if (bol_c.pt) return bol_t("partners");
   var bol_s = bol_c.s;
@@ -804,17 +817,15 @@ function bol_exp(bol_c, bol_room) {
 }
 // A partner's banner at the top of the page, with Play: its name in the
 // frame the game keeps for a logo (16:9), a landscape of its own behind the
-// whole page, and a caption and text the game does not cut (it stops at 50
+// whole page, and a message and text the game does not cut (it stops at 50
 // and 90 characters).
 function bol_heroOf(bol_c) {
   var bol_pt = bol_c.pt, bol_x = bol_merge({}, bol_exp(bol_c));
-  var bol_line = (bol_pt.msg ? bol_pt.msg + " · " : "") + bol_t("partners");
   bol_x.logoImage = {url: bol_pic(bol_pt.wm || bol_pt.bn || bol_c.logo)};
   bol_x.backgroundImage = {url: bol_pic(bol_pt.bg)};
   bol_x.description = {value: bol_pt.s || bol_clean(bol_pt.d)};
   bol_x.listing = {displayImage: bol_x.listing.displayImage,
-                   motd: {value: bol_line.length > 50 && bol_pt.msg
-                                   ? bol_pt.msg : bol_line}};
+                   motd: {value: bol_pt.msg || bol_t("partners")}};
   return {type: "ExperienceFab", variant: "feature-play", title: {value: ""},
           experience: bol_x};
 }
@@ -912,7 +923,7 @@ function bol_pdpOf(bol_c) {
   var bol_acts = bol_pt ? bol_pt.acts : bol_det.acts || bol_info.acts;
   var bol_wide = bol_pt ? bol_pt.bn : bol_c.wide || bol_c.shot
     || bol_det.img || bol_info.img || bol_stock(bol_c.k);
-  var bol_msg = bol_pt ? "" : bol_c.motd || "";
+  var bol_msg = bol_pt ? bol_pt.msg : bol_c.motd || "";
   // Later builds show the first line or so of a description under the name,
   // and none of the rest: that one gets a section of its own (bol_About).
   var bol_first = bol_body;
@@ -923,12 +934,14 @@ function bol_pdpOf(bol_c) {
   return {type: "ExperiencePdpFab", experiencePdp: {
     bolAbout: bol_about ? bol_body : "",
     title: {value: String(bol_c.n || bol_det.name || "")},
-    // What later builds' page shows besides: a logo, a backdrop, who runs
-    // the server and its message of the day.
-    logoImage: {url: bol_pic(bol_pt ? bol_pt.wm || bol_pt.lg || bol_pt.bn
-                                    : bol_c.logo || bol_cover(bol_c))},
+    // What later builds' page shows besides: a logo, in a 16:9 frame like a
+    // card's (a square one would lose its top and bottom), a backdrop, who
+    // runs the server and its message of the day.
+    logoImage: {url: bol_pic(bol_pt ? bol_pt.wm || bol_pt.bn
+                                    : bol_c.card || bol_cover(bol_c))},
     backgroundImage: {url: bol_pic(bol_pt && bol_pt.bg || bol_wide)},
     creatorName: String(bol_c.n || bol_det.name || ""),
+    creatorImage: {url: bol_pic(bol_pt ? bol_pt.lg : bol_c.logo)},
     motds: bol_msg ? [{value: bol_msg}] : [],
     description: {value: bol_first},
     // A wide picture only: a logo loses its top and bottom there.
@@ -939,7 +952,7 @@ function bol_pdpOf(bol_c) {
               description: {value: bol_clean(bol_a.d)},
               image: {url: bol_pic(bol_a.img)}};
     }),
-    news: bol_news ? {title: {value: ""},
+    news: bol_news ? {title: {value: bol_pt && bol_pt.nt || ""},
                       description: {value: bol_clean(bol_news)}}
                    : undefined}};
 }
@@ -973,8 +986,7 @@ function bol_blocks() {
     // A row holds a handful; opened, it goes on as the grid.
     var bol_style = bol_r.limit && bol_n > bol_r.limit ? "grid"
                                                        : bol_r.variant;
-    var bol_room = bol_style === "grid" || bol_style === "internal-servers"
-      ? bol_WIDE : bol_NARROW;
+    var bol_room = bol_style === "grid" ? bol_WIDE : bol_NARROW;
     bol_out.push({id: "bol.f.l." + bol_r.key, fab: {
       type: "ExperienceListFab", variant: bol_style,
       title: {value: bol_r.title},
@@ -1213,6 +1225,7 @@ function bol_hooks(bol_id) {
       bol_sb.det = bol_v;
       bol_arrived();
       bol_pages();
+      bol_beat.set(bol_beat.get() + 1);
       bol_walk();
     });
   }, [bol_detNow]);
@@ -1220,9 +1233,7 @@ function bol_hooks(bol_id) {
   // The page of a server the game knows: its details, loaded.
   bol_R.useEffect(function () {
     var bol_c = bol_hub ? null : bol_cardOf(bol_id);
-    if (!bol_c || bol_c.id == null || (bol_c.s && bol_c.kind !== "tp")
-        || !bol_cx.load)
-      return;
+    if (!bol_c || bol_c.id == null || !bol_cx.load) return;
     bol_cx.load(String(bol_c.id), bol_c.kind === "tp" ? __KD__.ThirdParty
                                                       : __KD__.External);
   }, [bol_id]);

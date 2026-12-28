@@ -68,6 +68,8 @@ def headless_window(store_signed_in=False, **settings):
         mock.patch.object(gui, "save_settings", lambda _s: None),
         mock.patch.object(gui.MainWindow, "refresh_versions", lambda _s: None),
         mock.patch.object(gui.MainWindow, "check_for_update_async", lambda _s: None),
+        # It asks every server of the list for its players.
+        mock.patch.object(gui.serverbrowser, "warm_up", return_value=None),
         mock.patch.object(gui, "installed_builds", return_value=[]),
         mock.patch.object(gui.saves, "list_backups", return_value=[]),
         mock.patch.object(gui.saves, "preview_copy_pending",

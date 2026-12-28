@@ -58,22 +58,24 @@ no longer matches keeps its vanilla tab, and the launcher says so.
 
 import functools
 import hashlib
+import http.client
 import json
 import pkgutil
+import queue
 import re
 import shutil
 import socket
+import ssl
 import struct
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import serverbrowser_i18n
-from .config import APP, CACHE, VERSION
+from . import serverbrowser_i18n, servercards
+from .config import APP, CACHE, GAMES, VERSION
 from .log import warn
 from .neterrors import unreachable
 
@@ -125,7 +127,6 @@ STRINGS = {
         "discord": "Discord: {0}",
         "popular": "Most played",
         "popularIn": "Most played in {0}",
-        "everyServer": "Every server",
         "results": "Results",
         "count": "{0} servers",
         "showMore": "Show more",
@@ -158,7 +159,6 @@ STRINGS = {
         "discord": "Discord : {0}",
         "popular": "Les plus joués",
         "popularIn": "Les plus joués en {0}",
-        "everyServer": "Tous les serveurs",
         "results": "Résultats",
         "count": "{0} serveurs",
         "showMore": "Afficher plus",
@@ -355,6 +355,9 @@ ART = (("lg", "logo", "logos"), ("cv", "cover", "covers"),
 # And a few more pictures for its page, cached as <slug>-<n>.
 GALLERY_DIR = "gallery"
 _GALLERY_MAX = 4
+# The wide cards drawn for the servers without a cover (bol.servercards).
+CARD_DIR = "cards"
+_ART_WORKERS = 8
 
 
 def _image_url(entry, field="image"):
@@ -381,8 +384,8 @@ def _art_of(entry):
 
 
 def _art_rank(key):
-    """Logos first, then covers, banners and the galleries."""
-    keys = [k for k, _f, _s in ART]
+    """Logos first, then covers, banners, drawn cards and the galleries."""
+    keys = [k for k, _f, _s in ART] + ["cd"]
     return keys.index(key) if key in keys else len(keys) + int(key[1:])
 
 
@@ -398,45 +401,179 @@ def cached_images(cache=LIST_CACHE, folder="images"):
     return out
 
 
-def download_images(entries, cache=LIST_CACHE, getter=_get, budget=None):
+def download_images(entries, cache=LIST_CACHE, getter=_get, budget=None,
+                    workers=1):
     """Fetch the logos, covers, banners and galleries not cached yet;
     returns how many were added.
 
-    Runs off the launch path (see ``prefetch_images``): the game only shows
-    the pictures already on disk when PLAY patched it, so a new one appears
-    from the following launch on.
+    Runs off the launch path (see ``prefetch_images``). ``entries`` are
+    served in their order, every logo before the first cover.
     """
-    added = 0
     deadline = None if budget is None else time.monotonic() + budget
-    todo = sorted((item for entry in entries for item in _art_of(entry)),
-                  key=lambda item: _art_rank(item[0]))
-    have = {}
-    for _key, url, sub, stem in todo:
-        if deadline is not None and time.monotonic() > deadline:
-            return added
+    have, todo = {}, queue.SimpleQueue()
+    for _key, url, sub, stem in sorted(
+            (item for entry in entries for item in _art_of(entry)),
+            key=lambda item: _art_rank(item[0])):
         if sub not in have:
-            have[sub] = cached_images(cache, sub)
-        if stem in have[sub]:
-            continue
-        folder = Path(cache) / sub
-        try:
-            blob = getter(url, _MAX_IMAGE_BYTES, 10)
-            ext = _image_kind(blob)
-            if not ext or not _image_dims(blob):
+            have[sub] = set(cached_images(cache, sub))
+        if stem not in have[sub]:
+            have[sub].add(stem)
+            todo.put((url, sub, stem))
+    added = []
+
+    def work():
+        while deadline is None or time.monotonic() <= deadline:
+            try:
+                url, sub, stem = todo.get_nowait()
+            except queue.Empty:
+                return
+            folder = Path(cache) / sub
+            try:
+                blob = getter(url, _MAX_IMAGE_BYTES, 10)
+                ext = _image_kind(blob)
+                if not ext or not _image_dims(blob):
+                    continue
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / (stem + ext)).write_bytes(blob)
+                added.append(stem)
+            except (OSError, ValueError, urllib.error.URLError,
+                    http.client.HTTPException):
                 continue
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / (stem + ext)).write_bytes(blob)
-            have[sub][stem] = folder / (stem + ext)
-            added += 1
-        except (OSError, ValueError, urllib.error.URLError):
+
+    if workers <= 1:
+        work()
+    else:
+        threads = [threading.Thread(target=work, name="bol-server-art",
+                                    daemon=True)
+                   for _ in range(min(workers, todo.qsize()))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    return len(added)
+
+
+_OWN_CARD = re.compile(r"my-[0-9a-f]{10}-")
+
+
+def _own_slug(name):
+    """What stands for the slug of a server of the player's own."""
+    return "my-" + hashlib.sha1(
+        name.encode("utf-8", "replace")).hexdigest()[:10]
+
+
+def own_entries(mine):
+    """The player's own servers as entries, for a card with their name."""
+    return [{"id": _own_slug(name), "name": name,
+             "ip": key.rpartition(":")[0]}
+            for key, name in (mine or {}).items()]
+
+
+def _cards_of(entries, cache):
+    """(slug, name, logo or None, card's file stem) of each server whose
+    wide picture has to be drawn: those without a cover."""
+    logos = cached_images(cache, "logos")
+    covers = cached_images(cache, "covers")
+    for e in entries:
+        slug = _slug(e)
+        if slug not in covers:
+            logo = logos.get(slug)
+            yield slug, e["name"], logo, servercards.stem(
+                slug, e["name"], logo)
+
+
+def draw_cards(entries, cache=LIST_CACHE, hbui=None):
+    """Draw the cards still missing; returns how many were.
+
+    ``hbui`` is an installed game's page folder, whose landscapes and font
+    the cards without a logo are made of: without it they wait.
+    """
+    folder = Path(cache) / CARD_DIR
+    have, wanted = set(cached_images(cache, CARD_DIR)), set()
+    names, drawn = None, 0
+    for _slug_, name, logo, stem in _cards_of(entries, cache):
+        wanted.add(stem)
+        if stem in have:
             continue
-    return added
+        dst = folder / (stem + ".jpg")
+        try:
+            if logo is not None:
+                drawn += servercards.draw_logo(logo, dst)
+            elif hbui is not None:
+                if names is None:
+                    names = servercards.Names(
+                        [Path(hbui) / p for p in stock_pictures(hbui)],
+                        Path(hbui) / "fonts")
+                drawn += names.draw(name, dst)
+        except OSError:  # a full disk: the page does without
+            break
+    # The ones a new logo or name replaced. The player's own servers are
+    # only judged when they are among ``entries``.
+    own = any(_OWN_CARD.match(stem) for stem in wanted)
+    for stem, path in cached_images(cache, CARD_DIR).items():
+        if stem not in wanted and (own or not _OWN_CARD.match(stem)):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    return drawn
 
 
-def prefetch_images(entries, cache=LIST_CACHE):
-    """``download_images`` in a daemon thread. Never in PLAY's way."""
-    t = threading.Thread(target=download_images, args=(entries, cache),
-                         name="bol-server-art", daemon=True)
+# One at a time: the launcher's window and PLAY may both ask for it.
+_ART_LOCK = threading.Lock()
+
+
+def _most_played_first(entries, cache):
+    status = cached_status(cache) or {}
+    return sorted(entries, key=lambda e: -(status.get(_target_key(
+        e["ip"], e.get("port") or 19132)) or {"o": 0})["o"])
+
+
+def prefetch_images(entries, cache=LIST_CACHE, hbui=None, on_done=None):
+    """Download then draw the missing pictures in a daemon thread, the most
+    played servers' first, then ``on_done()`` if there were any. Never in
+    PLAY's way."""
+    def run():
+        with _ART_LOCK:
+            new = download_images(_most_played_first(entries, cache), cache,
+                                  workers=_ART_WORKERS)
+            new += draw_cards(entries, cache, hbui)
+        if new and on_done is not None:
+            try:
+                on_done()
+            except Exception as e:  # cosmetic: they show next launch
+                warn(f"Could not show the servers' new pictures: {e}")
+    t = threading.Thread(target=run, name="bol-server-art", daemon=True)
+    t.start()
+    return t
+
+
+def _installed_hbui():
+    """The page folder of an installed game, the newest, or None."""
+    try:
+        found = sorted(GAMES.glob("*/*/data/gui/dist/hbui"))
+    except OSError:
+        return None
+    return found[-1] if found else None
+
+
+def warm_up(settings, cache=LIST_CACHE):
+    """What the page needs, fetched while the launcher is open.
+
+    The game reads its page a few seconds after PLAY: on a first launch the
+    list's pictures and counts could not be there in time, and every server
+    showed one of the game's landscapes.
+    """
+    def run():
+        entries = fetch_list(cache)
+        if not entries:
+            return
+        if cached_status(cache) is None:
+            refresh_status(ping_targets(entries), cache=cache).join()
+        prefetch_images(entries, cache, _installed_hbui()).join()
+    if not enabled(settings):
+        return None
+    t = threading.Thread(target=run, name="bol-server-warm-up", daemon=True)
     t.start()
     return t
 
@@ -450,6 +587,12 @@ _STATUS_FILE = "status.json"
 _STATUS_TTL = 24 * 3600
 _PING_TIMEOUT = 2.5
 _RESOLVE_WORKERS = 48
+# Asking the servers that no longer answer that ping (see join_status).
+_JOIN_PATH = "/v1/join"
+_JOIN_TIMEOUT = 3
+_JOIN_BUDGET = 9
+_JOIN_WORKERS = 64
+_MAX_STATUS_BYTES = 16 << 10
 
 
 def _target_key(host, port):
@@ -487,6 +630,44 @@ def _resolve(host):
     return infos[0][4][0] if infos else None
 
 
+def _ask_all(items, ask, budget, workers, name):
+    """{item: ask(item)} for the items answered within ``budget`` seconds,
+    asked in their order. An ``ask`` that fails answers None.
+
+    Daemon threads, not a pool: a pool's are waited for when the launcher
+    quits, and a name that never resolves has no timeout of its own.
+    """
+    items = list(items)
+    todo, done = queue.SimpleQueue(), queue.SimpleQueue()
+    for item in items:
+        todo.put(item)
+    deadline = time.monotonic() + budget
+
+    def work():
+        while time.monotonic() < deadline:
+            try:
+                item = todo.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                answer = ask(item)
+            except Exception:  # one server's odd answer is only its own
+                answer = None
+            done.put((item, answer))
+
+    for _ in range(min(workers, len(items))):
+        threading.Thread(target=work, name=name, daemon=True).start()
+    out = {}
+    while len(out) < len(items):
+        try:
+            item, answer = done.get(
+                timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            break
+        out[item] = answer
+    return out
+
+
 def ping_servers(targets, timeout=_PING_TIMEOUT, resolve=_resolve,
                  sock=None):
     """{"host:port": {"o", "m"}} for every target that answered in time.
@@ -501,15 +682,11 @@ def ping_servers(targets, timeout=_PING_TIMEOUT, resolve=_resolve,
         return {}
     deadline = time.monotonic() + timeout
     hosts = sorted({h for _, h, _ in targets})
-    pool = ThreadPoolExecutor(max_workers=_RESOLVE_WORKERS,
-                              thread_name_prefix="bol-resolve")
-    futures = {h: pool.submit(resolve, h) for h in hosts}
-    wait(futures.values(), timeout=max(0.1, timeout * 0.6))
-    pool.shutdown(wait=False, cancel_futures=True)
+    found = _ask_all(hosts, resolve, max(0.1, timeout * 0.6),
+                     _RESOLVE_WORKERS, "bol-resolve")
     addresses = {}
     for key, host, port in targets:
-        f = futures[host]
-        ip = f.result() if f.done() and not f.cancelled() else None
+        ip = found.get(host)
         if ip:
             addresses.setdefault((ip, port), []).append(key)
     out = {}
@@ -548,8 +725,76 @@ def ping_servers(targets, timeout=_PING_TIMEOUT, resolve=_resolve,
     return out
 
 
-def ping_targets(entries, mine=None):
-    out = []
+def parse_join(blob):
+    """{"o": online, "m": max} from a server's /v1/join answer, or None."""
+    try:
+        data = json.loads(blob)
+        online, most = int(data["players"]), int(data.get("maxPlayers") or 0)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if online < 0 or most < 0:
+        return None
+    return {"o": online, "m": most}
+
+
+def _ask_join(host, port, timeout=_JOIN_TIMEOUT):
+    """One server's /v1/join answer, or None.
+
+    The certificate is the server's own, never one an authority signed, so
+    it is not checked: nothing is sent, and all that is read is a number of
+    players. Some servers only speak plain HTTP there.
+    """
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    for secure in (True, False):
+        conn = (http.client.HTTPSConnection(host, port, timeout=timeout,
+                                            context=context) if secure
+                else http.client.HTTPConnection(host, port, timeout=timeout))
+        try:
+            conn.request("GET", _JOIN_PATH,
+                         headers={"User-Agent": "BedrockOnLinux"})
+            answer = conn.getresponse()
+            if answer.status != 200:
+                return None
+            blob, until = b"", time.monotonic() + timeout
+            while len(blob) < _MAX_STATUS_BYTES and time.monotonic() < until:
+                part = answer.read1(_MAX_STATUS_BYTES)
+                if not part:
+                    break
+                blob += part
+            return parse_join(blob)
+        except (socket.timeout, socket.gaierror, ConnectionRefusedError):
+            return None  # nobody there: not asked twice
+        except (OSError, http.client.HTTPException, UnicodeError):
+            continue
+        finally:
+            conn.close()
+    return None
+
+
+def join_status(targets, budget=_JOIN_BUDGET, ask=_ask_join,
+                workers=_JOIN_WORKERS):
+    """The same answers as ``ping_servers``, from the servers' own page.
+
+    Since 1.26.60 a server may speak NetherNet only: it no longer answers
+    the RakNet ping, and the game reads its players from
+    ``https://<host>:<port>/v1/join``. More than half of the list is in
+    that case, Linesia among them. ``targets`` are asked in their order, as
+    many as ``budget`` seconds allow. Never raises.
+    """
+    keys = {}
+    for host, port in targets:
+        address = str(host).strip().lower(), int(port)
+        keys.setdefault(address, _target_key(host, port))
+    got = _ask_all(keys, lambda address: ask(*address), budget, workers,
+                   "bol-server-status")
+    return {keys[address]: live for address, live in got.items() if live}
+
+
+def ping_targets(entries, mine=None, first=()):
+    """Every (host, port) to ask: ``first``, the list's, the player's."""
+    out = [(str(h).strip(), int(p)) for h, p in first]
     for e in entries:
         try:
             out.append((str(e["ip"]).strip(), int(e.get("port") or 19132)))
@@ -594,8 +839,22 @@ def refresh_status(targets, on_done=None, cache=LIST_CACHE):
     the ping takes, and ``on_done`` rewrites the bundle's first line in time
     in the usual case. Otherwise the counts saved here show next launch.
     """
+    targets = list(targets)
+
     def run():
         status = ping_servers(targets)
+        silent = [t for t in targets if _target_key(*t) not in status]
+        if silent:
+            # Asked a second time meanwhile: a slow name or a lost packet
+            # must not take the largest servers off the top of the page.
+            again = {}
+            retry = threading.Thread(
+                target=lambda: again.update(ping_servers(silent)),
+                name="bol-server-ping", daemon=True)
+            retry.start()
+            status.update(join_status(silent))
+            retry.join()
+            status.update(again)
         if not status:  # offline: keep the last counts rather than none
             return
         last = cached_status(cache) or {}
@@ -604,6 +863,10 @@ def refresh_status(targets, on_done=None, cache=LIST_CACHE):
             # swapping machine, a flaky link), half the servers did not go
             # down. The silent ones keep their last counts.
             status = dict(last, **status)
+        else:
+            # Silent once is not down yet ("x"); silent twice is.
+            status = dict({key: dict(live, x=1) for key, live in last.items()
+                           if not live.get("x")}, **status)
         save_status(status, cache)
         if on_done is not None:
             try:
@@ -722,6 +985,8 @@ def build_payload(entries, *, on=True, ui="en", images=None,
                                          key=lambda kv: _art_rank(kv[0])):
             if key in _RATIO_KEYS:
                 s[key], s[_RATIO_KEYS[key]] = name, ratio
+            elif key == "cd":
+                s[key] = name
             else:
                 s.setdefault("gl", []).append([name, ratio])
         if s["a"].lower() in partner_hosts:
@@ -733,6 +998,20 @@ def build_payload(entries, *, on=True, ui="en", images=None,
             else:
                 s["off"] = 1
         servers.append(s)
+    # The partners' players, and the players and card of the player's own
+    # servers by the name the game gives them (it hands out no address).
+    asked = status or {}
+    partners = [dict(p, **({"on": live["o"], "mx": live["m"]} if live else {}))
+                for p, live in ((p, asked.get(_target_key(p["a"], p["p"])))
+                                for p in partners)]
+    own = {}
+    for key, name in (mine or {}).items():
+        told = own.setdefault(name.lower(), {})
+        if key in asked:
+            told["on"] = asked[key]["o"]
+        card = images.get(_own_slug(name), {}).get("cd")
+        if card:
+            told["cd"] = card[0]
     cats = sorted(((t, n) for t, n in counts.items()
                    if t not in noise and n >= _MIN_CATEGORY),
                   key=lambda c: (-c[1], c[0].lower()))
@@ -755,8 +1034,9 @@ def build_payload(entries, *, on=True, ui="en", images=None,
                   for u in STRINGS},
         "lower": sorted(serverbrowser_i18n.LOWER_IN_SENTENCE),
         "mine": dict(mine or {}),
+        "own": own,
         "pinged": status is not None,
-        "partners": list(partners),
+        "partners": partners,
         "stock": list(stock),
     }
 
@@ -816,10 +1096,22 @@ def install_images(hbui, entries, cache=LIST_CACHE):
 
     Returns the ``images`` mapping ``build_payload`` takes: {slug: {key:
     (asset, height %)}}, the gallery under g0, g1... A picture that cannot
-    be read or copied is simply not shown.
+    be read or copied is simply not shown. The drawn cards come as "cd".
     """
     assets = Path(hbui) / "assets"
     out, have = {}, {}
+    cards = cached_images(cache, CARD_DIR)
+    for slug, _name, _logo, stem in _cards_of(entries, cache):
+        src = cards.get(stem)
+        if src is None:
+            continue
+        name = f"{_ASSET_PREFIX}cd-{stem}{src.suffix}"
+        try:
+            if not (assets / name).is_file():
+                shutil.copyfile(src, assets / name)
+        except OSError:
+            continue
+        out.setdefault(slug, {})["cd"] = ("assets/" + name, 56.25)
     for e in entries:
         slug = _slug(e)
         for key, _url, sub, stem in _art_of(e):
@@ -1142,6 +1434,8 @@ _HOOKS = (
     ("players?", r"(" + _N + r")\.playerCounts\.find\(\(?(" + _N + r")\)?=>"
      r"\2\.experienceId===(" + _N + r")\)",
      r"bol_counts(\1.playerCounts,\3).find(\2=>\2.experienceId===\3)"),
+    ("live players?", r"(" + _N + r'\("vanilla\.menus\.playerCountsQuery"\))',
+     r"bol_pulse(\1)"),
     ("notice?", r'\|\|(' + _N + r')\?"content":"no-service-content"',
      r'||\1||bol_on()?"content":"no-service-content"'),
 )

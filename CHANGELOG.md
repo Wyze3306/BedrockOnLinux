@@ -47,15 +47,26 @@
   and before every package, and stops if one byte differs. docs/BUILD.md says
   what each is for and how to do the same check at home. The Nix flake builds
   its own from the sources.
-- **The Servers page has a proper top.** BedrockOnLinux's partner is in the
-  game's big banner, over a landscape of its own that fills the page behind it,
-  and rows are of different kinds, as on Microsoft's page: large cards for the
-  most played servers in your language, small ones for each category. A
-  server's page shows its whole description, where Minecraft 1.26.71 cut it
-  after a line.
-- **Linesia's texts are those of today.** KitMap, the Warzone, The Frost Keep
-  and KitFFA, with new pictures, in English, French, German, Spanish and
-  Italian.
+- **The Servers page reads like Minecraft's own.** BedrockOnLinux's partner is
+  in the game's big banner, over a landscape of its own that fills the page
+  behind it. Your servers follow, then Microsoft's page as it is, then the most
+  played servers in your language and one list of all the others. The rows by
+  category are gone: the "Game mode" list above does the same. A server's page
+  shows its whole description, where Minecraft 1.26.71 cut it after a line.
+- **Far more servers show their players.** Since Minecraft 1.26.60 a server may
+  no longer answer the ping the launcher counted with. It is now asked the way
+  the game asks: 468 servers out of 660 gave their players on the day of the
+  change, where the ping alone found about a hundred. The count is on the
+  server's own page too, at the place where Microsoft's servers have it, with
+  its icon.
+- **Every server has a picture, and none is cut.** A square logo lost its top
+  and bottom in the wide cards: it is whole now, over its own colours. A server
+  without any picture has its name in Minecraft's letters over one of the
+  game's landscapes. They are fetched while the launcher is open, so the first
+  PLAY has them.
+- **Linesia's page is that of today.** KitMap, the Warzone, The Frost Keep and
+  KitFFA, with its current logo and pictures. Its text is in English in every
+  language, like the other servers'.
 
 ### Fixed
 

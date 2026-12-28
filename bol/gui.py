@@ -106,6 +106,7 @@ from . import (
     proxy,
     rollback,
     saves,
+    serverbrowser,
     steamlaunch,
     supervision,
 )
@@ -10973,6 +10974,13 @@ class MainWindow(TabShowsFocus, QMainWindow):
                 and self._checked_edition_id() in ("release", "preview")
                 and _alive(getattr(self, "featured", None))):
             QTimer.singleShot(550, self.featured.load)
+        QTimer.singleShot(4000, self._warm_server_browser)
+
+    def _warm_server_browser(self):
+        """The pictures and player counts of the game's Servers page."""
+        if _alive(self) and self._checked_edition_id() in ("release",
+                                                           "preview"):
+            serverbrowser.warm_up(self.settings)
 
     def _banner(self, text, color=None):
         """A strip under the title bar; returns (frame, its button row)."""

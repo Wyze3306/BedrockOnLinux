@@ -21,6 +21,7 @@ import json
 import pkgutil
 import re
 import shutil
+import threading
 from pathlib import Path
 
 from . import serverbrowser
@@ -215,20 +216,22 @@ PARTNERS = (
         "host": "play.linesia.net",
         "port": 19132,
         "label": "Linesia",
-        "message": "KitMap & KitFFA",
+        # Its text is in English whatever the game's language, like every
+        # server's on Microsoft's page.
+        "message": "KITMAP | WARZONE | KITFFA",
         # The server browser's banner: the game cuts it at 90 characters.
-        "short": ("Pick your game in the lobby: factions and the Warzone, or "
-                  "1v1 PvP."),
+        "short": ("Factions and a big Warzone, or quick 1v1 fights. "
+                  "BedrockOnLinux partner server."),
         "description": (
             "Linesia is a Minecraft Bedrock server built around PvP: KitMap "
             "(kits, factions and the Warzone) and KitFFA, playable on PC, "
             "mobile and console.\n\n"
             "You pick your game in the lobby. The server speaks English, "
-            "French, German, Spanish and Italian.\n\n"
-            "BedrockOnLinux partner server."),
-        "news_title": "play.linesia.net · port 19132",
-        "news": ("V6.5 is live: the Mine and the Farmzone, the Frost Keep and "
-                 "its five difficulties, and ranked 1v1 in the arena."),
+            "French, German, Spanish and Italian."),
+        "news_title": "V6.5 is live",
+        "news": ("Farm at the Mine and the Farmzone, take on the Frost Keep "
+                 "and its five difficulties, and climb the ranked 1v1 "
+                 "ladder in the arena."),
         "icon": "linesia-icon.png",
         # The name alone (16:9, no background), a card's picture (16:9), the
         # wide one (10:3) and the landscape the game draws behind the page.
@@ -274,134 +277,6 @@ PARTNERS = (
                 "image": "linesia-kitffa.jpg",
             },
         ),
-        # The same text in the server's other languages, for a game in one
-        # of them: each activity as (title, subtitle, description), in order.
-        "translations": {
-            "fr": {
-                "short": ("Choisis ton jeu au lobby : factions et Warzone, "
-                          "ou PvP en 1v1."),
-                "description": (
-                    "Linesia est un serveur Minecraft Bedrock francophone "
-                    "centré sur le PvP : KitMap (kits, factions et Warzone) "
-                    "et KitFFA, jouable sur PC, mobile et console.\n\n"
-                    "Tu choisis ton jeu au lobby. Le serveur parle français, "
-                    "anglais, allemand, espagnol et italien.\n\n"
-                    "Serveur partenaire de BedrockOnLinux."),
-                "news": ("La V6.5 est en ligne : la Mine et la Farmzone, le "
-                         "Donjon de Glace et ses cinq difficultés, et le 1c1 "
-                         "classé à l'arène."),
-                "activities": (
-                    ("KitMap", "Ton kit, ta faction et la Warzone",
-                     "Le mode principal. Farme à la Mine et à la Farmzone, "
-                     "monte ton équipement et fais grandir l'île de ta "
-                     "faction."),
-                    ("Warzone", "Le grand champ de bataille des factions",
-                     "Tout le monde peut t'y attaquer, et tu perds ce que tu "
-                     "portes si tu meurs. Prends un territoire pour ta "
-                     "faction et tiens-le."),
-                    ("Le Donjon de Glace", "Seul ou à quatre",
-                     "Neuf salles, deux boss et trente minutes au plus. "
-                     "Gagne-le en Mythique pour ouvrir l'Infini, avec un "
-                     "boss toutes les cinq vagues."),
-                    ("KitFFA", "Du PvP en 1v1, tout simplement",
-                     "La même adresse, un autre jeu : choisis KitFFA au "
-                     "lobby et bats-toi."),
-                ),
-            },
-            "de": {
-                "short": ("Wähle dein Spiel in der Lobby: Fraktionen und "
-                          "Warzone oder PvP im 1v1."),
-                "description": (
-                    "Linesia ist ein Minecraft-Bedrock-Server rund um PvP: "
-                    "KitMap (Kits, Fraktionen und die Warzone) und KitFFA, "
-                    "spielbar auf PC, Handy und Konsole.\n\n"
-                    "Du wählst dein Spiel in der Lobby. Der Server spricht "
-                    "Deutsch, Englisch, Französisch, Spanisch und "
-                    "Italienisch.\n\n"
-                    "Partnerserver von BedrockOnLinux."),
-                "news": ("Die V6.5 ist live: die Mine und die Farmzone, die "
-                         "Eisfestung mit fünf Schwierigkeitsstufen und "
-                         "Ranglisten-1v1 in der Arena."),
-                "activities": (
-                    ("KitMap", "Dein Kit, deine Fraktion und die Warzone",
-                     "Der Hauptmodus. Farme in der Mine und der Farmzone, "
-                     "verbessere deine Ausrüstung und baue die Insel deiner "
-                     "Fraktion aus."),
-                    ("Warzone", "Das große Schlachtfeld der Fraktionen",
-                     "Jeder kann dich dort angreifen, und du verlierst, was "
-                     "du trägst, wenn du stirbst. Sichere deiner Fraktion "
-                     "ein Gebiet und halte es."),
-                    ("Die Eisfestung", "Allein oder zu viert",
-                     "Neun Räume, zwei Bosse und höchstens dreißig Minuten. "
-                     "Gewinne sie auf Mythisch und schalte Endlos frei, mit "
-                     "einem Boss alle fünf Wellen."),
-                    ("KitFFA", "PvP im 1v1, ganz einfach",
-                     "Dieselbe Adresse, ein anderes Spiel: Wähle KitFFA in "
-                     "der Lobby und kämpfe."),
-                ),
-            },
-            "es": {
-                "short": ("Elige tu juego en el lobby: facciones y Warzone, "
-                          "o PvP 1v1."),
-                "description": (
-                    "Linesia es un servidor de Minecraft Bedrock centrado en "
-                    "el PvP: KitMap (kits, facciones y la Warzone) y KitFFA, "
-                    "jugable en PC, móvil y consola.\n\n"
-                    "Eliges tu juego en el lobby. El servidor habla español, "
-                    "inglés, francés, alemán e italiano.\n\n"
-                    "Servidor asociado de BedrockOnLinux."),
-                "news": ("La V6.5 está en línea: la Mina y la Farmzone, la "
-                         "Fortaleza de Hielo con cinco dificultades y el 1c1 "
-                         "clasificatorio en la arena."),
-                "activities": (
-                    ("KitMap", "Tu kit, tu facción y la Warzone",
-                     "El modo principal. Farmea en la Mina y la Farmzone, "
-                     "mejora tu equipo y haz crecer la isla de tu facción."),
-                    ("Warzone", "El gran campo de batalla de las facciones",
-                     "Cualquiera puede atacarte allí, y pierdes lo que "
-                     "llevas si mueres. Toma un territorio para tu facción "
-                     "y defiéndelo."),
-                    ("La Fortaleza de Hielo", "Solo o en grupo de cuatro",
-                     "Nueve salas, dos jefes y treinta minutos como mucho. "
-                     "Gánala en Mítico para abrir Infinito, con un jefe cada "
-                     "cinco oleadas."),
-                    ("KitFFA", "PvP 1v1, así de simple",
-                     "La misma dirección, otro juego: elige KitFFA en el "
-                     "lobby y lucha."),
-                ),
-            },
-            "it": {
-                "short": ("Scegli il tuo gioco nella lobby: fazioni e "
-                          "Warzone, o PvP 1v1."),
-                "description": (
-                    "Linesia è un server Minecraft Bedrock incentrato sul "
-                    "PvP: KitMap (kit, fazioni e la Warzone) e KitFFA, "
-                    "giocabile su PC, mobile e console.\n\n"
-                    "Scegli il tuo gioco nella lobby. Il server parla "
-                    "italiano, inglese, francese, tedesco e spagnolo.\n\n"
-                    "Server partner di BedrockOnLinux."),
-                "news": ("La V6.5 è online: la Miniera e la Farmzone, la "
-                         "Fortezza di Ghiaccio con cinque difficoltà e l'1c1 "
-                         "classificato nell'arena."),
-                "activities": (
-                    ("KitMap", "Il tuo kit, la tua fazione e la Warzone",
-                     "La modalità principale. Farma nella Miniera e nella "
-                     "Farmzone, migliora il tuo equipaggiamento e fai "
-                     "crescere l'isola della tua fazione."),
-                    ("Warzone", "Il grande campo di battaglia delle fazioni",
-                     "Chiunque può attaccarti lì, e perdi quello che porti "
-                     "se muori. Prendi un territorio per la tua fazione e "
-                     "difendilo."),
-                    ("La Fortezza di Ghiaccio", "Da soli o in quattro",
-                     "Nove stanze, due boss e trenta minuti al massimo. "
-                     "Vincila in Mitico per aprire Infinito, con un boss "
-                     "ogni cinque ondate."),
-                    ("KitFFA", "PvP 1v1, semplice e diretto",
-                     "Lo stesso indirizzo, un altro gioco: scegli KitFFA "
-                     "nella lobby e combatti."),
-                ),
-            },
-        },
     },
 )
 
@@ -414,21 +289,6 @@ def _partner_images(partner):
     names += [a["image"] for a in partner.get("activities", ())]
     return list(dict.fromkeys(names))
 
-
-def _partner_in(partner, ui):
-    """``partner`` with its text in the game's language where it has it."""
-    tr = partner.get("translations", {}).get(ui)
-    if not tr:
-        return partner
-    out = dict(partner)
-    out.update({k: tr[k] for k in ("short", "description", "news")
-                if tr.get(k)})
-    texts = tr.get("activities", ())
-    out["activities"] = tuple(
-        dict(a, title=texts[i][0], subtitle=texts[i][1],
-             description=texts[i][2]) if i < len(texts) else a
-        for i, a in enumerate(partner.get("activities", ())))
-    return out
 
 _ASSET_PREFIX = "bol-partner-"
 
@@ -520,20 +380,12 @@ _MY_SERVERS_LOAD = re.compile(
     r'(?P=f)\.call\([\w$]+,)(?P<id>[\w$]+)(?P<tail>,[\w$]+\.External\))')
 
 
-def browser_partners(partners=PARTNERS, ui="en"):
-    """The partners as the server browser's payload carries them, in the
-    game's language where they have it: their box on the page, and their
-    own page with its pictures and text."""
-    def text(p):
-        return {"s": p.get("short", ""), "d": p["description"],
-                "news": p.get("news", ""),
-                "acts": [[a["title"], a["subtitle"], a["description"]]
-                         for a in p.get("activities", ())]}
-
+def browser_partners(partners=PARTNERS):
+    """The partners as the server browser's payload carries them: their
+    banner on the page, and their own page with its pictures and text."""
     out = []
     asset = "assets/" + _ASSET_PREFIX
     for p in partners:
-        here = _partner_in(p, ui)
         dims = serverbrowser._image_dims(
             pkgutil.get_data("bol", "partners/" + p["banner"]) or b"")
         out.append({
@@ -542,33 +394,29 @@ def browser_partners(partners=PARTNERS, ui="en"):
             "a": p["host"].lower(),
             "p": int(p.get("port") or 19132),
             "msg": p["message"],
-            "s": here.get("short", ""),
-            "d": here["description"],
-            "news": here.get("news", ""),
+            "s": p.get("short", ""),
+            "d": p["description"],
+            "nt": p.get("news_title", ""),
+            "news": p.get("news", ""),
             "lg": asset + p["icon"],
             "wm": asset + p["logo"] if p.get("logo") else "",
             "cv": asset + p["cover"] if p.get("cover") else "",
             "bn": asset + p["banner"],
             "bh": round(dims[1] * 100 / dims[0], 2) if dims else 30,
             "bg": asset + p["backdrop"] if p.get("backdrop") else "",
-            # Every language's text, English included, for the tab to
-            # follow the game's language live.
-            "tr": {lang: text(_partner_in(p, lang))
-                   for lang in ("en", *p.get("translations", {}))},
             "acts": [{"t": a["title"], "st": a["subtitle"],
                       "d": a["description"], "img": asset + a["image"]}
-                     for a in here.get("activities", ())],
+                     for a in p.get("activities", ())],
         })
     return out
 
 
-def _partner_runtime(partners, ui="en", mine=None):
+def _partner_runtime(partners, mine=None):
     """The helpers the patched bundle calls, as one line of JavaScript.
 
-    ``ui`` is the language to write the partners' text in. ``mine`` maps the
-    player's own servers' "host:port" to the name they have in their list:
-    a partner is that one, whatever it is called there, before any other
-    whose name only looks like it.
+    ``mine`` maps the player's own servers' "host:port" to the name they
+    have in their list: a partner is that one, whatever it is called there,
+    before any other whose name only looks like it.
     """
     mine = mine or {}
     table = [{
@@ -578,7 +426,10 @@ def _partner_runtime(partners, ui="en", mine=None):
                                        p.get("port") or 19132)) or "").lower(),
         "label": p["label"],
         "message": p["message"],
-        "description": p["description"],
+        # The pane has no address of its own for a server drawn as a
+        # featured one.
+        "description": "%s\n\nBedrockOnLinux partner server.\n%s · port %s"
+                       % (p["description"], p["host"], p.get("port") or 19132),
         "news_title": p["news_title"],
         "news": p["news"],
         "icon": "assets/" + _ASSET_PREFIX + p["icon"],
@@ -589,7 +440,7 @@ def _partner_runtime(partners, ui="en", mine=None):
             "description": a["description"],
             "imagePath": "assets/" + _ASSET_PREFIX + a["image"],
         } for a in p.get("activities", ())],
-    } for p in (_partner_in(p, ui) for p in partners)]
+    } for p in partners]
     return (
         "var " + _PARTNER_MARK + "=" + json.dumps(table, ensure_ascii=True)
         + ";"
@@ -714,7 +565,7 @@ def _patch_extras(data):
     return data
 
 
-def _partner_patch(data, partners=PARTNERS, ui="en", mine=None):
+def _partner_patch(data, partners=PARTNERS, mine=None):
     """Present the partner servers as featured ones in one HBUI bundle.
 
     Returns ``(text, status)``: "applied", "already", "missing" (not the
@@ -736,7 +587,7 @@ def _partner_patch(data, partners=PARTNERS, ui="en", mine=None):
             if body.count(_ACTIVITIES_SHOWN) != 1:
                 return data, "lost"
             body = body.replace(_ACTIVITIES_SHOWN, _ACTIVITIES_SHOWN_PATCHED)
-        return (_partner_runtime(partners, ui, mine)
+        return (_partner_runtime(partners, mine)
                 + _patch_extras(body), "already")
     if _PARTNER_MARK in data:
         return data, "already"
@@ -759,7 +610,7 @@ def _partner_patch(data, partners=PARTNERS, ui="en", mine=None):
     if new.count(_ACTIVITIES_SHOWN) != 1:
         return data, "lost"
     new = new.replace(_ACTIVITIES_SHOWN, _ACTIVITIES_SHOWN_PATCHED)
-    return (_partner_runtime(partners, ui, mine)
+    return (_partner_runtime(partners, mine)
             + _patch_extras(new), "applied")
 
 
@@ -786,12 +637,12 @@ def _install_partner_assets(hbui, partners):
 
 
 def feature_partner_servers(game_dir, partners=PARTNERS, browser=None,
-                            ui="en", mine=None):
+                            mine=None):
     """Show the partner servers under "Featured Servers". Never fatal.
 
     ``browser`` is the ``__bolServerBrowser`` payload (bol.serverbrowser),
-    or None to leave the server browser out of this launch's patch. ``ui``
-    and ``mine`` are ``_partner_runtime``'s.
+    or None to leave the server browser out of this launch's patch. ``mine``
+    is ``_partner_runtime``'s.
     """
     hbui = Path(game_dir) / HBUI_REL
     bundles = sorted(p for p in hbui.glob("index-*.js"))
@@ -813,7 +664,7 @@ def feature_partner_servers(game_dir, partners=PARTNERS, browser=None,
         afresh = (serverbrowser.outdated(disk)
                   or browser is not None and serverbrowser.stale(disk))
         data = _from_vanilla(js) if afresh else disk
-        new, status = _partner_patch(data or disk, partners, ui, mine)
+        new, status = _partner_patch(data or disk, partners, mine)
         browser_status = None
         if status in ("applied", "already") and browser is not None:
             new, browser_status = _add_server_browser(new, browser)
@@ -905,33 +756,43 @@ def _player_servers():
 def server_browser_payload(game_dir, settings):
     """This launch's ``__bolServerBrowser``: the list, banners, strings.
 
-    The player counts are the last ping's; a fresh one starts here, and the
-    bundle's first line takes its answers when it comes back.
+    The player counts are the last ping's and the pictures those already
+    here: a fresh ping and the missing pictures start here, and the bundle's
+    first line takes them when they come back.
     """
     on = serverbrowser.enabled(settings)
     entries = serverbrowser.fetch_list() if on else []
     hbui = Path(game_dir) / HBUI_REL
-    images, mine = {}, {}
-    if entries:
-        images = serverbrowser.install_images(hbui, entries)
-        serverbrowser.prefetch_images(entries)
-        mine = _player_servers()
     ui = serverbrowser.ui_language(_game_language())
-    args = dict(on=on, ui=ui, images=images,
-                partner_hosts=[p["host"] for p in PARTNERS], mine=mine,
-                partners=browser_partners(PARTNERS, ui),
+    args = dict(on=on, ui=ui, images={},
+                partner_hosts=[p["host"] for p in PARTNERS], mine={},
+                partners=browser_partners(), status=None,
                 stock=serverbrowser.stock_pictures(hbui))
-    if entries:
-        def show(status):
-            payload = serverbrowser.build_payload(entries, status=status,
-                                                  **args)
+    if not entries:
+        return serverbrowser.build_payload(entries, **args)
+    mine = _player_servers()
+    pictured = entries + serverbrowser.own_entries(mine)
+    args.update(images=serverbrowser.install_images(hbui, pictured),
+                mine=mine, status=serverbrowser.cached_status())
+    payload = serverbrowser.build_payload(entries, **args)
+    lock = threading.Lock()
+
+    def show(**news):
+        with lock:
+            args.update(news)
+            fresh = serverbrowser.build_payload(entries, **args)
             for js in sorted(hbui.glob("index-*.js")):
-                serverbrowser.rewrite_runtime(js, payload)
-        serverbrowser.refresh_status(
-            serverbrowser.ping_targets(entries, mine), on_done=show)
-    return serverbrowser.build_payload(
-        entries, status=serverbrowser.cached_status() if entries else None,
-        **args)
+                serverbrowser.rewrite_runtime(js, fresh)
+    serverbrowser.prefetch_images(
+        pictured, hbui=hbui,
+        on_done=lambda: show(images=serverbrowser.install_images(
+            hbui, pictured)))
+    serverbrowser.refresh_status(
+        serverbrowser.ping_targets(
+            entries, mine,
+            first=[(p["host"], p.get("port") or 19132) for p in PARTNERS]),
+        on_done=lambda status: show(status=status))
+    return payload
 
 
 def apply_branding(game_dir, settings=None):
@@ -947,7 +808,6 @@ def apply_branding(game_dir, settings=None):
         warn(f"server browser: {e}")
     try:
         feature_partner_servers(
-            game_dir, browser=browser, mine=_player_servers(),
-            ui=serverbrowser.ui_language(_game_language()))
+            game_dir, browser=browser, mine=_player_servers())
     except Exception as e:
         warn(f"feature_partner_servers: {e}")
