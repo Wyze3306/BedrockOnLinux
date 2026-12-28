@@ -224,9 +224,9 @@ and 250 FPS. The machine was shared with other workloads, so FPS varied by
 run more than by mode; the wineserver figures did not.
 
 `SOURCE-SHA256SUMS` pins every source file changed by the cumulative r12 to
-native5 delta and its follow-ups through `0041`. The Bullseye builder applies
+native5 delta and its follow-ups through `0042`. The Bullseye builder applies
 the reviewed r12 and native patches when the target commit is unavailable,
-always applies `0002` through `0041`, then verifies the complete resulting
+always applies `0002` through `0042`, then verifies the complete resulting
 source tree; the container builder does the same on the target commit. Each
 patch is also pinned by its own SHA-256 in both builders and in the
 packager. `0014` to `0017` were first applied around the manifest, so that the
@@ -609,3 +609,21 @@ architecture.
 
 None of `0034` to `0041` was run with its game before native35, the first
 engine built with them.
+
+`0042` asks the launcher for a title's license token (#599). Minecraft Dungeons
+signs its player in and stopped on "Unable to verify game ownership", also for
+an account that owns it. It asks `XStoreQueryLicenseTokenAsync` for a token in
+which Microsoft's licensing service states, signed, what the account owns, and
+has its own service check it. The runtime answered `E_NOTIMPL`. The query now
+goes to the launcher, which has the player's Store session: a request file in
+the folder `BOL_STORE_REQUESTS` names, and an answer beside it (the format is
+at the top of `XStoreLicenseToken.c`). `bol/storebroker.py` gets the token from
+Microsoft with `xodus-cli license-token`. The token is Microsoft's or there is
+none; an account without the game is refused as it is on Windows. Without the
+variable the query fails as before.
+
+`tools/licensetoken-probe.c` plays both the title and the launcher, and checks a
+token, a refusal, an answer that is no token, a title that gives up, and that
+nothing is left in the folder. It needs no account. Its author also signed in
+and played Dungeons with this patch on native34's `xgameruntime.dll`. An
+account without the game, and Dungeons II, were not tried.

@@ -126,6 +126,8 @@ readonly VENDORED_VECTOR_REGISTERS_PATCH="$PROJECT_ROOT/third_party/winegdk-nati
 readonly VENDORED_VECTOR_REGISTERS_PATCH_SHA256="1171fb5e5cefb5795f684a257d7d61fd49cbcc606784eca77970d7d1b4d409f2"
 readonly VENDORED_CENTROID_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch"
 readonly VENDORED_CENTROID_PATCH_SHA256="da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5"
+readonly VENDORED_LICENSE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
+readonly VENDORED_LICENSE_TOKEN_PATCH_SHA256="df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -621,6 +623,16 @@ echo "== Applying the wined3d centroid patch"
 git -C "$SRC" apply --check "$VENDORED_CENTROID_PATCH" \
   || { echo "!! wined3d centroid patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_CENTROID_PATCH"
+
+echo "== Applying the store license token patch"
+[ -f "$VENDORED_LICENSE_TOKEN_PATCH" ] \
+  || { echo "!! missing store license token patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_LICENSE_TOKEN_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_LICENSE_TOKEN_PATCH_SHA256" ] \
+  || { echo "!! store license token patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_LICENSE_TOKEN_PATCH" \
+  || { echo "!! store license token patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_LICENSE_TOKEN_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

@@ -387,6 +387,7 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch
   0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch
   0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch
+  0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch
 )
 
 verify_sha256() {
@@ -442,10 +443,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "97b8db164004c384b7e6f0f1ded8fd30b4991780f4d60f12b0888e59f27ade3e" \
+    "ec06a7db5ea440add2511fcdeec0f48bd4cd6f1db29c205402728a5ca46fe165" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836" \
+    "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -611,6 +612,10 @@ verify_winegdk_source_provenance() {
     "$native_root/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch" \
     "da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5" \
     "WineGDK wined3d centroid"
+  verify_sha256 \
+    "$native_root/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch" \
+    "df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0" \
+    "WineGDK store license token"
 }
 
 has_marker() {
@@ -986,6 +991,12 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK title apartment (0033) missing for $arch" >&2
     exit 1
   }
+  # Minecraft Dungeons has its own service check that the account owns it
+  # (0042, #599).
+  has_text "$xgdk" "failing the license-token query" || {
+    echo "!! WineGDK store license token (0042) missing for $arch" >&2
+    exit 1
+  }
   # The Legacy renderer's edges between blocks (0041, #534).
   has_text "$STAGED_ENGINE/files/lib/wine/$arch/wined3d.dll" \
     "noperspective centroid in " || {
@@ -1214,6 +1225,7 @@ for relative_root, names in (
         "native5/0039-winex11-send-the-modifiers-a-keyboard-grab-kept-from-the-window.patch",
         "native5/0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch",
         "native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch",
+        "native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

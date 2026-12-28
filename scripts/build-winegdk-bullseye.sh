@@ -105,8 +105,10 @@ readonly VENDORED_VECTOR_REGISTERS_PATCH="$PROJECT_ROOT/third_party/winegdk-nati
 readonly VENDORED_VECTOR_REGISTERS_PATCH_SHA256="1171fb5e5cefb5795f684a257d7d61fd49cbcc606784eca77970d7d1b4d409f2"
 readonly VENDORED_CENTROID_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch"
 readonly VENDORED_CENTROID_PATCH_SHA256="da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5"
+readonly VENDORED_LICENSE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
+readonly VENDORED_LICENSE_TOKEN_PATCH_SHA256="df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
+readonly SOURCE_SHA256SUMS_SHA256="a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -795,6 +797,11 @@ fi
 [[ "$(sha256sum "$VENDORED_CENTROID_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_CENTROID_PATCH_SHA256" ]] ||
   die "vendored wined3d centroid patch SHA-256 mismatch"
+[[ -f "$VENDORED_LICENSE_TOKEN_PATCH" ]] ||
+  die "vendored store license token patch is missing"
+[[ "$(sha256sum "$VENDORED_LICENSE_TOKEN_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_LICENSE_TOKEN_PATCH_SHA256" ]] ||
+  die "vendored store license token patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -876,6 +883,7 @@ vendored_wayland_keys_patch_sha256=$VENDORED_WAYLAND_KEYS_PATCH_SHA256
 vendored_grabbed_ctrl_patch_sha256=$VENDORED_GRABBED_CTRL_PATCH_SHA256
 vendored_vector_registers_patch_sha256=$VENDORED_VECTOR_REGISTERS_PATCH_SHA256
 vendored_centroid_patch_sha256=$VENDORED_CENTROID_PATCH_SHA256
+vendored_license_token_patch_sha256=$VENDORED_LICENSE_TOKEN_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -1095,6 +1103,10 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_CENTROID_PATCH" ||
   die "vendored wined3d centroid patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_CENTROID_PATCH" ||
   die "could not apply vendored wined3d centroid patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_LICENSE_TOKEN_PATCH" ||
+  die "vendored store license token patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_LICENSE_TOKEN_PATCH" ||
+  die "could not apply vendored store license token patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

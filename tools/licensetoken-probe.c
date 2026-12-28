@@ -14,7 +14,7 @@
  * (third_party/winegdk-native5).
  *
  * Usage: licensetoken-probe.exe FOLDER      (an empty one, as Wine sees it)
- * Build: x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Werror \
+ * Build: x86_64-w64-mingw32-gcc -municode -O2 -Wall -Wextra -Werror \
  *          -o licensetoken-probe.exe licensetoken-probe.c
  * Run it as xnetworking-probe.c says.
  */

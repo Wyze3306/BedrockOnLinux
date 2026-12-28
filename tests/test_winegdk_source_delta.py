@@ -154,6 +154,9 @@ VECTOR_REGISTERS_PATCH = (
 CENTROID_PATCH = (
     DELTA / "0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch"
 )
+LICENSE_TOKEN_PATCH = (
+    DELTA / "0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -167,7 +170,8 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 TITLE_PROGRAMS_PATCH, KEEP_MAXIMIZED_PATCH,
                 DIRECT_SYSCALLS_PATCH, UWP_OPEN_PICKER_PATCH,
                 WAYLAND_KEYS_PATCH, GRABBED_CTRL_PATCH,
-                VECTOR_REGISTERS_PATCH, CENTROID_PATCH)
+                VECTOR_REGISTERS_PATCH, CENTROID_PATCH,
+                LICENSE_TOKEN_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -223,6 +227,7 @@ CHANGED_FILES = {
     "dlls/winex11.drv/window.c",
     "dlls/winex11.drv/x11drv.h",
     "dlls/wininet/internet.c",
+    "dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.h",
     "dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c",

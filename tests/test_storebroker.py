@@ -187,6 +187,24 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(env[storebroker.VARIABLE],
                          "Z:" + str(broker.folder).replace("/", "\\"))
 
+    def test_a_killed_launcher_s_folder_goes_and_a_live_one_s_stays(self):
+        live = storebroker.prepare({}, DUNGEONS, True)
+        self.addCleanup(live.stop)
+        left, new = (live.folder.parent / name
+                     for name in ("store-left", "store-new"))
+        for folder in (left, new):
+            folder.mkdir()
+        (left / "12-1.answer").write_bytes(b"error\n")
+        for folder in (left, live.folder):
+            os.utime(folder, (1, 1))
+        second = storebroker.prepare({}, DUNGEONS, True)
+        self.addCleanup(second.stop)
+        self.assertFalse(left.exists())
+        self.assertTrue(new.exists())
+        self.assertTrue(live.folder.exists())
+        live.stop()
+        self.assertFalse(live.folder.exists())
+
     def test_nothing_for_other_titles_or_offline(self):
         for edition, online in ((DUNGEONS, False), (None, True),
                                 ({"title": "bedrock", "product": "X"}, True)):

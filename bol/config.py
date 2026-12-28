@@ -170,7 +170,7 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
@@ -282,10 +282,12 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # the vector registers xsavec leaves out (0040), and draws block edges from
 # their own tile with the Legacy renderer (0041, #534). Its vkd3d-proton lets
 # the game start one frame early while frames take longer than a refresh, when
-# the launcher names the display's rate (#494).
-WINEGDK_ARCHIVE_SHA256 = "6a1b26bf437039017e9f369f9e2514aafa8573290553be981744c168c9a76c5f"
+# the launcher names the display's rate (#494). It also has Microsoft tell
+# Minecraft Dungeons' own service that the account owns the game, through the
+# launcher (0042, #599, bol/storebroker.py).
+WINEGDK_ARCHIVE_SHA256 = ""
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "d0f1a2f951795cce7046d166b355030971a92c36173c99a7e4912ab8733afdd5"
+WINEGDK_PREFIX_SHA256 = ""
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
@@ -299,8 +301,8 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native5"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
-# arm64ec-native5 is built from the same source as native35 (0022 to 0041).
-WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
+# arm64ec-native5 is built from the same source as native35 (0022 to 0042).
+WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
 WINEGDK_ARM64_ARCHIVE_SHA256 = ""
 WINEGDK_ARM64_PREFIX_SHA256 = ""
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"

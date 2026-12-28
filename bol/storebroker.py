@@ -19,6 +19,7 @@ a thread of their own.
 # SPDX-License-Identifier: MIT
 
 import atexit
+import fcntl
 import os
 import re
 import shutil
@@ -26,6 +27,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from .config import DATA
@@ -102,6 +104,8 @@ class Broker:
         self._ask = ask
         self._stop = threading.Event()
         self._thread = None
+        # Says that the folder is in use, until the launcher ends in any way.
+        self._hold = _hold(folder) if folder is not None else None
 
     def start(self):
         if self.folder is not None and self._thread is None:
@@ -114,6 +118,9 @@ class Broker:
         self._stop.set()
         if self.folder is not None:
             shutil.rmtree(self.folder, ignore_errors=True)
+        if self._hold is not None:
+            os.close(self._hold)
+            self._hold = None
 
     def _run(self):
         while not self._stop.wait(POLL_SECONDS):
@@ -183,6 +190,34 @@ def _leave(path, data):
         raise
 
 
+def _hold(folder):
+    """A descriptor that keeps ``folder`` locked, or None when another
+    launcher has it, or when that cannot be told."""
+    fd = None
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+        return None
+
+
+def _sweep(parent):
+    """Remove the folders of launchers that were killed. One made in the last
+    minute may not be locked yet."""
+    for folder in parent.glob("store-*"):
+        try:
+            recent = time.time() - folder.stat().st_mtime < 60
+        except OSError:
+            continue
+        fd = None if recent else _hold(folder)
+        if fd is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+            os.close(fd)
+
+
 def prepare(env, edition, online):
     """The session's Broker, not started yet; one that does nothing for a
     title that does not ask, or without a network to ask over."""
@@ -192,6 +227,7 @@ def prepare(env, edition, online):
     try:
         parent = DATA / "run"
         parent.mkdir(parents=True, exist_ok=True)
+        _sweep(parent)
         # mkdtemp's folder is this user's alone.
         folder = Path(tempfile.mkdtemp(prefix="store-", dir=parent))
     except OSError as exc:
