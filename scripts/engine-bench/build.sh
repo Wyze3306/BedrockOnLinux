@@ -8,8 +8,8 @@
 # from build-winegdk.yml.
 #
 # Leaves WORK/wine-published, WORK/wine-patched, WORK/gamewin.exe,
-# WORK/mapped.exe, WORK/syscalls.exe and WORK/pickers.exe. Runs as root in a
-# Fedora container (engine-bench.yml).
+# WORK/mapped.exe, WORK/syscalls.exe, WORK/pickers.exe and WORK/keys.exe. Runs
+# as root in a Fedora container (engine-bench.yml).
 set -euo pipefail
 WORK=$1
 BENCH=$(cd "$(dirname "$0")" && pwd)
@@ -68,3 +68,4 @@ x86_64-w64-mingw32-gcc -O2 -Wall -I include "$BENCH/gamewin.c" -o gamewin.exe -l
 x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/mapped.c" -o mapped.exe
 x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/syscalls.c" -o syscalls.exe
 x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/pickers.c" -o pickers.exe -lruntimeobject -luser32
+x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/keys.c" -o keys.exe

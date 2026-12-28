@@ -1832,6 +1832,35 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
             "zwp_text_input_v3_commit(")]
         self.assertEqual(order, sorted(order))
 
+    def test_ctrl_reaches_the_window_when_the_desktop_grabs_it(self):
+        # #504: Cinnamon and GNOME grab Left Ctrl to locate the pointer, and
+        # hand the window only the key that follows. The game saw a plain C.
+        found = list(DELTA.glob("**/*-send-the-modifiers-a-keyboard-grab-kept"
+                                "-from-the-window.patch"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(self._changed_files(found[0]), {
+            "dlls/winex11.drv/event.c", "dlls/winex11.drv/keyboard.c",
+            "dlls/winex11.drv/x11drv.h"})
+        additions = self._additions(found[0])
+        # The virtual desktop's window is told of the same grab as the game's,
+        # and a second press could come after the release.
+        self.assertIn("if (event->mode == NotifyGrab && "
+                      "hwnd != NtUserGetDesktopWindow()) "
+                      "X11DRV_SendGrabbedCtrl( hwnd, event->display );",
+                      additions)
+        # A Ctrl the program knows of is not pressed a second time.
+        self.assertIn("if ((keystate[VK_LCONTROL] | keystate[VK_RCONTROL]) "
+                      "& 0x80) return;", additions)
+        # Right Ctrl has to be released as itself: 0x100 marks these keys.
+        self.assertIn("if (keys[vkey].vkey & 0x100) "
+                      "flags |= KEYEVENTF_EXTENDEDKEY;", additions)
+        # Presses found when a grab ends are kept only for that, not for a
+        # window that has just been given the focus, and only modifiers are
+        # sent: after Alt+Tab, Tab is down too.
+        self.assertIn("if (ungrab && keys[vkey].pressed)", additions)
+        self.assertIn("{ VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, "
+                      "VK_LMENU, VK_RMENU };", additions)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 12:00:00 +0100
+Subject: [PATCH] winex11: send the modifiers a keyboard grab kept from the
+ window
+
+Cinnamon and GNOME, on X11, can show where the pointer is when Left Ctrl is
+pressed on its own. Their window manager grabs that key for it, and when
+another key follows, replays only the latter to the window. The window is
+handed C with the Control modifier set, after a KeymapNotify event that says
+that Left Ctrl is down, but never the press of Left Ctrl.
+
+The driver updates the key state from that event, and sends nothing. A
+program that follows the key messages or the raw input sees a plain C, and
+as the state already had C down too, its first WM_KEYDOWN is marked as a
+repeat. Left Ctrl pressed while another key is held isn't seen at all.
+
+Send the press of Ctrl when such a grab starts. A program is told of Ctrl
+before the last key of a shortcut such as Ctrl+Alt+T anyway, when the window
+manager grabs that key only. The release is sent from KeymapNotify, which
+tested the wrong bit for extended keys and released Right Ctrl as Left Ctrl.
+
+Sending a press from KeymapNotify isn't possible, as the comment there says:
+Alt and Tab are down as well when the window manager is done with Alt+Tab.
+Remember these keys instead, and send the modifiers among them when another
+key is pressed in the window, which is when they are known to be meant for
+it. That covers a grab that is over before the program looks at its messages.
+---
+ dlls/winex11.drv/event.c    |   4 ++
+ dlls/winex11.drv/keyboard.c | 106 ++++++++++++++++++++++++++++++++++++++++++--
+ dlls/winex11.drv/x11drv.h   |   3 ++
+ 3 files changed, 110 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/winex11.drv/event.c b/dlls/winex11.drv/event.c
+index fdb6b63..0872f05 100644
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -843,6 +843,7 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
+     if (hwnd == NtUserGetDesktopWindow()) return FALSE;
+ 
+     x11drv_thread_data()->keymapnotify_hwnd = hwnd;
++    x11drv_thread_data()->keymapnotify_ungrab = event->mode == NotifyUngrab;
+ 
+     /* when keyboard grab is released, re-apply the cursor clipping rect */
+     was_grabbed = keyboard_grabbed;
+@@ -938,6 +939,9 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
+     TRACE( "window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
+            event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+ 
++    /* the virtual desktop window is told of the grab too, the focused window is enough */
++    if (event->mode == NotifyGrab && hwnd != NtUserGetDesktopWindow()) X11DRV_SendGrabbedCtrl( hwnd, event->display );
++
+     /* in virtual desktop mode or when keyboard is grabbed, release any cursor grab but keep the clipping rect */
+     keyboard_grabbed = event->mode == NotifyGrab || event->mode == NotifyWhileGrabbed;
+     if (is_virtual_desktop() || keyboard_grabbed) ungrab_clipping_window();
+diff --git a/dlls/winex11.drv/keyboard.c b/dlls/winex11.drv/keyboard.c
+index 25836fe..ffc0e79 100644
+--- a/dlls/winex11.drv/keyboard.c
++++ b/dlls/winex11.drv/keyboard.c
+@@ -1186,7 +1186,7 @@ BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event )
+     DWORD flags;
+     KeyCode keycode;
+     HWND keymapnotify_hwnd;
+-    BOOL changed = FALSE;
++    BOOL changed = FALSE, ungrab;
+     struct {
+         WORD vkey;
+         WORD scan;
+@@ -1196,6 +1196,8 @@ BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event )
+ 
+     keymapnotify_hwnd = thread_data->keymapnotify_hwnd;
+     thread_data->keymapnotify_hwnd = NULL;
++    ungrab = thread_data->keymapnotify_ungrab;
++    thread_data->keymapnotify_ungrab = FALSE;
+ 
+     if (!NtUserGetAsyncKeyboardState( keystate )) return FALSE;
+ 
+@@ -1247,19 +1249,24 @@ BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event )
+              *
+              * Syncing key presses is not feasible as window managers differ in
+              * event sequences, e.g. KDE performs two keyboard grabs for
+-             * Alt+Tab, which would sync the Tab press.
++             * Alt+Tab, which would sync the Tab press. Remember them instead,
++             * see send_missed_keys().
+              */
+             if (keymapnotify_hwnd && !keys[vkey].pressed)
+             {
+                 TRACE( "Sending KEYUP for a modifier %#.2x\n", vkey);
+                 flags = KEYEVENTF_KEYUP;
+-                if (keys[vkey].vkey & 0x1000) flags |= KEYEVENTF_EXTENDEDKEY;
++                if (keys[vkey].vkey & 0x100) flags |= KEYEVENTF_EXTENDEDKEY;
+                 X11DRV_send_keyboard_input( keymapnotify_hwnd, vkey, keys[vkey].scan, flags, NtGetTickCount() );
+             }
+ 
++            if (ungrab && keys[vkey].pressed)
++                thread_data->missed_keys[vkey] = MAKELONG( keys[vkey].vkey, keys[vkey].scan );
++
+             update_key_state( keystate, vkey, keys[vkey].pressed );
+             changed = TRUE;
+         }
++        if (!keys[vkey].pressed) thread_data->missed_keys[vkey] = 0;
+     }
+ 
+     pthread_mutex_unlock( &kbd_mutex );
+@@ -1272,6 +1279,96 @@ BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event )
+     return TRUE;
+ }
+ 
++/***********************************************************************
++ *           X11DRV_SendGrabbedCtrl
++ *
++ * Send the press of the Ctrl key that a keyboard grab has just started with.
++ *
++ * GNOME and Cinnamon can show where the pointer is when Ctrl is pressed on
++ * its own. The window manager grabs that key, so the window isn't sent its
++ * press, only the FocusOut(mode=NotifyGrab) event. The grab ends with the next
++ * key press, which the window is sent, or with the release of Ctrl, which
++ * X11DRV_KeymapNotify() finds out.
++ *
++ * Nothing is sent when the program already knows of a Ctrl key, as it does
++ * when the window manager grabs only the last key of a shortcut.
++ */
++void X11DRV_SendGrabbedCtrl( HWND hwnd, Display *display )
++{
++    BYTE keystate[256];
++    char keymap[32];
++    UINT keycode;
++    WORD vkey, scan;
++
++    if (!NtUserGetAsyncKeyboardState( keystate )) return;
++    if ((keystate[VK_LCONTROL] | keystate[VK_RCONTROL]) & 0x80) return;
++
++    XQueryKeymap( display, keymap );
++
++    for (keycode = 8; keycode < 256; keycode++)
++    {
++        if (!(keymap[keycode / 8] & (1 << (keycode % 8)))) continue;
++
++        pthread_mutex_lock( &kbd_mutex );
++        vkey = keyc2vkey[keycode];
++        scan = keyc2scan[keycode] & 0xff;
++        pthread_mutex_unlock( &kbd_mutex );
++
++        if ((vkey & 0xff) != VK_LCONTROL && (vkey & 0xff) != VK_RCONTROL) continue;
++
++        TRACE_(key)( "Sending the press of vkey %#x that a grab took\n", vkey );
++        X11DRV_send_keyboard_input( hwnd, vkey & 0xff, scan, vkey & 0x100 ? KEYEVENTF_EXTENDEDKEY : 0,
++                                    NtGetTickCount() );
++        return;
++    }
++}
++
++/***********************************************************************
++ *           send_missed_keys
++ *
++ * Send the presses of the modifiers that a keyboard grab kept from the window.
++ *
++ * The other modifiers, and a Ctrl key that X11DRV_SendGrabbedCtrl came too
++ * late for. The KeymapNotify event that follows the end of a grab updates the
++ * key state, but programs that follow the key messages or the raw input see a
++ * key without its modifier.
++ *
++ * It takes that key to know that the modifier is meant for the window, and
++ * not for a shortcut of the window manager.
++ */
++static void send_missed_keys( HWND hwnd, WORD vkey, UINT time )
++{
++    static const BYTE modifiers[] = { VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU };
++    UINT i, missed[ARRAY_SIZE(modifiers)], count = 0, *missed_keys = x11drv_thread_data()->missed_keys;
++    BYTE keystate[256];
++
++    if (!NtUserGetAsyncKeyboardState( keystate )) return;
++
++    /* undo what KeymapNotify did to the key states, these presses are the first ones */
++    if (missed_keys[vkey]) keystate[vkey] = (keystate[vkey] & ~0x80) ^ 0x01;
++    for (i = 0; i < ARRAY_SIZE(modifiers); i++)
++    {
++        if (modifiers[i] == vkey || !missed_keys[modifiers[i]]) continue;
++        missed[count++] = missed_keys[modifiers[i]];
++        missed_keys[modifiers[i]] = 0;
++        keystate[modifiers[i]] &= ~0x80;
++    }
++    if (!count && !missed_keys[vkey]) return;
++    missed_keys[vkey] = 0;
++
++    update_key_state( keystate, VK_CONTROL, (keystate[VK_LCONTROL] | keystate[VK_RCONTROL]) & 0x80 );
++    update_key_state( keystate, VK_MENU, (keystate[VK_LMENU] | keystate[VK_RMENU]) & 0x80 );
++    update_key_state( keystate, VK_SHIFT, (keystate[VK_LSHIFT] | keystate[VK_RSHIFT]) & 0x80 );
++    set_async_key_state( keystate );
++
++    for (i = 0; i < count; i++)
++    {
++        TRACE_(key)( "Sending the missed press of vkey %#x\n", LOWORD(missed[i]) );
++        X11DRV_send_keyboard_input( hwnd, LOWORD(missed[i]) & 0xff, HIWORD(missed[i]),
++                                    LOWORD(missed[i]) & 0x100 ? KEYEVENTF_EXTENDEDKEY : 0, time );
++    }
++}
++
+ static void adjust_lock_state( BYTE *keystate, HWND hwnd, WORD vkey, WORD scan, DWORD flags, DWORD time )
+ {
+     BYTE prev_state = keystate[vkey] & 0x01;
+@@ -1431,6 +1528,9 @@ BOOL X11DRV_KeyEvent( HWND hwnd, XEvent *xev )
+ 
+     update_lock_state( hwnd, vkey, event->state, event_time );
+ 
++    if (event->type == KeyPress) send_missed_keys( hwnd, vkey & 0xff, event_time );
++    else x11drv_thread_data()->missed_keys[vkey & 0xff] = 0;
++
+     X11DRV_send_keyboard_input( hwnd, vkey & 0xff, bScan, dwFlags, event_time );
+     return TRUE;
+ }
+diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+index 34579b9..6a0b6da 100644
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -404,6 +404,8 @@ struct x11drv_thread_data
+     HWND     grab_hwnd;            /* window that currently grabs the mouse */
+     HWND     last_focus;           /* last window that had focus */
+     HWND     keymapnotify_hwnd;    /* window that should receive modifier release events */
++    BOOL     keymapnotify_ungrab;  /* whether the next KeymapNotify follows the end of a keyboard grab */
++    UINT     missed_keys[256];     /* keys pressed during a keyboard grab, as MAKELONG( vkey, scan ) */
+     XIM      xim;                  /* input method */
+     HWND     last_xic_hwnd;        /* last xic window */
+     XFontSet font_set;             /* international text drawing font set */
+@@ -595,6 +597,7 @@ extern BOOL X11DRV_MotionNotify( HWND hwnd, XEvent *event );
+ extern BOOL X11DRV_EnterNotify( HWND hwnd, XEvent *event );
+ extern BOOL X11DRV_KeyEvent( HWND hwnd, XEvent *event );
+ extern BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event );
++extern void X11DRV_SendGrabbedCtrl( HWND hwnd, Display *display );
+ extern BOOL X11DRV_DestroyNotify( HWND hwnd, XEvent *event );
+ extern BOOL X11DRV_SelectionRequest( HWND hWnd, XEvent *event );
+ extern BOOL X11DRV_SelectionClear( HWND hWnd, XEvent *event );
+-- 
+2.50.1

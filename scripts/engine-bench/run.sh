@@ -37,6 +37,19 @@ case " ${CHECKS:-} " in
     bash "$HERE/lavapipe.sh" "$WORK" || exit 1
     bash "$HERE/vkd3d.sh" "$WORK" || exit 1 ;;
 esac
+case " ${CHECKS:-} " in
+  *" keys "*)
+    dnf -y -q --setopt=install_weak_deps=False install \
+      muffin muffin-devel cinnamon-settings-daemon xdotool \
+      xorg-x11-server-Xvfb \
+      >> /out/dnf.log 2>&1 || { tail -30 /out/dnf.log; exit 1; }
+    rpm -q muffin
+    # shellcheck disable=SC2046
+    gcc -O2 -o /usr/local/bin/muffin "$HERE/muffin.c" \
+      $(pkg-config --cflags --libs libmuffin-0) \
+      -Wl,-rpath,"$(pkg-config --variable=typelibdir libmuffin-0)" || exit 1
+    ldd /usr/local/bin/muffin | grep "not found" && exit 1 ;;
+esac
 
 bash "$HERE/build.sh" "$WORK" || exit 1
 cd "$WORK" || exit 1
@@ -52,6 +65,12 @@ for check in ${CHECKS:-mapped syscalls pickers gnome}; do
       mapped) timeout 600 python3 "$HERE/mapped.py" "$WORK/$wine" mapped.exe ;;
       syscalls) timeout 900 python3 "$HERE/syscalls.py" "$WORK/$wine" syscalls.exe ;;
       pickers) timeout 900 python3 "$HERE/pickers.py" "$WORK/$wine" pickers.exe ;;
+      keys)
+        export XDG_RUNTIME_DIR=/run/user/0
+        mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /tmp/.X11-unix
+        chmod 1777 /tmp/.X11-unix
+        timeout 600 dbus-run-session -- python3 "$HERE/keys.py" \
+          "$WORK/$wine" keys.exe ;;
       gnome)
         export XDG_RUNTIME_DIR=/run/user/0
         mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /run/dbus /tmp/.X11-unix

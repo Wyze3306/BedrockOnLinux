@@ -12,6 +12,8 @@
 # - pickers: the file dialog Minecraft 1.21.120 opens to import a skin (#556).
 # - gnome: a window that goes fullscreen and back the way Minecraft does, under
 #   a real GNOME Shell on a virtual monitor, judged on screenshots (#324).
+# - keys: Ctrl shortcuts under Cinnamon's window manager while it uses Left
+#   Ctrl to show where the pointer is (#504).
 # - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
 #   vkd3d-proton and its pending patches, for its frame rate and the age of
 #   the input it shows (#494), then what the launcher's cap on an unlimited
@@ -37,9 +39,9 @@ on:
         type: string
         default: ""
       checks:
-        description: "Any of mapped, syscalls, pickers, gnome and pace"
+        description: "Any of mapped, syscalls, pickers, gnome, keys and pace"
         type: string
-        default: "mapped syscalls pickers gnome pace"
+        default: "mapped syscalls pickers gnome keys pace"
       environment:
         description: "NAME=value ... for the checks (BENCH_WINEDEBUG, BENCH_ROUNDS...)"
         type: string
@@ -56,9 +58,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [mapped, syscalls, pickers, gnome, pace]
+        check: [mapped, syscalls, pickers, gnome, keys, pace]
     env:
-      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome pace', matrix.check) }}
+      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome keys pace', matrix.check) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

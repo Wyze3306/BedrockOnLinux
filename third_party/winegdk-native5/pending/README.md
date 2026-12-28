@@ -123,6 +123,35 @@ the game declares no text field, and its keys are not taken.
 This comes from reading the sources of the driver, of KWin and of Plasma's
 keyboard. It has been neither compiled nor tried on a desktop.
 
+## 0039: send the modifiers a keyboard grab kept from the window
+
+Ctrl+C, Ctrl+V and Ctrl+A did nothing in the chat and in command blocks with
+Left Ctrl on Linux Mint, and worked with Right Ctrl (#504).
+
+Cinnamon and GNOME can show where the pointer is when Left Ctrl is pressed. On
+X11 their window manager takes the key for that with a grab, and gives the
+window only the key that follows it. The window is told that both are down, and
+Wine kept that to itself: the game, which follows the presses and the
+releases, saw a plain C. Pressed on its own, or with W held first, Ctrl was
+not seen at all.
+
+The driver now sends the press of Ctrl when the grab starts. Should the game
+look at its messages only once the grab is over, the press goes out right
+before the key that ended it, and Shift and Alt with it if they are down. No
+other key is sent, so the Tab of an Alt+Tab stays out of the game. The release
+of Right Ctrl, when it was found after a grab, was sent as Left Ctrl's.
+
+`scripts/engine-bench/keys.py` presses the shortcuts under Cinnamon's own
+window manager, Muffin, with that option on. With the published engine every
+one that has Left Ctrl fails and the one with Right Ctrl works, as reported.
+
+One thing stays: the pointer can leave the window while Left Ctrl is held and
+no other key has been pressed since. Wine gives the pointer up during any grab
+of the keyboard, which the window manager needs to open its overview.
+
+An engine that carries it needs no warning: `ctrl_key_problem` in
+`bol/locatepointer.py` is then for older ones only.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:

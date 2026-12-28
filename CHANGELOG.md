@@ -142,6 +142,13 @@
 - **A, S and D walk without holding Ctrl on Wayland (#591, #592).** Plasma 6.7
   and newer took those keys to offer accented letters, as in a text field.
   Needs the next engine. Not tried on such a desktop yet.
+- **Left Ctrl works while the desktop uses it to show the pointer (#504).**
+  With *Show position of pointer when the Control key is pressed* on in
+  Cinnamon, or *Locate Pointer* in GNOME, on X11, the game never saw Left Ctrl
+  pressed: Ctrl+C, Ctrl+V and Ctrl+A did nothing in the chat. It is told of the
+  key now. Needs the next engine; until then, Right Ctrl works, and so does
+  turning the option off. Tried with a test program under Cinnamon's window
+  manager, not in the game itself.
 - **A report from the Flatpak no longer says OK about what it cannot read
   (#497, #504).** The desktop's settings are out of its reach, so `doctor` and
   problem reports now say that KDE's option that keeps the middle button, and
