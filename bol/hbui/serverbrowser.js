@@ -11,7 +11,9 @@
 //
 // The data (catalogue, live player counts, settings, strings) is the
 // __bolServerBrowser global the launcher writes on the bundle's first line.
-// With it missing or switched off, the game's own tab shows.
+// With it missing, the game's own tab shows. With the page switched off, that
+// tab shows too, and where the game draws its second one, the partners'
+// banner is the only thing added to Microsoft's page.
 //
 // The game's second Servers tab draws a "layout": a list of blocks it
 // fetches from Microsoft, each a big banner or a list of servers, drawn in
@@ -42,9 +44,15 @@ function bol_data() {
   return typeof __bolServerBrowser !== "undefined" && __bolServerBrowser
     ? __bolServerBrowser : null;
 }
-function bol_on() {
+// Whether the page is ours: the setting is on.
+function bol_full() {
   var bol_d = bol_data();
   return !!(bol_d && bol_d.on);
+}
+// Whether this file has anything to show: the page, or the partners alone.
+function bol_on() {
+  var bol_d = bol_data();
+  return bol_full() || !!(bol_d && (bol_d.partners || []).length);
 }
 // The game's current language, as the tab's text code ("fr", "zh-TW"):
 // the one it was launched in until the game's locale says otherwise.
@@ -395,7 +403,7 @@ function bol_walk() {
   clearTimeout(bol_walkTimer);
   bol_walkTimer = null;
   if (!bol_sb.shown || bol_feat.hold || bol_sb.pages) return bol_yield();
-  if (!bol_sb.hubs || !bol_sb.base) return;
+  if (!bol_full() || !bol_sb.hubs || !bol_sb.base) return;
   // Only for a row of ours: Microsoft's lists come with their pictures.
   if (!bol_msDone() || bol_sb.ms && bol_sb.ms.lists) return;
   var bol_ids = bol_left(bol_sb.base.featured).map(function (bol_c) {
@@ -420,8 +428,10 @@ var bol_MS_WAIT = 3000;
 var bol_ms = {id: "ServerTab", ids: null, busy: true, failed: false,
               fabs: {}, late: false, timer: null};
 
-// The game's id for the page: remembered, and answered with ours.
+// The game's id for the page: remembered, and answered with ours. A build
+// whose layouts cannot be read keeps Microsoft's page when ours is off.
 function bol_hubOf(bol_id) {
+  if (!bol_full() && !__LAYOUT__) return bol_id;
   if (bol_id && !bol_is(bol_id)) bol_ms.id = String(bol_id);
   return bol_HUB;
 }
@@ -493,6 +503,7 @@ function bol_Reader(bol_p) {
 }
 // Something of theirs came: the page is drawn anew once all of it is in.
 function bol_msNews() {
+  if (!bol_full()) return bol_rebuild();
   if (bol_msDone()) {
     clearTimeout(bol_ms.timer);
     // From here on whatever changes is drawn as it comes.
@@ -705,12 +716,14 @@ var bol_HUB = "bol.hub";
 // Whether a server's page has our "Description" section.
 var bol_about = __ABOUT__ && bol_on();
 var bol_NO = bol_facet(false);
+// Microsoft's page as it stands, when it is the one shown.
+var bol_busy = bol_facet(true), bol_bad = bol_facet(false);
 // What the page shows: the filters, how far each row is opened, the
 // player's lists as the game last gave them, and the blocks published.
 var bol_sb = {query: "", lang: "", mode: "", open: {}, snap: null,
               used: null, base: null, all: null, det: null, hubs: 0,
               shown: false, pages: 0, ms: null, readers: null,
-              ids: bol_facet(["bol.f.bar"]), fabs: {},
+              ids: bol_facet(bol_full() ? ["bol.f.bar"] : []), fabs: {},
               vals: {"bol.f.bar": {type: "bol:bar"}}, sigs: {}, lays: {}};
 
 // Ids of this file's layouts, blocks and servers ("bol.hub", "bol.f.bar",
@@ -960,7 +973,20 @@ function bol_pdpOf(bol_c) {
 // --------------------------------------------------------------------------
 // The blocks of the page, published to the facets the game reads.
 
+// Microsoft's page with the partners' banner above it: nothing of it is
+// changed, moved or left out, and while it loads, or when it does not come,
+// the game says so as it always does.
+function bol_guests() {
+  var bol_ids = bol_ms.ids || [];
+  bol_bad.set(bol_ms.failed || !bol_ms.busy && !bol_ids.length);
+  bol_busy.set(bol_ms.busy);
+  if (!bol_ids.length) return [];
+  return bol_sb.all.partners.map(function (bol_c) {
+    return {id: "bol.f.hero." + bol_c.k, fab: bol_heroOf(bol_c)};
+  }).concat(bol_ids.map(function (bol_id) { return {id: bol_id}; }));
+}
 function bol_blocks() {
+  if (!bol_full()) return bol_guests();
   var bol_out = [{id: "bol.f.bar", fab: {type: "bol:bar"}}];
   if (!bol_sb.all) return bol_out;
   var bol_ws = bol_words(bol_sb.query);
@@ -1094,7 +1120,8 @@ function bol_layout(bol_id) {
     bol_l = bol_sb.lays[bol_id] = {
       fabIds: bol_id === bol_HUB ? bol_sb.ids
                                  : bol_facet(["bol.pdp." + bol_id.slice(4)]),
-      isLoading: bol_NO, hasError: bol_NO};
+      isLoading: bol_id === bol_HUB && !bol_full() ? bol_busy : bol_NO,
+      hasError: bol_id === bol_HUB && !bol_full() ? bol_bad : bol_NO};
   return bol_l;
 }
 function bol_hooks(bol_id) {
@@ -1247,7 +1274,7 @@ function bol_registry(bol_base) {
   bol_r["bol:bar"] = bol_Bar;
   bol_r["bol:more"] = bol_More;
   bol_r["bol:note"] = bol_Note;
-  if (bol_base.ExperienceFab) bol_r.ExperienceFab = bol_Banner;
+  if (bol_base.ExperienceFab && bol_full()) bol_r.ExperienceFab = bol_Banner;
   bol_reg = {base: bol_base, r: bol_r};
   return bol_r;
 }

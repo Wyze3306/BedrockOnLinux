@@ -67,6 +67,10 @@
 - **Linesia's page is that of today.** KitMap, the Warzone, The Frost Keep and
   KitFFA, with its current logo and pictures. Its text is in English in every
   language, like the other servers'.
+- **Linesia is on Minecraft's own Servers page too.** With the BedrockOnLinux
+  server browser switched off, a player whose game has the newer Servers page
+  saw no partner at all: only the older list had it. Its banner now stands
+  above Microsoft's page, where nothing is moved, changed or left out.
 
 ### Fixed
 

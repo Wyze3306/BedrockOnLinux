@@ -47,7 +47,9 @@ own scope next to the vanilla tab. ``_HOOKS`` then points the newer tab's
 layout, block, picture and card hooks at that code for our ids ("bol.*")
 alone, but only while the ``__bolServerBrowser`` global on the bundle's
 first line says so: switching the setting off rewrites that line alone, and
-the game is back to its own tab without the bundle being restored. A bundle
+the game is back to its own tab without the bundle being restored. Where that
+is the newer one, the partners' banner is all it gets, above Microsoft's page
+as it is; the old one lists them itself (bol.branding). A bundle
 holding the first version of this page (a page of tiles of its own) is
 patched afresh from the game's copy (bol.branding).
 
@@ -1386,7 +1388,7 @@ _HOOKS = (
     # The tab draws its second version whenever the page is on.
     ("tab", r'(\("mc-servers-tab-v2"\);return ' + _N + r"\.createElement\("
      + _COMPONENT + r",\{data:" + _N + r"\},\(?" + _N + r"=>)(" + _N + r")\?",
-     r"\1(bol_on()||\2)?"),
+     r"\1(bol_full()||\2)?"),
     # Its layout is ours, drawn with our blocks beside the game's.
     ("layout", r'(\("mc-servers-tab-layout-id"\).{0,200}?\{fabIds:' + _N
      + r",isLoading:" + _N + r",hasError:" + _N + r"\}=" + _N + r"\()("

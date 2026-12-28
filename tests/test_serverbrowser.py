@@ -456,7 +456,7 @@ class BundlePatch(unittest.TestCase):
     def test_the_second_tab_draws_our_layout_while_the_global_says_so(self):
         out = self._patched(_DIRECT)
         for edit in (
-                'e=>(bol_on()||e)?t.createElement(wie,null)',
+                'e=>(bol_full()||e)?t.createElement(wie,null)',
                 'Fee(bol_on()?bol_hubOf(n||yie):n||yie)',
                 'registry:bol_on()?bol_registry(Sie):Sie})',
                 'function Fee(e){if(bol_on()&&bol_is(e))return bol_layout(e);'
@@ -964,6 +964,20 @@ class Branding(unittest.TestCase):
         self.assertEqual(body2, body)
         self.assertIn('var __bolServerBrowser={"on":false', head2)
         self.assertEqual(head2.count("__bolServerBrowser="), 1)
+
+    def test_switched_off_the_partner_goes_in_and_nobody_is_asked(self):
+        game, js = self._game(_DIRECT)
+        with mock.patch.object(sb, "fetch_list") as fetch, \
+                mock.patch.object(sb, "prefetch_images") as pictures, \
+                mock.patch.object(sb, "refresh_status") as ping:
+            payload = branding.server_browser_payload(
+                game, {"server_browser": False})
+            branding.feature_partner_servers(game, browser=payload)
+        for asked in (fetch, pictures, ping):
+            asked.assert_not_called()
+        self.assertEqual([p["n"] for p in payload["partners"]], ["Linesia"])
+        self.assertIn('var __bolServerBrowser={"on":false',
+                      js.read_text(encoding="utf-8").partition("\n")[0])
 
     def test_no_payload_keeps_the_partner_patch_alone(self):
         game, js = self._game(_DIRECT)
@@ -1500,6 +1514,45 @@ class TabLogic(unittest.TestCase):
             "bol.f.bar", "bol.f.hero.pt-linesia", "bol.f.l.mine",
             "bol.f.more.mine", "li", "ev"])
         self.assertIsNone(featured)
+
+    def test_switched_off_the_page_is_microsofts_with_the_partner(self):
+        payload, snap = self._with_partner()
+        off = dict(payload, on=False, servers=[], stock=[])
+        state = 'function page(){return [ids(),bol_busy.get(),bol_bad.get()]}'
+        loading, loaded, order = self._ms(
+            state + 'bol_msNews();var b=page();give();'
+            'timers.forEach(function(t){if(t)t[0]()});'
+            'return [b,page(),bol_ms.ids]', off, snap)
+        self.assertEqual(loading, [[], True, False])
+        # Theirs in their own order, down to the block that did not come.
+        self.assertEqual(loaded, [["bol.f.hero.pt-linesia"] + order, False,
+                                  False])
+        # Nothing of theirs: the game's own notice, not a page of ours.
+        for how in ("bol_ms.failed=true;", "bol_ms.ids=[];"):
+            with self.subTest(how=how):
+                self.assertEqual(self._ms(
+                    state + 'bol_ms.busy=false;' + how
+                    + 'bol_msNews();return page()', off, snap),
+                    [[], False, True])
+
+    def test_switched_off_nothing_of_microsofts_is_touched(self):
+        payload, snap = self._with_partner()
+        off = dict(payload, on=False, servers=[], stock=[])
+        # Its second tab only where the game picks it, its banners with
+        # their own background, and no featured server loaded behind it.
+        self.assertEqual(self._ms(
+            'give();var b={ExperienceFab:1};bol_sb.shown=true;bol_sb.hubs=1;'
+            'bol_walk();return [bol_full(),bol_on(),'
+            'bol_registry(b).ExperienceFab,bol_feat.pending]', off, snap),
+            [False, True, 1, None])
+        # The partner's page opens and joins as on ours.
+        self.assertEqual(self._ms(
+            'give();var x=bol_sb.vals["bol.f.hero.pt-linesia"].experience;'
+            'return [x.experienceId,bol_pdpOf(bol_cardOf(x.experienceId))'
+            '.experiencePdp.title.value]', off, snap),
+            ["bol.pt-linesia", "Linesia"])
+        # With no partner either, this file has nothing to do.
+        self.assertFalse(self._run(dict(off, partners=[]), "bol_on()"))
 
     def test_without_microsofts_blocks_the_featured_row_is_ours(self):
         for how in ("bol_ms.busy=false;bol_ms.failed=true;bol_msNews();",
