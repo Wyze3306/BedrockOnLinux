@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -135,6 +136,11 @@ _UMU_CHANGED = (
     "a web browser first.")
 
 
+# How long one PLAY waits, in seconds, for a connection that went away in the
+# middle of it to come back.
+NETWORK_WAIT = 180
+
+
 def ensure_umu(force=False):
     binp = UMU_DIR / "umu-run"
     if binp.is_file() and not force:
@@ -157,6 +163,18 @@ def ensure_umu(force=False):
     if actual_archive_hash != expected_archive_hash:
         pkg.unlink(missing_ok=True)
         info("Downloading umu-launcher …")
+        # The engine has just come through this connection. Without a name
+        # server every try fails at once, so all five were over in half a
+        # minute, and PLAY with them (#549).
+        # download() has another way to the file, which a network that only
+        # refuses the first name leaves open.
+        host = urllib.parse.urlsplit(url).hostname
+
+        def found():
+            return _server_found(host) or _server_found("api.github.com")
+
+        if not found():
+            _wait_for_network(NETWORK_WAIT, host, "umu-launcher", found)
         with download_said_plainly("umu-launcher, which starts the game,",
                                    url):
             download(url, pkg, "umu-launcher")
@@ -1715,9 +1733,7 @@ _RUNTIME_SPOILED = re.compile(r"Digest mismatched: SteamLinuxRuntime")
 # that took it further is not counted, as in bol.util.download (#519); the
 # waits match that one's too.
 RUNTIME_DOWNLOAD_RETRIES = 4
-# How long one PLAY waits, in seconds, for a connection that went away in the
-# middle of it to come back.
-RUNTIME_NETWORK_WAIT = 180
+RUNTIME_NETWORK_WAIT = NETWORK_WAIT
 # umu-launcher's name for a runtime download that is not finished.
 _RUNTIME_PARTS = "SteamLinuxRuntime_*.parts"
 
@@ -1813,34 +1829,39 @@ def _gather_runtime_download(spoiled=False):
         return
 
 
-def _runtime_server_found():
-    """Whether the runtime's server can be looked up. A proxy does that
-    itself, so behind one there is nothing to be told by it."""
+def _server_found(host):
+    """Whether ``host`` can be looked up. A proxy does that itself, so behind
+    one there is nothing to be told by it."""
     if https_proxy_in_use():
         return True
     try:
-        socket.getaddrinfo(_RUNTIME_SERVER, 443, type=socket.SOCK_STREAM)
+        socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
         return False
     return True
 
 
-def _wait_for_network(seconds):
-    """Wait until the runtime's server can be looked up again, ``seconds``
-    at most. What is left of them once it can, 0 when it still cannot.
+def _runtime_server_found():
+    return _server_found(_RUNTIME_SERVER)
+
+
+def _wait_for_network(seconds, host=_RUNTIME_SERVER,
+                      what="the Steam Linux Runtime", found=None):
+    """Wait until ``host`` can be looked up again, to go on with ``what``,
+    ``seconds`` at most. What is left of them once it can, 0 when it still
+    cannot.
 
     Without a name server every try fails at once: the five of one PLAY were
     over in half a minute, on connections that come and go (#586).
     """
-    warn(f"{_RUNTIME_SERVER} could not be found, so this computer looks "
+    warn(f"{host} could not be found, so this computer looks "
          "offline; waiting for the connection to come back, "
          f"{round(seconds / 60) or 1} min at most …")
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         _pause(5)
-        if _runtime_server_found():
-            info("The connection is back; going on with the Steam Linux "
-                 "Runtime …")
+        if (found or _runtime_server_found)():
+            info(f"The connection is back; going on with {what} …")
             return max(end - time.monotonic(), 1)
     return 0
 

@@ -284,6 +284,8 @@ class NetworkArchiveIntegrationTests(unittest.TestCase):
                 ), \
                 mock.patch.object(
                     prefix, "download", side_effect=bad_download
+                ), mock.patch.object(
+                    prefix, "_server_found", return_value=True
                 ), mock.patch.object(prefix, "warn") as logged:
             with self.assertRaises(BolError) as raised:
                 prefix.ensure_umu(force=True)

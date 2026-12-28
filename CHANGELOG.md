@@ -101,6 +101,10 @@
   connection dropped, or when it took more than half an hour. The launcher now
   goes on from it, waits up to three minutes for the network to come back, and
   says what stopped the download instead of blaming the Wine prefix.
+- **PLAY waits for a connection that drops before umu-launcher is there
+  (#549).** This small program starts the game, and its download gave up after
+  half a minute without a network. It is waited for up to three minutes, like
+  the container above.
 - **The first-start question stays over the launcher (#590).** With several
   screens it could open on another one than the launcher, which then took no
   click with nothing in sight to say why. It now follows the launcher's window,

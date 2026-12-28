@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -458,7 +459,9 @@ class SaidPlainlyTests(unittest.TestCase):
     def _umu(base):
         from bol import prefix
         with mock.patch.object(prefix, "CACHE", base), \
-                mock.patch.object(prefix, "UMU_DIR", base / "umu"):
+                mock.patch.object(prefix, "UMU_DIR", base / "umu"), \
+                mock.patch.object(prefix, "_server_found",
+                                  return_value=True):
             prefix.ensure_umu()
 
     def test_a_player_who_is_offline_is_told_so(self):
@@ -468,6 +471,68 @@ class SaidPlainlyTests(unittest.TestCase):
             "github.com could not be found, so this computer looks offline. "
             "Check the internet connection, then try again."))
         self.assertTrue(is_fixable(failure))
+
+    def _umu_without_a_name_server(self, back_after, known=()):
+        """ensure_umu() on a connection with no name server for the first
+        ``back_after`` lookups, but for the ``known`` names. The seconds PLAY
+        waited, and what it got."""
+        from bol import prefix
+        now, asked = [0.0], []
+
+        def look_up(host, *_args, **_kwargs):
+            asked.append(host)
+            if len(asked) <= back_after and host not in known:
+                raise OSError(-3, "Temporary failure in name resolution")
+            return []
+
+        def answer(request, timeout=None):
+            to = urllib.parse.urlsplit(getattr(request, "full_url", request))
+            if len(asked) <= back_after and to.hostname not in known:
+                raise self.OFFLINE
+            return _Answer(b"not umu-launcher", {"Content-Length": "16"})
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(prefix, "CACHE", Path(td)), \
+                mock.patch.object(prefix, "UMU_DIR", Path(td) / "umu"), \
+                mock.patch.object(prefix, "https_proxy_in_use",
+                                  return_value=False), \
+                mock.patch.object(util, "https_proxy_in_use",
+                                  return_value=False), \
+                mock.patch.object(util.proxy, "guessed",
+                                  return_value=False), \
+                mock.patch.object(prefix.socket, "getaddrinfo", look_up), \
+                mock.patch.object(prefix.time, "monotonic",
+                                  lambda: now[0]), \
+                mock.patch.object(prefix, "_pause",
+                                  lambda s: now.__setitem__(0, now[0] + s)), \
+                mock.patch.object(util, "_pause",
+                                  lambda s: now.__setitem__(0, now[0] + s)), \
+                mock.patch("urllib.request.urlopen", side_effect=answer):
+            with self.assertRaises(BolError) as raised:
+                prefix.ensure_umu()
+        return now[0], set(asked), str(raised.exception)
+
+    def test_play_waits_for_a_connection_that_comes_back(self):
+        """The five tries were over in half a minute without a name server,
+        and PLAY with them."""
+        waited, asked, said = self._umu_without_a_name_server(back_after=40)
+        self.assertEqual(waited, 100)
+        self.assertEqual(asked, {"github.com", "api.github.com"})
+        # The download went through: what came was looked at.
+        self.assertIn("is not the file it should be", said)
+
+    def test_a_network_that_refuses_one_name_is_not_waited_for(self):
+        """The file has another way, through api.github.com (#525)."""
+        waited, _asked, _said = self._umu_without_a_name_server(
+            back_after=10 ** 6, known=("api.github.com",))
+        self.assertLess(waited, 60)
+
+    def test_a_connection_that_stays_away_ends_it(self):
+        from bol import prefix
+        waited, _asked, said = self._umu_without_a_name_server(
+            back_after=10 ** 6)
+        self.assertLess(waited, prefix.NETWORK_WAIT + 60)
+        self.assertIn("this computer looks offline", said)
 
     def test_a_file_the_server_refuses_is_still_reported(self):
         failure = self._failure(
