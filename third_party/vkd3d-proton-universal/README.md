@@ -26,11 +26,13 @@ The complete revert is vendored as `restore-nv-dgc.patch`. The build script
 performs the Git revert itself and requires its generated patch to be identical
 to that file. `submodules.lock` similarly fixes every recursive submodule.
 
-Two vendored fixes are then applied, in this order, each hash-checked against
+Three vendored patches are then applied, in this order, each hash-checked against
 `provenance.env` first:
 
 1. `fix-occluded-frame-latency.patch` (#50, since native14);
-2. `fix-frame-limiter-busy-wait.patch` (#202, not in a published engine yet).
+2. `fix-frame-limiter-busy-wait.patch` (#202, since native23);
+3. `start-frames-early-while-they-miss-the-display.patch` (#494, since
+   native35).
 
 ## Occluded frame latency (#50)
 
@@ -108,8 +110,8 @@ of vkd3d-proton's frame rate limiter short under Wine
 ([#202](https://github.com/Wyze3306/BedrockOnLinux/issues/202)). The recipe
 applies it after the occlusion fix and `OUTPUT-SHA256SUMS` describes the
 payload built with it: `d3d12core.dll` changes on both architectures and
-`d3d12.dll` reproduces byte for byte. No published engine contains it yet;
-see *Shipping it* below.
+`d3d12.dll` reproduces byte for byte. It has been part of
+the payload since engine `wow64-archs-native23`.
 
 ### What it fixes
 
@@ -187,6 +189,41 @@ native23, a pre-release built for 3.0.0, is the first engine with this fix:
    are `fb087ac16045927ffe2003ef210925b53d701add127927957fc0e8647c89b8aa`
    (x86_64) and `ec67019917132762cda430bd0f12df2d352937bb98345b336f5a2f93bab9ddb0`
    (i386). The `d3d12.dll` hashes stayed.
+
+## Frames that miss the display (#494)
+
+`start-frames-early-while-they-miss-the-display.patch` has been part of
+the payload since engine `wow64-archs-native35`, and of the ARM64X one since
+`arm64ec-native5`. `scripts/engine-bench/pace.py` measures it.
+
+Minecraft asks DXGI for a maximum frame latency of 1 and waits for the swap
+chain's waitable object before each frame. vkd3d-proton releases that object
+when the previous frame has left the GPU, or the screen with vsync on, as it
+should: nothing shows the mouse sooner while frames fit in a refresh. When
+they do not, the processor and the GPU take turns. A frame then costs the sum
+of both, and the frame rate falls well below what either side can do. That is
+the common case on an integrated GPU, where a report had 48 to 52 FPS.
+
+`VKD3D_SWAPCHAIN_ADAPTIVE_LATENCY_RATE` names the rate frames are wanted at;
+the launcher sets it to the display's, or to the pace when that is lower.
+While at least a quarter of the last 16 frames took longer than that, with
+both sides busy for a tenth of the frame, the object is released once more, so
+the game can start one frame early. The extra frame is taken back once 64
+frames in a row, two aside, were done a whole interval before they were due,
+which is when they would have been on time without it. If it is needed again
+within five seconds, eight times as many frames have to pass the next time, up
+to 2048 or about half a minute, so a scene on the edge does not go back and
+forth.
+
+It is also taken back when 32 frames came no sooner for it than the 16 before,
+by 5 % at least, and the rate is still missed: a compositor slower than the
+rate we were given looks like that to a driver without present wait, and the
+extra frame would only wait in its queue. The next try comes after 4 seconds,
+then 8, and at most 32.
+
+Without the variable nothing changes. An application without a waitable
+object, or that asks for a latency above 1, overlaps its frames already and is
+left alone.
 
 ## Rebuild
 

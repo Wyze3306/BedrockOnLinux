@@ -63,7 +63,9 @@ REQUIRED_COMPONENTS = {
 # windows.storage save picker, native31 an xgameruntime config fix,
 # native32 an ntdll export for FEX-Emu, native33 fixes in xgameruntime,
 # ntdll and wininet, native34 an xgameruntime class and COM fix, and native35
-# fixes in ntdll, winex11, winewayland, windows.storage and wined3d.
+# fixes in ntdll, winex11, winewayland, windows.storage and wined3d; native35
+# also rebuilds the payload with the head start for late frames (#494):
+# d3d12core.dll changes on both architectures.
 REQUIRED_VARIANT_HASHES_BUILD_REV = "wow64-archs-native35"
 REQUIRED_ENGINE_GLIBC_MAX = "2.31"
 REQUIRED_VKD3D_BASE_COMMIT = "3b10bd7a7ec6a7347e616cf8bea59333afec2255"
@@ -178,7 +180,7 @@ REQUIRED_VARIANT_HASHES = {
 # _incomplete_expectations), so a revision pinned without them cannot be
 # accepted by accident.
 ARM64_ARCHES = ("aarch64-windows", "x86_64-windows", "i386-windows")
-REQUIRED_VARIANT_HASHES_ARM64_BUILD_REV = "arm64ec-native4"
+REQUIRED_VARIANT_HASHES_ARM64_BUILD_REV = "arm64ec-native5"
 REQUIRED_ARM64_ENGINE_GLIBC_MAX = "2.41"
 # The DXVK of the base (GE's aarch64 build) and our two vkd3d slot pairs.
 REQUIRED_ARM64_COMPONENTS = {

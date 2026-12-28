@@ -336,6 +336,7 @@ PROVENANCE_FILES=(
   restore-nv-dgc.patch
   fix-occluded-frame-latency.patch
   fix-frame-limiter-busy-wait.patch
+  start-frames-early-while-they-miss-the-display.patch
 )
 WINEGDK_R12_PROVENANCE_FILES=(
   README.md
@@ -407,7 +408,7 @@ verify_reviewed_provenance() {
     "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551" \
     "vkd3d-proton LGPL notice"
   verify_sha256 "$root/provenance.env" \
-    "87549af36ef94dca229915e2c4479b58d75c58f47e7897b36f0390dfef2773b2" \
+    "0c20d9c701382f42c1ee6245ad72ff584352698e5e64b1f5e1a8c4a4d840bcf4" \
     "vkd3d-proton provenance lock"
   verify_sha256 "$root/submodules.lock" \
     "19ae5e28d0828ebf911fe99569e4de56328ea39e1a076a11506a78d98c76f3aa" \
@@ -424,6 +425,9 @@ verify_reviewed_provenance() {
   verify_sha256 "$root/fix-frame-limiter-busy-wait.patch" \
     "509609ba06eb5b6805fcc0d6a260cc16506c2564a9f78a8b26dca3afde4ca202" \
     "vkd3d-proton frame-limiter busy-wait fix"
+  verify_sha256 "$root/start-frames-early-while-they-miss-the-display.patch" \
+    "6166aee5ad3d8b3ff6a8ff7fb5185965fab1ffd8b62cc98e853e83de80e050c4" \
+    "vkd3d-proton head start for late frames"
 }
 
 verify_winegdk_source_provenance() {

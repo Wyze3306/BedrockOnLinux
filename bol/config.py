@@ -280,7 +280,9 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # #556), leaves held keys to the game under Plasma's Wayland (0038, #591),
 # sends the Left Ctrl a desktop keeps to show the pointer (0039, #504), saves
 # the vector registers xsavec leaves out (0040), and draws block edges from
-# their own tile with the Legacy renderer (0041, #534).
+# their own tile with the Legacy renderer (0041, #534). Its vkd3d-proton lets
+# the game start one frame early while frames take longer than a refresh, when
+# the launcher names the display's rate (#494).
 WINEGDK_ARCHIVE_SHA256 = "6a1b26bf437039017e9f369f9e2514aafa8573290553be981744c168c9a76c5f"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "d0f1a2f951795cce7046d166b355030971a92c36173c99a7e4912ab8733afdd5"
@@ -293,14 +295,14 @@ WINEGDK_PREFIX_SHA256 = "d0f1a2f951795cce7046d166b355030971a92c36173c99a7e4912ab
 # of bytes each, like the x86 ones. An empty rev means there is no published
 # ARM engine and the launcher offers none; build-winegdk.yml and
 # build-engine.yml read these pins when called with arch: aarch64.
-WINEGDK_ARM64_BUILD_REV = "arm64ec-native4"
+WINEGDK_ARM64_BUILD_REV = "arm64ec-native5"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
-# arm64ec-native4 is built from the same source as native34 (0022 to 0033).
-WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "54ce3cf5dd52eea31c1475df8d0a089f37ad8b4653a0ec5b877c85ed4f077c3e"
-WINEGDK_ARM64_ARCHIVE_SHA256 = "51cf1c6bac0b0039a60207779530ff52f7c03a73bbad2bd1449eadb71d87e7ac"
-WINEGDK_ARM64_PREFIX_SHA256 = "d55ca6b6adb10bed0c8ee2296a45a9efb691aa584206ebb4e4bb0239358a42af"
+# arm64ec-native5 is built from the same source as native35 (0022 to 0041).
+WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "158364660fb6bd16a63a99d7301bd5cdd81ebbde25b721d46e3e37786b389836"
+WINEGDK_ARM64_ARCHIVE_SHA256 = ""
+WINEGDK_ARM64_PREFIX_SHA256 = ""
 WINEGDK_ARM64_OUT = PROTON_DIR / "GDK-Proton-xuser-arm64"
 
 SELF_REPO = WINEGDK_PREBUILT_REPO

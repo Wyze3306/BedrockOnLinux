@@ -17,7 +17,7 @@ has tried it: the report names neither the GPU nor its driver.
 | `../../restore-nv-dgc.patch` | replaced by `restore-nv-dgc-3.2.patch`, below |
 | `../../fix-occluded-frame-latency.patch` (#50) | drop it: upstream's `020fc944` no longer returns early from an occluded present, and a minimized window goes through a dummy one that releases the waitable object |
 | `../../fix-frame-limiter-busy-wait.patch` (#202) | applies as it is |
-| `../start-frames-early-while-they-miss-the-display.patch` (#494) | applies as it is, after the limiter's |
+| `../../start-frames-early-while-they-miss-the-display.patch` (#494) | applies as it is, after the limiter's |
 | `../../../vkd3d-proton-arm64x/hybrid-patchable-command-queue.patch` | drop it: it is upstream's `20c0ab2095` |
 | `../../../vkd3d-proton-arm64x/build-arm64x.txt` | drop it: upstream ships its own |
 
@@ -69,7 +69,7 @@ wrong. The patch follows the v3.0.1 one, with these differences:
   they have to apply the file. The occluded patch goes from both, and the
   ARM64X script loses its cross file and its backport.
 * `scripts/engine-bench/vkd3d.sh` names `restore-nv-dgc.patch` and takes every
-  `fix-*.patch`.
+  `fix-*.patch` and `start-*.patch`.
 * `3.0.1` is spelled out in `scripts/package-engine.sh`,
   `scripts/package-engine-arm64.sh`, `scripts/vkd3d-release-tag.sh`, the
   `build-vkd3d`, `build-engine`, `build-app`, `files-carry-over` and `release`

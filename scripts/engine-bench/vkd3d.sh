@@ -20,7 +20,8 @@ git -c advice.detachedHead=false clone -q --depth 1 --branch "$VKD3D_TAG" --recu
   "$VKD3D_UPSTREAM_URL" vkd3d
 [ "$(git -C vkd3d rev-parse HEAD)" = "$VKD3D_BASE_COMMIT" ]
 shopt -s nullglob
-for patch in "$BUNDLE"/restore-nv-dgc.patch "$BUNDLE"/fix-*.patch "$BUNDLE"/pending/*.patch; do
+for patch in "$BUNDLE"/restore-nv-dgc.patch "$BUNDLE"/fix-*.patch \
+    "$BUNDLE"/start-*.patch "$BUNDLE"/pending/*.patch; do
   echo "   $(basename "$patch")"
   git -C vkd3d apply --whitespace=nowarn "$patch"
 done

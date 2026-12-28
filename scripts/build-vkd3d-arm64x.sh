@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Build the experimental ARM64EC engine's vkd3d-proton (#250, docs/ARM64EC.md):
-# the x86 payload's exact source (v3.0.1 + restored NV-DGC + the occlusion and
-# frame-limiter fixes) compiled as ARM64X, plus one ARM64X-only backport
+# the x86 payload's exact source (v3.0.1 + restored NV-DGC + the occlusion,
+# frame-limiter and frame-latency patches) compiled as ARM64X, plus one ARM64X-only backport
 # (hybrid_patchable command-queue vtable), so that the x64 game, running as
 # ARM64EC under FEX, calls native ARM code for every D3D12 call instead of
 # emulating the translation layer too.
@@ -32,6 +32,7 @@ SUBMODULE_LOCK="$UNIVERSAL_DIR/submodules.lock"
 REVERT_PATCH="$UNIVERSAL_DIR/restore-nv-dgc.patch"
 OCCLUSION_PATCH="$UNIVERSAL_DIR/fix-occluded-frame-latency.patch"
 LIMITER_PATCH="$UNIVERSAL_DIR/fix-frame-limiter-busy-wait.patch"
+LATENCY_PATCH="$UNIVERSAL_DIR/start-frames-early-while-they-miss-the-display.patch"
 LICENSE_FILE="$UNIVERSAL_DIR/COPYING.LGPL-2.1"
 
 die() {
@@ -41,8 +42,8 @@ die() {
 
 [[ $# -eq 1 ]] || die "usage: $0 WORK_ROOT"
 for f in "$UNIVERSAL_LOCK" "$ARM_LOCK" "$CROSS_FILE" "$HYBRID_PATCH" "$SUBMODULE_LOCK" \
-         "$REVERT_PATCH" "$OCCLUSION_PATCH" "$LIMITER_PATCH" "$LICENSE_FILE" \
-         "$ARM_DIR/README.md"; do
+         "$REVERT_PATCH" "$OCCLUSION_PATCH" "$LIMITER_PATCH" "$LATENCY_PATCH" \
+         "$LICENSE_FILE" "$ARM_DIR/README.md"; do
   [[ -f "$f" ]] || die "incomplete vkd3d provenance bundle: ${f#"$PROJECT_ROOT"/}"
 done
 
@@ -87,6 +88,7 @@ assert_equal "vendored hybrid_patchable backport" "$(hash_file "$HYBRID_PATCH")"
 assert_equal "vendored revert patch" "$(hash_file "$REVERT_PATCH")" "$VKD3D_REVERT_PATCH_SHA256"
 assert_equal "vendored occlusion patch" "$(hash_file "$OCCLUSION_PATCH")" "$VKD3D_OCCLUSION_PATCH_SHA256"
 assert_equal "vendored frame-limiter patch" "$(hash_file "$LIMITER_PATCH")" "$VKD3D_LIMITER_PATCH_SHA256"
+assert_equal "vendored frame-latency patch" "$(hash_file "$LATENCY_PATCH")" "$VKD3D_LATENCY_PATCH_SHA256"
 assert_equal "submodule lock" "$(hash_file "$SUBMODULE_LOCK")" "$VKD3D_SUBMODULE_LOCK_SHA256"
 
 mkdir -p "$WORK_ROOT"
@@ -121,11 +123,13 @@ git -C "$SOURCE_DIR" -c core.quotePath=true -c diff.mnemonicPrefix=false \
 cmp "$REVERT_PATCH" "$GENERATED_PATCH" || die \
   "vendored revert patch differs from git revert output"
 
-echo "== Applying the occluded frame-latency and frame-limiter fixes"
+echo "== Applying the occlusion, frame-limiter and frame-latency patches"
 git -C "$SOURCE_DIR" apply --index --whitespace=nowarn "$OCCLUSION_PATCH" \
   || die "occlusion patch does not apply"
 git -C "$SOURCE_DIR" apply --index --whitespace=nowarn "$LIMITER_PATCH" \
   || die "frame-limiter patch does not apply"
+git -C "$SOURCE_DIR" apply --index --whitespace=nowarn "$LATENCY_PATCH" \
+  || die "frame-latency patch does not apply"
 echo "== Backporting hybrid_patchable on the command queue vtable (ARM64X only)"
 git -C "$SOURCE_DIR" apply --index --whitespace=nowarn "$HYBRID_PATCH" \
   || die "hybrid_patchable backport does not apply"
@@ -196,7 +200,8 @@ mkdir -p "$PROVENANCE_OUT"
 install -m 0644 "$UNIVERSAL_LOCK" "$PROVENANCE_OUT/provenance.env"
 install -m 0644 "$ARM_LOCK" "$PROVENANCE_OUT/provenance-arm64x.env"
 install -m 0644 "$CROSS_FILE" "$SUBMODULE_LOCK" "$REVERT_PATCH" \
-  "$OCCLUSION_PATCH" "$LIMITER_PATCH" "$HYBRID_PATCH" "$LICENSE_FILE" \
+  "$OCCLUSION_PATCH" "$LIMITER_PATCH" "$LATENCY_PATCH" "$HYBRID_PATCH" \
+  "$LICENSE_FILE" \
   "$PROVENANCE_OUT/"
 install -m 0644 "$ARM_DIR/README.md" "$PROVENANCE_OUT/README.md"
 install -m 0644 "$PROJECT_ROOT/scripts/build-vkd3d-arm64x.sh" "$PROVENANCE_OUT/"

@@ -7,8 +7,8 @@ the provenance of that engine's D3D12 layer.
 
 The source is the x86 payload's, unchanged (`../vkd3d-proton-universal`):
 vkd3d-proton v3.0.1 (`3b10bd7a7ec6`), NV-DGC restored by reverting
-`76c11d2e2b90`, then the occluded frame-latency (#50) and frame-limiter (#202)
-fixes. `scripts/build-vkd3d-arm64x.sh` checks each of them against the x86
+`76c11d2e2b90`, then the occluded frame-latency (#50), frame-limiter (#202)
+and late-frame (#494) patches. `scripts/build-vkd3d-arm64x.sh` checks each of them against the x86
 lock before it builds.
 
 What differs is the toolchain, the cross file and one backport:

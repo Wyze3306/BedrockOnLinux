@@ -23,6 +23,8 @@ LOCKED_FILES = {
     "VKD3D_REVERT_PATCH_SHA256": "restore-nv-dgc.patch",
     "VKD3D_OCCLUSION_PATCH_SHA256": "fix-occluded-frame-latency.patch",
     "VKD3D_LIMITER_PATCH_SHA256": "fix-frame-limiter-busy-wait.patch",
+    "VKD3D_LATENCY_PATCH_SHA256":
+        "start-frames-early-while-they-miss-the-display.patch",
     "VKD3D_LICENSE_SHA256": "COPYING.LGPL-2.1",
     "VKD3D_SUBMODULE_LOCK_SHA256": "submodules.lock",
     "VKD3D_OUTPUT_HASHES_SHA256": "OUTPUT-SHA256SUMS",
@@ -128,7 +130,7 @@ class VendoredBundleTests(unittest.TestCase):
         for digest, _ in entries:
             self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
-    def test_recipe_applies_the_limiter_fix_after_the_occlusion_fix(self):
+    def test_recipe_applies_the_patches_in_their_order(self):
         script = BUILD_RECIPE.read_text(encoding="utf-8")
         revert_check = script.index(
             'cmp "$REVERT_PATCH" "$GENERATED_PATCH"')
@@ -136,14 +138,29 @@ class VendoredBundleTests(unittest.TestCase):
             'apply --index --whitespace=nowarn "$OCCLUSION_PATCH"')
         limiter = script.index(
             'apply --index --whitespace=nowarn "$LIMITER_PATCH"')
+        latency = script.index(
+            'apply --index --whitespace=nowarn "$LATENCY_PATCH"')
         first_build = script.index("build_arch 64 ")
         self.assertLess(revert_check, occlusion)
         self.assertLess(occlusion, limiter)
-        self.assertLess(limiter, first_build)
+        self.assertLess(limiter, latency)
+        self.assertLess(latency, first_build)
         self.assertIn('"$VKD3D_LIMITER_PATCH_SHA256"', script)
-        # The patch travels with the built payload's provenance.
+        self.assertIn('"$VKD3D_LATENCY_PATCH_SHA256"', script)
+        # The patches travel with the built payload's provenance.
         install = script[script.index('install -m 0644 "$LOCK_FILE"'):]
         self.assertIn('"$LIMITER_PATCH"', install[:install.index("\n{")])
+        self.assertIn('"$LATENCY_PATCH"', install[:install.index("\n{")])
+
+    def test_the_arm_payload_takes_the_same_patches(self):
+        script = (ROOT / "scripts/build-vkd3d-arm64x.sh").read_text(
+            encoding="utf-8")
+        order = [script.index(f'apply --index --whitespace=nowarn "${name}"')
+                 for name in ("OCCLUSION_PATCH", "LIMITER_PATCH",
+                              "LATENCY_PATCH", "HYBRID_PATCH")]
+        self.assertEqual(order, sorted(order))
+        for key in ("OCCLUSION", "LIMITER", "LATENCY"):
+            self.assertIn(f'"$VKD3D_{key}_PATCH_SHA256"', script)
 
     def test_limiter_patch_only_changes_the_wine_threshold(self):
         patch = (BUNDLE / "fix-frame-limiter-busy-wait.patch").read_text()
