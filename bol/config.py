@@ -287,7 +287,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # launcher (0042, #599, bol/storebroker.py).
 WINEGDK_ARCHIVE_SHA256 = ""
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = ""
+WINEGDK_PREFIX_SHA256 = "40d00b7c2b8d7461959ea4bbf020193f41960a05542044212561761046903df0"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
