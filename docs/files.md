@@ -45,6 +45,7 @@ launcher then uses that folder, and Storage cannot move it.
 | `profiles/` | The isolated profiles, each a data folder of its own |
 | `wine-uwp-prefix/` | The Windows environment of the old UWP versions |
 | `msa/`, `xodus-home/`, `xbl-xodus-home/`, `winegdk-preauth/` | Your Microsoft and Xbox sign-ins. Never share these folders |
+| `run/store-*/` | While Minecraft Dungeons or Dungeons II runs, its questions to the Store and the answers, licence tokens among them: never share it. Removed when the game closes |
 | `cache/`, `umu/`, `xodus/`, and the rest | Downloads and caches the launcher fetches again when they are missing |
 
 ## Uninstall

@@ -11,6 +11,7 @@ from bol import storebroker
 
 TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJhIjoxfQ.c2ln-_bmF0dXJl"
 DUNGEONS = {"title": "dungeons", "product": "9P8MK4NC0LJB"}
+DUNGEONS2 = {"title": "dungeons2", "product": "9P5786PJB9RP"}
 
 
 def request(products=("9P8MK4NC0LJB",), string="nonce"):
@@ -186,6 +187,23 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(broker.folder.stat().st_mode & 0o077, 0)
         self.assertEqual(env[storebroker.VARIABLE],
                          "Z:" + str(broker.folder).replace("/", "\\"))
+
+    def test_dungeons_ii_asks_for_all_its_products(self):
+        # #537: the request names the game and its add-ons, and the account
+        # is asked about under the game's own product.
+        env, asked = {}, []
+        broker = storebroker.prepare(env, DUNGEONS2, True)
+        self.addCleanup(broker.stop)
+        self.assertIn(storebroker.VARIABLE, env)
+        broker._ask = lambda *ask: asked.append(ask) or (TOKEN, None)
+        (broker.folder / "7-1.request").write_bytes(
+            request(("9P5786PJB9RP", "9N0000000001"), "a string"))
+        with mock.patch.object(storebroker, "info"):
+            broker.answer_waiting()
+        self.assertEqual(asked, [("9P5786PJB9RP", ["9P5786PJB9RP",
+                                                   "9N0000000001"],
+                                  "a string")])
+        self.assertTrue((broker.folder / "7-1.answer").exists())
 
     def test_a_killed_launcher_s_folder_goes_and_a_live_one_s_stays(self):
         live = storebroker.prepare({}, DUNGEONS, True)

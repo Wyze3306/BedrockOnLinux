@@ -1,12 +1,13 @@
 """bol.storebroker — ask the Microsoft Store what a running title asks it.
 
-Minecraft Dungeons proves that the player owns it with a license token: a
-statement signed by Microsoft's licensing service, which the game sends to its
-own service. On Windows ``XStoreQueryLicenseTokenAsync`` gets it from Gaming
-Services, with the Store account of the PC. Here that account's session is the
-launcher's (bol.xodus), so the engine leaves the title's request in the folder
-``BOL_STORE_REQUESTS`` names, and this module asks Microsoft and leaves the
-answer beside it (the WineGDK ``XStoreLicenseToken`` patch has the format).
+Minecraft Dungeons and Dungeons II prove that the player owns them with a
+license token: a statement signed by Microsoft's licensing service, which the
+game sends to its own service. On Windows ``XStoreQueryLicenseTokenAsync``
+gets it from Gaming Services, with the Store account of the PC. Here that
+account's session is the launcher's (bol.xodus), so the engine leaves the
+title's request in the folder ``BOL_STORE_REQUESTS`` names, and this module
+asks Microsoft and leaves the answer beside it (the WineGDK
+``XStoreLicenseToken`` patch has the format).
 
 The token is Microsoft's, for the account that is signed in, or there is none:
 an account that does not own the game gets the refusal it gets on Windows.
@@ -36,7 +37,7 @@ from .log import info, warn
 VARIABLE = "BOL_STORE_REQUESTS"
 #: The titles seen to ask for a token. Another one is added once it was seen
 #: to ask, and to take the answer.
-TITLES = frozenset({"dungeons"})
+TITLES = frozenset({"dungeons", "dungeons2"})
 
 POLL_SECONDS = 0.1
 #: Less than the engine waits (ANSWER_TIMEOUT_MS), so that it hears of it.

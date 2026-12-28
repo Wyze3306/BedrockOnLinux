@@ -2308,8 +2308,9 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Achievements are graded by Xbox Live from the events the game writes;
     # the engine records them and the session forwards them (#152).
     event_title = gameevents.prepare(env, s, gd, online)
-    # Dungeons has Microsoft confirm to its own service that the account
-    # owns it; the engine leaves that question to the launcher.
+    # Dungeons and Dungeons II have Microsoft confirm to their own services
+    # that the account owns them; the engine leaves that question to the
+    # launcher.
     store = storebroker.prepare(env, edition_entry, online)
     if is_unreal_game(gd, game_exe):
         # The runtime otherwise takes the game's main thread into COM's
@@ -2324,6 +2325,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # had not been given (#537, #555). Read by engines built with ntdll
         # patch 0036; the others ignore it.
         env["WINEGDK_DIRECT_SYSCALLS"] = "1"
+        # It learns who is signed in from a user event, and signs in to
+        # PlayFab and Minecraft's services with tokens for their public
+        # audiences, not Bedrock's own.
+        env["WINEGDK_QUEUE_EVENTS"] = "1"
+        env["WINEGDK_PLAYFAB_RP"] = "http://playfab.xboxlive.com/"
+        env["WINEGDK_MINECRAFT_SERVICES_RP"] = \
+            "rp://api.minecraftservices.com/"
     # Disable incompatible VR/AGS paths; retain native cryptbase with fallback.
     overrides = ["cryptbase=n,b", "vrclient=", "vrclient_x64=", "openvr_api=",
                  "wineopenxr=", "amd_ags_x64="]

@@ -789,6 +789,23 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
                     self.wrap.call_args.kwargs["env"].get(
                         "WINEGDK_DIRECT_SYSCALLS"), asked)
 
+    def test_dungeons_ii_can_ask_the_store_for_its_licence(self):
+        # #537: it signs in, then wants the Store to say what is owned.
+        names = ("BOL_STORE_REQUESTS", "WINEGDK_PLAYFAB_RP",
+                 "WINEGDK_MINECRAFT_SERVICES_RP", "WINEGDK_QUEUE_EVENTS")
+        for edition, write, asked in (
+                (DUNGEONS2, _write_unreal_dungeons2, True),
+                (LEGENDS, lambda root: _write_dungeons(
+                    root, exe="Legends.exe"), False)):
+            with self.subTest(edition=edition["id"]), \
+                    tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(launch.storebroker, "DATA",
+                                      Path(tmp)):
+                self._launch(Path(tmp), edition=edition, write=write)
+                env = self.wrap.call_args.kwargs["env"]
+                for name in names:
+                    self.assertEqual(name in env, asked, name)
+
     def test_a_refused_runtime_class_is_logged_without_diagnostics(self):
         # #541: Dungeons quits with 1 when the runtime lacks a class, and
         # the line naming it was only written with diagnostics on.
