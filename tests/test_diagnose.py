@@ -427,6 +427,62 @@ class GameCrashDiagnosisTests(unittest.TestCase):
             self.assertFalse((folder / games._UNFINISHED_INSTALL).exists())
         self.assertIn("Remove this version in Settings", hits[0])
 
+    def test_dxvk_without_a_gpu_is_read_as_the_reason_for_legacy(self):
+        # The clause bol.launch ends "starts on the Legacy compatibility
+        # renderer: ..." with.
+        self.assertEqual(
+            gamesetup.no_gpu_for_dxvk(self._RADV_LEFT_OUT
+                                      + self._NO_VULKAN_INSTANCE),
+            "the game has no Vulkan driver it can load, because "
+            "libvulkan_radeon.so needs libdisplay-info.so.3, which this "
+            "system does not have")
+        self.assertEqual(
+            gamesetup.no_gpu_for_dxvk(self._NO_VULKAN_INSTANCE),
+            "the game was given no Vulkan driver it could load")
+        # Vulkan is there, and none of its GPUs will do (#83, #444, #496):
+        # DXVK names each one before it skips it, and Wine's own lines can
+        # come in between.
+        skipped = ("info:  Found device: Intel(R) HD Graphics 4600 "
+                   "( 26.1.5)\n"
+                   "0118:err:module:import_dll Library x.dll not found\n"
+                   "info:    Skipping: Device does not support Vulkan 1.3\n")
+        for seen in ("", skipped, skipped * 2):
+            self.assertEqual(
+                gamesetup.no_gpu_for_dxvk(
+                    "info:  DXVK: v3.0.1\n" + seen +
+                    "warn:  DXVK: No adapters found. Please check your "
+                    "device filter settings\n"
+                    "warn:  and Vulkan drivers. A Vulkan 1.3 capable setup "
+                    "is required.\n"
+                    "err:   Failed to initialize DXVK.\n"),
+                "DXVK found no graphics card it can use")
+        self.assertEqual(
+            gamesetup.no_gpu_for_dxvk(
+                "err:   DxvkInstance::enumAdapters: Failed to enumerate "
+                "adapters\n"),
+            "DXVK found no graphics card it can use")
+
+    def test_a_launch_that_opened_a_gpu_needs_no_legacy(self):
+        for opened in (
+                "0118:011c:trace:vkdevice:vkCreateDevice \"AMD Radeon RX "
+                "7600 (RADV NAVI33)\", vendor 0x1002, device 0x7480, driver "
+                "0x6803001.\n",
+                "info:  Found device: AMD Radeon RX 7600 (RADV NAVI33) "
+                "(radv 26.3.1)\n"):
+            # Another program of the session is what DXVK failed in.
+            self.assertIsNone(gamesetup.no_gpu_for_dxvk(
+                opened + self._NO_VULKAN_INSTANCE), opened)
+        # One card skipped and one kept, on a laptop with two.
+        self.assertIsNone(gamesetup.no_gpu_for_dxvk(
+            "info:  Found device: Intel(R) HD Graphics 4600 ( 26.1.5)\n"
+            "info:    Skipping: Device does not support Vulkan 1.3\n"
+            "info:  Found device: NVIDIA GeForce RTX 2060 (NVIDIA 610.1)\n"
+            + self._NO_VULKAN_INSTANCE))
+        # A runtime that left a driver out is no proof by itself.
+        self.assertIsNone(gamesetup.no_gpu_for_dxvk(self._RADV_LEFT_OUT))
+        self.assertIsNone(gamesetup.no_gpu_for_dxvk(self._PAGE_FAULT))
+        self.assertIsNone(gamesetup.no_gpu_for_dxvk(""))
+
     def test_a_crash_without_a_record_blames_no_component(self):
         # It used to clear the launcher, the prefix and the GPU driver, which
         # nothing in the log showed.

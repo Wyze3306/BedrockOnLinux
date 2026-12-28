@@ -70,6 +70,17 @@ class DeferralTests(unittest.TestCase):
         self.assertAlmostEqual(
             supervision.stop_requested_for(clock=lambda: since + 7.5), 7.5)
 
+    def test_a_second_start_in_the_session_keeps_the_signal(self):
+        # The launcher starts the game again by itself in two cases, and a
+        # poweroff can come in between (#526).
+        supervision.begin_session()
+        supervision._on_signal(signal.SIGTERM, None)
+        since = supervision._state["since"]
+        supervision.begin_session()
+        self.assertEqual(supervision._state["since"], since)
+        supervision.end_session()
+        self.assertEqual(self.redelivered, [signal.SIGTERM])
+
     def test_ending_the_session_delivers_the_held_signal_once(self):
         supervision.begin_session()
         supervision._on_signal(signal.SIGHUP, None)

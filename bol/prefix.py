@@ -2902,12 +2902,20 @@ def headless_setup_env(env, native_cryptbase=False):
     return result
 
 
+# How many times kill_wine() was asked for in this process. A launch that
+# would start the game again by itself does not once it was, even when there
+# was nothing left to stop (bol.launch, #526).
+kill_requests = 0
+
+
 def kill_wine():
     """Explicit GUI action: stop only this application's Wine prefixes --
     the GDK engine's and the one the UWP builds run in (bol.uwp).
 
     Returns how many processes it stopped.
     """
+    global kill_requests
+    kill_requests += 1
     stopped, forced = stop_prefix_procs(active_prefix())
     if WINE_UWP_PREFIX.is_dir():
         more, more_forced = stop_prefix_procs(WINE_UWP_PREFIX)

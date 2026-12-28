@@ -29,7 +29,7 @@ class ReadyLaunchHarness:
                                editor=False, manifest=None,
                                umu_cmd_ends_on_exe=False, boot=None,
                                prepare_engine=None, record_stop=None,
-                               refresh_error=None,
+                               refresh_error=None, legacy=None,
                                engine_path=Path("/tmp/fake-engine")):
         content = root / "content"
         logs = root / "logs"
@@ -204,7 +204,9 @@ class ReadyLaunchHarness:
             self.launch_mocks["msal_flights.start"] = launch.msal_flights.start
             return launch._launch_once(lock_fds=lock_fds,
                                        on_started=on_started,
-                                       notices=notices, editor=editor)
+                                       notices=notices, editor=editor,
+                                       **({"legacy": legacy} if legacy
+                                          else {}))
 
     def _open_instance(self, *args, **kwargs):
         self.instance_calls = getattr(self, "instance_calls", [])
@@ -2686,6 +2688,226 @@ class AutomaticLegacyTests(unittest.TestCase):
         said = warned.call_args.args[0]
         self.assertIn("The launcher chose Legacy itself", said)
         self.assertNotIn("Turn Legacy off", said)
+
+
+class NoGpuForDxvkTests(ReadyLaunchHarness, unittest.TestCase):
+    """#526: a system update left RADV out of the game's container. DXVK had
+    no Vulkan at all, and the game crashed in dxgi.dll at every PLAY. OpenGL
+    was whole, so the launcher starts the game again on Legacy."""
+
+    LOG = (
+        b"x86_64-linux-gnu-capsule-capture-libs: warning: Dependencies of "
+        b"libvulkan_radeon.so not found, ignoring: Missing dependencies: "
+        b"Could not find \"libdisplay-info.so.3\" in LD_LIBRARY_PATH \"\", "
+        b"ld.so.cache, DT_RUNPATH or fallback /lib:/usr/lib\n"
+        b"info:  Game: Minecraft.Windows.exe\n"
+        b"info:  DXVK: v3.0.1\n"
+        b"err:   DxvkInstance::createInstance: Failed to create Vulkan "
+        b"instance\n"
+        b"err:   Failed to initialize DXVK.\n"
+        b"wine: Unhandled page fault on read access to 0000000000000020 at "
+        b"address 00006FFFFC9184C2 (thread 0118), starting debugger...\n")
+    WHY = ("the game has no Vulkan driver it can load, because "
+           "libvulkan_radeon.so needs libdisplay-info.so.3, which this "
+           "system does not have")
+
+    def setUp(self):
+        self.addCleanup(self._reset)
+        self._reset()
+
+    @staticmethod
+    def _reset():
+        launch.supervision._state.update(
+            active=False, signum=None, since=None)
+        launch.supervision._session_over.set()
+
+    def _no_gpu(self, rc=5):
+        """What a launch without a GPU ends on, nobody having stopped it."""
+        return launch.NoGpuForDxvk(self.WHY, rc,
+                                   launch.prefix_mod.kill_requests)
+
+    def _kill(self, *_args, **_kwargs):
+        """KILL, with no process of the game left to stop."""
+        with mock.patch.object(launch.prefix_mod, "stop_prefix_procs",
+                               return_value=(0, 0)), \
+                mock.patch.object(launch.prefix_mod, "active_prefix"), \
+                mock.patch.object(launch.prefix_mod, "WINE_UWP_PREFIX",
+                                  Path("/nonexistent")), \
+                mock.patch.object(launch.prefix_mod, "info"), \
+                mock.patch("bol.sessionkeeper.ask", return_value={}):
+            launch.prefix_mod.kill_wine()
+        return True
+
+    @staticmethod
+    def _power_off(*_args, **_kwargs):
+        launch.supervision._on_signal(signal.SIGTERM, None)
+        return True
+
+    def _play(self, rc=5, log=LOG, engine_log=None, **options):
+        """What the launch returned or raised, and the game's environment:
+        empty when it was not started."""
+        seen = {}
+
+        def popen(_cmd, **kwargs):
+            seen.update(kwargs["env"])
+            os.write(kwargs["stdout"].fileno(), log)
+            if engine_log is not None:
+                (Path(td) / "logs" / "steam-default.log").write_bytes(
+                    engine_log)
+            proc = mock.Mock()
+            proc.wait.return_value = rc
+            return proc
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(launch, "dxvk_refusal", return_value=None):
+            try:
+                result = self._exercise_ready_launch(
+                    Path(td), popen, arm=lambda: "owned-token",
+                    disarm=lambda _token: True, **options)
+            except launch.NoGpuForDxvk as exc:
+                result = exc
+            game_log = Path(td) / "logs" / "minecraft.log"
+            self.game_log = game_log.read_text(encoding="utf-8")
+        return result, seen
+
+    def test_a_launch_without_a_gpu_asks_for_legacy(self):
+        result, env = self._play()
+        self.assertIsInstance(result, launch.NoGpuForDxvk)
+        self.assertEqual((str(result), result.rc), (self.WHY, 5))
+        self.assertFalse(result.overtaken())
+        self.assertNotIn("PROTON_USE_WINED3D", env)
+        self.assertNotIn("Renderer: Legacy", self.game_log)
+
+    def test_so_does_one_whose_lines_are_in_protons_log(self):
+        # With diagnostics on, as in #526.
+        driver, dxvk = self.LOG.split(b"\n", 1)
+        result, _env = self._play(log=driver + b"\n", engine_log=dxvk)
+        self.assertEqual(str(result), self.WHY)
+
+    def test_the_second_start_is_on_legacy_and_the_last(self):
+        # The same log again: whatever happens on Legacy, no third start.
+        result, env = self._play(legacy=self._no_gpu())
+        self.assertEqual(result, 5)
+        self.assertEqual(env["PROTON_USE_WINED3D"], "1")
+        # The log that showed it was the first start's.
+        self.assertIn(f"Renderer: Legacy, because {self.WHY}.",
+                      self.game_log)
+        said = [call.args[0]
+                for call in self.launch_mocks["warn"].call_args_list]
+        self.assertTrue(any("Legacy compatibility renderer: " + self.WHY
+                            in line for line in said), said)
+
+    def test_a_renderer_the_player_chose_is_kept(self):
+        for settings in ({"renderer": "d3d12"},
+                         {"custom_env": "PROTON_USE_WINED3D=0"}):
+            result, _env = self._play(extra_settings=settings)
+            self.assertEqual(result, 5, settings)
+            # Chosen between the two starts, it still has the last word.
+            _result, env = self._play(extra_settings=settings,
+                                      legacy=self._no_gpu())
+            self.assertNotEqual(env.get("PROTON_USE_WINED3D"), "1", settings)
+
+    def test_a_game_that_was_stopped_does_not_start_again(self):
+        # KILL, pressed while Wine writes the crash down.
+        for rc in (-15, -9, 143, 137, 241, 247):
+            self.assertEqual(self._play(rc=rc)[0], rc)
+        # Pressed once the game is gone, or the PC powered off then.
+        for stop in (self._kill, self._power_off):
+            result, _once, lines = self._launch([
+                launch.NoGpuForDxvk(self.WHY, 5,
+                                    launch.prefix_mod.kill_requests)],
+                before=stop)
+            self.assertEqual((result, lines), (5, []))
+            self._reset()
+
+    def test_nor_does_one_stopped_while_its_second_start_is_prepared(self):
+        for stop in (self._kill, self._power_off):
+            # The first start's session goes on until the second one is over.
+            launch.supervision.begin_session()
+            first = self._no_gpu()
+            result, env = self._play(legacy=first, boot=stop)
+            self.assertIs(result, first)
+            self.assertEqual(env, {}, "the game was started")
+            self._reset()
+        # What the first start had to say is then the last word.
+        notices = []
+
+        def start(*_args, legacy=None, **_kwargs):
+            if legacy is not None:
+                notices.append("second")
+                raise legacy
+            notices.append("first")
+            raise self._no_gpu()
+
+        self.assertEqual(self._launch(start, notices)[0], 5)
+        self.assertEqual(notices, ["first"])
+
+    def test_a_prefix_still_busy_is_left_alone(self):
+        self.assertEqual(self._play(prefix_idle=False)[0], 5)
+
+    def test_any_other_crash_leaves_the_launch_to_return(self):
+        self.assertEqual(self._play(
+            log=b"info:  Found device: AMD Radeon RX 7600\n"
+                b"wine: Unhandled page fault on read access to "
+                b"0000000000000020 at address 0000000140001000\n")[0], 5)
+
+    def _launch(self, outcomes, notices=None, before=None):
+        """What launch() returned, its starts, and what it said. ``before``
+        is what happens between the end of a start and what follows it."""
+        lines = []
+        if before is not None:
+            endings = iter(outcomes)
+
+            def outcomes(*_args, **_kwargs):
+                launch.supervision.begin_session()
+                before()
+                raise next(endings)
+
+        with mock.patch.object(launch, "play_problem", return_value=None), \
+                mock.patch.object(launch, "launch_lock") as lock, \
+                mock.patch.object(launch, "_launch_once",
+                                  side_effect=outcomes) as once, \
+                mock.patch.object(launch.supervision, "end_session"), \
+                mock.patch.object(launch, "info", side_effect=lines.append):
+            lock.return_value.__enter__.return_value = (71, 72)
+            result = launch.launch(notices=notices)
+        # Each start holds the files itself: another profile may have joined
+        # the first one, and the second then has to join it.
+        self.assertEqual(lock.call_args_list,
+                         [mock.call(join=True)] * once.call_count)
+        return result, once, lines
+
+    def test_play_starts_the_game_once_more(self):
+        no_gpu = self._no_gpu()
+        result, once, lines = self._launch([no_gpu, 0])
+        self.assertEqual(result, 0)
+        self.assertEqual([call.args for call in once.call_args_list],
+                         [((71, 72),)] * 2)
+        first, second = [call.kwargs for call in once.call_args_list]
+        self.assertNotIn("legacy", first)
+        self.assertEqual(second, {**first, "legacy": no_gpu})
+        # In the words the window's status line knows a start by.
+        self.assertIn("Starting Minecraft once more, on the Legacy", lines[0])
+        self.assertNotIn("game closed", lines[0].lower())
+
+    def test_play_shows_only_what_the_game_played_left_to_say(self):
+        notices = ["from before"]
+
+        def first(*_args, **_kwargs):
+            notices.append("signed out")
+            raise self._no_gpu()
+
+        def second(*_args, **_kwargs):
+            notices.append("Drowned")
+            return 0
+
+        starts = iter((first, second))
+        self._launch(lambda *a, **k: next(starts)(*a, **k), notices)
+        self.assertEqual(notices, ["from before", "Drowned"])
+
+    def test_any_other_launch_starts_once(self):
+        result, once, lines = self._launch([5])
+        self.assertEqual((result, once.call_count, lines), (5, 1, []))
 
 
 class ParallelMsaRefreshTests(unittest.TestCase):

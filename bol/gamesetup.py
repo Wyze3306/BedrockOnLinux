@@ -686,6 +686,43 @@ def _and(names):
             else ", ".join(names[:-1]) + " and " + names[-1])
 
 
+# DXVK's last word once it has no GPU to give the game: it could not start
+# Vulkan, it could not list the GPUs, or it can use none of them.
+_DXVK_FAILED = re.compile(
+    r"Failed to initialize DXVK\.|enumAdapters: Failed to enumerate adapters")
+# winevulkan's line for each device the game creates (bol.gpus).
+_VULKAN_DEVICE = re.compile(r"trace:vkdevice:\S+ \"")
+# DXVK names every GPU it looks at, then says why it skips it, once each
+# (dxvk_device_filter.cpp).
+_DXVK_LOOKED = re.compile(r"\bFound device:")
+_DXVK_SKIPPED = re.compile(r"\bSkipping: ")
+
+
+def no_gpu_for_dxvk(text):
+    """Why DXVK had no GPU at all to give the game, as the clause of a
+    sentence, or None.
+
+    ``text`` is the log of one launch. Only the proof counts: DXVK gave up,
+    and nothing in that launch kept a GPU, which another program of the
+    session's could have.
+    """
+    if (not _DXVK_FAILED.search(text) or _VULKAN_DEVICE.search(text)
+            or len(_DXVK_LOOKED.findall(text))
+            > len(_DXVK_SKIPPED.findall(text))):
+        return None
+    if not _VULKAN_INSTANCE_FAILED.search(text):
+        return "DXVK found no graphics card it can use"
+    drivers = _drivers_left_out(text)
+    if not drivers:
+        return "the game was given no Vulkan driver it could load"
+    libraries = dict.fromkeys(
+        library for missing in drivers.values() for library in missing)
+    verb = "needs" if len(drivers) == 1 else "need"
+    return (f"the game has no Vulkan driver it can load, because "
+            f"{_and(drivers)} {verb} {_and(libraries)}, which this system "
+            "does not have")
+
+
 def vulkan_unavailable(text):
     """The cause to name when DXVK found no Vulkan at all, or None."""
     if not _VULKAN_INSTANCE_FAILED.search(text):

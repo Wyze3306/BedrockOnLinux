@@ -141,6 +141,14 @@
   Builds of that time open the file dialog through an older part of Windows
   than today's do, and it was missing. Needs the next engine. Tried with a
   test program, not in the game itself.
+- **A Vulkan driver that no longer loads does not keep Minecraft from starting
+  (#526).** A system update that takes a library away from that driver left the
+  game without a graphics card, and it closed before its window at every PLAY.
+  The launcher now sees it in the game's log and starts the game once more, on
+  the Legacy renderer, which can draw through OpenGL. Every PLAY tries the
+  usual renderer first, so the game is back on it once the driver works again.
+  A renderer chosen by hand is kept. Tried with a test program on the real
+  engine, not in the game itself.
 - **On Guix, the game finds the graphics driver when the system's WebKitGTK
   is used (#249).** The wrapper Guix puts around GTK programs names the
   folders to look in and leaves the system's own out, so Minecraft started

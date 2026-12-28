@@ -92,6 +92,7 @@ from .gamesetup import (
     boot_prefix_or_x86,
     diagnose,
     licence_blocked_message,
+    no_gpu_for_dxvk,
     store_session_signed_out,
 )
 from .gpu_safety import (
@@ -272,18 +273,21 @@ class XboxSigninFailure:
         return signed_out or self.category not in ("network", "busy")
 
 
-def _game_log_preamble(xbox_signin=None, engine=None):
+def _game_log_preamble(xbox_signin=None, engine=None, legacy=None):
     """The launcher's lines at the top of minecraft.log.
 
     A player attaches minecraft.log, which holds only the game's own output:
     #375 came with a log that said nothing about the sign-in its screenshot
     was about. These lines say which launcher started the game and what
     became of the Xbox Live session it prepared, so "Drowned" in a report
-    comes with its cause.
+    comes with its cause. ``legacy`` is why the launcher took the Legacy
+    renderer by itself: the log that showed it is the launch before's.
     """
     lines = [f"BedrockOnLinux {VERSION}"]
     if engine:
         lines.append(engine)
+    if legacy:
+        lines.append(f"Renderer: Legacy, because {legacy}.")
     if xbox_signin:
         lines.append(f"{XBOX_LINE} {xbox_signin}")
     return "".join(f"{GAME_LOG_TAG} {line}\n" for line in lines)
@@ -515,6 +519,56 @@ def _automatic_legacy(settings, refusal=None):
         return None
 
 
+class NoGpuForDxvk(BolError):
+    """DXVK had no GPU to give the game, which closed before drawing
+    anything (#526). Its text says why, as the clause of a sentence.
+
+    ``rc`` is what the launch returns if the game does not start again, and
+    ``kills`` is bol.prefix's count of KILLs when that launch began.
+    """
+
+    def __init__(self, reason, rc=None, kills=0):
+        super().__init__(reason)
+        self.rc = rc
+        self.kills = kills
+
+    def overtaken(self):
+        """Whether the game was stopped since, by KILL or by the system."""
+        return (prefix_mod.kill_requests != self.kills
+                or supervision.stop_requested_for() is not None)
+
+
+# What a launch returns when its processes were stopped, whoever did it,
+# rather than when the game ended by itself: SIGTERM or SIGKILL, as Popen, a
+# shell and umu-run (-15 through a byte) report them.
+_STOPPED_STATUSES = frozenset((-15, -9, 143, 137, 241, 247))
+
+
+def _dxvk_had_no_gpu(settings, env, rc):
+    """Why the launch that just ended needs the Legacy renderer, or None.
+
+    _automatic_legacy decides before the game starts, from the cards and
+    drivers it knows DXVK refuses. This reads what it cannot foresee, in the
+    logs of the launch: a driver the Steam Linux Runtime left out because a
+    system update took a library away from it (#526), or any other reason
+    DXVK ended up without a GPU.
+    """
+    if rc in _STOPPED_STATUSES or _renders_through_wined3d(settings, env):
+        return None
+    text = []
+    for name in ("minecraft.log", "proton.log"):
+        try:
+            with (LOGS / name).open(encoding="utf-8",
+                                    errors="replace") as stream:
+                # DXVK starts in the first seconds of a launch.
+                text.append(stream.read(1 << 22))
+        except OSError:
+            continue
+    reason = no_gpu_for_dxvk("\n".join(text))
+    # The Renderer setting and the custom environment keep the last word.
+    return reason and _automatic_legacy(settings, lambda _settings: reason)
+
+
 def _warn_injection_on_wined3d(settings, env=None):
     """Say once per launch that injected clients draw nothing on WineD3D.
 
@@ -541,8 +595,8 @@ def _warn_injection_on_wined3d(settings, env=None):
                   "setting: remove it if this GPU has Vulkan 1.3.")
     elif not from_custom and not from_setting:
         # Moved there by the launcher, which said why at the start.
-        remedy = ("The launcher chose Legacy itself, because DXVK cannot use "
-                  "this GPU.")
+        remedy = ("The launcher chose Legacy itself, because DXVK has no "
+                  "graphics card it can use.")
     elif from_custom:
         remedy = ("Turn Legacy off in Settings and remove PROTON_USE_WINED3D "
                   "from the custom environment (Settings ▸ Advanced) if this "
@@ -2018,7 +2072,14 @@ def _gamescope_source(settings):
 
 
 def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
-                 hidden=False):
+                 hidden=False, legacy=None):
+    """One launch of the game, from its preparation to its end.
+
+    ``legacy`` is the NoGpuForDxvk the launch before this one ended on: the
+    game starts on the Legacy renderer, where the player left the choice to
+    the launcher. It is raised again if the game was stopped in between.
+    """
+    kills = prefix_mod.kill_requests
     s = load_settings()
     edition_entry, gd, game_exe = _selected_game(s)
     if not gd or game_exe is None:
@@ -2339,9 +2400,11 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # The gamescope the launcher starts is an X display of its own.
     backend = _resolve_input_backend(backend, bool(wl), proton_path(),
                                      x_display=bool(disp) or use_gamescope)
+    automatic_legacy = _automatic_legacy(
+        s, None if legacy is None else lambda _settings: str(legacy))
     _configure_runtime_compat(
         env, s, backend, bool(wl), diagnostics=diag,
-        automatic_legacy=_automatic_legacy(s),
+        automatic_legacy=automatic_legacy,
     )
     if not bedrock and not diag and not custom_proton():
         env["WINEDEBUG"] += "," + _GAMING_RUNTIME_CHANNEL
@@ -2478,7 +2541,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
     # Flushed now: the game writes to the same file through its own
     # descriptor, and a buffered preamble would land after its output.
     glog.write(_game_log_preamble(xbox_signin,
-                                  engine=_engine_line(launch_engine)))
+                                  engine=_engine_line(launch_engine),
+                                  legacy=automatic_legacy))
     glog.flush()
     # Everything above that writes a settings file has written it by now, so
     # what is written after this is the game's.
@@ -2502,6 +2566,8 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # A hard reboot leaves this marker so the next launch fails closed.
         gpu_marker_token = arm_gpu_launch()
         try:
+            if legacy is not None and legacy.overtaken():
+                raise legacy
             if supervision.stop_requested_for() is not None:
                 raise BolError("The launcher was asked to stop before "
                                "Minecraft started.")
@@ -2759,6 +2825,7 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # (#524), not only explained.
         hits = diagnose(launched=gd if game_returned else None)
     # Diagnose only; never reset or relaunch a GPU process automatically.
+    # NoGpuForDxvk, below, is about a game that never had a GPU.
     broken = any("prefix broken" in h.lower() for h in hits)
     no_display = any("display unavailable" in h.lower() for h in hits)
     rng_abort = any("rng unresolved" in h.lower() for h in hits)
@@ -2822,11 +2889,20 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
                     if h.startswith(LICENCE_SERVICE_REFUSED)), None)
     if refused:
         raise BolError(refused)
+    # A prefix still busy keeps its GPU marker, and nothing starts over it.
+    no_gpu = (_dxvk_had_no_gpu(s, env, rc)
+              if game_returned and prefix_idle else None)
+    if no_gpu:
+        raise NoGpuForDxvk(no_gpu, rc, kills)
     return rc
 
 
 def launch(on_started=None, notices=None, editor=False, hidden=False):
-    """Run exactly one guarded launch for each user action.
+    """Run one guarded launch for each user action.
+
+    A launch that ended before it had a game to show is made once more in
+    two cases only: its licence request lost the network, or the default
+    renderer had no graphics card (_retry_licence_once, _retry_on_legacy).
 
     ``on_started`` is called once the game process exists, before the wait on
     it. A launcher window uses it to get out of the game's way in a session
@@ -2845,10 +2921,16 @@ def launch(on_started=None, notices=None, editor=False, hidden=False):
         problem = play_problem()
         if problem:
             raise BolError(problem)
-        with launch_lock(join=True) as lock_fds:
-            return _retry_licence_once(lambda: _launch_once(
-                lock_fds, on_started=on_started, notices=notices,
-                editor=editor, hidden=hidden))
+
+        def attempt(**retry):
+            # A hold of its own each time: another profile may have started
+            # beside the first, and this one then has to join it.
+            with launch_lock(join=True) as lock_fds:
+                return _retry_licence_once(lambda: _launch_once(
+                    lock_fds, on_started=on_started, notices=notices,
+                    editor=editor, hidden=hidden, **retry))
+
+        return _retry_on_legacy(attempt, notices)
     finally:
         # The session's teardown is over and its locks are released: a stop
         # signal it held for the game ends the process now.
@@ -2894,6 +2976,39 @@ def _retry_licence_once(attempt, reaches_microsoft=None):
         if str(exc) != LICENCE_UNREACHABLE or not reaches_microsoft():
             raise
         raise BolError(licence_blocked_message(xodus.XODUS_BIN)) from exc
+
+
+def _retry_on_legacy(attempt, notices=None):
+    """Run ``attempt``, and once more on Legacy if DXVK had no GPU (#526).
+
+    The game crashes in DXVK's dxgi.dll then, at every PLAY, although OpenGL
+    may be fine: #526's update had broken RADV alone. The Legacy renderer
+    can draw through OpenGL, so the launcher does what it used to tell the
+    player to do. Nothing is remembered: the next PLAY tries the default
+    renderer first, and stays on it once the driver loads again. Whoever
+    stopped the game did not ask for it to start again.
+    """
+    told = len(notices) if notices is not None else 0
+    try:
+        return attempt()
+    except NoGpuForDxvk as exc:
+        first = exc
+    if first.overtaken():
+        return first.rc
+    shown = []
+    if notices is not None:
+        # What that first start left to say is not about the game played.
+        shown, notices[told:] = notices[told:], []
+    info("Nothing was drawn: the default renderer found no graphics card it "
+         "can use. Starting Minecraft once more, on the Legacy compatibility "
+         "renderer …")
+    try:
+        return attempt(legacy=first)
+    except NoGpuForDxvk:
+        # Stopped while it was being prepared: the first start was the one.
+        if notices is not None:
+            notices[told:] = shown
+        return first.rc
 
 
 def direct_launch_readiness():
