@@ -33,6 +33,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # The tests about the choice itself clear it.
 os.environ.setdefault("BOL_NETWORK_UPDATES", "off")
 
+# Nor look for a proxy on this machine: before a sign-in the launcher reads
+# the desktop's proxy with gsettings and asks a guessed one for Microsoft's
+# sign-in page. The tests that put a mock in place of Popen caught that call
+# instead of the window's, where gsettings is installed. The tests about the
+# proxy clear it.
+os.environ["BOL_AUTO_DETECT_PROXY"] = "0"
+
 # The GUI tests read the English texts back. On a machine whose locale has a
 # catalog (French, German...) the launcher would pick it on its first start,
 # so the suite pins English; the language tests pass their own environment.

@@ -5,6 +5,7 @@ downloads and the game's environment through it. No report said so.
 """
 # SPDX-License-Identifier: MIT
 
+import os
 import unittest
 from unittest import mock
 
@@ -23,6 +24,11 @@ class ReportNamesTheProxyTests(unittest.TestCase):
         self.assertNotIn("someone", line)
 
     def test_none_and_turned_off(self):
+        # The setting decides here, not conftest's switch for the suite.
+        shell = mock.patch.dict(os.environ)
+        shell.start()
+        self.addCleanup(shell.stop)
+        os.environ.pop(proxy.ENV, None)
         nothing = proxy.DetectedProxy(source="none")
         self.assertEqual(report._proxy_line({}, nothing), "none")
         self.assertEqual(
