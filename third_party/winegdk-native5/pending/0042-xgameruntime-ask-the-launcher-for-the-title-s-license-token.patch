@@ -1,0 +1,388 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 11:45:24 -0500
+Subject: [PATCH] xgameruntime: ask the launcher for the title's license token
+
+Minecraft Dungeons signs its player in and then calls
+XStoreQueryLicenseTokenAsync, slot 43 of the Store's interface. That was a
+stub answering E_NOTIMPL, and the game stops on "Unable to verify game
+ownership", also for an account that owns it.
+
+What the game wants is a token in which Microsoft's licensing service
+states, signed, which products the account owns. Its own service checks
+that, so no answer made here can stand in for it. Getting one takes the
+player's Store session, which the launcher has and the title must not see:
+the query is left in the folder BOL_STORE_REQUESTS names, and the launcher
+leaves the token, or the word that there is none, beside it.
+
+The wait is spread over delayed callbacks, not spent in one: the queue can
+be the title's own. A title that gives up, and a launcher that never
+answers, both end the query. Without the variable it fails at once, as a
+Store that cannot be reached.
+
+The two result calls, slots 44 and 45, come with it. That these three slots
+are the license-token calls was first written down by the BedrockOnMacOS
+project, for Dungeons II; the code here is not theirs.
+---
+ .../xgameruntime/GDKComponent/System/XStore.c |  12 +-
+ .../GDKComponent/System/XStoreLicenseToken.c  | 298 ++++++++++++++++++
+ dlls/xgameruntime/Makefile.in                 |   1 +
+ 3 files changed, 309 insertions(+), 2 deletions(-)
+ create mode 100644 dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c
+
+diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/GDKComponent/System/XStore.c
+index 11b6028..3c9e774 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XStore.c
++++ b/dlls/xgameruntime/GDKComponent/System/XStore.c
+@@ -78,6 +78,12 @@ static HRESULT WINAPI store_QueryAssociatedProductsResult( void *iface, void *as
+     return E_GAMESTORE_NETWORK_ERROR;
+ }
+ 
++/* XStoreLicenseToken.c */
++extern HRESULT WINAPI store_QueryLicenseTokenAsync( void *iface, void *context, const char **products, SIZE_T count,
++                                                    const char *string, XAsyncBlock *async );
++extern HRESULT WINAPI store_QueryLicenseTokenResultSize( void *iface, XAsyncBlock *async, SIZE_T *size );
++extern HRESULT WINAPI store_QueryLicenseTokenResult( void *iface, XAsyncBlock *async, SIZE_T size, char *result );
++
+ /* --- Per-slot stubs --- */
+ 
+ #define STORE_STUB(n) static HRESULT WINAPI store_stub_##n( void ) { FIXME( "XStore vtable[" #n "] called\n" ); return E_NOTIMPL; }
+@@ -94,7 +100,7 @@ STORE_STUB(27) STORE_STUB(30)
+ STORE_STUB(31) STORE_STUB(32) STORE_STUB(33) STORE_STUB(34)
+ STORE_STUB(35) STORE_STUB(36) STORE_STUB(37) STORE_STUB(38)
+ STORE_STUB(39) STORE_STUB(40) STORE_STUB(41) STORE_STUB(42)
+-STORE_STUB(43) STORE_STUB(44) STORE_STUB(45) STORE_STUB(46)
++STORE_STUB(46)
+ STORE_STUB(47) STORE_STUB(48) STORE_STUB(49) STORE_STUB(50)
+ STORE_STUB(51) STORE_STUB(52) STORE_STUB(53) STORE_STUB(54)
+ STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
+@@ -130,7 +136,9 @@ static const void *store_vtable[98] = {
+     S(23), S(24), S(25), S(26), S(27),                           /* 23-27 */
+     store_QueryGameLicenseAsync, store_QueryGameLicenseResult,    /* 28-29 */
+     S(30), S(31), S(32), S(33), S(34), S(35), S(36), S(37), S(38),  /* 30-38 */
+-    S(39), S(40), S(41), S(42), S(43), S(44), S(45), S(46),     /* 39-46 */
++    S(39), S(40), S(41), S(42),                                  /* 39-42 */
++    store_QueryLicenseTokenAsync, store_QueryLicenseTokenResultSize,  /* 43-44 */
++    store_QueryLicenseTokenResult, S(46),                        /* 45-46 */
+     S(47), S(48), S(49), S(50), S(51), S(52), S(53), S(54),     /* 47-54 */
+     S(55), S(56), S(57), S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
+     S(63), S(64), S(65), store_stub_66_real, S(67), S(68), S(69),  /* 63-69 */
+diff --git a/dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c b/dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c
+new file mode 100644
+index 0000000..e4a04ac
+--- /dev/null
++++ b/dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c
+@@ -0,0 +1,298 @@
++/*
++ * XStore license tokens, asked of the launcher.
++ *
++ * Copyright 2026 BedrockOnLinux contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * XStoreQueryLicenseTokenAsync() gets a title the token with which Microsoft's
++ * licensing service states, signed, which of some products the player owns.
++ * The title hands it to its own service, which checks the signature and that
++ * the string it had put in the request came back. Nothing made up here could
++ * pass for one, and nothing here makes one up.
++ *
++ * Asking for it takes the player's Microsoft Store session, which belongs to
++ * the launcher. BOL_STORE_REQUESTS names a folder both can see:
++ *
++ *   <pid>-<n>.request   written here:  "license-token\n", the number of
++ *                       products, one product id per line, and then the
++ *                       title's string, to the end of the file
++ *   <pid>-<n>.answer    written by the launcher:  "ok\n" and the token, or
++ *                       "error\n" when Microsoft gave none
++ *
++ * Each appears under its name only once it is whole. Without the variable
++ * the query fails as a store that cannot be reached, like the others.
++ */
++
++#include "../../private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++
++#define ANSWER_POLL_MS     100
++#define ANSWER_TIMEOUT_MS  90000
++#define MAX_PRODUCTS       256
++#define MAX_PRODUCT_ID     64
++#define MAX_STRING         65536
++#define MAX_ANSWER         (1024 * 1024)
++
++struct license_token
++{
++    WCHAR request[MAX_PATH];
++    WCHAR answer[MAX_PATH];
++    ULONGLONG deadline;
++    char *token;            /* NUL-terminated */
++    SIZE_T size;            /* with the NUL */
++};
++
++/* Identifies the operation to XAsyncGetResult. */
++static const char license_token_identity;
++
++static HRESULT get_threading( IXThreadingImpl **threading )
++{
++    return QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)threading );
++}
++
++static BOOL is_product_id( const char *id )
++{
++    SIZE_T len;
++
++    if (!id) return FALSE;
++    for (len = 0; id[len]; len++)
++    {
++        char c = id[len];
++        if (len == MAX_PRODUCT_ID) return FALSE;
++        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z')) return FALSE;
++    }
++    return len != 0;
++}
++
++static HRESULT write_request( const struct license_token *query, const char **products,
++                              SIZE_T count, const char *string )
++{
++    WCHAR staged[MAX_PATH];
++    char *text, *p;
++    SIZE_T size, i;
++    DWORD written;
++    HRESULT hr = S_OK;
++    HANDLE file;
++
++    size = sizeof("license-token\n") + 24 + strlen( string );
++    for (i = 0; i < count; i++) size += strlen( products[i] ) + 1;
++    if (!(text = malloc( size ))) return E_OUTOFMEMORY;
++
++    p = text + sprintf( text, "license-token\n%u\n", (UINT)count );
++    for (i = 0; i < count; i++) p += sprintf( p, "%s\n", products[i] );
++    memcpy( p, string, strlen( string ) );
++    size = p - text + strlen( string );
++
++    if (swprintf( staged, ARRAY_SIZE(staged), L"%s.new", query->request ) < 0) hr = E_INVALIDARG;
++    else
++    {
++        file = CreateFileW( staged, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
++        if (file == INVALID_HANDLE_VALUE) hr = HRESULT_FROM_WIN32( GetLastError() );
++        else
++        {
++            if (!WriteFile( file, text, size, &written, NULL )) hr = HRESULT_FROM_WIN32( GetLastError() );
++            else if (written != size) hr = E_FAIL;
++            CloseHandle( file );
++            if (SUCCEEDED( hr ) && !MoveFileExW( staged, query->request, MOVEFILE_REPLACE_EXISTING ))
++                hr = HRESULT_FROM_WIN32( GetLastError() );
++            if (FAILED( hr )) DeleteFileW( staged );
++        }
++    }
++    free( text );
++    return hr;
++}
++
++/* S_OK with the token, E_PENDING while there is no answer, or an error. */
++static HRESULT read_answer( struct license_token *query )
++{
++    LARGE_INTEGER size;
++    HRESULT hr = E_GAMESTORE_SERVER_ERROR;
++    HANDLE file;
++    DWORD read;
++    char *text;
++
++    file = CreateFileW( query->answer, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
++                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
++    if (file == INVALID_HANDLE_VALUE)
++        return GetTickCount64() < query->deadline ? E_PENDING : E_GAMESTORE_NETWORK_ERROR;
++
++    if (GetFileSizeEx( file, &size ) && size.QuadPart > 3 && size.QuadPart <= MAX_ANSWER)
++    {
++        if (!(text = malloc( size.QuadPart + 1 ))) hr = E_OUTOFMEMORY;
++        else
++        {
++            if (ReadFile( file, text, size.QuadPart, &read, NULL ) && read == size.QuadPart &&
++                !memcmp( text, "ok\n", 3 ) && !memchr( text, 0, read ))
++            {
++                text[read] = 0;
++                query->size = read - 3 + 1;
++                memmove( text, text + 3, query->size );
++                query->token = text;
++                text = NULL;
++                hr = S_OK;
++            }
++            free( text );
++        }
++    }
++    CloseHandle( file );
++    DeleteFileW( query->answer );
++    return hr;
++}
++
++static HRESULT CALLBACK license_token_provider( XAsyncOp op, const XAsyncProviderData *data )
++{
++    struct license_token *query = data->context;
++    IXThreadingImpl *threading;
++    HRESULT hr;
++
++    switch (op)
++    {
++        case Begin:
++            if (FAILED( hr = get_threading( &threading ))) return hr;
++            hr = IXThreadingImpl_XAsyncSchedule( threading, data->async, 0 );
++            IXThreadingImpl_Release( threading );
++            return hr;
++
++        case DoWork:
++            if (FAILED( hr = get_threading( &threading ))) return hr;
++            /* The queue may be the title's own: come back later instead of
++             * holding it while the launcher asks Microsoft. */
++            if ((hr = read_answer( query )) == E_PENDING)
++            {
++                HRESULT scheduled = IXThreadingImpl_XAsyncSchedule( threading, data->async, ANSWER_POLL_MS );
++                if (FAILED( scheduled )) hr = scheduled;
++            }
++            if (hr != E_PENDING)
++            {
++                if (SUCCEEDED( hr )) TRACE( "got a token of %Iu bytes\n", query->size );
++                else WARN( "no license token, hr %#lx\n", hr );
++                IXThreadingImpl_XAsyncComplete( threading, data->async, hr, SUCCEEDED( hr ) ? query->size : 0 );
++            }
++            IXThreadingImpl_Release( threading );
++            return hr;
++
++        case GetResult:
++            if (!query->token || data->bufferSize < query->size) return E_NOT_SUFFICIENT_BUFFER;
++            memcpy( data->buffer, query->token, query->size );
++            return S_OK;
++
++        case Cancel:
++            if (FAILED( hr = get_threading( &threading ))) return hr;
++            IXThreadingImpl_XAsyncComplete( threading, data->async, E_ABORT, 0 );
++            IXThreadingImpl_Release( threading );
++            return S_OK;
++
++        case Cleanup:
++            DeleteFileW( query->request );
++            DeleteFileW( query->answer );
++            free( query->token );
++            free( query );
++            return S_OK;
++    }
++    return E_NOTIMPL;
++}
++
++HRESULT WINAPI store_QueryLicenseTokenAsync( void *iface, void *context, const char **products, SIZE_T count,
++                                             const char *string, XAsyncBlock *async )
++{
++    static LONG last;
++    struct license_token *query;
++    IXThreadingImpl *threading;
++    WCHAR folder[MAX_PATH];
++    DWORD len;
++    LONG n;
++    HRESULT hr;
++    SIZE_T i;
++
++    TRACE( "iface %p, context %p, products %p, count %Iu, string %p, async %p\n",
++           iface, context, products, count, string, async );
++
++    if (!async || !products || !count || count > MAX_PRODUCTS || !string || !*string) return E_INVALIDARG;
++    if (strnlen( string, MAX_STRING + 1 ) > MAX_STRING) return E_INVALIDARG;
++    for (i = 0; i < count; i++)
++    {
++        if (!is_product_id( products[i] )) return E_INVALIDARG;
++        TRACE( "product %s\n", debugstr_a( products[i] ) );
++    }
++
++    len = GetEnvironmentVariableW( L"BOL_STORE_REQUESTS", folder, ARRAY_SIZE(folder) );
++    if (!len || len >= ARRAY_SIZE(folder))
++    {
++        WARN( "no store service available, failing the license-token query\n" );
++        return E_GAMESTORE_NETWORK_ERROR;
++    }
++
++    if (!(query = calloc( 1, sizeof(*query) ))) return E_OUTOFMEMORY;
++    n = InterlockedIncrement( &last );
++    query->deadline = GetTickCount64() + ANSWER_TIMEOUT_MS;
++    if (swprintf( query->request, ARRAY_SIZE(query->request), L"%s\\%u-%u.request", folder,
++                  (UINT)GetCurrentProcessId(), (UINT)n ) < 0 ||
++        swprintf( query->answer, ARRAY_SIZE(query->answer), L"%s\\%u-%u.answer", folder,
++                  (UINT)GetCurrentProcessId(), (UINT)n ) < 0)
++    {
++        free( query );
++        return E_GAMESTORE_NETWORK_ERROR;
++    }
++
++    if (FAILED( hr = write_request( query, products, count, string ) ))
++    {
++        WARN( "could not hand the license-token query to the launcher, hr %#lx\n", hr );
++        free( query );
++        return E_GAMESTORE_NETWORK_ERROR;
++    }
++
++    if (SUCCEEDED( hr = get_threading( &threading ) ))
++    {
++        hr = IXThreadingImpl_XAsyncBegin( threading, async, query, (void *)&license_token_identity,
++                                          "XStoreQueryLicenseTokenAsync", license_token_provider );
++        IXThreadingImpl_Release( threading );
++    }
++    if (FAILED( hr ))
++    {
++        DeleteFileW( query->request );
++        free( query );
++    }
++    return hr;
++}
++
++HRESULT WINAPI store_QueryLicenseTokenResultSize( void *iface, XAsyncBlock *async, SIZE_T *size )
++{
++    IXThreadingImpl *threading;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, size %p\n", iface, async, size );
++    if (!async || !size) return E_INVALIDARG;
++    if (FAILED( hr = get_threading( &threading ) )) return hr;
++    hr = IXThreadingImpl_XAsyncGetResultSize( threading, async, size );
++    IXThreadingImpl_Release( threading );
++    return hr;
++}
++
++HRESULT WINAPI store_QueryLicenseTokenResult( void *iface, XAsyncBlock *async, SIZE_T size, char *result )
++{
++    IXThreadingImpl *threading;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, size %Iu, result %p\n", iface, async, size, result );
++    if (!async || !result) return E_INVALIDARG;
++    if (FAILED( hr = get_threading( &threading ) )) return hr;
++    hr = IXThreadingImpl_XAsyncGetResult( threading, async, (void *)&license_token_identity, size, result, NULL );
++    IXThreadingImpl_Release( threading );
++    return hr;
++}
+diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
+index 2ae8ae9..3d47bce 100644
+--- a/dlls/xgameruntime/Makefile.in
++++ b/dlls/xgameruntime/Makefile.in
+@@ -23,6 +23,7 @@ SOURCES = \
+ 	GDKComponent/System/User/XUser.c \
+ 	GDKComponent/System/User/DeviceAuth.c \
+ 	GDKComponent/System/XStore.c \
++	GDKComponent/System/XStoreLicenseToken.c \
+ 	GDKComponent/System/XGameEvent.c \
+ 	GDKComponent/System/XGameInvite.c \
+ 	GDKComponent/System/XServiceBroker.c
+-- 
+2.56.1
+
