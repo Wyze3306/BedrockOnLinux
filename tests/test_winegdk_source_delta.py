@@ -1883,6 +1883,31 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         self.assertIn("{ VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, "
                       "VK_LMENU, VK_RMENU };", additions)
 
+    def test_block_edges_stay_in_their_tile_with_anti_aliasing(self):
+        # #534: Minecraft's block shaders ask for the texture coordinate
+        # inside the face, and Wine's OpenGL renderer took the pixel's centre.
+        # GLSL before 4.20 only takes "centroid" with the "in" or "out" that
+        # follows it.
+        found = list(DELTA.glob("**/*-interpolate-at-the-centroid-when-a-"
+                                "shader-asks.patch"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(self._changed_files(found[0]),
+                         {"dlls/wined3d/glsl_shader.c"})
+        added = self._additions(found[0])
+        for case, qualifier in (
+                ("WINED3DSIM_LINEAR_CENTROID", ""),
+                ("WINED3DSIM_LINEAR_NOPERSPECTIVE_CENTROID",
+                 "noperspective ")):
+            self.assertIn(f'case {case}:', added)
+            self.assertIn(f'return output ? "{qualifier}centroid out " : '
+                          f'"{qualifier}centroid in ";', added)
+        # Mesa links two stages only when both have the word, from GLSL 4.40
+        # on too, where Wine left the qualifiers of the outputs out.
+        self.assertIn("\n    caps->wined3d_caps |= "
+                      "WINED3D_SHADER_CAP_OUTPUT_INTERPOLATION;", added)
+        self.assertIn("shader_glsl_interpolation_qualifiers(mode, true)",
+                      added)
+
 
 if __name__ == "__main__":
     unittest.main()

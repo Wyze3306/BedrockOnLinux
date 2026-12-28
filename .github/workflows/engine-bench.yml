@@ -1,9 +1,9 @@
 # Try the engine's own patches without building an engine.
 #
-# Compiles the Unix halves of ntdll and winex11, and windows.storage.dll, with
-# every patch of third_party/winegdk-native5, the ones waiting in pending/
-# included, puts them on the published WineGDK prefix, and runs these checks on
-# it and on the published one, each in a job of its own:
+# Compiles the Unix halves of ntdll and winex11, windows.storage.dll and
+# wined3d.dll with every patch of third_party/winegdk-native5, the ones waiting
+# in pending/ included, puts them on the published WineGDK prefix, and runs
+# these checks on it and on the published one, each in a job of its own:
 #
 # - mapped: a title whose executables are ciphertext on disk, as the Microsoft
 #   Store keeps them, starts another of its own (Minecraft Dungeons' browser).
@@ -14,6 +14,8 @@
 #   a real GNOME Shell on a virtual monitor, judged on screenshots (#324).
 # - keys: Ctrl shortcuts under Cinnamon's window manager while it uses Left
 #   Ctrl to show where the pointer is (#504).
+# - edges: the edges of blocks with anti-aliasing on, drawn by Wine's own
+#   Direct3D as the Legacy compatibility renderer does (#534).
 # - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
 #   vkd3d-proton and its pending patches, for its frame rate and the age of
 #   the input it shows (#494), then what the launcher's cap on an unlimited
@@ -39,9 +41,9 @@ on:
         type: string
         default: ""
       checks:
-        description: "Any of mapped, syscalls, pickers, gnome, keys and pace"
+        description: "Any of mapped, syscalls, pickers, gnome, keys, edges and pace"
         type: string
-        default: "mapped syscalls pickers gnome keys pace"
+        default: "mapped syscalls pickers gnome keys edges pace"
       environment:
         description: "NAME=value ... for the checks (BENCH_WINEDEBUG, BENCH_ROUNDS...)"
         type: string
@@ -58,9 +60,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [mapped, syscalls, pickers, gnome, keys, pace]
+        check: [mapped, syscalls, pickers, gnome, keys, edges, pace]
     env:
-      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome keys pace', matrix.check) }}
+      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome keys edges pace', matrix.check) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

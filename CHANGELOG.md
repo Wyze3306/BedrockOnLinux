@@ -182,6 +182,11 @@
   usual renderer first, so the game is back on it once the driver works again.
   A renderer chosen by hand is kept. Tried with a test program on the real
   engine, not in the game itself.
+- **No more yellow lines between blocks with the Legacy compatibility renderer
+  (#534).** With anti-aliasing above 1, the edges of blocks took a pixel of
+  the texture next to theirs. Until the next engine, which this needs,
+  anti-aliasing at 1 hides them. Tried with a test program, not in the game
+  itself, and #534 does not say which renderer it is about.
 - **On Guix, the game finds the graphics driver when the system's WebKitGTK
   is used (#249).** The wrapper Guix puts around GTK programs names the
   folders to look in and leaves the system's own out, so Minecraft started

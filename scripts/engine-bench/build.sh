@@ -2,14 +2,14 @@
 # build.sh WORK — a Wine to try the engine's patches with, in minutes.
 #
 # Takes the published WineGDK prefix the current pins name and puts on it the
-# Unix halves of ntdll and winex11 and windows.storage.dll, compiled from the
-# same source with every patch of third_party/winegdk-native5, the ones in
-# pending/ included. That is not an engine and never becomes one: engines come
-# from build-winegdk.yml.
+# Unix halves of ntdll and winex11, windows.storage.dll and wined3d.dll,
+# compiled from the same source with every patch of third_party/winegdk-native5,
+# the ones in pending/ included. That is not an engine and never becomes one:
+# engines come from build-winegdk.yml.
 #
 # Leaves WORK/wine-published, WORK/wine-patched, WORK/gamewin.exe,
-# WORK/mapped.exe, WORK/syscalls.exe, WORK/pickers.exe and WORK/keys.exe. Runs
-# as root in a Fedora container (engine-bench.yml).
+# WORK/mapped.exe, WORK/syscalls.exe, WORK/pickers.exe, WORK/keys.exe and
+# WORK/edges.exe. Runs as root in a Fedora container (engine-bench.yml).
 set -euo pipefail
 WORK=$1
 BENCH=$(cd "$(dirname "$0")" && pwd)
@@ -44,7 +44,7 @@ for patch in "$DELTA"/0*.patch "$DELTA"/pending/0*.patch; do
 done
 install -D -m 0644 "$ROOT/third_party/linux-uapi/ntsync.h" /usr/include/linux/ntsync.h
 
-echo "== Unix halves of ntdll and winex11, windows.storage"
+echo "== Unix halves of ntdll and winex11, windows.storage, wined3d"
 mkdir -p build
 cd build
 ../source/configure --enable-archs=x86_64 --disable-tests --without-gstreamer --without-pulse \
@@ -52,12 +52,14 @@ cd build
   --without-opencl --without-wayland --without-v4l2 --without-gphoto --without-pcsclite \
   > configure.log 2>&1 || { tail -40 configure.log; exit 1; }
 make -j"$(nproc)" dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
-  dlls/windows.storage/x86_64-windows/windows.storage.dll > make.log 2>&1 \
+  dlls/windows.storage/x86_64-windows/windows.storage.dll \
+  dlls/wined3d/x86_64-windows/wined3d.dll > make.log 2>&1 \
   || { grep -n "error" make.log | head -40; tail -30 make.log; exit 1; }
-grep -n "warning:.*" make.log | grep "dlls/\(ntdll\|winex11\|windows\)" | head -20 || true
+grep -n "warning:.*" make.log | grep "dlls/\(ntdll\|winex11\|windows\|wined3d\)" | head -20 || true
 install -m 0755 dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
   "$WORK/wine-patched/lib/wine/x86_64-unix/"
 install -m 0755 dlls/windows.storage/x86_64-windows/windows.storage.dll \
+  dlls/wined3d/x86_64-windows/wined3d.dll \
   "$WORK/wine-patched/lib/wine/x86_64-windows/"
 cd ..
 
@@ -69,3 +71,4 @@ x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/mapped.c" -o mapped.exe
 x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/syscalls.c" -o syscalls.exe
 x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/pickers.c" -o pickers.exe -lruntimeobject -luser32
 x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/keys.c" -o keys.exe
+x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/edges.c" -o edges.exe -ld3d11 -ld3dcompiler -ldxguid

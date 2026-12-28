@@ -184,6 +184,31 @@ base, for every title.
 `ntdll.dll`, which the published engine fails, and with direct ones, which an
 engine with 0036 alone fails too. No report is known to come from this.
 
+## 0041: interpolate at the centroid when a shader asks
+
+With anti-aliasing on, the edges of far blocks had thin yellow, black or
+reddish lines, the colours of other blocks; setting it to 1 removed them
+(#534, and the pictures of #63).
+
+A pixel at the edge of a face is shaded once, for its centre, which can be
+outside the face. The game's textures are all in one atlas, so the shader then
+reads the tile next to the right one. Minecraft avoids that by asking for the
+coordinate inside the face (`linear centroid` in its block shaders). Wine's own
+Direct3D 11, which draws through OpenGL, wrote a `FIXME` and dropped the word.
+DXVK and vkd3d-proton keep it. The launcher uses Wine's own for the Legacy
+compatibility renderer, which it also starts by itself where DXVK cannot use
+the graphics card.
+
+The word is passed on now, to both shader stages: Mesa does not link a pair in
+which only one has it.
+
+`scripts/engine-bench/edges.py` draws a wall of one grey tile with 4 samples
+and counts the pixels that took a neighbour's colour, on OpenGL as Mesa offers
+it and on 3.3. The published engine has 22213 of 161257, whether the shader
+asks or not; with this patch there is none when it asks, and none through
+DXVK 3.0.1 either. The game itself has not been tried, and #534 does not say
+which renderer its player uses.
+
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:

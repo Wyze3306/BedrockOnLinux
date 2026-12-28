@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Date: Mon, 28 Dec 2026 12:50:00 +0100
+Subject: [PATCH] wined3d: interpolate at the centroid when a shader asks
+
+A pixel at the edge of a multisampled triangle is shaded once, for its
+centre, which can be outside the triangle. A shader that reads a texture
+atlas there gets the tile next to its own, unless it declares the
+coordinate "centroid": it is then taken inside. Minecraft's block shaders
+do that. The GLSL backend dropped the qualifier (FIXME "Unhandled
+interpolation mode 0x3"), so with anti-aliasing on, blocks had lines of
+another block's colours along their edges.
+
+Pass it on. "centroid in" and "centroid out" are written whole, since
+GLSL before 4.20 only knows the two words together.
+
+The shader stage before the pixel shader has to declare it too: Mesa does
+not link the two in any version of desktop GLSL when only one does. So
+write the qualifiers of its outputs from GLSL 4.40 on as well, where they
+were left out because the others may differ there. A shader used with
+pixel shaders that ask for different ones is then compiled once for each,
+as it already was before 4.40.
+---
+ dlls/wined3d/glsl_shader.c | 32 +++++++++++++-------------------
+ 1 file changed, 13 insertions(+), 19 deletions(-)
+
+diff --git a/dlls/wined3d/glsl_shader.c b/dlls/wined3d/glsl_shader.c
+index 4ae80cf..07af2a5 100644
+--- a/dlls/wined3d/glsl_shader.c
++++ b/dlls/wined3d/glsl_shader.c
+@@ -2162,7 +2162,8 @@ static const char *shader_glsl_shader_output_name(const struct wined3d_gl_info *
+     return shader_glsl_use_interface_blocks(gl_info) ? "shader_out.reg" : "ps_link";
+ }
+ 
+-static const char *shader_glsl_interpolation_qualifiers(enum wined3d_shader_interpolation_mode mode)
++static const char *shader_glsl_interpolation_qualifiers(enum wined3d_shader_interpolation_mode mode,
++        bool output)
+ {
+     switch (mode)
+     {
+@@ -2170,6 +2171,11 @@ static const char *shader_glsl_interpolation_qualifiers(enum wined3d_shader_inte
+             return "flat ";
+         case WINED3DSIM_LINEAR_NOPERSPECTIVE:
+             return "noperspective ";
++        /* Before GLSL 4.20, "centroid" is only a word of "centroid in" and "centroid out". */
++        case WINED3DSIM_LINEAR_CENTROID:
++            return output ? "centroid out " : "centroid in ";
++        case WINED3DSIM_LINEAR_NOPERSPECTIVE_CENTROID:
++            return output ? "noperspective centroid out " : "noperspective centroid in ";
+         default:
+             FIXME("Unhandled interpolation mode %#x.\n", mode);
+         case WINED3DSIM_NONE:
+@@ -2200,7 +2206,7 @@ static void shader_glsl_declare_shader_inputs(const struct wined3d_gl_info *gl_i
+             for (i = 0; i < element_count; ++i)
+             {
+                 mode = wined3d_extract_interpolation_mode(interpolation_mode, i);
+-                shader_addline(buffer, "    %svec4 reg%u;\n", shader_glsl_interpolation_qualifiers(mode), i);
++                shader_addline(buffer, "    %svec4 reg%u;\n", shader_glsl_interpolation_qualifiers(mode, false), i);
+             }
+             shader_addline(buffer, "} shader_in;\n");
+         }
+@@ -2215,14 +2221,6 @@ static void shader_glsl_declare_shader_inputs(const struct wined3d_gl_info *gl_i
+     }
+ }
+ 
+-static BOOL needs_interpolation_qualifiers_for_shader_outputs(const struct wined3d_gl_info *gl_info)
+-{
+-    /* In GLSL 4.40+ it is fine to specify interpolation qualifiers only in
+-     * fragment shaders. In older GLSL versions interpolation qualifiers must
+-     * match between shader stages. */
+-    return gl_info->glsl_version < MAKEDWORD_VERSION(4, 40);
+-}
+-
+ static void shader_glsl_declare_shader_outputs(const struct wined3d_gl_info *gl_info,
+         struct wined3d_string_buffer *buffer, unsigned int element_count, BOOL rasterizer_setup,
+         const uint32_t *interpolation_mode)
+@@ -2237,13 +2235,10 @@ static void shader_glsl_declare_shader_outputs(const struct wined3d_gl_info *gl_
+             shader_addline(buffer, "out shader_in_out {\n");
+             for (i = 0; i < element_count; ++i)
+             {
+-                const char *interpolation_qualifiers = "";
+-                if (needs_interpolation_qualifiers_for_shader_outputs(gl_info))
+-                {
+-                    mode = wined3d_extract_interpolation_mode(interpolation_mode, i);
+-                    interpolation_qualifiers = shader_glsl_interpolation_qualifiers(mode);
+-                }
+-                shader_addline(buffer, "    %svec4 reg%u;\n", interpolation_qualifiers, i);
++                /* These have to match the fragment shader's: all of them before GLSL 4.40, and
++                 * "centroid" in any version. */
++                mode = wined3d_extract_interpolation_mode(interpolation_mode, i);
++                shader_addline(buffer, "    %svec4 reg%u;\n", shader_glsl_interpolation_qualifiers(mode, true), i);
+             }
+             shader_addline(buffer, "} shader_out;\n");
+         }
+@@ -11353,8 +11348,7 @@ static void shader_glsl_get_caps(const struct wined3d_adapter *adapter, struct s
+     /* Ideally we'd only set caps like sRGB writes here if supported by both
+      * the shader backend and the fragment pipe, but we can get called before
+      * shader_glsl_alloc(). */
+-    if (needs_interpolation_qualifiers_for_shader_outputs(gl_info))
+-        caps->wined3d_caps |= WINED3D_SHADER_CAP_OUTPUT_INTERPOLATION;
++    caps->wined3d_caps |= WINED3D_SHADER_CAP_OUTPUT_INTERPOLATION;
+     if (shader_glsl_full_ffp_varyings(gl_info))
+         caps->wined3d_caps |= WINED3D_SHADER_CAP_FULL_FFP_VARYINGS;
+ }
+-- 
+2.51.0
