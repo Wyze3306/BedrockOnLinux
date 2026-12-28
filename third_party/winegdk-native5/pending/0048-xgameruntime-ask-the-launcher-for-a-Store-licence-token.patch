@@ -1,0 +1,343 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: ask the launcher for a Store licence token
+
+Once signed in, Minecraft Dungeons II asks the Store for a signed statement of
+which of its products the account has (XStoreQueryLicenseTokenAsync), and
+hands it to its service. That was a stub, and the game says that it could not
+verify its ownership, 0060 (#537).
+
+With WINEGDK_STORE_BROKER naming a folder, the request is written there, and
+the launcher answers with the token Microsoft's licensing service issues for
+the account, or with an error (bol.storelicence). The runtime makes nothing
+up: without the variable, or an answer, the call fails as before. The list of
+add-on licences, asked before that, is empty.
+
+This is patches/gdk/0013 of BedrockOnMacOS (LGPL-2.1-or-later).
+---
+diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/GDKComponent/System/XStore.c
+index 11b6028..8f04428 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XStore.c
++++ b/dlls/xgameruntime/GDKComponent/System/XStore.c
+@@ -78,10 +78,290 @@ static HRESULT WINAPI store_QueryAssociatedProductsResult( void *iface, void *as
+     return E_GAMESTORE_NETWORK_ERROR;
+ }
+ 
++/* --- Licence tokens (vtable 43-45) ---
++ *
++ * XStoreQueryLicenseTokenAsync(context, productIds, count, customDeveloperString, async) asks the Store for a signed
++ * token listing which of the products the account is entitled to; Minecraft Dungeons II sends it to its services
++ * after logging in and retries until it has one. There is no Store here, so the request goes to the launcher, which
++ * holds the account's Store sign-in: with WINEGDK_STORE_BROKER naming a folder, the request is written there as
++ * <name>.request (the custom string, then one product ID per line) and the launcher answers with <name>.token or
++ * <name>.error. Without the variable, or when no answer comes, the call fails as a store error, as before. */
++
++#define LICENSE_TOKEN_WAIT_MS 90000
++
++struct license_token_context
++{
++    char custom[1025];
++    char products[32][13];
++    SIZE_T count;
++    char *token;
++    SIZE_T size;
++};
++
++static LONG license_token_sequence;
++
++static HRESULT license_token_request( struct license_token_context *context )
++{
++    char folder[MAX_PATH], base[MAX_PATH], path[MAX_PATH + 16], ready[MAX_PATH + 16];
++    DWORD length, waited, size, read;
++    HANDLE file;
++    SIZE_T i;
++    BOOL written;
++
++    length = GetEnvironmentVariableA( "WINEGDK_STORE_BROKER", folder, sizeof(folder) );
++    if (!length || length >= sizeof(folder))
++    {
++        WARN( "no launcher store broker, failing the licence token\n" );
++        return E_GAMESTORE_NETWORK_ERROR;
++    }
++    snprintf( base, sizeof(base), "%s\\license-%lu-%ld", folder, GetCurrentProcessId(),
++              InterlockedIncrement( &license_token_sequence ) );
++    snprintf( path, sizeof(path), "%s.writing", base );
++    file = CreateFileA( path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
++    if (file == INVALID_HANDLE_VALUE) return E_GAMESTORE_NETWORK_ERROR;
++    written = WriteFile( file, context->custom, strlen( context->custom ), &read, NULL ) &&
++              WriteFile( file, "\n", 1, &read, NULL );
++    for (i = 0; written && i < context->count; i++)
++        written = WriteFile( file, context->products[i], strlen( context->products[i] ), &read, NULL ) &&
++                  WriteFile( file, "\n", 1, &read, NULL );
++    CloseHandle( file );
++    snprintf( ready, sizeof(ready), "%s.request", base );
++    if (!written || !MoveFileA( path, ready ))
++    {
++        DeleteFileA( path );
++        return E_GAMESTORE_NETWORK_ERROR;
++    }
++    TRACE( "licence token #%ld asked of the launcher for %Iu products\n", license_token_sequence, context->count );
++
++    for (waited = 0; waited < LICENSE_TOKEN_WAIT_MS; waited += 100)
++    {
++        snprintf( path, sizeof(path), "%s.token", base );
++        file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
++                            FILE_ATTRIBUTE_NORMAL, NULL );
++        if (file != INVALID_HANDLE_VALUE)
++        {
++            size = GetFileSize( file, NULL );
++            if (size && size < 65536 && (context->token = malloc( size + 1 )) &&
++                ReadFile( file, context->token, size, &read, NULL ) && read == size)
++            {
++                CloseHandle( file );
++                DeleteFileA( path );
++                context->token[size] = 0;
++                while (size && (context->token[size - 1] == '\n' || context->token[size - 1] == '\r'))
++                    context->token[--size] = 0;
++                context->size = size + 1;
++                TRACE( "licence token ready (%lu bytes)\n", size );
++                return size ? S_OK : E_GAMESTORE_NETWORK_ERROR;
++            }
++            CloseHandle( file );
++            DeleteFileA( path );
++            return E_GAMESTORE_NETWORK_ERROR;
++        }
++        snprintf( path, sizeof(path), "%s.error", base );
++        if (GetFileAttributesA( path ) != INVALID_FILE_ATTRIBUTES)
++        {
++            DeleteFileA( path );
++            WARN( "the launcher could not get a licence token\n" );
++            return E_GAMESTORE_NETWORK_ERROR;
++        }
++        Sleep( 100 );
++    }
++    DeleteFileA( ready );
++    WARN( "no licence token from the launcher in time\n" );
++    return E_GAMESTORE_NETWORK_ERROR;
++}
++
++static HRESULT WINAPI store_stub_43( void *iface, void *store, const char **ids, SIZE_T count, const char *custom,
++                                     XAsyncBlock *async );
++
++static HRESULT CALLBACK license_token_provider( XAsyncOp operation, const XAsyncProviderData *data )
++{
++    struct license_token_context *context;
++    IXThreadingImpl *impl;
++    HRESULT hr = S_OK;
++
++    if (!data) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    context = data->context;
++    switch (operation)
++    {
++        case Begin:
++            hr = impl->lpVtbl->XAsyncSchedule( impl, data->async, 0 );
++            break;
++        case DoWork:
++        {
++            HRESULT status = license_token_request( context );
++            impl->lpVtbl->XAsyncComplete( impl, data->async, status, SUCCEEDED( status ) ? context->size : 0 );
++            break;
++        }
++        case GetResult:
++            if (context->token && data->bufferSize >= context->size) memcpy( data->buffer, context->token, context->size );
++            else hr = E_NOT_SUFFICIENT_BUFFER;
++            break;
++        case Cleanup:
++            free( context->token );
++            free( context );
++            break;
++        default:
++            break;
++    }
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[43]: XStoreQueryLicenseTokenAsync */
++static HRESULT WINAPI store_stub_43( void *iface, void *store, const char **ids, SIZE_T count, const char *custom,
++                                     XAsyncBlock *async )
++{
++    struct license_token_context *context;
++    IXThreadingImpl *impl;
++    HRESULT hr;
++    SIZE_T i;
++
++    TRACE( "iface %p, store %p, ids %p, count %Iu, custom %s, async %p\n", iface, store, ids, count,
++           debugstr_a( custom ), async );
++    if (!async || (count && !ids)) return E_POINTER;
++    if (!count || count > 32 || (custom && strlen( custom ) > 1024) || (custom && strpbrk( custom, "\r\n" )))
++        return E_INVALIDARG;
++    if (!(context = calloc( 1, sizeof(*context) ))) return E_OUTOFMEMORY;
++    if (custom) strcpy( context->custom, custom );
++    for (i = 0; i < count; i++)
++    {
++        if (!ids[i] || strlen( ids[i] ) != 12 || strspn( ids[i], "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" ) != 12)
++        {
++            free( context );
++            return E_INVALIDARG;
++        }
++        strcpy( context->products[i], ids[i] );
++    }
++    context->count = count;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) ))
++    {
++        free( context );
++        return hr;
++    }
++    hr = impl->lpVtbl->XAsyncBegin( impl, async, context, store_stub_43, "XStoreQueryLicenseTokenAsync",
++                                    license_token_provider );
++    impl->lpVtbl->Release( impl );
++    if (FAILED( hr )) free( context );
++    return hr;
++}
++
++/* vtable[44]: XStoreQueryLicenseTokenResultSize */
++static HRESULT WINAPI store_stub_44( void *iface, XAsyncBlock *async, SIZE_T *size )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, size %p\n", iface, async, size );
++    if (!async || !size) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    hr = impl->lpVtbl->XAsyncGetResultSize( impl, async, size );
++    impl->lpVtbl->Release( impl );
++    TRACE( "licence token size %Iu, hr %#lx\n", SUCCEEDED( hr ) ? *size : 0, hr );
++    return hr;
++}
++
++/* vtable[45]: XStoreQueryLicenseTokenResult */
++static HRESULT WINAPI store_stub_45( void *iface, XAsyncBlock *async, SIZE_T size, char *result )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, size %Iu, result %p\n", iface, async, size, result );
++    if (!async || !result) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    hr = impl->lpVtbl->XAsyncGetResult( impl, async, store_stub_43, size, result, NULL );
++    impl->lpVtbl->Release( impl );
++    TRACE( "licence token result hr %#lx\n", hr );
++    return hr;
++}
++
++/* vtable[4]: XStoreCloseContextHandle(context). Minecraft Dungeons II closes its context right after reading the
++ * licence token; the composite's context is the composite itself, so there is nothing to free. */
++static HRESULT WINAPI store_CloseContextHandle_4( void *iface, void *context )
++{
++    TRACE( "iface %p, context %p\n", iface, context );
++    return S_OK;
++}
++
++/* --- Add-on licences (vtable 55-57) ---
++ *
++ * XStoreQueryAddOnLicensesAsync(context, async), XStoreQueryAddOnLicensesResultCount(async, count) and
++ * XStoreQueryAddOnLicensesResult(async, count, licenses): Minecraft Dungeons II asks which of its add-ons the
++ * account owns before it goes online and cannot without an answer. Add-on licences would come from the Store
++ * client, which there is none of here, so the answer is none: the game's own entitlement check (its licence token,
++ * verified by its services) is what says what the player owns. */
++
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async );
++
++static HRESULT CALLBACK add_on_licenses_provider( XAsyncOp operation, const XAsyncProviderData *data )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr = S_OK;
++
++    if (!data) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    switch (operation)
++    {
++        case Begin:
++            hr = impl->lpVtbl->XAsyncSchedule( impl, data->async, 0 );
++            break;
++        case DoWork:
++            impl->lpVtbl->XAsyncComplete( impl, data->async, S_OK, sizeof(UINT32) );
++            break;
++        case GetResult:
++            if (data->bufferSize < sizeof(UINT32)) hr = E_NOT_SUFFICIENT_BUFFER;
++            else *(UINT32 *)data->buffer = 0;
++            break;
++        default:
++            break;
++    }
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[55]: XStoreQueryAddOnLicensesAsync */
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, context %p, async %p\n", iface, context, async );
++    if (!async) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncBegin( impl, async, NULL, store_QueryAddOnLicensesAsync_55,
++                                    "XStoreQueryAddOnLicensesAsync", add_on_licenses_provider );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[56]: XStoreQueryAddOnLicensesResultCount */
++static HRESULT WINAPI store_QueryAddOnLicensesResultCount_56( void *iface, XAsyncBlock *async, UINT32 *count )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, count %p\n", iface, async, count );
++    if (!async || !count) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncGetResult( impl, async, store_QueryAddOnLicensesAsync_55, sizeof(*count), count, NULL );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[57]: XStoreQueryAddOnLicensesResult: there are none to copy */
++static HRESULT WINAPI store_QueryAddOnLicensesResult_57( void *iface, XAsyncBlock *async, UINT32 count, void *licenses )
++{
++    TRACE( "iface %p, async %p, count %u, licenses %p\n", iface, async, count, licenses );
++    if (!async) return E_POINTER;
++    return count ? E_INVALIDARG : S_OK;
++}
++
+ /* --- Per-slot stubs --- */
+ 
+ #define STORE_STUB(n) static HRESULT WINAPI store_stub_##n( void ) { FIXME( "XStore vtable[" #n "] called\n" ); return E_NOTIMPL; }
+-STORE_STUB(4)  STORE_STUB(7)
++STORE_STUB(7)
+ STORE_STUB(8)  STORE_STUB(9)  STORE_STUB(10) STORE_STUB(11)
+ STORE_STUB(12) STORE_STUB(13) STORE_STUB(14) STORE_STUB(15)
+ STORE_STUB(16) STORE_STUB(17) STORE_STUB(18) STORE_STUB(19)
+@@ -94,10 +374,10 @@ STORE_STUB(27) STORE_STUB(30)
+ STORE_STUB(31) STORE_STUB(32) STORE_STUB(33) STORE_STUB(34)
+ STORE_STUB(35) STORE_STUB(36) STORE_STUB(37) STORE_STUB(38)
+ STORE_STUB(39) STORE_STUB(40) STORE_STUB(41) STORE_STUB(42)
+-STORE_STUB(43) STORE_STUB(44) STORE_STUB(45) STORE_STUB(46)
++STORE_STUB(46)
+ STORE_STUB(47) STORE_STUB(48) STORE_STUB(49) STORE_STUB(50)
+ STORE_STUB(51) STORE_STUB(52) STORE_STUB(53) STORE_STUB(54)
+-STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
++STORE_STUB(58)
+ STORE_STUB(59) STORE_STUB(60) STORE_STUB(61) STORE_STUB(62)
+ STORE_STUB(63) STORE_STUB(64) STORE_STUB(65)
+ 
+@@ -123,7 +403,7 @@ static HRESULT WINAPI store_noop( void ) { return S_OK; }
+ static const void *store_vtable[98] = {
+     store_QueryInterface, store_AddRef, store_Release,           /* 0-2 */
+     store_CreateContext,                                          /* 3 */
+-    S(4), store_QueryAssociatedProductsAsync, store_QueryAssociatedProductsResult, S(7),  /* 4-7 */
++    store_CloseContextHandle_4, store_QueryAssociatedProductsAsync, store_QueryAssociatedProductsResult, S(7),  /* 4-7 */
+     store_QueryAssociatedProductsResult, S(9), S(10), S(11), S(12), S(13), S(14), S(15),  /* 8-15, [8]=result alias */
+     S(16), S(17), S(18), S(19), S(20), S(21),                    /* 16-21 */
+     store_return_true,                                            /* 22: LicenseIsValid */
+@@ -132,7 +412,7 @@ static const void *store_vtable[98] = {
+     S(30), S(31), S(32), S(33), S(34), S(35), S(36), S(37), S(38),  /* 30-38 */
+     S(39), S(40), S(41), S(42), S(43), S(44), S(45), S(46),     /* 39-46 */
+     S(47), S(48), S(49), S(50), S(51), S(52), S(53), S(54),     /* 47-54 */
+-    S(55), S(56), S(57), S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
++    store_QueryAddOnLicensesAsync_55, store_QueryAddOnLicensesResultCount_56, store_QueryAddOnLicensesResult_57, S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
+     S(63), S(64), S(65), store_stub_66_real, S(67), S(68), S(69),  /* 63-69 */
+     store_return_true,                                            /* 70: IsAvailable */
+     S(71), S(72), S(73), S(74), S(75), S(76), S(77), S(78),     /* 71-78 */

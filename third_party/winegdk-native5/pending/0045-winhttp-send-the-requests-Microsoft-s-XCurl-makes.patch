@@ -1,0 +1,215 @@
+From: BedrockOnLinux <dev@bedrockonlinux.invalid>
+Subject: [PATCH] winhttp: send the requests Microsoft's XCurl makes
+
+The GDK's XCurl.dll has curl's functions and makes its requests with WinHTTP.
+Three things stopped them.
+
+It sets WINHTTP_OPTION_IPV6_FAST_FALLBACK on its session and gives up when that
+fails, before it connects: every request ended with CURLE_SEND_ERROR. The
+option only says how fast to try the other kind of address. It is accepted,
+as Wine does since.
+
+It sets WINHTTP_OPTION_DECOMPRESSION for a title that takes compressed
+answers, as Unreal Engine does, and gives up the same way. Wine decompresses
+since, with a new way to read answers that is too much to bring back here. The
+option is accepted, and the server is asked for its answer as it is
+(Accept-Encoding: identity), so the title gets the same data.
+
+For a body whose length it was not told it opens the request with
+WINHTTP_FLAG_AUTOMATIC_CHUNKING and writes the body as it is: WinHTTP is to
+send it in chunks. The flag was ignored, and such a request went out with a
+length of 0. The chunks are made now, and the last one is sent when the
+program writes nothing or asks for the response. Wine does not have this yet.
+---
+diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
+index 3a191cb..b1f131e 100644
+--- a/dlls/winhttp/request.c
++++ b/dlls/winhttp/request.c
+@@ -2235,6 +2235,35 @@ static DWORD add_websocket_key_header( struct request *request )
+     return ERROR_SUCCESS;
+ }
+ 
++/* A body of unknown length, which the program leaves to us to send in chunks. */
++static BOOL needs_chunking( struct request *request, const WCHAR *headers, DWORD optional_len, DWORD total_len )
++{
++    WCHAR buf[21];
++    DWORD len = sizeof(buf);
++
++    if (!(request->hdr.flags & WINHTTP_FLAG_AUTOMATIC_CHUNKING)) return FALSE;
++    if (optional_len || total_len || headers || !request->verb) return FALSE;
++    if (!wcscmp( request->verb, L"GET" ) || !wcscmp( request->verb, L"HEAD" )) return FALSE;
++    return query_headers( request, WINHTTP_QUERY_FLAG_REQUEST_HEADERS | WINHTTP_QUERY_CONTENT_LENGTH,
++                          NULL, buf, &len, NULL ) == ERROR_WINHTTP_HEADER_NOT_FOUND;
++}
++
++static DWORD send_chunk( struct request *request, const void *buffer, DWORD size )
++{
++    DWORD ret, len;
++    int sent;
++    char *chunk;
++
++    if (!(chunk = malloc( size + 16 ))) return ERROR_OUTOFMEMORY;
++    len = sprintf( chunk, "%lx\r\n", size );
++    if (size) memcpy( chunk + len, buffer, size );
++    memcpy( chunk + len + size, "\r\n", 2 );
++    ret = netconn_send( request->netconn, chunk, len + size + 2, &sent, NULL );
++    free( chunk );
++    if (!size) request->write_chunked = FALSE; /* the last one */
++    return ret;
++}
++
+ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD headers_len, void *optional,
+                            DWORD optional_len, DWORD total_len, DWORD_PTR context, BOOL async )
+ {
+@@ -2276,6 +2305,12 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
+     buflen = sizeof(buf);
+     chunked = !query_headers( request, WINHTTP_QUERY_FLAG_REQUEST_HEADERS | WINHTTP_QUERY_TRANSFER_ENCODING,
+                               NULL, buf, &buflen, NULL ) && !wcsicmp( buf, L"chunked" );
++    request->write_chunked = !chunked && needs_chunking( request, headers, optional_len, total_len );
++    if (request->write_chunked)
++    {
++        process_header( request, L"Transfer-Encoding", L"chunked", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
++        chunked = TRUE;
++    }
+     if (!chunked && (total_len || (request->verb && (!wcscmp( request->verb, L"POST" )
+                                || !wcscmp( request->verb, L"PUT" )))))
+     {
+@@ -2295,6 +2330,11 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
+     {
+         process_header( request, L"Connection", L"Keep-Alive", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
+     }
++    /* With this option we are to decompress what we asked to be compressed. We
++     * cannot, so ask for it as it is: the program gets the same data. */
++    if (request->hdr.decompression)
++        process_header( request, L"Accept-Encoding", L"identity",
++                        WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE, TRUE );
+     if (request->hdr.flags & WINHTTP_FLAG_REFRESH)
+     {
+         process_header( request, L"Pragma", L"no-cache", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
+@@ -2973,6 +3013,7 @@ static DWORD receive_response( struct request *request )
+         }
+         /* fallthrough */
+     case REQUEST_RESPONSE_STATE_READ_RESPONSE_QUEUED_REQUEST_SENT:
++        if (request->write_chunked && (ret = send_chunk( request, NULL, 0 ))) goto done;
+         netconn_set_timeout( request->netconn, FALSE, request_receive_response_timeout( request ));
+         request->read_reply_status = read_reply( request );
+         request->state = REQUEST_RESPONSE_STATE_REPLY_RECEIVED;
+@@ -3340,7 +3381,12 @@ static DWORD write_data( struct request *request, const void *buffer, DWORD to_w
+     DWORD ret;
+     int num_bytes;
+ 
+-    ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
++    if (request->write_chunked)
++    {
++        ret = send_chunk( request, buffer, to_write );
++        num_bytes = to_write;
++    }
++    else ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
+ 
+     if (async)
+     {
+diff --git a/dlls/winhttp/session.c b/dlls/winhttp/session.c
+index 1844ebc..4511203 100644
+--- a/dlls/winhttp/session.c
++++ b/dlls/winhttp/session.c
+@@ -279,6 +279,30 @@ static BOOL session_set_option( struct object_header *hdr, DWORD option, void *b
+         return TRUE;
+     }
+ 
++    case WINHTTP_OPTION_DECOMPRESSION:
++        if (buflen != sizeof(DWORD))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
++        if (*(DWORD *)buffer & ~WINHTTP_DECOMPRESSION_FLAG_ALL)
++        {
++            SetLastError( ERROR_INVALID_PARAMETER );
++            return FALSE;
++        }
++        hdr->decompression = *(DWORD *)buffer;
++        TRACE( "decompression %#lx\n", hdr->decompression );
++        return TRUE;
++
++    case WINHTTP_OPTION_IPV6_FAST_FALLBACK:
++        if (buflen != sizeof(BOOL))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
++        FIXME( "WINHTTP_OPTION_IPV6_FAST_FALLBACK: %d\n", *(BOOL *)buffer );
++        return TRUE;
++
+     default:
+         FIXME( "unimplemented option %lu\n", option );
+         SetLastError( ERROR_WINHTTP_INVALID_OPTION );
+@@ -620,6 +644,7 @@ HINTERNET WINAPI WinHttpConnect( HINTERNET hsession, const WCHAR *server, INTERN
+     connect->hdr.notify_mask = session->hdr.notify_mask;
+     connect->hdr.context = session->hdr.context;
+     connect->hdr.redirect_policy = session->hdr.redirect_policy;
++    connect->hdr.decompression = session->hdr.decompression;
+ 
+     addref_object( &session->hdr );
+     connect->session = session;
+@@ -1181,6 +1206,21 @@ static BOOL request_set_option( struct object_header *hdr, DWORD option, void *b
+         FIXME("WINHTTP_OPTION_MAX_RESPONSE_DRAIN_SIZE\n");
+         return TRUE;
+ 
++    case WINHTTP_OPTION_DECOMPRESSION:
++        if (buflen != sizeof(DWORD))
++        {
++            SetLastError( ERROR_INSUFFICIENT_BUFFER );
++            return FALSE;
++        }
++        if (*(DWORD *)buffer & ~WINHTTP_DECOMPRESSION_FLAG_ALL)
++        {
++            SetLastError( ERROR_INVALID_PARAMETER );
++            return FALSE;
++        }
++        hdr->decompression = *(DWORD *)buffer;
++        TRACE( "decompression %#lx\n", hdr->decompression );
++        return TRUE;
++
+     case WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL:
+         if (buflen == sizeof(DWORD))
+         {
+@@ -1307,6 +1347,7 @@ HINTERNET WINAPI WinHttpOpenRequest( HINTERNET hconnect, const WCHAR *verb, cons
+     request->hdr.notify_mask = connect->hdr.notify_mask;
+     request->hdr.context = connect->hdr.context;
+     request->hdr.redirect_policy = connect->hdr.redirect_policy;
++    request->hdr.decompression = connect->hdr.decompression;
+     init_queue( &request->queue );
+ 
+     addref_object( &connect->hdr );
+diff --git a/dlls/winhttp/winhttp_private.h b/dlls/winhttp/winhttp_private.h
+index 4e33657..3df17db 100644
+--- a/dlls/winhttp/winhttp_private.h
++++ b/dlls/winhttp/winhttp_private.h
+@@ -45,6 +45,7 @@ struct object_header
+     DWORD disable_flags;
+     DWORD logon_policy;
+     DWORD redirect_policy;
++    DWORD decompression;
+     DWORD error;
+     DWORD_PTR context;
+     LONG refs;
+@@ -236,6 +237,7 @@ struct request
+     int read_reply_len;
+     DWORD read_reply_status;
+     enum request_response_state state;
++    BOOL write_chunked;   /* WINHTTP_FLAG_AUTOMATIC_CHUNKING: the body goes out in chunks of ours */
+ };
+ 
+ enum socket_state
+diff --git a/include/winhttp.h b/include/winhttp.h
+index 4ee599f..11da795 100644
+--- a/include/winhttp.h
++++ b/include/winhttp.h
+@@ -64,6 +64,7 @@ typedef int INTERNET_SCHEME, *LPINTERNET_SCHEME;
+ #define WINHTTP_FLAG_ESCAPE_DISABLE_QUERY   0x00000080
+ #define WINHTTP_FLAG_BYPASS_PROXY_CACHE     0x00000100
+ #define WINHTTP_FLAG_REFRESH                WINHTTP_FLAG_BYPASS_PROXY_CACHE
++#define WINHTTP_FLAG_AUTOMATIC_CHUNKING        0x00000200
+ #define WINHTTP_FLAG_SECURE                 0x00800000
+ 
+ #define WINHTTP_ACCESS_TYPE_DEFAULT_PROXY   0

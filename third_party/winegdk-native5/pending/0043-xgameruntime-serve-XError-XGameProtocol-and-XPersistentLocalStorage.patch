@@ -1,0 +1,297 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: serve XError, XGameProtocol and
+ XPersistentLocalStorage
+
+Unreal Engine's GDK layer asks for these classes when it starts:
+XError {8ca467f7}, XGameProtocol {95fd18d2} and XPersistentLocalStorage
+{f4faf4d4}. The runtime answered E_NOTIMPL. The error callback is kept and
+never called, no activation ever arrives, and the storage is a real folder in
+the prefix.
+
+This is patches/gdk/0008 of BedrockOnMacOS (LGPL-2.1-or-later), unchanged but
+for its context.
+---
+diff --git a/dlls/xgameruntime/GDKComponent/System/XGameServices.c b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+new file mode 100644
+index 0000000..39a6778
+--- /dev/null
++++ b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
+@@ -0,0 +1,243 @@
++/*
++ * XError, XGameProtocol and XPersistentLocalStorage: Gaming Runtime classes
++ * GDK titles query at startup and stop without.
++ *
++ * Copyright 2026 Blockintosh contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Minecraft Dungeons II (Unreal Engine 5's GDK platform layer) asks for these
++ * right after XThreading and quits when QueryApiImpl answers E_NOTIMPL. Each
++ * class id is also its interface id; the vtable layouts follow
++ * Dungeons2_linux_fix's stand-in runtime (src/xgameruntime.c, multision):
++ *
++ *   XError {8ca467f7-22e8-4096-8456-bb8aa13f79d8}
++ *     3 reserved, 4 XErrorSetCallback( callback, context ),
++ *     5 XErrorSetOptions( debuggerOptions, telemetryOptions )
++ *   XGameProtocol {95fd18d2-74dd-4d7c-aa1b-0b51827665d6},
++ *                 interface {026b010c-06c3-4cdd-bbcb-43f229db1cff}
++ *     3 XGameProtocolRegisterForActivation( queue, context, callback, token ),
++ *     4 XGameProtocolUnregisterForActivation( token, wait )
++ *   XPersistentLocalStorage {f4faf4d4-2d04-4fce-b3e0-474a713a3e84}
++ *                           (and its later {d29411df-...}, {41a4e10c-...})
++ *     3 GetPathSize, 4 GetPath, 5 GetSpaceInfo,
++ *     6 PromptUserForSpaceAsync, 7 PromptUserForSpaceResult, 8 Mount
++ *
++ * Nothing here decides anything for the title: the error callback is kept
++ * (Gaming Services would call it for a runtime error; this runtime reports
++ * none), protocol activation never arrives (nothing launches the title by
++ * URI under Wine), and persistent local storage is a real folder in the
++ * prefix the title can fill.
++ */
++
++#include "../../private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(gdkc);
++
++static const GUID IID_XErrorImpl = {0x8ca467f7, 0x22e8, 0x4096, {0x84,0x56,0xbb,0x8a,0xa1,0x3f,0x79,0xd8}};
++static const GUID CLSID_XGameProtocolImpl = {0x95fd18d2, 0x74dd, 0x4d7c, {0xaa,0x1b,0x0b,0x51,0x82,0x76,0x65,0xd6}};
++static const GUID IID_XGameProtocolImpl = {0x026b010c, 0x06c3, 0x4cdd, {0xbb,0xcb,0x43,0xf2,0x29,0xdb,0x1c,0xff}};
++static const GUID IID_XPersistentLocalStorageImpl[] =
++{
++    {0xf4faf4d4, 0x2d04, 0x4fce, {0xb3,0xe0,0x47,0x4a,0x71,0x3a,0x3e,0x84}},
++    {0xd29411df, 0x0794, 0x4553, {0x8b,0x27,0x95,0xfc,0x02,0xd0,0xf7,0x5d}},
++    {0x41a4e10c, 0x5a7e, 0x41d9, {0x8c,0x37,0x37,0xbd,0xe6,0x2a,0x07,0xd6}},
++};
++
++typedef struct { const void **vtbl; } service_object;
++
++static HRESULT answer( service_object *object, REFIID iid, void **out, const GUID *ids, UINT count )
++{
++    UINT i;
++    if (!out) return E_POINTER;
++    *out = NULL;
++    if (IsEqualGUID( iid, &IID_IUnknown )) { *out = object; return S_OK; }
++    for (i = 0; i < count; ++i)
++        if (IsEqualGUID( iid, &ids[i] )) { *out = object; return S_OK; }
++    return E_NOINTERFACE;
++}
++
++/* Process-lifetime singletons, as the runtime's other services are. */
++static ULONG WINAPI service_AddRef( service_object *object ) { return 2; }
++static ULONG WINAPI service_Release( service_object *object ) { return 1; }
++
++/* ---- XError ---- */
++
++static void *error_callback;
++static void *error_context;
++
++static HRESULT WINAPI error_QueryInterface( service_object *object, REFIID iid, void **out )
++{
++    return answer( object, iid, out, &IID_XErrorImpl, 1 );
++}
++
++static HRESULT WINAPI error_Reserved( service_object *object )
++{
++    FIXME( "reserved XError slot called\n" );
++    return E_NOTIMPL;
++}
++
++static void WINAPI error_SetCallback( service_object *object, void *callback, void *context )
++{
++    TRACE( "callback %p, context %p\n", callback, context );
++    error_callback = callback;
++    error_context = context;
++}
++
++static void WINAPI error_SetOptions( service_object *object, UINT32 debugger, UINT32 telemetry )
++{
++    TRACE( "debugger options %#x, telemetry options %#x\n", debugger, telemetry );
++}
++
++static const void *error_vtable[] =
++{
++    error_QueryInterface, service_AddRef, service_Release,
++    error_Reserved, error_SetCallback, error_SetOptions,
++};
++static service_object error_instance = { error_vtable };
++
++/* ---- XGameProtocol ---- */
++
++static HRESULT WINAPI protocol_QueryInterface( service_object *object, REFIID iid, void **out )
++{
++    const GUID ids[] = { IID_XGameProtocolImpl, CLSID_XGameProtocolImpl };
++    return answer( object, iid, out, ids, ARRAY_SIZE(ids) );
++}
++
++static HRESULT WINAPI protocol_Register( service_object *object, void *queue, void *context, void *callback,
++                                         UINT64 *token )
++{
++    TRACE( "queue %p, context %p, callback %p\n", queue, context, callback );
++    if (!token) return E_POINTER;
++    *token = 1;
++    return S_OK;
++}
++
++static BOOLEAN WINAPI protocol_Unregister( service_object *object, UINT64 token, BOOLEAN wait )
++{
++    TRACE( "token %s, wait %d\n", wine_dbgstr_longlong( token ), wait );
++    return TRUE;
++}
++
++static const void *protocol_vtable[] =
++{
++    protocol_QueryInterface, service_AddRef, service_Release,
++    protocol_Register, protocol_Unregister,
++};
++static service_object protocol_instance = { protocol_vtable };
++
++/* ---- XPersistentLocalStorage ---- */
++
++/* %LOCALAPPDATA%\PersistentLocalStorage\<executable name>, created on first use. */
++static BOOL storage_path( char *path, SIZE_T size )
++{
++    char module[MAX_PATH], *name, *dot;
++    DWORD length = GetEnvironmentVariableA( "LOCALAPPDATA", path, size );
++    if (!length || length >= size) return FALSE;
++    if (!GetModuleFileNameA( NULL, module, sizeof(module) )) return FALSE;
++    name = strrchr( module, '\\' );
++    name = name ? name + 1 : module;
++    if ((dot = strrchr( name, '.' ))) *dot = 0;
++    if (strlen( path ) + strlen( "\\PersistentLocalStorage\\" ) + strlen( name ) + 1 > size) return FALSE;
++    strcat( path, "\\PersistentLocalStorage" );
++    CreateDirectoryA( path, NULL );
++    strcat( path, "\\" );
++    strcat( path, name );
++    CreateDirectoryA( path, NULL );
++    return TRUE;
++}
++
++static HRESULT WINAPI storage_QueryInterface( service_object *object, REFIID iid, void **out )
++{
++    return answer( object, iid, out, IID_XPersistentLocalStorageImpl, ARRAY_SIZE(IID_XPersistentLocalStorageImpl) );
++}
++
++static HRESULT WINAPI storage_GetPathSize( service_object *object, SIZE_T *size )
++{
++    char path[MAX_PATH];
++    if (!size) return E_POINTER;
++    if (!storage_path( path, sizeof(path) )) return E_FAIL;
++    *size = strlen( path ) + 1;
++    return S_OK;
++}
++
++static HRESULT WINAPI storage_GetPath( service_object *object, SIZE_T size, char *buffer, SIZE_T *used )
++{
++    char path[MAX_PATH];
++    SIZE_T length;
++    if (!storage_path( path, sizeof(path) )) return E_FAIL;
++    length = strlen( path ) + 1;
++    if (used) *used = length;
++    if (!buffer || size < length) return HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER );
++    memcpy( buffer, path, length );
++    TRACE( "persistent local storage %s\n", debugstr_a( path ) );
++    return S_OK;
++}
++
++/* XPersistentLocalStorageSpaceInfo: available, total, used and the title's limit, in bytes. */
++static HRESULT WINAPI storage_GetSpaceInfo( service_object *object, UINT64 *info )
++{
++    char path[MAX_PATH];
++    ULARGE_INTEGER available, total;
++    if (!info) return E_POINTER;
++    if (!storage_path( path, sizeof(path) ) || !GetDiskFreeSpaceExA( path, &available, &total, NULL ))
++        return E_FAIL;
++    info[0] = available.QuadPart;
++    info[1] = total.QuadPart;
++    info[2] = 0;
++    info[3] = total.QuadPart;
++    return S_OK;
++}
++
++/* Asking the player for more space is a console prompt; there is nothing to grant here. */
++static HRESULT WINAPI storage_PromptUserForSpaceAsync( service_object *object, UINT64 bytes, void *async )
++{
++    FIXME( "%s bytes requested; no prompt on this platform\n", wine_dbgstr_longlong( bytes ) );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_PromptUserForSpaceResult( service_object *object, void *async )
++{
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_Mount( service_object *object, const char *package, void **mount )
++{
++    FIXME( "mount %s\n", debugstr_a( package ) );
++    if (mount) *mount = NULL;
++    return E_NOTIMPL;
++}
++
++static const void *storage_vtable[] =
++{
++    storage_QueryInterface, service_AddRef, service_Release,
++    storage_GetPathSize, storage_GetPath, storage_GetSpaceInfo,
++    storage_PromptUserForSpaceAsync, storage_PromptUserForSpaceResult, storage_Mount,
++};
++static service_object storage_instance = { storage_vtable };
++
++/* The service behind a runtime class id, or NULL when it isn't one of these. */
++void *x_game_service_get( const GUID *runtime_class_id )
++{
++    UINT i;
++    if (IsEqualGUID( runtime_class_id, &IID_XErrorImpl )) return &error_instance;
++    if (IsEqualGUID( runtime_class_id, &CLSID_XGameProtocolImpl ) ||
++        IsEqualGUID( runtime_class_id, &IID_XGameProtocolImpl )) return &protocol_instance;
++    for (i = 0; i < ARRAY_SIZE(IID_XPersistentLocalStorageImpl); ++i)
++        if (IsEqualGUID( runtime_class_id, &IID_XPersistentLocalStorageImpl[i] )) return &storage_instance;
++    return NULL;
++}
+diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
+index 2ae8ae9..4191ccd 100644
+--- a/dlls/xgameruntime/Makefile.in
++++ b/dlls/xgameruntime/Makefile.in
+@@ -24,5 +24,6 @@ SOURCES = \
+ 	GDKComponent/System/User/DeviceAuth.c \
+ 	GDKComponent/System/XStore.c \
+ 	GDKComponent/System/XGameEvent.c \
++	GDKComponent/System/XGameServices.c \
+ 	GDKComponent/System/XGameInvite.c \
+ 	GDKComponent/System/XServiceBroker.c
+diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
+index 2791273..443da5f 100644
+--- a/dlls/xgameruntime/main.c
++++ b/dlls/xgameruntime/main.c
+@@ -452,6 +452,19 @@ HRESULT WINAPI QueryApiImpl( const GUID *runtimeClassId, REFIID interfaceId, voi
+         if (store) { *out = store; return S_OK; }
+     }
+ 
++    /* XError, XGameProtocol and XPersistentLocalStorage (GDKComponent/System/XGameServices.c):
++     * Unreal's GDK titles query them at startup and quit without them. */
++    {
++        extern void *x_game_service_get( const GUID *runtime_class_id );
++        void **service = x_game_service_get( runtimeClassId );
++        if (service)
++        {
++            HRESULT (WINAPI *query)( void *, REFIID, void ** ) = ((void **)*service)[0];
++            if (!out) return E_POINTER;
++            return query_api_result( query( service, interfaceId, out ), runtimeClassId, interfaceId );
++        }
++    }
++
+     /* {bbfbdcc7-bfe7-409b-a5ca-edf054960b4d} XGameEvent: what XGameEventWrite
+      * queries, and the only road from a title to its event-based
+      * achievements and stats. The class id is also the interface id. */

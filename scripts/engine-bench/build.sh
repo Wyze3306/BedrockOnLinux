@@ -2,7 +2,8 @@
 # build.sh WORK — a Wine to try the engine's patches with, in minutes.
 #
 # Takes the published WineGDK prefix the current pins name and puts on it the
-# Unix halves of ntdll and winex11, windows.storage.dll and wined3d.dll,
+# Unix halves of ntdll and winex11, windows.storage.dll, wined3d.dll,
+# winhttp.dll and xgameruntime.dll,
 # compiled from the same source with every patch of third_party/winegdk-native5,
 # the ones in pending/ included. That is not an engine and never becomes one:
 # engines come from build-winegdk.yml.
@@ -44,7 +45,7 @@ for patch in "$DELTA"/0*.patch "$DELTA"/pending/0*.patch; do
 done
 install -D -m 0644 "$ROOT/third_party/linux-uapi/ntsync.h" /usr/include/linux/ntsync.h
 
-echo "== Unix halves of ntdll and winex11, windows.storage, wined3d"
+echo "== Unix halves of ntdll and winex11, windows.storage, wined3d, winhttp, xgameruntime"
 mkdir -p build
 cd build
 ../source/configure --enable-archs=x86_64 --disable-tests --without-gstreamer --without-pulse \
@@ -53,13 +54,15 @@ cd build
   > configure.log 2>&1 || { tail -40 configure.log; exit 1; }
 make -j"$(nproc)" dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
   dlls/windows.storage/x86_64-windows/windows.storage.dll \
-  dlls/wined3d/x86_64-windows/wined3d.dll > make.log 2>&1 \
+  dlls/wined3d/x86_64-windows/wined3d.dll dlls/winhttp/x86_64-windows/winhttp.dll \
+  dlls/xgameruntime/x86_64-windows/xgameruntime.dll > make.log 2>&1 \
   || { grep -n "error" make.log | head -40; tail -30 make.log; exit 1; }
 grep -n "warning:.*" make.log | grep "dlls/\(ntdll\|winex11\|windows\|wined3d\)" | head -20 || true
 install -m 0755 dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
   "$WORK/wine-patched/lib/wine/x86_64-unix/"
 install -m 0755 dlls/windows.storage/x86_64-windows/windows.storage.dll \
-  dlls/wined3d/x86_64-windows/wined3d.dll \
+  dlls/wined3d/x86_64-windows/wined3d.dll dlls/winhttp/x86_64-windows/winhttp.dll \
+  dlls/xgameruntime/x86_64-windows/xgameruntime.dll \
   "$WORK/wine-patched/lib/wine/x86_64-windows/"
 cd ..
 
