@@ -283,7 +283,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # their own tile with the Legacy renderer (0041, #534).
 WINEGDK_ARCHIVE_SHA256 = "11c2981832d71ee6e46bba3a148c69b9f1f00e144b6dfb065f366f45cb0d59e8"
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "0a6bd65e8bc8319a920558e50939d7b8c3af1920f1b8c289f3a78dcd07c3f116"
+WINEGDK_PREFIX_SHA256 = "d0f1a2f951795cce7046d166b355030971a92c36173c99a7e4912ab8733afdd5"
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
