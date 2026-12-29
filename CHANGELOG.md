@@ -182,15 +182,22 @@ first start or a download gets through a connection that drops.
   launcher now asks Microsoft with the player's own Store account and hands
   the game what it gets. An account that does not own the game is refused as
   it is on Windows. Iceman253 got into the game with it, on an NVIDIA laptop.
-  Dungeons II was not tried and does not use it yet.
 - **Minecraft Dungeons II gets past the crash that closed it while it loads
   (#537, #555, #588, #589).** The game talks to the Windows kernel directly
   for some things, and Linux took those requests for its own: one that asks
   for memory came back empty, and the game read address 0. They are answered
-  now, for this game only. Needs Linux 5.11. Tried with a test program that
-  makes the same requests, not in the game itself. A player who compiled an
-  engine of their own no longer has this crash, but the game then stops on
-  another one, whose cause is not known yet.
+  now, for this game only. Needs Linux 5.11.
+- **Minecraft Dungeons II goes on to its sign-in and its online mode (#537,
+  #555, thanks Asumji).** After that crash the game stopped five more times: on
+  a file of its own that Wine did not find under another name Windows gives it,
+  on "Settings file damaged", on requests to Microsoft that never left, on a
+  sign-in that did not say it came from a PC, and on the proof that the account
+  owns the game. Each has its answer now, and the proof is Microsoft's own, as
+  for Dungeons. Asumji reached the main menu with the account's online hero,
+  with the Store version on an NVIDIA PC. The engine was reworked after that,
+  and tried since with test programs only. The game's saves stay on this
+  computer, one set for each account, and Repair keeps them. The ARM64 engine
+  does not have this yet.
 - **A game gets back what it left in the processor when it calls Windows.**
   When its sixteen vector registers were all zero, Wine could return ten of
   them with older values. This is Wine's own fix of December 2026; no report

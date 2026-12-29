@@ -128,6 +128,20 @@ readonly VENDORED_CENTROID_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0041
 readonly VENDORED_CENTROID_PATCH_SHA256="da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5"
 readonly VENDORED_LICENSE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
 readonly VENDORED_LICENSE_TOKEN_PATCH_SHA256="df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0"
+readonly VENDORED_GLOBALROOT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0043-ntdll-open-DOS-files-through-GLOBALROOT.patch"
+readonly VENDORED_GLOBALROOT_PATCH_SHA256="dd2468e54d64df28c083543058d6931b0f00f6a55a92a16a9f82f75214914ece"
+readonly VENDORED_TITLE_CLASSES_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch"
+readonly VENDORED_TITLE_CLASSES_PATCH_SHA256="5732d370cd61f2b465a933882c687c0ded5afe1b9abc7890767263640c45338c"
+readonly VENDORED_GAME_SAVE_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0045-xgameruntime-serve-XGameSave-from-the-prefix.patch"
+readonly VENDORED_GAME_SAVE_PATCH_SHA256="72f8f4285461df6b8e4688cdf7a80a66c5b1727a79a1184d98ccfe9818e7c3f5"
+readonly VENDORED_XCURL_REQUESTS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch"
+readonly VENDORED_XCURL_REQUESTS_PATCH_SHA256="3a84ca8b7247ad542422e3a1a993d54e3e3a74b04c74c4282f899e4fd9d8ad39"
+readonly VENDORED_DEVICE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0047-xgameruntime-name-the-device-in-a-title-s-token.patch"
+readonly VENDORED_DEVICE_TOKEN_PATCH_SHA256="0b4a2c59a76983cfbf54d78d8cf848db11af26687aea4bf92f8c4c87d5206ebd"
+readonly VENDORED_TITLE_EVENTS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch"
+readonly VENDORED_TITLE_EVENTS_PATCH_SHA256="716293bfc855d5ddf8ae08ac34efb43ba54778611a4f26b2d7d4eb68e56b4bf2"
+readonly VENDORED_ADD_ON_LICENCES_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch"
+readonly VENDORED_ADD_ON_LICENCES_PATCH_SHA256="124351c996a7034e8937ac97374fb6629ab758416aafcea3910592a3e54c9f85"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
@@ -633,6 +647,76 @@ echo "== Applying the store license token patch"
 git -C "$SRC" apply --check "$VENDORED_LICENSE_TOKEN_PATCH" \
   || { echo "!! store license token patch does not apply" >&2; exit 1; }
 git -C "$SRC" apply "$VENDORED_LICENSE_TOKEN_PATCH"
+
+echo "== Applying the files through GLOBALROOT patch"
+[ -f "$VENDORED_GLOBALROOT_PATCH" ] \
+  || { echo "!! missing files through GLOBALROOT patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_GLOBALROOT_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_GLOBALROOT_PATCH_SHA256" ] \
+  || { echo "!! files through GLOBALROOT patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_GLOBALROOT_PATCH" \
+  || { echo "!! files through GLOBALROOT patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_GLOBALROOT_PATCH"
+
+echo "== Applying the title runtime classes patch"
+[ -f "$VENDORED_TITLE_CLASSES_PATCH" ] \
+  || { echo "!! missing title runtime classes patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_TITLE_CLASSES_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_TITLE_CLASSES_PATCH_SHA256" ] \
+  || { echo "!! title runtime classes patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_TITLE_CLASSES_PATCH" \
+  || { echo "!! title runtime classes patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_TITLE_CLASSES_PATCH"
+
+echo "== Applying the XGameSave patch"
+[ -f "$VENDORED_GAME_SAVE_PATCH" ] \
+  || { echo "!! missing XGameSave patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_GAME_SAVE_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_GAME_SAVE_PATCH_SHA256" ] \
+  || { echo "!! XGameSave patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_GAME_SAVE_PATCH" \
+  || { echo "!! XGameSave patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_GAME_SAVE_PATCH"
+
+echo "== Applying the winhttp XCurl requests patch"
+[ -f "$VENDORED_XCURL_REQUESTS_PATCH" ] \
+  || { echo "!! missing winhttp XCurl requests patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_XCURL_REQUESTS_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_XCURL_REQUESTS_PATCH_SHA256" ] \
+  || { echo "!! winhttp XCurl requests patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_XCURL_REQUESTS_PATCH" \
+  || { echo "!! winhttp XCurl requests patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_XCURL_REQUESTS_PATCH"
+
+echo "== Applying the title device token patch"
+[ -f "$VENDORED_DEVICE_TOKEN_PATCH" ] \
+  || { echo "!! missing title device token patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_DEVICE_TOKEN_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_DEVICE_TOKEN_PATCH_SHA256" ] \
+  || { echo "!! title device token patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_DEVICE_TOKEN_PATCH" \
+  || { echo "!! title device token patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_DEVICE_TOKEN_PATCH"
+
+echo "== Applying the title user, services and port patch"
+[ -f "$VENDORED_TITLE_EVENTS_PATCH" ] \
+  || { echo "!! missing title user, services and port patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_TITLE_EVENTS_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_TITLE_EVENTS_PATCH_SHA256" ] \
+  || { echo "!! title user, services and port patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_TITLE_EVENTS_PATCH" \
+  || { echo "!! title user, services and port patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_TITLE_EVENTS_PATCH"
+
+echo "== Applying the store add-on licences patch"
+[ -f "$VENDORED_ADD_ON_LICENCES_PATCH" ] \
+  || { echo "!! missing store add-on licences patch" >&2; exit 1; }
+[ "$(sha256sum "$VENDORED_ADD_ON_LICENCES_PATCH" | cut -d' ' -f1)" = \
+  "$VENDORED_ADD_ON_LICENCES_PATCH_SHA256" ] \
+  || { echo "!! store add-on licences patch hash mismatch" >&2; exit 1; }
+git -C "$SRC" apply --check "$VENDORED_ADD_ON_LICENCES_PATCH" \
+  || { echo "!! store add-on licences patch does not apply" >&2; exit 1; }
+git -C "$SRC" apply "$VENDORED_ADD_ON_LICENCES_PATCH"
 
 echo "== Verifying reviewed source hashes"
 [ -f "$SOURCE_SHA256SUMS" ] || { echo "!! missing SOURCE-SHA256SUMS" >&2; exit 1; }

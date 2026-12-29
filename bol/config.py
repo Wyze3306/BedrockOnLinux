@@ -170,7 +170,7 @@ WINEGDK_PREBUILT_REPO = "Wyze3306/BedrockOnLinux"
 # download from those, and this one falls back to them.
 FILES_TAG = "files"
 # The commit alone does not identify vendored follow-up patches.
-WINEGDK_SOURCE_MANIFEST_SHA256 = "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
+WINEGDK_SOURCE_MANIFEST_SHA256 = "fa0732f15ea9880d34178edf12b59ab93ab86874f47aa457cd9f82a48110f207"
 # How the WineGDK prefix is built from that source, when not the way it first
 # was: it is part of what the bytes are, so it is part of the name of the
 # release that holds them (scripts/winegdk-release-tag.sh). "stripped"
@@ -284,10 +284,13 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # the game start one frame early while frames take longer than a refresh, when
 # the launcher names the display's rate (#494). It also has Microsoft tell
 # Minecraft Dungeons' own service that the account owns the game, through the
-# launcher (0042, #599, bol/storebroker.py).
-WINEGDK_ARCHIVE_SHA256 = "4efc871b7429b28f7ac47b51dd3efa834ea835f21267ef3cfded36677e73dd38"
+# launcher (0042, #599, bol/storebroker.py). Minecraft Dungeons II opens its
+# own files through GLOBALROOT (0043) and finds what it needs to go online:
+# its saves, its user, its tokens and its port, for that game alone (0044 to
+# 0049, #537).
+WINEGDK_ARCHIVE_SHA256 = ""
 # Build workflows verify this deterministic intermediate before reusing it.
-WINEGDK_PREFIX_SHA256 = "40d00b7c2b8d7461959ea4bbf020193f41960a05542044212561761046903df0"
+WINEGDK_PREFIX_SHA256 = ""
 
 # Experimental ARM64EC engine for aarch64 hosts (#250, docs/ARM64EC.md):
 # the same WineGDK source built for arm64ec+aarch64(+i386, x86_64) on the
@@ -301,7 +304,7 @@ WINEGDK_ARM64_BUILD_REV = "arm64ec-native5"
 # The WineGDK source the ARM engine was built from. It moves to
 # WINEGDK_SOURCE_MANIFEST_SHA256 when the ARM engine is next rebuilt: until
 # then an x86 engine revision must not make the published ARM one refused.
-# arm64ec-native5 is built from the same source as native35 (0022 to 0042).
+# arm64ec-native5 is built from 0022 to 0042; native35 has 0043 to 0049 too.
 WINEGDK_ARM64_SOURCE_MANIFEST_SHA256 = "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
 WINEGDK_ARM64_ARCHIVE_SHA256 = "0a0b8873a5d6b3ee7aa99747c2e916d7e275ae14b3d70adabdb2c802cca7a378"
 WINEGDK_ARM64_PREFIX_SHA256 = "df73b3b3f0c533be959147c5a7abf80675a277e18171b850581c858e4d0743fc"

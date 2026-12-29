@@ -107,8 +107,22 @@ readonly VENDORED_CENTROID_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0041
 readonly VENDORED_CENTROID_PATCH_SHA256="da21f4c85be5994335e20c5c0e217cf8d8261e55c1833ad4887d32476eb2e7c5"
 readonly VENDORED_LICENSE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
 readonly VENDORED_LICENSE_TOKEN_PATCH_SHA256="df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0"
+readonly VENDORED_GLOBALROOT_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0043-ntdll-open-DOS-files-through-GLOBALROOT.patch"
+readonly VENDORED_GLOBALROOT_PATCH_SHA256="dd2468e54d64df28c083543058d6931b0f00f6a55a92a16a9f82f75214914ece"
+readonly VENDORED_TITLE_CLASSES_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch"
+readonly VENDORED_TITLE_CLASSES_PATCH_SHA256="5732d370cd61f2b465a933882c687c0ded5afe1b9abc7890767263640c45338c"
+readonly VENDORED_GAME_SAVE_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0045-xgameruntime-serve-XGameSave-from-the-prefix.patch"
+readonly VENDORED_GAME_SAVE_PATCH_SHA256="72f8f4285461df6b8e4688cdf7a80a66c5b1727a79a1184d98ccfe9818e7c3f5"
+readonly VENDORED_XCURL_REQUESTS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch"
+readonly VENDORED_XCURL_REQUESTS_PATCH_SHA256="3a84ca8b7247ad542422e3a1a993d54e3e3a74b04c74c4282f899e4fd9d8ad39"
+readonly VENDORED_DEVICE_TOKEN_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0047-xgameruntime-name-the-device-in-a-title-s-token.patch"
+readonly VENDORED_DEVICE_TOKEN_PATCH_SHA256="0b4a2c59a76983cfbf54d78d8cf848db11af26687aea4bf92f8c4c87d5206ebd"
+readonly VENDORED_TITLE_EVENTS_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch"
+readonly VENDORED_TITLE_EVENTS_PATCH_SHA256="716293bfc855d5ddf8ae08ac34efb43ba54778611a4f26b2d7d4eb68e56b4bf2"
+readonly VENDORED_ADD_ON_LICENCES_PATCH="$PROJECT_ROOT/third_party/winegdk-native5/0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch"
+readonly VENDORED_ADD_ON_LICENCES_PATCH_SHA256="124351c996a7034e8937ac97374fb6629ab758416aafcea3910592a3e54c9f85"
 readonly SOURCE_SHA256SUMS="$PROJECT_ROOT/third_party/winegdk-native5/SOURCE-SHA256SUMS"
-readonly SOURCE_SHA256SUMS_SHA256="a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014"
+readonly SOURCE_SHA256SUMS_SHA256="fa0732f15ea9880d34178edf12b59ab93ab86874f47aa457cd9f82a48110f207"
 readonly NTSYNC_UAPI_HEADER="$PROJECT_ROOT/third_party/linux-uapi/ntsync.h"
 readonly NTSYNC_UAPI_HEADER_SHA256="006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262"
 readonly GLIBC_CEILING="2.31"
@@ -802,6 +816,41 @@ fi
 [[ "$(sha256sum "$VENDORED_LICENSE_TOKEN_PATCH" | cut -d' ' -f1)" == \
     "$VENDORED_LICENSE_TOKEN_PATCH_SHA256" ]] ||
   die "vendored store license token patch SHA-256 mismatch"
+[[ -f "$VENDORED_GLOBALROOT_PATCH" ]] ||
+  die "vendored files through GLOBALROOT patch is missing"
+[[ "$(sha256sum "$VENDORED_GLOBALROOT_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_GLOBALROOT_PATCH_SHA256" ]] ||
+  die "vendored files through GLOBALROOT patch SHA-256 mismatch"
+[[ -f "$VENDORED_TITLE_CLASSES_PATCH" ]] ||
+  die "vendored title runtime classes patch is missing"
+[[ "$(sha256sum "$VENDORED_TITLE_CLASSES_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_TITLE_CLASSES_PATCH_SHA256" ]] ||
+  die "vendored title runtime classes patch SHA-256 mismatch"
+[[ -f "$VENDORED_GAME_SAVE_PATCH" ]] ||
+  die "vendored XGameSave patch is missing"
+[[ "$(sha256sum "$VENDORED_GAME_SAVE_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_GAME_SAVE_PATCH_SHA256" ]] ||
+  die "vendored XGameSave patch SHA-256 mismatch"
+[[ -f "$VENDORED_XCURL_REQUESTS_PATCH" ]] ||
+  die "vendored winhttp XCurl requests patch is missing"
+[[ "$(sha256sum "$VENDORED_XCURL_REQUESTS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_XCURL_REQUESTS_PATCH_SHA256" ]] ||
+  die "vendored winhttp XCurl requests patch SHA-256 mismatch"
+[[ -f "$VENDORED_DEVICE_TOKEN_PATCH" ]] ||
+  die "vendored title device token patch is missing"
+[[ "$(sha256sum "$VENDORED_DEVICE_TOKEN_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_DEVICE_TOKEN_PATCH_SHA256" ]] ||
+  die "vendored title device token patch SHA-256 mismatch"
+[[ -f "$VENDORED_TITLE_EVENTS_PATCH" ]] ||
+  die "vendored title user, services and port patch is missing"
+[[ "$(sha256sum "$VENDORED_TITLE_EVENTS_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_TITLE_EVENTS_PATCH_SHA256" ]] ||
+  die "vendored title user, services and port patch SHA-256 mismatch"
+[[ -f "$VENDORED_ADD_ON_LICENCES_PATCH" ]] ||
+  die "vendored store add-on licences patch is missing"
+[[ "$(sha256sum "$VENDORED_ADD_ON_LICENCES_PATCH" | cut -d' ' -f1)" == \
+    "$VENDORED_ADD_ON_LICENCES_PATCH_SHA256" ]] ||
+  die "vendored store add-on licences patch SHA-256 mismatch"
 [[ "$SOURCE_DATE_EPOCH" == "$EXPECTED_SOURCE_DATE_EPOCH" ]] ||
   die "WineGDK source timestamp changed: $SOURCE_DATE_EPOCH"
 
@@ -884,6 +933,13 @@ vendored_grabbed_ctrl_patch_sha256=$VENDORED_GRABBED_CTRL_PATCH_SHA256
 vendored_vector_registers_patch_sha256=$VENDORED_VECTOR_REGISTERS_PATCH_SHA256
 vendored_centroid_patch_sha256=$VENDORED_CENTROID_PATCH_SHA256
 vendored_license_token_patch_sha256=$VENDORED_LICENSE_TOKEN_PATCH_SHA256
+vendored_globalroot_patch_sha256=$VENDORED_GLOBALROOT_PATCH_SHA256
+vendored_title_classes_patch_sha256=$VENDORED_TITLE_CLASSES_PATCH_SHA256
+vendored_game_save_patch_sha256=$VENDORED_GAME_SAVE_PATCH_SHA256
+vendored_xcurl_requests_patch_sha256=$VENDORED_XCURL_REQUESTS_PATCH_SHA256
+vendored_device_token_patch_sha256=$VENDORED_DEVICE_TOKEN_PATCH_SHA256
+vendored_title_events_patch_sha256=$VENDORED_TITLE_EVENTS_PATCH_SHA256
+vendored_add_on_licences_patch_sha256=$VENDORED_ADD_ON_LICENCES_PATCH_SHA256
 source_sha256sums_sha256=$SOURCE_SHA256SUMS_SHA256
 source_date_epoch=$SOURCE_DATE_EPOCH
 debian_suite=$DEBIAN_SUITE
@@ -1107,6 +1163,34 @@ git -C "$WORK_ROOT/source" apply --check "$VENDORED_LICENSE_TOKEN_PATCH" ||
   die "vendored store license token patch does not apply"
 git -C "$WORK_ROOT/source" apply "$VENDORED_LICENSE_TOKEN_PATCH" ||
   die "could not apply vendored store license token patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_GLOBALROOT_PATCH" ||
+  die "vendored files through GLOBALROOT patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_GLOBALROOT_PATCH" ||
+  die "could not apply vendored files through GLOBALROOT patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_TITLE_CLASSES_PATCH" ||
+  die "vendored title runtime classes patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_TITLE_CLASSES_PATCH" ||
+  die "could not apply vendored title runtime classes patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_GAME_SAVE_PATCH" ||
+  die "vendored XGameSave patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_GAME_SAVE_PATCH" ||
+  die "could not apply vendored XGameSave patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_XCURL_REQUESTS_PATCH" ||
+  die "vendored winhttp XCurl requests patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_XCURL_REQUESTS_PATCH" ||
+  die "could not apply vendored winhttp XCurl requests patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_DEVICE_TOKEN_PATCH" ||
+  die "vendored title device token patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_DEVICE_TOKEN_PATCH" ||
+  die "could not apply vendored title device token patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_TITLE_EVENTS_PATCH" ||
+  die "vendored title user, services and port patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_TITLE_EVENTS_PATCH" ||
+  die "could not apply vendored title user, services and port patch"
+git -C "$WORK_ROOT/source" apply --check "$VENDORED_ADD_ON_LICENCES_PATCH" ||
+  die "vendored store add-on licences patch does not apply"
+git -C "$WORK_ROOT/source" apply "$VENDORED_ADD_ON_LICENCES_PATCH" ||
+  die "could not apply vendored store add-on licences patch"
 [[ -f "$SOURCE_SHA256SUMS" ]] || die "WineGDK source hash manifest is missing"
 [[ "$(sha256sum "$SOURCE_SHA256SUMS" | cut -d' ' -f1)" == \
     "$SOURCE_SHA256SUMS_SHA256" ]] ||

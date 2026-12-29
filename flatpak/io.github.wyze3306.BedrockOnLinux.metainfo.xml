@@ -93,6 +93,8 @@
           <li>Microsoft's events are back on the Servers page</li>
           <li>A, S and D work under Wayland on recent Plasma desktops</li>
           <li>Minecraft Dungeons signs in and checks that you own it</li>
+          <li>Minecraft Dungeons II no longer crashes as it loads, and goes on
+              to its sign-in</li>
           <li>fullscreen no longer stays black on GNOME</li>
           <li>a first start and a download get through a connection that
               drops</li>

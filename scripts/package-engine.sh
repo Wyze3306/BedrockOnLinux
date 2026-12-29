@@ -388,6 +388,13 @@ WINEGDK_NATIVE_PROVENANCE_FILES=(
   0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch
   0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch
   0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch
+  0043-ntdll-open-DOS-files-through-GLOBALROOT.patch
+  0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch
+  0045-xgameruntime-serve-XGameSave-from-the-prefix.patch
+  0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch
+  0047-xgameruntime-name-the-device-in-a-title-s-token.patch
+  0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch
+  0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch
 )
 
 verify_sha256() {
@@ -443,10 +450,10 @@ verify_winegdk_source_provenance() {
     "ee0543f11737a11f5edec389967bb41482c7f5eda3807c24d171dd6bf6301274" \
     "WineGDK r12 source delta"
   verify_sha256 "$native_root/README.md" \
-    "ec06a7db5ea440add2511fcdeec0f48bd4cd6f1db29c205402728a5ca46fe165" \
+    "99265ebfee6ad68de04b967a354c201adefd50930f321e68b4e1266d052fbfe5" \
     "WineGDK native5 source-delta README"
   verify_sha256 "$native_root/SOURCE-SHA256SUMS" \
-    "a04af665eb53d967479f4f5cc6269962e35b6714dd78e3667b96150a10b13014" \
+    "fa0732f15ea9880d34178edf12b59ab93ab86874f47aa457cd9f82a48110f207" \
     "WineGDK native5 source hash lock"
   verify_sha256 \
     "$native_root/0001-winegdk-native5-Xbox-and-file-picker-runtime.patch" \
@@ -616,6 +623,34 @@ verify_winegdk_source_provenance() {
     "$native_root/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch" \
     "df10e294727a791032f74cfc60b35ddababf7c9aa4b6d656384f326076d036d0" \
     "WineGDK store license token"
+  verify_sha256 \
+    "$native_root/0043-ntdll-open-DOS-files-through-GLOBALROOT.patch" \
+    "dd2468e54d64df28c083543058d6931b0f00f6a55a92a16a9f82f75214914ece" \
+    "WineGDK files through GLOBALROOT"
+  verify_sha256 \
+    "$native_root/0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch" \
+    "5732d370cd61f2b465a933882c687c0ded5afe1b9abc7890767263640c45338c" \
+    "WineGDK title runtime classes"
+  verify_sha256 \
+    "$native_root/0045-xgameruntime-serve-XGameSave-from-the-prefix.patch" \
+    "72f8f4285461df6b8e4688cdf7a80a66c5b1727a79a1184d98ccfe9818e7c3f5" \
+    "WineGDK XGameSave"
+  verify_sha256 \
+    "$native_root/0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch" \
+    "3a84ca8b7247ad542422e3a1a993d54e3e3a74b04c74c4282f899e4fd9d8ad39" \
+    "WineGDK winhttp XCurl requests"
+  verify_sha256 \
+    "$native_root/0047-xgameruntime-name-the-device-in-a-title-s-token.patch" \
+    "0b4a2c59a76983cfbf54d78d8cf848db11af26687aea4bf92f8c4c87d5206ebd" \
+    "WineGDK title device token"
+  verify_sha256 \
+    "$native_root/0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch" \
+    "716293bfc855d5ddf8ae08ac34efb43ba54778611a4f26b2d7d4eb68e56b4bf2" \
+    "WineGDK title user, services and port"
+  verify_sha256 \
+    "$native_root/0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch" \
+    "124351c996a7034e8937ac97374fb6629ab758416aafcea3910592a3e54c9f85" \
+    "WineGDK store add-on licences"
 }
 
 has_marker() {
@@ -997,6 +1032,21 @@ for arch in "${ARCHES[@]}"; do
     echo "!! WineGDK store license token (0042) missing for $arch" >&2
     exit 1
   }
+  # What Minecraft Dungeons II needs to go online, for that game alone (0044,
+  # 0045, 0047 to 0049), and what its XCurl asks of WinHTTP (0046, #537).
+  for text in WINEGDK_TITLE_SERVICES "no place for the saves of" \
+      "no token with the device's identity" WINEGDK_MINECRAFT_SERVICES_RP \
+      store_QueryAddOnLicensesAsync_55; do
+    has_text "$xgdk" "$text" || {
+      echo "!! WineGDK online services of a title: '$text' missing for $arch" >&2
+      exit 1
+    }
+  done
+  has_text "$STAGED_ENGINE/files/lib/wine/$arch/winhttp.dll" \
+    "decompression %#lx" || {
+    echo "!! WineGDK winhttp requests of XCurl (0046) missing for $arch" >&2
+    exit 1
+  }
   # The Legacy renderer's edges between blocks (0041, #534).
   has_text "$STAGED_ENGINE/files/lib/wine/$arch/wined3d.dll" \
     "noperspective centroid in " || {
@@ -1226,6 +1276,13 @@ for relative_root, names in (
         "native5/0040-ntdll-save-the-vector-registers-xsavec-leaves-out.patch",
         "native5/0041-wined3d-interpolate-at-the-centroid-when-a-shader-asks.patch",
         "native5/0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch",
+        "native5/0043-ntdll-open-DOS-files-through-GLOBALROOT.patch",
+        "native5/0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch",
+        "native5/0045-xgameruntime-serve-XGameSave-from-the-prefix.patch",
+        "native5/0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch",
+        "native5/0047-xgameruntime-name-the-device-in-a-title-s-token.patch",
+        "native5/0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch",
+        "native5/0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch",
     )),
     (gdk_proton_provenance_root, ("provenance.env",)),
 ):

@@ -157,6 +157,27 @@ CENTROID_PATCH = (
 LICENSE_TOKEN_PATCH = (
     DELTA / "0042-xgameruntime-ask-the-launcher-for-the-title-s-license-token.patch"
 )
+GLOBALROOT_PATCH = (
+    DELTA / "0043-ntdll-open-DOS-files-through-GLOBALROOT.patch"
+)
+TITLE_CLASSES_PATCH = (
+    DELTA / "0044-xgameruntime-serve-XError-XGameProtocol-and-XPersistentLocalStorage.patch"
+)
+GAME_SAVE_PATCH = (
+    DELTA / "0045-xgameruntime-serve-XGameSave-from-the-prefix.patch"
+)
+XCURL_REQUESTS_PATCH = (
+    DELTA / "0046-winhttp-send-the-requests-Microsoft-s-XCurl-makes.patch"
+)
+DEVICE_TOKEN_PATCH = (
+    DELTA / "0047-xgameruntime-name-the-device-in-a-title-s-token.patch"
+)
+TITLE_EVENTS_PATCH = (
+    DELTA / "0048-xgameruntime-tell-a-title-its-user-its-services-and-its-port.patch"
+)
+ADD_ON_LICENCES_PATCH = (
+    DELTA / "0049-xgameruntime-answer-for-the-Store-s-add-on-licences.patch"
+)
 # The follow-ups after 0013. They were first applied around the manifest so
 # that native22 kept verifying; native23 pins every file they change.
 LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
@@ -171,7 +192,10 @@ LATE_PATCHES = (FSYNC_PATCH, VM_COUNTERS_PATCH, TIME_ZONE_PATCH,
                 DIRECT_SYSCALLS_PATCH, UWP_OPEN_PICKER_PATCH,
                 WAYLAND_KEYS_PATCH, GRABBED_CTRL_PATCH,
                 VECTOR_REGISTERS_PATCH, CENTROID_PATCH,
-                LICENSE_TOKEN_PATCH)
+                LICENSE_TOKEN_PATCH, GLOBALROOT_PATCH,
+                TITLE_CLASSES_PATCH, GAME_SAVE_PATCH,
+                XCURL_REQUESTS_PATCH, DEVICE_TOKEN_PATCH,
+                TITLE_EVENTS_PATCH, ADD_ON_LICENCES_PATCH)
 SOURCE_SUMS = DELTA / "SOURCE-SHA256SUMS"
 CHANGED_FILES = {
     "dlls/combase/combase.c",
@@ -226,8 +250,16 @@ CHANGED_FILES = {
     "dlls/winex11.drv/keyboard.c",
     "dlls/winex11.drv/window.c",
     "dlls/winex11.drv/x11drv.h",
+    "dlls/winhttp/request.c",
+    "dlls/winhttp/session.c",
+    "dlls/winhttp/winhttp_private.h",
     "dlls/wininet/internet.c",
     "dlls/xgameruntime/GDKComponent/System/XStoreLicenseToken.c",
+    "dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c",
+    "dlls/xgameruntime/GDKComponent/System/TitleEvents.c",
+    "dlls/xgameruntime/GDKComponent/System/XGameSave.c",
+    "dlls/xgameruntime/GDKComponent/System/XGameServices.c",
+    "dlls/xgameruntime/tests/taskqueue.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.c",
     "dlls/xgameruntime/GDKComponent/System/User/XUser.h",
     "dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c",
@@ -258,6 +290,8 @@ CHANGED_FILES = {
     "include/xgame.idl",
     "include/xgameerr.h",
     "include/wine/server_protocol.h",
+    "include/winhttp.h",
+    "include/xtaskqueue.h",
     "libs/uuid/uuid.c",
     "server/Makefile.in",
     "server/fsync.c",
