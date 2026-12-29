@@ -8,6 +8,10 @@
   GitHub allows each address a number of questions an hour, and past it the
   command took an old answer, or none, for good news. The launcher now asks
   GitHub's releases page instead, and says so when that fails too.
+- **Mojang's Java launcher no longer draws its windows with the graphics card
+  (#601).** On some computers its sign-in window opened empty and went away.
+  Its Flathub package starts it this way for that reason, and ours now does
+  too, whatever the package. The game itself keeps the graphics card.
 
 ## 3.0.5 — 2026-12-29
 

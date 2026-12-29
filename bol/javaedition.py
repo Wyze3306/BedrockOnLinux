@@ -391,14 +391,18 @@ def _environment():
 
 def _command(program):
     """How to start Mojang's launcher."""
-    command = [str(program)]
+    # Its windows are Chromium's. With some graphics cards the sign-in one
+    # ends on an error Mojang's launcher does not catch: it opens empty and
+    # goes away. Its Flathub package starts it this way for that reason
+    # (flathub/com.mojang.Minecraft#176); #601 looks the same. The game is
+    # another program and keeps the card.
+    command = [str(program), "--disable-gpu"]
     if in_flatpak():
         # What com.mojang.Minecraft starts the same program with. Of this
         # sandbox's home only the application's own folder outlives it.
         data = os.environ.get("XDG_DATA_HOME") or \
             str(Path.home() / ".local/share")
-        command += ["--disable-gpu", "--workDir",
-                    str(Path(data).parent / ".minecraft")]
+        command += ["--workDir", str(Path(data).parent / ".minecraft")]
     return command
 
 

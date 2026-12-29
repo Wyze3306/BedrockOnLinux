@@ -332,9 +332,12 @@ class ProcessTests(_Isolated):
         self.assertEqual(env["LANG"], "fr_FR.UTF-8")
         self.assertEqual(env["BOL_JAVA_EDITION"], "1")
 
-    def test_flatpak_keeps_the_game_in_the_applications_folder(self):
+    def test_its_windows_are_not_drawn_by_the_graphics_card(self):
+        # Its sign-in window opened empty and went away (#601).
         self.assertEqual(javaedition._command("/x/minecraft-launcher"),
-                         ["/x/minecraft-launcher"])
+                         ["/x/minecraft-launcher", "--disable-gpu"])
+
+    def test_flatpak_keeps_the_game_in_the_applications_folder(self):
         with mock.patch.object(javaedition, "in_flatpak", return_value=True), \
                 mock.patch.dict(os.environ, {
                     "XDG_DATA_HOME": "/home/a/.var/app/org.example/data"}):
@@ -522,7 +525,8 @@ class StartTests(_Isolated):
     def test_it_is_started_apart_from_this_launcher(self):
         with mock.patch.object(javaedition.subprocess, "Popen") as popen:
             javaedition._start(self.launcher)
-        self.assertEqual(popen.call_args.args[0], [str(self.launcher)])
+        self.assertEqual(popen.call_args.args[0],
+                         javaedition._command(self.launcher))
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
         self.assertEqual(popen.call_args.kwargs["env"]["BOL_JAVA_EDITION"],
                          "1")
