@@ -23,6 +23,10 @@ FIRST_PAGE = ("Sign-in page loaded: "
               "https://login.live.com/ppsecure/InlineLogin.srf\n")
 NEXT_PAGE = "Sign-in page loaded: https://login.live.com/ppsecure/post.srf\n"
 OURS = {webview._RENDERER: "1", webview._PAINT: "1"}
+# What each process of the window says of font files newer than its fontconfig.
+FONT_RULES = ['Fontconfig warning: "/usr/share/fontconfig/conf.avail/'
+              f'49-sansserif.conf", line {line}: invalid constant used : math\n'
+              for line in range(60)]
 
 
 class _RendererCase(unittest.TestCase):
@@ -201,13 +205,15 @@ class SignInAgainTests(_RendererCase):
         self.log = self.root / "store-login.log"
         self.opened, self.resets = [], []
         self.blank_with = OURS
+        self.said = []
         windows = {}
 
         def popen(_command, env, **_kw):
             drawn = {k: v for k, v in env.items() if k in OURS}
             blank = drawn == self.blank_with
             window = _Window([FIRST_PAGE] if blank else
-                             [FIRST_PAGE, NEXT_PAGE], ends=not blank)
+                             [FIRST_PAGE, NEXT_PAGE, *self.said],
+                             ends=not blank)
             self.opened.append(drawn)
             windows[window.pid] = (window, WHITE if blank else "")
             return window
@@ -245,6 +251,25 @@ class SignInAgainTests(_RendererCase):
         self.assertTrue(done)
         return pages
 
+    def test_font_rules_do_not_push_the_pages_out_of_the_log(self):
+        # #603: the 40 lines kept were all about fonts.
+        self.blank_with, self.said = None, FONT_RULES
+        self._store()
+        log = self.log.read_text(encoding="utf-8")
+        self.assertIn(FIRST_PAGE + NEXT_PAGE, log)
+        self.assertNotIn("Fontconfig", log)
+        self.assertIn(FIRST_PAGE + NEXT_PAGE, self._xbox())
+
+    def test_a_line_is_handed_over_as_soon_as_it_is_printed(self):
+        # The window is still open: nothing more may come for minutes.
+        def printed():
+            yield FONT_RULES[0]
+            yield FIRST_PAGE
+            self.fail("read on before handing the page over")
+
+        self.assertEqual(next(xodus.sign_in_lines(printed())),
+                         FIRST_PAGE.rstrip())
+
     def test_the_store_sign_in_finishes_in_a_second_window(self):
         self._store()
         self.assertEqual(self.opened, [OURS, {}])
@@ -264,7 +289,8 @@ class SignInAgainTests(_RendererCase):
         self._store()
         self.assertEqual(self.opened, [OURS])
 
-    def test_the_xbox_sign_in_finishes_in_a_second_window(self):
+    def _xbox(self):
+        """What the Xbox Live sign-in's log says once it is over."""
         epoch = "d" * 32
         online = mock.Mock()
         native = auth.NativeAuth()
@@ -289,6 +315,10 @@ class SignInAgainTests(_RendererCase):
             log = (self.root / "logs" / auth.XBL_LOGIN_LOG_NAME).read_text(
                 encoding="utf-8")
         online.assert_called_once_with()
+        return log
+
+    def test_the_xbox_sign_in_finishes_in_a_second_window(self):
+        log = self._xbox()
         self.assertEqual(self.opened, [OURS, {}])
         self.assertEqual(self.resets, [(auth.XBL_XODUS_HOME,)])
         self.assertIn("xbox sign-in: linked", log)

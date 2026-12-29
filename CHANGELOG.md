@@ -12,6 +12,9 @@
   (#601).** On some computers its sign-in window opened empty and went away.
   Its Flathub package starts it this way for that reason, and ours now does
   too, whatever the package. The game itself keeps the graphics card.
+- **The log of a Microsoft sign-in keeps what the window did (#603).** On a
+  distribution whose font files are newer than the window's own fontconfig,
+  dozens of warnings about fonts pushed everything else out of a report.
 
 ## 3.0.5 — 2026-12-29
 

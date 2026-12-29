@@ -794,8 +794,7 @@ class NativeAuth:
                 # again with the other renderer (#585).
                 xodus.reset_webview_state(XBL_XODUS_HOME)
             rc = proc.returncode
-            tail = [line for line in (out or "").splitlines()
-                    if line.strip()][-40:]
+            tail = list(xodus.sign_in_lines((out or "").splitlines()))[-40:]
             # xodus-cli exits 0 after "Didn't log in" too: a window closed
             # by hand, or a refusal, is no account either (#459).
             no_account = bool(xodus._LOGIN_ABANDONED.search(out or ""))

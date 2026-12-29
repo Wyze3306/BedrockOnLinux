@@ -1179,6 +1179,20 @@ def sign_in_ended_without_account(output):
     return None
 
 
+# Said once for every rule of the computer's font files that is newer than the
+# sign-in window's own fontconfig, by each of its processes: dozens of them,
+# which pushed what the window did out of the lines its log keeps (#603).
+_FONT_RULE_UNKNOWN = re.compile(r"Fontconfig warning: ")
+
+
+def sign_in_lines(printed):
+    """The lines of a sign-in worth keeping, each as soon as it is printed."""
+    for raw in printed:
+        line = _ANSI.sub("", raw).rstrip()
+        if line and not _FONT_RULE_UNKNOWN.match(line):
+            yield line
+
+
 def sign_in_log(tail, env, watch):
     """What a sign-in's log keeps of its window: how it was told to draw, what
     it printed, and whether it was blank in the end."""
@@ -1334,10 +1348,7 @@ def _login_window(attempt, binary, env, on_line, on_page, on_status):
     bounce = SignInBounced()
     watch = watch_window(proc, env)
     try:
-        for raw in proc.stdout:
-            line = _ANSI.sub("", raw).rstrip()
-            if not line:
-                continue
+        for line in sign_in_lines(proc.stdout):
             tail.append(line)
             del tail[:-40]
             if bounce.feed(line):
