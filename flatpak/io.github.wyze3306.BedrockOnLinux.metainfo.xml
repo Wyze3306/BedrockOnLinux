@@ -81,7 +81,7 @@
   </supports>
 
   <releases>
-    <release version="3.0.5" date="2026-12-28">
+    <release version="3.0.5" date="2026-12-29">
       <description>
         <p>A new engine, a better Servers page, and fixes for reports on
            3.0.4.</p>

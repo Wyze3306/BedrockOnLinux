@@ -1,13 +1,14 @@
 # Changelog
 
-## 3.0.5 — 2026-12-28
+## 3.0.5 — 2026-12-29
 
 The engine is rebuilt (native35, arm64ec-native5) with fixes for games that
 closed, keys that did nothing, a black window and yellow lines, and with more
-frames where the GPU cannot keep up. The Servers page reads like Minecraft's
-own, with players and pictures, and Microsoft's events are back on it. The
-mouse is quicker with vsync off, the settings are shorter to read, and a
-first start or a download gets through a connection that drops.
+frames where the GPU cannot keep up. Minecraft Dungeons and Dungeons II get
+through their sign-in. The Servers page reads like Minecraft's own, with
+players and pictures, and Microsoft's events are back on it. The mouse is
+quicker with vsync off, the settings are shorter to read, and a first start
+or a download gets through a connection that drops.
 
 ### Added
 
