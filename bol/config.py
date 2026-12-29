@@ -288,7 +288,7 @@ WINEGDK_BUILD_REV = "wow64-archs-native35"
 # own files through GLOBALROOT (0043) and finds what it needs to go online:
 # its saves, its user, its tokens and its port, for that game alone (0044 to
 # 0049, #537).
-WINEGDK_ARCHIVE_SHA256 = ""
+WINEGDK_ARCHIVE_SHA256 = "f295caf5a22c7d66e90a813b55894b10bf2dd5c67afcb093fa8e8c020e7f58cf"
 # Build workflows verify this deterministic intermediate before reusing it.
 WINEGDK_PREFIX_SHA256 = "a3e2abde4f6d99f297edc49c993eb791ae16aba2b83b8ef0c0cd79614dd85259"
 
