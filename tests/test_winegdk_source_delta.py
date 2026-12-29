@@ -1863,6 +1863,10 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
         for name in ("WINEGDK_PLAYFAB_RP", "WINEGDK_MINECRAFT_SERVICES_RP"):
             self.assertIn(f'"{name}"', title)
             self.assertIn(f'env["{name}"]', launcher)
+        # Microsoft's task queue sets one byte of it: read as four, events were
+        # lost with the engine's own threading library, not with Wine's.
+        self.assertIn("void* context, _In_ BOOLEAN canceled);", title)
+        self.assertNotIn("BOOL canceled )", title)
         # Where Repair looks for what the title saved (bol/prefix.py).
         kept = " ".join(prefix._GAME_DATA_GLOBS)
         self.assertIn('"XGameSave"', saves)

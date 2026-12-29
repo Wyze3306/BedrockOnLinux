@@ -111,6 +111,11 @@ unregisters is not delivered, unregistering can wait for one that is, one
 registered without a queue comes on the process's, and the trace of a token
 request no longer has the whole address.
 
+The bench has Wine's own task queues, not those of the engine's
+`xgameruntime.dll.threading`, which is Microsoft's. With the latter some events
+were lost, as if canceled: a C++ `bool` was read as a `BOOL`. The type is right
+now in `xtaskqueue.h`. So try a change to these events on a whole engine too.
+
 ## 0049: answer for the Store's add-on licences
 
 The game has the Store list the add-ons the account has a licence for, and does
@@ -122,9 +127,9 @@ is not known yet.
 It then closes its Store context, which was a stub that logged an error. It
 does nothing now, for every title: that function returns nothing to read.
 
-With these, that `0042` and the launcher's side of it, a player's Dungeons II
-signed in and loaded the online hero of the account; that was with the patches
-as they came, before the changes above.
+With these, `0042` and the launcher's side of it, a player's Dungeons II signed
+in and loaded the online hero of the account. That was with the patches as they
+came: an owner of the game has yet to try them with the changes above.
 
 ## Wiring them in
 

@@ -18,9 +18,13 @@ title gets what it got before.
 These are patches/gdk/0011, 0012, 0015 and 0018 of BedrockOnMacOS
 (LGPL-2.1-or-later), with changes. An event no longer reaches a title that has
 unregistered since, whose callback may be gone (TitleEvents.c). One registered
-without a task queue comes on the process's, instead of never. And the trace
-of a token request names the host alone: the rest of an address can name the
+without a task queue comes on the process's, instead of never. The trace of a
+token request names the host alone: the rest of an address can name the
 account.
+
+And a task queue tells its callback whether it was canceled with a C++ bool.
+xtaskqueue.h called that a BOOL, four bytes of which Microsoft's queue sets
+one, so an event could be dropped for what happened to be in the others.
 ---
 diff --git a/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c b/dlls/xgameruntime/GDKComponent/System/Networking/XNetworking.c
 index f53644b..3cbf00c 100644
@@ -191,12 +195,25 @@ index f53644b..3cbf00c 100644
      FIXME( "iface %p, token %p, wait %d stub!\n", iface, &token, wait );
      return FALSE;
  }
+diff --git a/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c b/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
+index 3619c84..3b9ce6e 100644
+--- a/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
++++ b/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
+@@ -656,7 +656,7 @@ static void CleanupState( IAsyncState *state)
+ }
+ 
+ 
+-static void CALLBACK WorkerCallback( PVOID context, BOOL canceled )
++static void CALLBACK WorkerCallback( PVOID context, BOOLEAN canceled )
+ {
+     HRESULT callStatus;
+     IAsyncState *state = (IAsyncState *)context;
 diff --git a/dlls/xgameruntime/GDKComponent/System/TitleEvents.c b/dlls/xgameruntime/GDKComponent/System/TitleEvents.c
 new file mode 100644
-index 0000000..022067d
+index 0000000..38dbebf
 --- /dev/null
 +++ b/dlls/xgameruntime/GDKComponent/System/TitleEvents.c
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,118 @@
 +/*
 + * Xbox Game runtime Library
 + *  Events for a title, delivered on its own task queue
@@ -251,7 +268,8 @@ index 0000000..022067d
 +    free( event );
 +}
 +
-+static void CALLBACK deliver_event( void *context, BOOL canceled )
++/* canceled is a C++ bool: Microsoft's queue sets one byte of the register, and the others are left over. */
++static void CALLBACK deliver_event( void *context, BOOLEAN canceled )
 +{
 +    struct title_event *event = context;
 +
@@ -503,3 +521,16 @@ index dce86ed..bb02d4f 100644
 +extern void title_event_cancel( title_event_deliver *deliver, UINT64 token, BOOL wait );
 +
  #endif
+diff --git a/include/xtaskqueue.h b/include/xtaskqueue.h
+index 49bba4c..e829656 100644
+--- a/include/xtaskqueue.h
++++ b/include/xtaskqueue.h
+@@ -54,7 +54,7 @@ typedef struct XTaskQueueRegistrationToken
+     uint64_t token;
+ } XTaskQueueRegistrationToken;
+ 
+-typedef void CALLBACK XTaskQueueCallback(_In_opt_ void* context, _In_ BOOL canceled);
++typedef void CALLBACK XTaskQueueCallback(_In_opt_ void* context, _In_ BOOLEAN canceled);
+ typedef void CALLBACK XTaskQueueMonitorCallback(_In_opt_ void* context, _In_ XTaskQueueHandle queue, _In_ XTaskQueuePort port);
+ typedef void CALLBACK XTaskQueueTerminatedCallback(_In_opt_ void* context);
+ 
