@@ -13,8 +13,8 @@ install; PLANS says what an update is for it:
 Whatever the kind, the same three things hold:
 
 * the release comes from the signed data feed when it names one (bol.feed),
-  else from GitHub's API, and bol.netpolicy decides whether anything is
-  asked at all;
+  else from GitHub's API, or its releases page when the API refuses, and
+  bol.netpolicy decides whether anything is asked at all;
 * nothing is installed unless its SHA-256 matches -- the feed's signed
   digest, else the release's own checksum list -- and a release with
   neither is refused;
@@ -33,14 +33,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 import zipfile
 from collections import namedtuple
 from pathlib import Path
 
 from . import rollback
-from .config import CACHE, FLATPAK_APP_ID, PRETTY, SELF_REPO, VERSION
+from .config import APP, CACHE, FLATPAK_APP_ID, PRETTY, SELF_REPO, VERSION
 from .i18n import tr
 from .log import BolError, info
+from .neterrors import note_host
 from .util import DownloadFailed, asset_url, download, gh_latest, gh_releases
 from .xdg_migration import is_flatpak
 
@@ -81,20 +84,65 @@ def _from_github(rel):
             "assets": rel.get("assets", [])}
 
 
+def _get(url):
+    """(the address ``url`` led to, the first 64 KiB of the answer)."""
+    request = urllib.request.Request(url, headers={"User-Agent": APP})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.geturl(), answer.read(1 << 16)
+    except OSError as exc:
+        note_host(exc, url)
+        raise
+
+
+def _from_releases_page():
+    """The newest stable release, without GitHub's API.
+
+    The API answers sixty anonymous requests an hour for one address, and a
+    school, a VPN or a mobile operator puts many players behind the same
+    one. The releases page has no such limit and leads to the newest
+    release, whose checksum list names its files.
+    """
+    base = f"https://github.com/{SELF_REPO}/releases"
+    page, _ = _get(f"{base}/latest")
+    tag = urllib.parse.urlsplit(page).path.rpartition("/releases/tag/")[2]
+    if not re.fullmatch(r"v\d+(\.\d+)+", tag):
+        raise BolError(f"{base}/latest does not lead to a release.")
+    version = tag.lstrip("v")
+    _, listing = _get(f"{base}/download/{tag}/{PRETTY}-{version}-SHA256SUMS")
+    assets = []
+    for line in listing.decode(errors="replace").splitlines():
+        found = re.fullmatch(r"([0-9a-f]{64}) [ *]([\w.+-]+)", line.strip())
+        if found:
+            digest, name = found.groups()
+            assets.append({"name": name, "size": 0, "sha256": digest,
+                           "browser_download_url":
+                               f"{base}/download/{tag}/{name}"})
+    return {"version": version, "tag": tag, "url": f"{base}/tag/{tag}",
+            "notes": "", "source": "github", "assets": assets}
+
+
 def _github_release(channel):
-    """The newest release GitHub lists for `channel`, or None."""
+    """The newest release GitHub lists for `channel`, or None. An answer kept
+    from another day is no answer: it would pass for "up to date"."""
     if channel == "prerelease":
         # Versioned pre-releases only: the rolling "nightly" tag is not one,
         # nor are the releases that hold the launcher's files, which once
         # made up most of the newest thirty (docs/release-files.md).
-        releases = [r for r in gh_releases(SELF_REPO, 100) or []
+        releases = [r for r in gh_releases(SELF_REPO, 100, stale=False) or []
                     if not r.get("draft")
                     and re.fullmatch(r"v\d+(\.\d+)+", r.get("tag_name") or "")]
         if not releases:
             return None
         return _from_github(max(
             releases, key=lambda r: _ver_tuple(r["tag_name"])))
-    rel = gh_latest(SELF_REPO)
+    try:
+        rel = gh_latest(SELF_REPO, stale=False)
+    except Exception as refused:
+        try:
+            return _from_releases_page()
+        except Exception:
+            raise refused from None
     return _from_github(rel) if rel and rel.get("tag_name") else None
 
 

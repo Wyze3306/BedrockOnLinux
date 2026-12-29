@@ -1115,7 +1115,9 @@ def download(url, dest: Path, label=None, progress=None, attempts=5,
         not turned_away, str(last_err))
 
 
-def _fetch_with_fallback(cache_file, url, ttl=3600):
+def _fetch_with_fallback(cache_file, url, ttl=3600, stale=True):
+    """The JSON at ``url``, kept for ``ttl`` seconds. An older copy stands in
+    for an answer that does not come, unless ``stale`` is False."""
     cache_path = CACHE / cache_file
     if cache_path.exists():
         try:
@@ -1137,7 +1139,7 @@ def _fetch_with_fallback(cache_file, url, ttl=3600):
                 pass
             return data
     except Exception:
-        if cache_path.exists():
+        if stale and cache_path.exists():
             try:
                 with open(cache_path, "r", encoding="utf-8") as f:
                     return json.load(f)
@@ -1146,9 +1148,11 @@ def _fetch_with_fallback(cache_file, url, ttl=3600):
         raise
 
 
-def gh_latest(repo):
+def gh_latest(repo, stale=True):
     cache_file = f"releases_latest_{repo.replace('/', '_')}.json"
-    return _fetch_with_fallback(cache_file, f"https://api.github.com/repos/{repo}/releases/latest")
+    return _fetch_with_fallback(
+        cache_file, f"https://api.github.com/repos/{repo}/releases/latest",
+        stale=stale)
 
 
 def _releases_cache(repo, per_page=100, fetch_all=False):
@@ -1168,7 +1172,8 @@ def cached_releases(repo, per_page=100):
     return data if isinstance(data, list) else []
 
 
-def gh_releases(repo, per_page=100, fetch_all=False, ignore_cache=False):
+def gh_releases(repo, per_page=100, fetch_all=False, ignore_cache=False,
+                stale=True):
     cache_path = _releases_cache(repo, per_page, fetch_all)
     
     if cache_path.exists() and not ignore_cache:
@@ -1201,7 +1206,7 @@ def gh_releases(repo, per_page=100, fetch_all=False, ignore_cache=False):
                 pass
             return data
     except Exception:
-        if cache_path.exists():
+        if stale and cache_path.exists():
             try:
                 with open(cache_path, "r", encoding="utf-8") as f:
                     return json.load(f)

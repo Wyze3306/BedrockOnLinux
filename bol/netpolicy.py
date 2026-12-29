@@ -74,7 +74,8 @@ ENDPOINTS = (
         "and incident notices. Checked against a key built into the "
         "launcher, so the server cannot alter it."),
     Endpoint(
-        "updates", ("api.github.com",),
+        "updates", ("api.github.com", "github.com",
+                    "*.githubusercontent.com"),
         _PLAIN_GET,
         "The launcher's latest release, when the data file does not name "
         "one."),

@@ -40,7 +40,7 @@ from .log import (
     ok,
     warn,
 )
-from .neterrors import unreachable
+from .neterrors import busy, unreachable
 from .network import diagnose_network
 from .playguard import AlreadyRunning, go_along
 from .prefix import reset_prefix
@@ -809,7 +809,11 @@ def _cmd_update(a):
              "is installed.")
     if a.data_only:
         return
-    rel = check_for_update()
+    try:
+        rel = check_for_update(raise_errors=True)
+    except Exception as exc:  # noqa: BLE001 - any of them, said as it is
+        die("Could not check for a launcher update. "
+            f"{unreachable(exc) or busy(exc) or exc}")
     if not rel:
         ok(f"{PRETTY} {VERSION} is up to date.")
         return

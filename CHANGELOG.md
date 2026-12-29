@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`update` no longer says "up to date" when GitHub refused to answer.**
+  GitHub allows each address a number of questions an hour, and past it the
+  command took an old answer, or none, for good news. The launcher now asks
+  GitHub's releases page instead, and says so when that fails too.
+
 ## 3.0.5 — 2026-12-29
 
 The engine is rebuilt (native35, arm64ec-native5) with fixes for games that
