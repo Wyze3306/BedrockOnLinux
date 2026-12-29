@@ -16,6 +16,9 @@
 #   Ctrl to show where the pointer is (#504).
 # - edges: the edges of blocks with anti-aliasing on, drawn by Wine's own
 #   Direct3D as the Legacy compatibility renderer does (#534).
+# - services: what Minecraft Dungeons II asks of the Xbox runtime to go online,
+#   with a made-up account and a stand-in for Xbox Live, and that every other
+#   title still gets the answers it had; then WinHTTP's part of it (#537).
 # - pace: a frame loop like Minecraft's on a GPU that cannot keep up, with
 #   vkd3d-proton and its pending patches, for its frame rate and the age of
 #   the input it shows (#494), then what the launcher's cap on an unlimited
@@ -41,9 +44,9 @@ on:
         type: string
         default: ""
       checks:
-        description: "Any of mapped, syscalls, pickers, gnome, keys, edges and pace"
+        description: "Any of mapped, syscalls, pickers, gnome, keys, edges, services and pace"
         type: string
-        default: "mapped syscalls pickers gnome keys edges pace"
+        default: "mapped syscalls pickers gnome keys edges services pace"
       environment:
         description: "NAME=value ... for the checks (BENCH_WINEDEBUG, BENCH_ROUNDS...)"
         type: string
@@ -60,9 +63,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [mapped, syscalls, pickers, gnome, keys, edges, pace]
+        check: [mapped, syscalls, pickers, gnome, keys, edges, services, pace]
     env:
-      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome keys edges pace', matrix.check) }}
+      WANTED: ${{ contains(inputs.checks || 'mapped syscalls pickers gnome keys edges services pace', matrix.check) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

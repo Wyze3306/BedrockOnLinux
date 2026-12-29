@@ -9,8 +9,8 @@
 # engines come from build-winegdk.yml.
 #
 # Leaves WORK/wine-published, WORK/wine-patched, WORK/gamewin.exe,
-# WORK/mapped.exe, WORK/syscalls.exe, WORK/pickers.exe, WORK/keys.exe and
-# WORK/edges.exe. Runs as root in a Fedora container (engine-bench.yml).
+# WORK/mapped.exe, WORK/syscalls.exe, WORK/pickers.exe, WORK/keys.exe,
+# WORK/edges.exe and WORK/services.exe. Runs as root in a Fedora container (engine-bench.yml).
 set -euo pipefail
 WORK=$1
 BENCH=$(cd "$(dirname "$0")" && pwd)
@@ -75,3 +75,4 @@ x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/syscalls.c" -o syscalls.exe
 x86_64-w64-mingw32-gcc -O2 -Wall -municode "$BENCH/pickers.c" -o pickers.exe -lruntimeobject -luser32
 x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/keys.c" -o keys.exe
 x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/edges.c" -o edges.exe -ld3d11 -ld3dcompiler -ldxguid
+x86_64-w64-mingw32-gcc -O2 -Wall "$BENCH/services.c" -o services.exe -lwinhttp

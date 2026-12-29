@@ -50,13 +50,27 @@ case " ${CHECKS:-} " in
       -Wl,-rpath,"$(pkg-config --variable=typelibdir libmuffin-0)" || exit 1
     ldd /usr/local/bin/muffin | grep "not found" && exit 1 ;;
 esac
+case " ${CHECKS:-} " in
+  *" services "*)
+    # services.py plays Xbox Live: its name leads here, with a certificate the
+    # container trusts.
+    dnf -y -q --setopt=install_weak_deps=False install openssl ca-certificates \
+      >> /out/dnf.log 2>&1 || { tail -30 /out/dnf.log; exit 1; }
+    mkdir -p "$WORK/certs"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=bench \
+      -addext subjectAltName=DNS:xsts.auth.xboxlive.com \
+      -keyout "$WORK/certs/key.pem" -out "$WORK/certs/cert.pem" 2> /dev/null \
+      && cp "$WORK/certs/cert.pem" /etc/pki/ca-trust/source/anchors/bench.pem \
+      && update-ca-trust || exit 1
+    echo "127.0.0.1 xsts.auth.xboxlive.com" >> /etc/hosts ;;
+esac
 
 bash "$HERE/build.sh" "$WORK" || exit 1
 cd "$WORK" || exit 1
 mkdir -p pfx
 
 status=0
-for check in ${CHECKS:-mapped syscalls pickers gnome edges}; do
+for check in ${CHECKS:-mapped syscalls pickers gnome edges services}; do
   for wine in wine-published wine-patched; do
     # pace compares a setting, not two Wines.
     [ "$check $wine" = "pace wine-published" ] && continue
@@ -74,6 +88,9 @@ for check in ${CHECKS:-mapped syscalls pickers gnome edges}; do
       edges)
         timeout 900 xvfb-run -a -s "-screen 0 1280x800x24 +extension GLX" \
           python3 "$HERE/edges.py" "$WORK/$wine" edges.exe ;;
+      services)
+        timeout 900 python3 "$HERE/services.py" "$WORK/$wine" services.exe \
+          "$WORK/certs" ;;
       gnome)
         export XDG_RUNTIME_DIR=/run/user/0
         mkdir -p -m 0700 "$XDG_RUNTIME_DIR" /run/dbus /tmp/.X11-unix
