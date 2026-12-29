@@ -1592,6 +1592,28 @@ class PrefixOperationLockTests(unittest.TestCase):
             self.assertIn("worlds and settings were kept",
                           repaired.call_args.args[0])
 
+    def test_repair_keeps_the_saves_the_engine_holds_for_a_title(self):
+        # Dungeons II has no folder of its own for them: XGameSave is the
+        # runtime's, and there is no cloud to bring them back from (#537).
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compat = root / "compat"
+            pfx, _world, _options = self._played_prefix(compat)
+            local = pfx / "drive_c/users/steamuser/AppData/Local"
+            save = local / "XGameSave/00000000-0/2533/settings/hero"
+            other = local / "PersistentLocalStorage/Dungeons/cache"
+            for path in (save, other):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"mine")
+            (local / "Temp").mkdir()
+
+            with self._repairing(root, compat):
+                prefix.reset_prefix()
+
+            self.assertEqual(save.read_bytes(), b"mine")
+            self.assertEqual(other.read_bytes(), b"mine")
+            self.assertFalse((local / "Temp").exists())
+
     def test_a_folder_that_cannot_move_leaves_the_prefix_intact(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

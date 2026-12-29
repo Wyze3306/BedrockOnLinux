@@ -2940,8 +2940,13 @@ def kill_wine():
 
 # What Minecraft keeps inside the prefix for the player: every world, pack,
 # skin and screenshot, and the game's own settings, one folder per edition.
-# Wine rebuilds everything else around them.
-_GAME_DATA_GLOB = "drive_c/users/*/AppData/Roaming/Minecraft Bedrock*"
+# Dungeons II's saves are where the engine keeps them (xgameruntime patches
+# 0044 and 0045). Wine rebuilds everything else around them.
+_GAME_DATA_GLOBS = (
+    "drive_c/users/*/AppData/Roaming/Minecraft Bedrock*",
+    "drive_c/users/*/AppData/Local/XGameSave",
+    "drive_c/users/*/AppData/Local/PersistentLocalStorage",
+)
 # Beside COMPAT, so that setting the old tree aside is a rename.
 _REPAIR_LEFTOVER = ".compatdata-repair-"
 
@@ -2959,7 +2964,8 @@ def _game_data_folders(prefix):
         return []
     root = prefix.resolve(strict=True)
     found = []
-    for folder in sorted(prefix.glob(_GAME_DATA_GLOB)):
+    for folder in sorted(folder for pattern in _GAME_DATA_GLOBS
+                         for folder in prefix.glob(pattern)):
         relative = folder.relative_to(prefix)
         if folder.is_symlink() or not folder.is_dir() \
                 or folder.resolve(strict=True) != root / relative:
