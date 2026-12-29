@@ -20,9 +20,14 @@ WINHTTP_FLAG_AUTOMATIC_CHUNKING and writes the body as it is: WinHTTP is to
 send it in chunks. The flag was ignored, and such a request went out with a
 length of 0. The chunks are made now, and the last one is sent when the
 program writes nothing or asks for the response. Wine does not have this yet.
+
+The header that announces the chunks is taken back when a redirect makes a GET
+of the request: the server would wait for a body that never comes. A redirect
+or an authentication that wants the same body again ends with
+ERROR_WINHTTP_RESEND_REQUEST, as on Windows: only the program still has it.
 ---
 diff --git a/dlls/winhttp/request.c b/dlls/winhttp/request.c
-index 3a191cb..b1f131e 100644
+index 3a191cb..d5180de 100644
 --- a/dlls/winhttp/request.c
 +++ b/dlls/winhttp/request.c
 @@ -2235,6 +2235,35 @@ static DWORD add_websocket_key_header( struct request *request )
@@ -45,8 +50,8 @@ index 3a191cb..b1f131e 100644
 +static DWORD send_chunk( struct request *request, const void *buffer, DWORD size )
 +{
 +    DWORD ret, len;
-+    int sent;
 +    char *chunk;
++    int sent;
 +
 +    if (!(chunk = malloc( size + 16 ))) return ERROR_OUTOFMEMORY;
 +    len = sprintf( chunk, "%lx\r\n", size );
@@ -61,11 +66,18 @@ index 3a191cb..b1f131e 100644
  static DWORD send_request( struct request *request, const WCHAR *headers, DWORD headers_len, void *optional,
                             DWORD optional_len, DWORD total_len, DWORD_PTR context, BOOL async )
  {
-@@ -2276,6 +2305,12 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
+@@ -2276,6 +2305,19 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
      buflen = sizeof(buf);
      chunked = !query_headers( request, WINHTTP_QUERY_FLAG_REQUEST_HEADERS | WINHTTP_QUERY_TRANSFER_ENCODING,
                                NULL, buf, &buflen, NULL ) && !wcsicmp( buf, L"chunked" );
-+    request->write_chunked = !chunked && needs_chunking( request, headers, optional_len, total_len );
++    if (chunked && request->auto_chunked)
++    {
++        /* Ours, from the last time this request was sent. After a redirect it is a GET now, without a body. */
++        process_header( request, L"Transfer-Encoding", NULL, WINHTTP_ADDREQ_FLAG_REPLACE, TRUE );
++        chunked = FALSE;
++    }
++    request->auto_chunked = request->write_chunked = !chunked && needs_chunking( request, headers, optional_len,
++                                                                                 total_len );
 +    if (request->write_chunked)
 +    {
 +        process_header( request, L"Transfer-Encoding", L"chunked", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
@@ -74,7 +86,7 @@ index 3a191cb..b1f131e 100644
      if (!chunked && (total_len || (request->verb && (!wcscmp( request->verb, L"POST" )
                                 || !wcscmp( request->verb, L"PUT" )))))
      {
-@@ -2295,6 +2330,11 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
+@@ -2295,6 +2337,11 @@ static DWORD send_request( struct request *request, const WCHAR *headers, DWORD
      {
          process_header( request, L"Connection", L"Keep-Alive", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
      }
@@ -86,7 +98,20 @@ index 3a191cb..b1f131e 100644
      if (request->hdr.flags & WINHTTP_FLAG_REFRESH)
      {
          process_header( request, L"Pragma", L"no-cache", WINHTTP_ADDREQ_FLAG_ADD_IF_NEW, TRUE );
-@@ -2973,6 +3013,7 @@ static DWORD receive_response( struct request *request )
+@@ -2948,6 +2995,12 @@ static DWORD receive_response( struct request *request )
+     switch (request->state)
+     {
+     case REQUEST_RESPONSE_RECURSIVE_REQUEST:
++        if (request->auto_chunked && wcscmp( request->verb, L"GET" ))
++        {
++            /* The body went out in chunks, and only the program can send it again. */
++            ret = ERROR_WINHTTP_RESEND_REQUEST;
++            goto done;
++        }
+         TRACE( "Sending request.\n" );
+         if ((ret = send_request( request, NULL, 0, request->optional, request->optional_len, 0, 0, FALSE ))) goto done;
+         send_callback( &request->hdr, WINHTTP_CALLBACK_STATUS_RECEIVING_RESPONSE, NULL, 0 );
+@@ -2973,6 +3026,7 @@ static DWORD receive_response( struct request *request )
          }
          /* fallthrough */
      case REQUEST_RESPONSE_STATE_READ_RESPONSE_QUEUED_REQUEST_SENT:
@@ -94,14 +119,14 @@ index 3a191cb..b1f131e 100644
          netconn_set_timeout( request->netconn, FALSE, request_receive_response_timeout( request ));
          request->read_reply_status = read_reply( request );
          request->state = REQUEST_RESPONSE_STATE_REPLY_RECEIVED;
-@@ -3340,7 +3381,12 @@ static DWORD write_data( struct request *request, const void *buffer, DWORD to_w
+@@ -3340,7 +3394,12 @@ static DWORD write_data( struct request *request, const void *buffer, DWORD to_w
      DWORD ret;
      int num_bytes;
  
 -    ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
 +    if (request->write_chunked)
 +    {
-+        ret = send_chunk( request, buffer, to_write );
++        ret = send_chunk( request, buffer, to_write ); /* nothing to write ends the body */
 +        num_bytes = to_write;
 +    }
 +    else ret = netconn_send( request->netconn, buffer, to_write, &num_bytes, NULL );
@@ -182,7 +207,7 @@ index 1844ebc..4511203 100644
  
      addref_object( &connect->hdr );
 diff --git a/dlls/winhttp/winhttp_private.h b/dlls/winhttp/winhttp_private.h
-index 4e33657..3df17db 100644
+index 4e33657..48c9eda 100644
 --- a/dlls/winhttp/winhttp_private.h
 +++ b/dlls/winhttp/winhttp_private.h
 @@ -45,6 +45,7 @@ struct object_header
@@ -193,11 +218,12 @@ index 4e33657..3df17db 100644
      DWORD error;
      DWORD_PTR context;
      LONG refs;
-@@ -236,6 +237,7 @@ struct request
+@@ -236,6 +237,8 @@ struct request
      int read_reply_len;
      DWORD read_reply_status;
      enum request_response_state state;
 +    BOOL write_chunked;   /* WINHTTP_FLAG_AUTOMATIC_CHUNKING: the body goes out in chunks of ours */
++    BOOL auto_chunked;    /* and the Transfer-Encoding header is ours too */
  };
  
  enum socket_state

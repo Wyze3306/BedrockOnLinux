@@ -2325,10 +2325,13 @@ def _launch_once(lock_fds=(), on_started=None, notices=None, editor=False,
         # had not been given (#537, #555). Read by engines built with ntdll
         # patch 0036; the others ignore it.
         env["WINEGDK_DIRECT_SYSCALLS"] = "1"
-        # It learns who is signed in from a user event, and signs in to
-        # PlayFab and Minecraft's services with tokens for their public
-        # audiences, not Bedrock's own.
-        env["WINEGDK_QUEUE_EVENTS"] = "1"
+        # What it needs of the runtime to go online, which Bedrock has always
+        # done without and is not to notice: its saves, the event that tells
+        # who is signed in, the multiplayer port, a token that names the
+        # device. It signs in to PlayFab and Minecraft's services with tokens
+        # for their public audiences, not Bedrock's own. Read by engines built
+        # with xgameruntime patches 0044 to 0049; the others ignore it.
+        env["WINEGDK_TITLE_SERVICES"] = "1"
         env["WINEGDK_PLAYFAB_RP"] = "http://playfab.xboxlive.com/"
         env["WINEGDK_MINECRAFT_SERVICES_RP"] = \
             "rp://api.minecraftservices.com/"

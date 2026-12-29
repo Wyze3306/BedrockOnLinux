@@ -19,9 +19,6 @@ Minecraft Dungeons II opens its own executable so while it starts.
 What comes before a DOS name is now dropped, before the name is resolved.
 Names that lead anywhere else still go to the server as they are.
 ---
- dlls/ntdll/unix/file.c | 46 +++++++++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 45 insertions(+), 1 deletion(-)
-
 diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
 index 417887a..0474923 100644
 --- a/dlls/ntdll/unix/file.c

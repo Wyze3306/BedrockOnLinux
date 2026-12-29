@@ -13,7 +13,7 @@ directly in `winegdk-native5/` must be wired everywhere, and nothing here is.
 The patches here are compiled on every change by
 `.github/workflows/engine-bench.yml`, against the published prefix.
 
-## 0042: open DOS files through GLOBALROOT
+## 0043: open DOS files through GLOBALROOT
 
 With `0036`, Minecraft Dungeons II stopped a little further, on an illegal
 instruction at `+0x7E8C0E4` in its own code (#537). A log of its system calls
@@ -33,24 +33,43 @@ protection is read or changed.
 reads its own plaintext through that name, then a file in no map, a missing
 one and a device.
 
-## 0043: serve XError, XGameProtocol and XPersistentLocalStorage
+## What the rest are for
+
+`0044` to `0049` are what Minecraft Dungeons II needs to go online (#537),
+after `0042`, which gives it the Store's licence token. They began as patches
+of BedrockOnMacOS (multision/BedrockOnMacOS, `patches/gdk`), under
+LGPL-2.1-or-later, and each says what was changed.
+
+Minecraft asks the runtime for part of it as well, has always been refused, and
+has always gone on without. So nothing changes for it: `0044`, `0045`, `0047`,
+`0049` and the user, the network state and the port of `0048` are served only
+with `WINEGDK_TITLE_SERVICES=1`, which `bol/launch.py` sets for Dungeons II
+alone. The two audiences of `0048` have a variable each, and `0046` only acts
+on what WinHTTP refused or ignored before.
+
+`scripts/engine-bench/services.py` asks for all of it as the game does, with
+the variable and without, with an account made up for it and a stand-in for
+Xbox Live.
+
+## 0044: serve XError, XGameProtocol and XPersistentLocalStorage
 
 Unreal Engine's GDK layer asks for these three classes when Minecraft Dungeons
-II starts, and got `E_NOTIMPL`. This is `patches/gdk/0008` of BedrockOnMacOS,
-whose copy of the game quit without the first one. Nothing in them decides
-anything for the title.
+II starts, and got `E_NOTIMPL`. BedrockOnMacOS saw the game quit without the
+first one. Nothing in them decides anything for the title.
 
-## 0044: serve XGameSave from the prefix
+## 0045: serve XGameSave from the prefix
 
 Minecraft Dungeons II keeps its settings there. Without the class it said that
-its settings file is damaged, then `0041`, at every start (#537). Containers
-are folders under `%LOCALAPPDATA%\XGameSave`; there is no cloud. This is
-`patches/gdk/0014` of BedrockOnMacOS, with a fix: an update that writes a blob
-twice kept the older one.
+its settings file is damaged, then `0041`, at every start. Containers are
+folders under `%LOCALAPPDATA%\XGameSave`, one set for each account; there is
+no cloud. Repair keeps them (`_GAME_DATA_GLOBS` in `bol/prefix.py`).
 
-A player's Dungeons II starts without either message with it.
+Changed from BedrockOnMacOS's: an update that writes a blob twice keeps the
+newer one, accounts do not share their saves, half of an interrupted update is
+neither shown nor kept, a name too long for a path is refused rather than cut,
+and a call in the background no longer uses handles the title may have closed.
 
-## 0045: send the requests Microsoft's XCurl makes
+## 0046: send the requests Microsoft's XCurl makes
 
 Minecraft Dungeons II keeps the GDK's own `XCurl.dll`, which makes its requests
 with WinHTTP; Minecraft's is replaced by the launcher. It gives up on a request,
@@ -63,49 +82,51 @@ too large to bring back.
 
 A body of unknown length goes out in chunks that WinHTTP is to make
 (`WINHTTP_FLAG_AUTOMATIC_CHUNKING`). Wine ignored that, and sent a length of
-0 instead. It makes them now.
+0 instead. It makes them now. The header that announces them does not follow a
+redirect that turns the request into a GET, where the server would wait for a
+body.
 
-Tried with the game's `XCurl.dll` against a local server, with and without
-TLS: bodies with and without their length given, on HTTP/1.1 and with HTTP/2
-allowed, then each of 62 curl options, then those Unreal Engine sets together.
-All arrive whole. The DLL is Microsoft's, so the bench does not have this check.
+The bench checks this without the game's `XCurl.dll`, which is Microsoft's.
+With it, Asumji tried bodies with and without their length given, on HTTP/1.1
+and with HTTP/2 allowed, then each of 62 curl options, then those Unreal Engine
+sets together.
 
-## 0046: name the device in a title's token
+## 0047: name the device in a title's token
 
-With `0045` the login of Minecraft Dungeons II reached PlayFab, which answered
-401 `InvalidXboxLiveToken`, "Unidentified DeviceType." (#537). The engine asked
-Xbox Live for that token with the account alone. The request now has the device
+With `0046` the login of Minecraft Dungeons II reached PlayFab, which answered
+401 `InvalidXboxLiveToken`, "Unidentified DeviceType." The engine asked Xbox
+Live for that token with the account alone. The request now has the device
 token, the title token and the key of the launcher's session, and is signed, as
-`bol.auth.mint_xsts_from_preauth` does. If it is refused, the old request is made.
+`bol.auth.mint_xsts_from_preauth` does. If it is refused, the old request is
+made.
 
-Tried against a local stand-in for `xsts.auth.xboxlive.com` that checks the
-signature: with and without a title token, and refused. With it the game signs
-in to PlayFab and to Minecraft's services.
-
-## 0047: tell a title its user, its services and its port
+## 0048: tell a title its user, its services and its port
 
 Minecraft Dungeons II waits to be told who is signed in, asks for its linked
 account by ID, wants tokens for its own PlayFab title and for Minecraft's
 services rather than for Bedrock's, and asks for the UDP port of online play.
-The launcher sets the variables for it. These are `patches/gdk/0011`, `0012`,
-`0015` and `0018` of BedrockOnMacOS, unchanged.
 
-## 0048: ask the launcher for a Store licence token
+Changed from BedrockOnMacOS's: an event still in the title's queue when it
+unregisters is not delivered, unregistering can wait for one that is, one
+registered without a queue comes on the process's, and the trace of a token
+request no longer has the whole address.
 
-Signed in, the game has the Store say which of its products the account owns,
-and said `0060` without an answer. The engine hands the question to
-`bol/storelicence.py`, which has `xodus-cli license-token` (patch `0018` of
-`third_party/xodus`) put it to Microsoft with the account of the Store sign-in.
-An account without the game gets Microsoft's refusal. This is
-`patches/gdk/0013` of BedrockOnMacOS, unchanged.
+## 0049: answer for the Store's add-on licences
 
-With `0042` to `0048` and that `xodus-cli`, a player's Dungeons II signs in and
-loads the online hero of the account (#537).
+The game has the Store list the add-ons the account has a licence for, and does
+not go online without an answer. The list is empty: there is no Store client
+here to know better, and the licence token of `0042` is what tells the game's
+services what is owned. Whether an owner of its add-ons misses anything by that
+is not known yet.
+
+With these, that `0042` and the launcher's side of it, a player's Dungeons II
+signed in and loaded the online hero of the account; that was with the patches
+as they came, before the changes above.
 
 ## Wiring them in
 
 * `scripts/build-winegdk-bullseye.sh` and `scripts/build-winegdk-container.sh`:
-  each patch and its SHA-256, applied after `0041`;
+  each patch and its SHA-256, applied after `0042`;
 * `scripts/package-engine.sh`: each file in the provenance lists;
 * `SOURCE-SHA256SUMS`: the new hashes of the files they touch; then the new
   hash of that file in both builders and in `WINEGDK_SOURCE_MANIFEST_SHA256`;

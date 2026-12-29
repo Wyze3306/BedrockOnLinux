@@ -6,20 +6,29 @@ did not have the class {704c3f58-e629-4cc2-b197-30511b996fe2}, and the game
 said that its settings file is damaged, then error 0041.
 
 Containers are folders, and blobs files in them, under
-%LOCALAPPDATA%\XGameSave\<configuration ID>. Nothing goes to Xbox Live's cloud
-or comes from it.
+%LOCALAPPDATA%\XGameSave\<configuration ID>\<Xbox user ID>. Nothing goes to
+Xbox Live's cloud or comes from it. It is served with WINEGDK_TITLE_SERVICES=1
+alone, like the classes before it.
 
-This is patches/gdk/0014 of BedrockOnMacOS (LGPL-2.1-or-later) with two
-changes. An update that writes the same blob twice keeps the last one: the
-changes were applied from the newest to the oldest, so the oldest stayed. And
-two questions about the quota at the same time do not share their answer.
+This is patches/gdk/0014 of BedrockOnMacOS (LGPL-2.1-or-later) with changes:
+
+- An update that writes the same blob twice keeps the last one: the changes
+  were applied from the newest to the oldest, so the oldest stayed.
+- Two questions about the quota at the same time do not share their answer.
+- Each account has its own saves: they were shared by all that sign in.
+- What a stopped title leaves of an update is no container of the title's, and
+  the next update removes it.
+- A name too long for a path is refused; it was cut, and two could meet.
+- A blob is not replaced while another thread reads it.
+- An asynchronous call works on copies, so the title may close its container
+  or update once the call has started.
 ---
 diff --git a/dlls/xgameruntime/GDKComponent/System/XGameSave.c b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
 new file mode 100644
-index 0000000..b09d829
+index 0000000..8b9384b
 --- /dev/null
 +++ b/dlls/xgameruntime/GDKComponent/System/XGameSave.c
-@@ -0,0 +1,952 @@
+@@ -0,0 +1,996 @@
 +/*
 + * XGameSave: Xbox game saves, kept in the prefix.
 + *
@@ -57,9 +66,10 @@ index 0000000..b09d829
 + *   23 CreateUpdate             24 CloseUpdate              25 SubmitBlobWrite           26 SubmitBlobDelete
 + *   27 SubmitUpdate             28 SubmitUpdateAsync        29 SubmitUpdateResult
 + *
-+ * Storage: %LOCALAPPDATA%\XGameSave\<configuration id>\<container>\<blob>, names percent-encoded where they
-+ * are not plain file names. There is no cloud: nothing is ever out of sync, and the quota is a fixed 256 MiB, as
-+ * a PC title's default. An update is written to a staging folder and moved into place blob by blob.
++ * Storage: %LOCALAPPDATA%\XGameSave\<configuration id>\<Xbox user ID>\<container>\<blob>, names percent-encoded
++ * where they are not plain file names: each account has its own saves, as on Windows. There is no cloud: nothing is
++ * ever out of sync, and the quota is a fixed 256 MiB, as a PC title's default. An update is written to a staging
++ * folder, whose name starts with a dot as no container's does, and moved into place blob by blob.
 + */
 +
 +#include "../../private.h"
@@ -90,9 +100,12 @@ index 0000000..b09d829
 +typedef BOOLEAN (CALLBACK *gs_blob_callback)( const gs_blob_info *info, void *context );
 +
 +struct gs_provider { char root[MAX_PATH]; };
-+struct gs_container { struct gs_provider *provider; char name[256]; char path[MAX_PATH]; };
++struct gs_container { char name[256]; char path[MAX_PATH]; };
 +struct gs_change { struct gs_change *next; char name[256]; BYTE *data; SIZE_T size; BOOL remove; };
-+struct gs_update { struct gs_container *container; struct gs_change *changes; };
++struct gs_update { struct gs_container container; struct gs_change *changes; };
++
++/* A blob is not replaced or deleted while another thread reads it. Never held over a title's callback. */
++static SRWLOCK save_lock = SRWLOCK_INIT;
 +
 +static char *gs_strdup( const char *text )
 +{
@@ -228,9 +241,10 @@ index 0000000..b09d829
 +    void *result;           /* what GetResult copies: op_init: &handle; op_quota: INT64 *; op_read: laid-out blobs */
 +    void *handle;           /* op_init: the provider */
 +    INT64 quota;            /* op_quota */
-+    UINT32 count;
-+    struct gs_container *container;
-+    struct gs_update *update;
++    /* Copies: the title may close its handles once the call has started. */
++    struct gs_provider provider;
++    struct gs_container container;
++    struct gs_change *changes;
 +    char name[256];
 +    char **names;
 +    UINT32 name_count;
@@ -240,6 +254,28 @@ index 0000000..b09d829
 +                                                  XAsyncBlock *async );
 +
 +static HRESULT run_work( struct gs_async *work );
++
++static void free_changes( struct gs_change *change )
++{
++    struct gs_change *next;
++    for (; change; change = next)
++    {
++        next = change->next;
++        free( change->data );
++        free( change );
++    }
++}
++
++static void free_work( struct gs_async *work )
++{
++    UINT32 i;
++    if (work->operation == op_init) free( work->handle );   /* one the title never took */
++    if (work->operation == op_read) free( work->result );
++    for (i = 0; work->names && i < work->name_count; i++) free( work->names[i] );
++    free( work->names );
++    free_changes( work->changes );
++    free( work );
++}
 +
 +static HRESULT CALLBACK gs_provider_callback( XAsyncOp op, const XAsyncProviderData *data )
 +{
@@ -260,16 +296,10 @@ index 0000000..b09d829
 +        case GetResult:
 +            if (data->bufferSize < work->size) hr = E_NOT_SUFFICIENT_BUFFER;
 +            else if (work->size) memcpy( data->buffer, work->result, work->size );
++            if (SUCCEEDED( hr ) && work->operation == op_init) work->handle = NULL;     /* the title's now */
 +            break;
 +        case Cleanup:
-+            if (work->operation == op_read) free( work->result );
-+            if (work->names)
-+            {
-+                UINT32 i;
-+                for (i = 0; i < work->name_count; i++) free( work->names[i] );
-+                free( work->names );
-+            }
-+            free( work );
++            free_work( work );
 +            break;
 +        default:
 +            break;
@@ -282,15 +312,15 @@ index 0000000..b09d829
 +{
 +    IXThreadingImpl *impl;
 +    HRESULT hr;
-+    if (!async) { free( work ); return E_POINTER; }
++    if (!async) { free_work( work ); return E_POINTER; }
 +    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) ))
 +    {
-+        free( work );
++        free_work( work );
 +        return hr;
 +    }
 +    hr = impl->lpVtbl->XAsyncBegin( impl, async, work, gs_InitializeProviderAsync, name, gs_provider_callback );
 +    impl->lpVtbl->Release( impl );
-+    if (FAILED( hr )) free( work );
++    if (FAILED( hr )) free_work( work );
 +    return hr;
 +}
 +
@@ -317,27 +347,42 @@ index 0000000..b09d829
 +
 +/* ---- providers ---- */
 +
-+static HRESULT open_provider( const char *configuration, struct gs_provider **out )
++/* Appends a folder to the provider's path and makes it. */
++static HRESULT enter_folder( struct gs_provider *provider, const char *name )
++{
++    SIZE_T used = strlen( provider->root );
++    if (snprintf( provider->root + used, sizeof(provider->root) - used, "\\%s", name ) >=
++        (int)(sizeof(provider->root) - used)) return HRESULT_FROM_WIN32( ERROR_FILENAME_EXCED_RANGE );
++    if (CreateDirectoryA( provider->root, NULL ) || GetLastError() == ERROR_ALREADY_EXISTS) return S_OK;
++    return HRESULT_FROM_WIN32( GetLastError() );
++}
++
++static HRESULT open_provider( void *user, const char *configuration, struct gs_provider **out )
 +{
 +    struct gs_provider *provider;
-+    char base[MAX_PATH], encoded[MAX_PATH];
++    char encoded[MAX_PATH], owner[24];
++    UINT64 xuid = 0;
 +    DWORD length;
++    HRESULT hr;
 +
 +    if (!configuration || !out) return E_POINTER;
 +    if (!encode_name( configuration, encoded, sizeof(encoded) )) return E_INVALIDARG;
-+    length = GetEnvironmentVariableA( "LOCALAPPDATA", base, sizeof(base) );
-+    if (!length || length >= sizeof(base)) return E_FAIL;
++    if (user && FAILED( hr = IXUserImpl_XUserGetId( x_user_impl, user, &xuid ) )) return hr;
++    sprintf( owner, "%I64u", xuid );
++
 +    if (!(provider = calloc( 1, sizeof(*provider) ))) return E_OUTOFMEMORY;
-+    snprintf( provider->root, sizeof(provider->root), "%s\\XGameSave", base );
-+    CreateDirectoryA( provider->root, NULL );
-+    snprintf( provider->root + strlen( provider->root ), sizeof(provider->root) - strlen( provider->root ), "\\%s",
-+              encoded );
-+    if (!CreateDirectoryA( provider->root, NULL ) && GetLastError() != ERROR_ALREADY_EXISTS)
++    length = GetEnvironmentVariableA( "LOCALAPPDATA", provider->root, sizeof(provider->root) );
++    if (!length || length >= sizeof(provider->root)) hr = E_FAIL;
++    else if (SUCCEEDED( hr = enter_folder( provider, "XGameSave" ) ) &&
++             SUCCEEDED( hr = enter_folder( provider, encoded ) ))
++        hr = enter_folder( provider, owner );
++    if (FAILED( hr ))
 +    {
++        WARN( "no place for the saves of %s, hr %#lx\n", debugstr_a( configuration ), hr );
 +        free( provider );
-+        return HRESULT_FROM_WIN32( GetLastError() );
++        return hr;
 +    }
-+    TRACE( "provider for %s at %s\n", debugstr_a( configuration ), debugstr_a( provider->root ) );
++    TRACE( "provider for %s\n", debugstr_a( configuration ) );
 +    *out = provider;
 +    return S_OK;
 +}
@@ -347,7 +392,7 @@ index 0000000..b09d829
 +                                             struct gs_provider **provider )
 +{
 +    TRACE( "user %p, configuration %s, sync %d\n", user, debugstr_a( configuration ), sync );
-+    return open_provider( configuration, provider );
++    return open_provider( user, configuration, provider );
 +}
 +
 +/* 4 */
@@ -359,8 +404,8 @@ index 0000000..b09d829
 +    HRESULT hr;
 +
 +    TRACE( "user %p, configuration %s, sync %d, async %p\n", user, debugstr_a( configuration ), sync, async );
-+    if (FAILED( hr = open_provider( configuration, &provider ) )) return hr;
-+    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
++    if (FAILED( hr = open_provider( user, configuration, &provider ) )) return hr;
++    if (!(work = calloc( 1, sizeof(*work) ))) { free( provider ); return E_OUTOFMEMORY; }
 +    work->operation = op_init;
 +    work->handle = provider;
 +    work->result = &work->handle;
@@ -400,7 +445,7 @@ index 0000000..b09d829
 +    if (!provider) return E_POINTER;
 +    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
 +    work->operation = op_quota;
-+    work->container = (struct gs_container *)provider;
++    work->provider = *provider;
 +    work->size = sizeof(INT64);
 +    return begin_work( async, work, "XGameSaveGetRemainingQuotaAsync" );
 +}
@@ -415,10 +460,14 @@ index 0000000..b09d829
 +static HRESULT delete_container( struct gs_provider *provider, const char *name )
 +{
 +    char path[MAX_PATH];
++    HRESULT hr = S_OK;
 +    if (!provider || !name) return E_POINTER;
 +    if (!child_path( provider->root, name, path, sizeof(path) )) return E_GS_INVALID_CONTAINER_NAME;
 +    TRACE( "deleting %s\n", debugstr_a( name ) );
-+    return remove_folder( path ) ? S_OK : HRESULT_FROM_WIN32( GetLastError() );
++    AcquireSRWLockExclusive( &save_lock );
++    if (!remove_folder( path )) hr = HRESULT_FROM_WIN32( GetLastError() );
++    ReleaseSRWLockExclusive( &save_lock );
++    return hr;
 +}
 +
 +/* 10 */
@@ -433,9 +482,10 @@ index 0000000..b09d829
 +{
 +    struct gs_async *work;
 +    if (!provider || !name) return E_POINTER;
++    if (strlen( name ) >= sizeof(work->name)) return E_GS_INVALID_CONTAINER_NAME;
 +    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
 +    work->operation = op_delete;
-+    work->container = (struct gs_container *)provider;
++    work->provider = *provider;
 +    lstrcpynA( work->name, name, sizeof(work->name) );
 +    return begin_work( async, work, "XGameSaveDeleteContainerAsync" );
 +}
@@ -520,7 +570,6 @@ index 0000000..b09d829
 +    struct gs_container *container;
 +    if (!provider || !name || !out) return E_POINTER;
 +    if (!(container = calloc( 1, sizeof(*container) ))) return E_OUTOFMEMORY;
-+    container->provider = provider;
 +    lstrcpynA( container->name, name, sizeof(container->name) );
 +    if (!child_path( provider->root, name, container->path, sizeof(container->path) ))
 +    {
@@ -610,6 +659,7 @@ index 0000000..b09d829
 +    UINT32 i;
 +    HRESULT hr = S_OK;
 +
++    AcquireSRWLockShared( &save_lock );
 +    if (!names || !count)
 +    {
 +        enumerate_blobs( container, NULL, &list, collect_blob );
@@ -645,7 +695,9 @@ index 0000000..b09d829
 +        file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
 +        if (file == INVALID_HANDLE_VALUE) { free( buffer ); hr = E_GS_BLOB_NOT_FOUND; goto done; }
 +        length = GetFileSize( file, NULL );
-+        if (length && (!ReadFile( file, buffer + offset, length, &got, NULL ) || got != length))
++        /* It has the size it had above, unless something else than the title writes here. */
++        if (length > total - offset ||
++            (length && (!ReadFile( file, buffer + offset, length, &got, NULL ) || got != length)))
 +        {
 +            CloseHandle( file );
 +            free( buffer );
@@ -662,6 +714,7 @@ index 0000000..b09d829
 +    *read = count;
 +    TRACE( "%u blob(s) from %s, %Iu bytes\n", count, debugstr_a( container->name ), total );
 +done:
++    ReleaseSRWLockShared( &save_lock );
 +    for (i = 0; i < list.count; i++) free( list.names[i] );
 +    free( list.names );
 +    return hr;
@@ -713,10 +766,10 @@ index 0000000..b09d829
 +    if (!container) return E_POINTER;
 +    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
 +    work->operation = op_read;
-+    work->container = container;
++    work->container = *container;
 +    if (names && count)
 +    {
-+        if (!(work->names = calloc( count, sizeof(*work->names) ))) { free( work ); return E_OUTOFMEMORY; }
++        if (!(work->names = calloc( count, sizeof(*work->names) ))) { free_work( work ); return E_OUTOFMEMORY; }
 +        for (i = 0; i < count; i++) work->names[i] = gs_strdup( names[i] ? names[i] : "" );
 +        work->name_count = count;
 +    }
@@ -758,21 +811,9 @@ index 0000000..b09d829
 +           debugstr_a( display ) );
 +    if (!container || !out) return E_POINTER;
 +    if (!(update = calloc( 1, sizeof(*update) ))) return E_OUTOFMEMORY;
-+    update->container = container;
++    update->container = *container;
 +    *out = update;
 +    return S_OK;
-+}
-+
-+static void free_changes( struct gs_update *update )
-+{
-+    struct gs_change *change, *next;
-+    for (change = update->changes; change; change = next)
-+    {
-+        next = change->next;
-+        free( change->data );
-+        free( change );
-+    }
-+    update->changes = NULL;
 +}
 +
 +/* 24 */
@@ -780,7 +821,7 @@ index 0000000..b09d829
 +{
 +    TRACE( "update %p\n", update );
 +    if (!update) return;
-+    free_changes( update );
++    free_changes( update->changes );
 +    free( update );
 +}
 +
@@ -789,7 +830,7 @@ index 0000000..b09d829
 +    struct gs_change *change, **link;
 +    char encoded[MAX_PATH];
 +    if (!update || !name) return E_POINTER;
-+    if (!encode_name( name, encoded, sizeof(encoded) )) return E_INVALIDARG;
++    if (strlen( name ) >= sizeof(change->name) || !encode_name( name, encoded, sizeof(encoded) )) return E_INVALIDARG;
 +    if (size > 16 * 1024 * 1024) return E_INVALIDARG;
 +    if (!(change = calloc( 1, sizeof(*change) ))) return E_OUTOFMEMORY;
 +    lstrcpynA( change->name, name, sizeof(change->name) );
@@ -830,20 +871,26 @@ index 0000000..b09d829
 +    return add_change( update, name, NULL, 0, TRUE );
 +}
 +
-+/* Write each changed blob to <container>.staging, then move it into place; deletions follow. */
-+static HRESULT commit( struct gs_update *update )
++/* Write each changed blob to a staging folder beside the container, then move it into place. Nothing of the
++ * container is touched before every blob is on the disk. */
++static HRESULT commit( const struct gs_container *container, const struct gs_change *changes )
 +{
-+    struct gs_container *container;
-+    struct gs_change *change;
++    const char *name = strrchr( container->path, '\\' ) + 1;
++    const struct gs_change *change;
 +    char staging[MAX_PATH], from[MAX_PATH], to[MAX_PATH];
 +    HRESULT hr = S_OK;
 +
-+    if (!update) return E_POINTER;
-+    container = update->container;
-+    CreateDirectoryA( container->path, NULL );
-+    snprintf( staging, sizeof(staging), "%s.staging", container->path );
-+    CreateDirectoryA( staging, NULL );
-+    for (change = update->changes; change && SUCCEEDED( hr ); change = change->next)
++    if (snprintf( staging, sizeof(staging), "%.*s.staging-%s", (int)(name - container->path), container->path,
++                  name ) >= (int)sizeof(staging)) return HRESULT_FROM_WIN32( ERROR_FILENAME_EXCED_RANGE );
++    for (change = changes; change; change = change->next)
++        if (!child_path( container->path, change->name, to, sizeof(to) ) ||
++            !child_path( staging, change->name, from, sizeof(from) ))
++            return HRESULT_FROM_WIN32( ERROR_FILENAME_EXCED_RANGE );
++
++    AcquireSRWLockExclusive( &save_lock );
++    remove_folder( staging );   /* of a title that was stopped in the middle */
++    if (!CreateDirectoryA( staging, NULL )) hr = HRESULT_FROM_WIN32( GetLastError() );
++    for (change = changes; change && SUCCEEDED( hr ); change = change->next)
 +    {
 +        HANDLE file;
 +        DWORD written = 0;
@@ -851,31 +898,36 @@ index 0000000..b09d829
 +        child_path( staging, change->name, from, sizeof(from) );
 +        file = CreateFileA( from, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 +        if (file == INVALID_HANDLE_VALUE) { hr = HRESULT_FROM_WIN32( GetLastError() ); break; }
-+        if (change->size && (!WriteFile( file, change->data, change->size, &written, NULL ) || written != change->size))
++        if ((change->size && (!WriteFile( file, change->data, change->size, &written, NULL ) ||
++                              written != change->size)) || !FlushFileBuffers( file ))
 +            hr = HRESULT_FROM_WIN32( ERROR_WRITE_FAULT );
-+        FlushFileBuffers( file );
 +        CloseHandle( file );
 +    }
-+    for (change = update->changes; change && SUCCEEDED( hr ); change = change->next)
++    if (SUCCEEDED( hr ) && !CreateDirectoryA( container->path, NULL ) && GetLastError() != ERROR_ALREADY_EXISTS)
++        hr = HRESULT_FROM_WIN32( GetLastError() );
++    for (change = changes; change && SUCCEEDED( hr ); change = change->next)
 +    {
 +        child_path( container->path, change->name, to, sizeof(to) );
 +        if (change->remove)
 +        {
-+            DeleteFileA( to );
++            if (!DeleteFileA( to ) && GetLastError() != ERROR_FILE_NOT_FOUND) hr = HRESULT_FROM_WIN32( GetLastError() );
 +            continue;
 +        }
 +        child_path( staging, change->name, from, sizeof(from) );
 +        if (!MoveFileExA( from, to, MOVEFILE_REPLACE_EXISTING )) hr = HRESULT_FROM_WIN32( GetLastError() );
 +    }
 +    remove_folder( staging );
-+    TRACE( "update of %s: %#lx\n", debugstr_a( container->name ), hr );
++    ReleaseSRWLockExclusive( &save_lock );
++    if (SUCCEEDED( hr )) TRACE( "updated %s\n", debugstr_a( container->name ) );
++    else WARN( "update of %s failed, hr %#lx\n", debugstr_a( container->name ), hr );
 +    return hr;
 +}
 +
 +/* 27 */
 +static HRESULT WINAPI gs_SubmitUpdate( void *iface, struct gs_update *update )
 +{
-+    return commit( update );
++    if (!update) return E_POINTER;
++    return commit( &update->container, update->changes );
 +}
 +
 +/* 28 */
@@ -885,7 +937,9 @@ index 0000000..b09d829
 +    if (!update) return E_POINTER;
 +    if (!(work = calloc( 1, sizeof(*work) ))) return E_OUTOFMEMORY;
 +    work->operation = op_submit;
-+    work->update = update;
++    work->container = update->container;
++    work->changes = update->changes;    /* an update is submitted once */
++    update->changes = NULL;
 +    return begin_work( async, work, "XGameSaveSubmitUpdateAsync" );
 +}
 +
@@ -905,15 +959,15 @@ index 0000000..b09d829
 +            return S_OK;
 +        case op_quota:
 +            work->result = &work->quota;
-+            return gs_GetRemainingQuota( NULL, (struct gs_provider *)work->container, &work->quota );
++            return gs_GetRemainingQuota( NULL, &work->provider, &work->quota );
 +        case op_delete:
-+            return delete_container( (struct gs_provider *)work->container, work->name );
++            return delete_container( &work->provider, work->name );
 +        case op_read:
 +        {
 +            BYTE *buffer, *packed;
 +            SIZE_T size;
 +            UINT32 count;
-+            HRESULT hr = read_blobs( work->container, (const char **)work->names, work->name_count, &buffer, &size,
++            HRESULT hr = read_blobs( &work->container, (const char **)work->names, work->name_count, &buffer, &size,
 +                                     &count );
 +            if (FAILED( hr )) return hr;
 +            if (!(packed = malloc( size + sizeof(UINT32) ))) { free( buffer ); return E_OUTOFMEMORY; }
@@ -922,11 +976,10 @@ index 0000000..b09d829
 +            free( buffer );
 +            work->result = packed;
 +            work->size = size + sizeof(UINT32);
-+            work->count = count;
 +            return S_OK;
 +        }
 +        case op_submit:
-+            return commit( work->update );
++            return commit( &work->container, work->changes );
 +    }
 +    return E_FAIL;
 +}
@@ -992,12 +1045,12 @@ index 39a6778..c9a48c5 100644
      if (IsEqualGUID( runtime_class_id, &CLSID_XGameProtocolImpl ) ||
          IsEqualGUID( runtime_class_id, &IID_XGameProtocolImpl )) return &protocol_instance;
 diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
-index 4191ccd..f52c34c 100644
+index 1119edd..4f9a1c5 100644
 --- a/dlls/xgameruntime/Makefile.in
 +++ b/dlls/xgameruntime/Makefile.in
-@@ -24,6 +24,7 @@ SOURCES = \
- 	GDKComponent/System/User/DeviceAuth.c \
+@@ -25,6 +25,7 @@ SOURCES = \
  	GDKComponent/System/XStore.c \
+ 	GDKComponent/System/XStoreLicenseToken.c \
  	GDKComponent/System/XGameEvent.c \
 +	GDKComponent/System/XGameSave.c \
  	GDKComponent/System/XGameServices.c \

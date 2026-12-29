@@ -792,7 +792,7 @@ class StoreTitleLaunchTests(ReadyLaunchHarness, unittest.TestCase):
     def test_dungeons_ii_can_ask_the_store_for_its_licence(self):
         # #537: it signs in, then wants the Store to say what is owned.
         names = ("BOL_STORE_REQUESTS", "WINEGDK_PLAYFAB_RP",
-                 "WINEGDK_MINECRAFT_SERVICES_RP", "WINEGDK_QUEUE_EVENTS")
+                 "WINEGDK_MINECRAFT_SERVICES_RP", "WINEGDK_TITLE_SERVICES")
         for edition, write, asked in (
                 (DUNGEONS2, _write_unreal_dungeons2, True),
                 (LEGENDS, lambda root: _write_dungeons(

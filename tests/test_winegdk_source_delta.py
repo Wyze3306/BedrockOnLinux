@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bol import storebroker
+from bol import prefix, storebroker
 from bol.config import (
     WINEGDK_SOURCE_COMMIT,
     WINEGDK_SOURCE_MANIFEST_SHA256,
@@ -1838,6 +1838,37 @@ class WineGdkSourceDeltaTests(unittest.TestCase):
                       added)
         self.assertIn('env["WINEGDK_TITLE_APARTMENT"] = "keep"',
                       (ROOT / "bol/launch.py").read_text(encoding="utf-8"))
+
+    def test_what_dungeons_ii_needs_is_served_when_asked(self):
+        # #537: Minecraft asks for some of it too and has always gone on
+        # without. The launcher asks for that game alone (bol/launch.py).
+        added = {}
+        for name in ("serve-XError-XGameProtocol-and-XPersistentLocalStorage",
+                     "serve-XGameSave-from-the-prefix",
+                     "name-the-device-in-a-title-s-token",
+                     "tell-a-title-its-user-its-services-and-its-port",
+                     "answer-for-the-Store-s-add-on-licences"):
+            found = list(DELTA.glob(f"**/*-xgameruntime-{name}.patch"))
+            self.assertEqual(len(found), 1, name)
+            added[name] = self._additions(found[0])
+        first, saves, token, title, add_ons = added.values()
+        self.assertIn('"WINEGDK_TITLE_SERVICES"', first)
+        for text in (first, token, title, add_ons):
+            self.assertIn("title_services_enabled()", text)
+        # The class is found through the first patch's list, behind the same
+        # condition.
+        self.assertIn("x_game_save_get", saves)
+        launcher = (ROOT / "bol/launch.py").read_text(encoding="utf-8")
+        self.assertIn('env["WINEGDK_TITLE_SERVICES"] = "1"', launcher)
+        for name in ("WINEGDK_PLAYFAB_RP", "WINEGDK_MINECRAFT_SERVICES_RP"):
+            self.assertIn(f'"{name}"', title)
+            self.assertIn(f'env["{name}"]', launcher)
+        # Where Repair looks for what the title saved (bol/prefix.py).
+        kept = " ".join(prefix._GAME_DATA_GLOBS)
+        self.assertIn('"XGameSave"', saves)
+        self.assertIn("/XGameSave", kept)
+        self.assertIn("PersistentLocalStorage", first)
+        self.assertIn("/PersistentLocalStorage", kept)
 
     def test_a_title_s_own_system_calls_are_served_when_asked(self):
         # Minecraft Dungeons II makes some without ntdll.dll, and Linux took

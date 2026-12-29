@@ -8,8 +8,12 @@ XError {8ca467f7}, XGameProtocol {95fd18d2} and XPersistentLocalStorage
 never called, no activation ever arrives, and the storage is a real folder in
 the prefix.
 
-This is patches/gdk/0008 of BedrockOnMacOS (LGPL-2.1-or-later), unchanged but
-for its context.
+Minecraft asks for the first two as well and has always gone on without them,
+so they are served only with WINEGDK_TITLE_SERVICES=1, which the launcher sets
+for Minecraft Dungeons II. Any other title gets the answer it always got.
+
+This is patches/gdk/0008 of BedrockOnMacOS (LGPL-2.1-or-later), with that
+condition.
 ---
 diff --git a/dlls/xgameruntime/GDKComponent/System/XGameServices.c b/dlls/xgameruntime/GDKComponent/System/XGameServices.c
 new file mode 100644
@@ -261,26 +265,29 @@ index 0000000..39a6778
 +    return NULL;
 +}
 diff --git a/dlls/xgameruntime/Makefile.in b/dlls/xgameruntime/Makefile.in
-index 2ae8ae9..4191ccd 100644
+index 3d47bce..1119edd 100644
 --- a/dlls/xgameruntime/Makefile.in
 +++ b/dlls/xgameruntime/Makefile.in
-@@ -24,5 +24,6 @@ SOURCES = \
- 	GDKComponent/System/User/DeviceAuth.c \
+@@ -25,5 +25,6 @@ SOURCES = \
  	GDKComponent/System/XStore.c \
+ 	GDKComponent/System/XStoreLicenseToken.c \
  	GDKComponent/System/XGameEvent.c \
 +	GDKComponent/System/XGameServices.c \
  	GDKComponent/System/XGameInvite.c \
  	GDKComponent/System/XServiceBroker.c
 diff --git a/dlls/xgameruntime/main.c b/dlls/xgameruntime/main.c
-index 2791273..443da5f 100644
+index 2791273..7afc32d 100644
 --- a/dlls/xgameruntime/main.c
 +++ b/dlls/xgameruntime/main.c
-@@ -452,6 +452,19 @@ HRESULT WINAPI QueryApiImpl( const GUID *runtimeClassId, REFIID interfaceId, voi
+@@ -452,6 +452,22 @@ HRESULT WINAPI QueryApiImpl( const GUID *runtimeClassId, REFIID interfaceId, voi
          if (store) { *out = store; return S_OK; }
      }
  
-+    /* XError, XGameProtocol and XPersistentLocalStorage (GDKComponent/System/XGameServices.c):
-+     * Unreal's GDK titles query them at startup and quit without them. */
++    /* XError, XGameProtocol, XPersistentLocalStorage and XGameSave
++     * (XGameServices.c): Unreal's GDK layer asks for them when it starts and
++     * quits without.  Minecraft asks for the first two and goes on without,
++     * so they are served to the titles the launcher names only. */
++    if (title_services_enabled())
 +    {
 +        extern void *x_game_service_get( const GUID *runtime_class_id );
 +        void **service = x_game_service_get( runtimeClassId );
@@ -295,3 +302,21 @@ index 2791273..443da5f 100644
      /* {bbfbdcc7-bfe7-409b-a5ca-edf054960b4d} XGameEvent: what XGameEventWrite
       * queries, and the only road from a title to its event-based
       * achievements and stats. The class id is also the interface id. */
+diff --git a/dlls/xgameruntime/private.h b/dlls/xgameruntime/private.h
+index a13ce0c..dce86ed 100644
+--- a/dlls/xgameruntime/private.h
++++ b/dlls/xgameruntime/private.h
+@@ -115,4 +115,13 @@ DEFINE_GUID(IID_IAsyncState, 0xb617596e, 0xfcf5, 0x42c8, 0xbb, 0xa4, 0x5a, 0x91,
+ // 93134919-80eb-472b-861c-e6c4871e2762
+ DEFINE_GUID(IID_IXAsyncBlockInternalGuard, 0x93134919, 0x80eb, 0x472b, 0x86, 0x1c, 0xe6, 0xc4, 0x87, 0x1e, 0x27, 0x62);
+ 
++/* WINEGDK_TITLE_SERVICES=1: do for the title what Gaming Services do and this
++ * runtime otherwise leaves out.  The launcher sets it for the titles that
++ * need it (Minecraft Dungeons II); the others get what they always got. */
++static inline BOOL title_services_enabled( void )
++{
++    char value[4];
++    return GetEnvironmentVariableA( "WINEGDK_TITLE_SERVICES", value, sizeof(value) ) == 1 && value[0] == '1';
++}
++
+ #endif

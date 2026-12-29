@@ -9,7 +9,8 @@ the login failed, 0063 (#537).
 The request now carries what the launcher's session has anyway: the device
 token, the title token where there is one, and the device's public key, signed
 with that key. That is the request bol.auth.mint_xsts_from_preauth makes. When
-Xbox Live refuses it, the old one is made. Achievements keep the old one.
+Xbox Live refuses it, the old one is made. Achievements keep the old one, and
+so does every title but the one WINEGDK_TITLE_SERVICES=1 is set for.
 ---
 diff --git a/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c b/dlls/xgameruntime/GDKComponent/System/User/DeviceAuth.c
 index c25e0bf..d045ed5 100644
@@ -260,24 +261,27 @@ index bbb25d9..dccd2b5 100644
   * device token and asks sisu.xboxlive.com/authorize for an XSTS token
   * **bound to the Minecraft title** (via client_id 0000000048183522 which
 diff --git a/dlls/xgameruntime/GDKComponent/System/User/XUser.c b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
-index 4fca838..d88540a 100644
+index 748078e..f33d03f 100644
 --- a/dlls/xgameruntime/GDKComponent/System/User/XUser.c
 +++ b/dlls/xgameruntime/GDKComponent/System/User/XUser.c
-@@ -1478,8 +1478,17 @@ static HRESULT CALLBACK XUserGetTokenAndSignatureProvider( XAsyncOp operation, c
+@@ -1431,8 +1431,19 @@ static HRESULT CALLBACK XUserGetTokenAndSignatureProvider( XAsyncOp operation, c
              }
  
              if (!achievements_request && FAILED( dowork_hr ))
 -                dowork_hr = RequestXstsTokenForRelyingParty(
+-                    user_impl->user_token, rp, &xsts_token, &token_uhs );
 +            {
-+                dowork_hr = RequestDeviceXstsTokenForRelyingParty(
-                     user_impl->user_token, rp, &xsts_token, &token_uhs );
-+                if (FAILED( dowork_hr ))
++                if (title_services_enabled())
 +                {
-+                    WARN( "no token with the device's identity for RP %s: 0x%08lx, asking without it\n",
-+                          rp, dowork_hr );
++                    dowork_hr = RequestDeviceXstsTokenForRelyingParty(
++                        user_impl->user_token, rp, &xsts_token, &token_uhs );
++                    if (FAILED( dowork_hr ))
++                        WARN( "no token with the device's identity for RP %s: 0x%08lx, asking without it\n",
++                              rp, dowork_hr );
++                }
++                if (FAILED( dowork_hr ))
 +                    dowork_hr = RequestXstsTokenForRelyingParty(
 +                        user_impl->user_token, rp, &xsts_token, &token_uhs );
-+                }
 +            }
              if (FAILED( dowork_hr ))
              {

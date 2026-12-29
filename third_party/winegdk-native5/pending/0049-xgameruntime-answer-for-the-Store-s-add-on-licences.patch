@@ -1,0 +1,145 @@
+From: Blockintosh contributors
+Subject: [PATCH] xgameruntime: answer for the Store's add-on licences
+
+Before it goes online, Minecraft Dungeons II asks the Store which of its
+add-ons the account has a licence for (XStoreQueryAddOnLicensesAsync), and
+cannot without an answer (#537). There is no Store client here to know of any,
+so the list is empty. What the player owns is told by the license token, which
+the game asks for next and Microsoft signs (0042). With
+WINEGDK_TITLE_SERVICES=1 only.
+
+It then closes its Store context, which was a stub that failed. That context
+is no allocation of its own, so there is nothing to do.
+
+This is what 0042 does not have of patches/gdk/0013 of BedrockOnMacOS
+(LGPL-2.1-or-later).
+---
+diff --git a/dlls/xgameruntime/GDKComponent/System/XStore.c b/dlls/xgameruntime/GDKComponent/System/XStore.c
+index 3c9e774..960d6f1 100644
+--- a/dlls/xgameruntime/GDKComponent/System/XStore.c
++++ b/dlls/xgameruntime/GDKComponent/System/XStore.c
+@@ -84,10 +84,95 @@ extern HRESULT WINAPI store_QueryLicenseTokenAsync( void *iface, void *context,
+ extern HRESULT WINAPI store_QueryLicenseTokenResultSize( void *iface, XAsyncBlock *async, SIZE_T *size );
+ extern HRESULT WINAPI store_QueryLicenseTokenResult( void *iface, XAsyncBlock *async, SIZE_T size, char *result );
+ 
++/* vtable[4]: XStoreCloseContextHandle(context). Minecraft Dungeons II closes its context right after reading the
++ * license token; the composite's context is the composite itself, so there is nothing to free. */
++static HRESULT WINAPI store_CloseContextHandle_4( void *iface, void *context )
++{
++    TRACE( "iface %p, context %p\n", iface, context );
++    return S_OK;
++}
++
++/* --- Add-on licences (vtable 55-57) ---
++ *
++ * XStoreQueryAddOnLicensesAsync(context, async), XStoreQueryAddOnLicensesResultCount(async, count) and
++ * XStoreQueryAddOnLicensesResult(async, count, licenses): Minecraft Dungeons II asks which of its add-ons the
++ * account owns before it goes online and cannot without an answer. Add-on licences would come from the Store
++ * client, which there is none of here, so the answer is none: the game's own entitlement check (its license token,
++ * verified by its services) is what says what the player owns. Only with title_services_enabled(): the others are
++ * told, as before, that nothing answers. */
++
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async );
++
++static HRESULT CALLBACK add_on_licenses_provider( XAsyncOp operation, const XAsyncProviderData *data )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr = S_OK;
++
++    if (!data) return E_POINTER;
++    if (FAILED( QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return E_FAIL;
++    switch (operation)
++    {
++        case Begin:
++            hr = impl->lpVtbl->XAsyncSchedule( impl, data->async, 0 );
++            break;
++        case DoWork:
++            impl->lpVtbl->XAsyncComplete( impl, data->async, S_OK, sizeof(UINT32) );
++            break;
++        case GetResult:
++            if (data->bufferSize < sizeof(UINT32)) hr = E_NOT_SUFFICIENT_BUFFER;
++            else *(UINT32 *)data->buffer = 0;
++            break;
++        default:
++            break;
++    }
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[55]: XStoreQueryAddOnLicensesAsync */
++static HRESULT WINAPI store_QueryAddOnLicensesAsync_55( void *iface, void *context, XAsyncBlock *async )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, context %p, async %p\n", iface, context, async );
++    if (!title_services_enabled()) return E_NOTIMPL;
++    if (!async) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncBegin( impl, async, NULL, store_QueryAddOnLicensesAsync_55,
++                                    "XStoreQueryAddOnLicensesAsync", add_on_licenses_provider );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[56]: XStoreQueryAddOnLicensesResultCount */
++static HRESULT WINAPI store_QueryAddOnLicensesResultCount_56( void *iface, XAsyncBlock *async, UINT32 *count )
++{
++    IXThreadingImpl *impl;
++    HRESULT hr;
++
++    TRACE( "iface %p, async %p, count %p\n", iface, async, count );
++    if (!title_services_enabled()) return E_NOTIMPL;
++    if (!async || !count) return E_POINTER;
++    if (FAILED( hr = QueryApiImpl( &CLSID_XThreadingImpl, &IID_IXThreadingImpl, (void **)&impl ) )) return hr;
++    hr = impl->lpVtbl->XAsyncGetResult( impl, async, store_QueryAddOnLicensesAsync_55, sizeof(*count), count, NULL );
++    impl->lpVtbl->Release( impl );
++    return hr;
++}
++
++/* vtable[57]: XStoreQueryAddOnLicensesResult: there are none to copy */
++static HRESULT WINAPI store_QueryAddOnLicensesResult_57( void *iface, XAsyncBlock *async, UINT32 count, void *licenses )
++{
++    TRACE( "iface %p, async %p, count %u, licenses %p\n", iface, async, count, licenses );
++    if (!title_services_enabled()) return E_NOTIMPL;
++    if (!async) return E_POINTER;
++    return count ? E_INVALIDARG : S_OK;
++}
++
+ /* --- Per-slot stubs --- */
+ 
+ #define STORE_STUB(n) static HRESULT WINAPI store_stub_##n( void ) { FIXME( "XStore vtable[" #n "] called\n" ); return E_NOTIMPL; }
+-STORE_STUB(4)  STORE_STUB(7)
++STORE_STUB(7)
+ STORE_STUB(8)  STORE_STUB(9)  STORE_STUB(10) STORE_STUB(11)
+ STORE_STUB(12) STORE_STUB(13) STORE_STUB(14) STORE_STUB(15)
+ STORE_STUB(16) STORE_STUB(17) STORE_STUB(18) STORE_STUB(19)
+@@ -103,7 +188,7 @@ STORE_STUB(39) STORE_STUB(40) STORE_STUB(41) STORE_STUB(42)
+ STORE_STUB(46)
+ STORE_STUB(47) STORE_STUB(48) STORE_STUB(49) STORE_STUB(50)
+ STORE_STUB(51) STORE_STUB(52) STORE_STUB(53) STORE_STUB(54)
+-STORE_STUB(55) STORE_STUB(56) STORE_STUB(57) STORE_STUB(58)
++STORE_STUB(58)
+ STORE_STUB(59) STORE_STUB(60) STORE_STUB(61) STORE_STUB(62)
+ STORE_STUB(63) STORE_STUB(64) STORE_STUB(65)
+ 
+@@ -129,7 +214,7 @@ static HRESULT WINAPI store_noop( void ) { return S_OK; }
+ static const void *store_vtable[98] = {
+     store_QueryInterface, store_AddRef, store_Release,           /* 0-2 */
+     store_CreateContext,                                          /* 3 */
+-    S(4), store_QueryAssociatedProductsAsync, store_QueryAssociatedProductsResult, S(7),  /* 4-7 */
++    store_CloseContextHandle_4, store_QueryAssociatedProductsAsync, store_QueryAssociatedProductsResult, S(7),  /* 4-7 */
+     store_QueryAssociatedProductsResult, S(9), S(10), S(11), S(12), S(13), S(14), S(15),  /* 8-15, [8]=result alias */
+     S(16), S(17), S(18), S(19), S(20), S(21),                    /* 16-21 */
+     store_return_true,                                            /* 22: LicenseIsValid */
+@@ -140,7 +225,8 @@ static const void *store_vtable[98] = {
+     store_QueryLicenseTokenAsync, store_QueryLicenseTokenResultSize,  /* 43-44 */
+     store_QueryLicenseTokenResult, S(46),                        /* 45-46 */
+     S(47), S(48), S(49), S(50), S(51), S(52), S(53), S(54),     /* 47-54 */
+-    S(55), S(56), S(57), S(58), S(59), S(60), S(61), S(62),     /* 55-62 */
++    store_QueryAddOnLicensesAsync_55, store_QueryAddOnLicensesResultCount_56,  /* 55-56 */
++    store_QueryAddOnLicensesResult_57, S(58), S(59), S(60), S(61), S(62),  /* 57-62 */
+     S(63), S(64), S(65), store_stub_66_real, S(67), S(68), S(69),  /* 63-69 */
+     store_return_true,                                            /* 70: IsAvailable */
+     S(71), S(72), S(73), S(74), S(75), S(76), S(77), S(78),     /* 71-78 */
