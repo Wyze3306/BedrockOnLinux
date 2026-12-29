@@ -196,9 +196,18 @@ index f53644b..3cbf00c 100644
      return FALSE;
  }
 diff --git a/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c b/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
-index 3619c84..3b9ce6e 100644
+index 3619c84..d6fa0f3 100644
 --- a/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
 +++ b/dlls/xgameruntime/GDKComponent/System/Threading/XAsync.c
+@@ -592,7 +592,7 @@ static void SignalWait( IAsyncState* state )
+     LeaveCriticalSection( &stateImpl->cs );
+ }
+ 
+-static void CALLBACK CompletionCallback( void* context, BOOL canceled )
++static void CALLBACK CompletionCallback( void* context, BOOLEAN canceled )
+ {
+     IAsyncState *state = (IAsyncState *)context;
+     XAsyncBlock* asyncBlock;
 @@ -656,7 +656,7 @@ static void CleanupState( IAsyncState *state)
  }
  
@@ -521,6 +530,64 @@ index dce86ed..bb02d4f 100644
 +extern void title_event_cancel( title_event_deliver *deliver, UINT64 token, BOOL wait );
 +
  #endif
+diff --git a/dlls/xgameruntime/tests/taskqueue.c b/dlls/xgameruntime/tests/taskqueue.c
+index ad3a7f5..4bb09a4 100644
+--- a/dlls/xgameruntime/tests/taskqueue.c
++++ b/dlls/xgameruntime/tests/taskqueue.c
+@@ -101,7 +101,7 @@ static void update_max( LONG *target, LONG value )
+     }
+ }
+ 
+-static void CALLBACK immediate_callback( void *context, BOOL canceled )
++static void CALLBACK immediate_callback( void *context, BOOLEAN canceled )
+ {
+     struct immediate_context *impl = context;
+     HRESULT hr;
+@@ -123,7 +123,7 @@ static void CALLBACK immediate_callback( void *context, BOOL canceled )
+     InterlockedDecrement( &impl->depth );
+ }
+ 
+-static void CALLBACK serialized_callback( void *context, BOOL canceled )
++static void CALLBACK serialized_callback( void *context, BOOLEAN canceled )
+ {
+     struct serialized_context *impl = context;
+     LONG active, calls;
+@@ -137,7 +137,7 @@ static void CALLBACK serialized_callback( void *context, BOOL canceled )
+     if ( calls == SERIALIZED_CALLBACK_COUNT ) SetEvent( impl->event );
+ }
+ 
+-static void CALLBACK delayed_callback( void *context, BOOL canceled )
++static void CALLBACK delayed_callback( void *context, BOOLEAN canceled )
+ {
+     (void)context;
+     if ( canceled ) InterlockedIncrement( &delayed_canceled );
+@@ -169,7 +169,7 @@ static DWORD WINAPI wake_submit_thread( void *context )
+     return 0;
+ }
+ 
+-static void CALLBACK event_callback( void *context, BOOL canceled )
++static void CALLBACK event_callback( void *context, BOOLEAN canceled )
+ {
+     struct event_context *impl = context;
+ 
+@@ -178,7 +178,7 @@ static void CALLBACK event_callback( void *context, BOOL canceled )
+     SetEvent( impl->event );
+ }
+ 
+-static void CALLBACK delayed_close_callback( void *context, BOOL canceled )
++static void CALLBACK delayed_close_callback( void *context, BOOLEAN canceled )
+ {
+     struct close_context *impl = context;
+ 
+@@ -189,7 +189,7 @@ static void CALLBACK delayed_close_callback( void *context, BOOL canceled )
+     SetEvent( impl->event );
+ }
+ 
+-static void CALLBACK termination_queue_callback( void *context, BOOL canceled )
++static void CALLBACK termination_queue_callback( void *context, BOOLEAN canceled )
+ {
+     struct termination_context *impl = context;
+ 
 diff --git a/include/xtaskqueue.h b/include/xtaskqueue.h
 index 49bba4c..e829656 100644
 --- a/include/xtaskqueue.h
