@@ -459,7 +459,7 @@ static void check_saves( object *save, void *user, BOOL again )
 
     /* What a title that was stopped while it saved leaves behind. */
     GetEnvironmentVariableA( "LOCALAPPDATA", folder, sizeof(folder) );
-    sprintf( folder + strlen( folder ), "\\XGameSave\\%s\\%I64u", configuration, XUID );
+    sprintf( folder + strlen( folder ), "\\XGameSave\\%s\\%llu", configuration, XUID );
     sprintf( path, "%s\\.staging-settings", folder );
     CreateDirectoryA( path, NULL );
     strcat( path, "\\half" );

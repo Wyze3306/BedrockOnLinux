@@ -119,6 +119,9 @@ here to know better, and the licence token of `0042` is what tells the game's
 services what is owned. Whether an owner of its add-ons misses anything by that
 is not known yet.
 
+It then closes its Store context, which was a stub that logged an error. It
+does nothing now, for every title: that function returns nothing to read.
+
 With these, that `0042` and the launcher's side of it, a player's Dungeons II
 signed in and loaded the online hero of the account; that was with the patches
 as they came, before the changes above.

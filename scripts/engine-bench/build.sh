@@ -57,7 +57,7 @@ make -j"$(nproc)" dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
   dlls/wined3d/x86_64-windows/wined3d.dll dlls/winhttp/x86_64-windows/winhttp.dll \
   dlls/xgameruntime/x86_64-windows/xgameruntime.dll > make.log 2>&1 \
   || { grep -n "error" make.log | head -40; tail -30 make.log; exit 1; }
-grep -n "warning:.*" make.log | grep "dlls/\(ntdll\|winex11\|windows\|wined3d\)" | head -20 || true
+grep -n "warning:.*" make.log | grep "dlls/\(ntdll\|winex11\|windows\|wined3d\|winhttp\)" | head -20 || true
 install -m 0755 dlls/ntdll/ntdll.so dlls/winex11.drv/winex11.so \
   "$WORK/wine-patched/lib/wine/x86_64-unix/"
 install -m 0755 dlls/windows.storage/x86_64-windows/windows.storage.dll \
