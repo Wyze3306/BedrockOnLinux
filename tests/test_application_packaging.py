@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ApplicationPackagingPolicyTests(unittest.TestCase):
+    def test_nix_prefers_packaged_qt_plugins_over_host_plugins(self):
+        package = (ROOT / "nix/package.nix").read_text(encoding="utf-8")
+        # A host platform plugin can require a different Qt private ABI.
+        self.assertRegex(
+            package,
+            r'"--prefix"\s+"QT_PLUGIN_PATH"\s+":"\s+'
+            r'"\$\{qt6\.qtbase\}/\$\{qt6\.qtbase\.qtPluginPrefix\}"',
+        )
+
     def test_appimage_is_relocatable_licensed_and_version_pinned(self):
         script = (ROOT / "scripts/build-appimage.sh").read_text(
             encoding="utf-8")
