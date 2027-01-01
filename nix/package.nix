@@ -3,6 +3,7 @@
   python3,
   pkgsCross,
   makeBinaryWrapper,
+  qt6,
   gtk3,
   webkitgtk_4_1,
 }:
@@ -82,6 +83,13 @@ python3.pkgs.buildPythonApplication (finalAttrs: {
   '';
 
   makeWrapperArgs = [
+    # Platform plugins use Qt's private ABI, which can differ even between
+    # patch releases. Prefer PySide's Qt over plugins from the host profile.
+    "--prefix"
+    "QT_PLUGIN_PATH"
+    ":"
+    "${qt6.qtbase}/${qt6.qtbase.qtPluginPrefix}"
+
     "--prefix"
     "LD_LIBRARY_PATH"
     ":"
